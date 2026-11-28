@@ -75,16 +75,15 @@ constexpr double kStatsColumnWidth = 300.0;
 constexpr double kColumnGap = 16.0;
 constexpr double kStatCellHeight = 46.0;
 constexpr double kStatGap = 6.0;
-constexpr double kStatPad = 8.0;
-constexpr std::uint32_t kStatsBoxFill = 0xCD5555u;
+/// Inside the counters' card: clear of its frame by the menus' own padding.
+constexpr double kStatPad = kMenuPadding;
 
 constexpr double kBagSide = 40.0;
 constexpr double kBagGap = 5.0;
 /// The bag sits on its own darker plate, no wider than this, so a wide window
 /// does not stretch it into a field of tiles with the counters lost beside it.
 constexpr double kBagColumnMax = 840.0;
-constexpr double kPlatePad = 12.0;
-constexpr float kPlateAlpha = 0.7f;
+constexpr double kPlatePad = kMenuPadding;
 /// A tier's heading: its name between two rules, over its own tiles.
 constexpr double kSectionHeader = 30.0;
 constexpr double kSectionLabelSize = 16.0;
@@ -97,16 +96,11 @@ constexpr std::uint32_t kEmptySlotFill = 0xEEEEEEu;
 constexpr double kFooterLine = 20.0;
 constexpr double kFooterItemGap = 14.0;
 
-constexpr std::uint32_t kXpFill = 0xF8E96Au;
-constexpr std::uint32_t kXpTrack = 0x3A3A3Au;
 constexpr std::uint32_t kOnline = 0x6EFF6Eu;
 constexpr std::uint32_t kSubtle = 0xDDDDDDu;
 
 TextStyle style(double size, std::uint32_t fill, Align align = Align::Left) {
-    TextStyle s;
-    s.size = size;
-    s.fill = fill;
-    s.stroke = kInk;
+    TextStyle s = labelStyle(size, fill);
     s.align = align;
     return s;
 }
@@ -333,9 +327,24 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
     }
 
     bool keepOpen = true;
-    canvas.setGlobalAlpha(kCardAlpha);
-    panelCard(canvas, panel, kProfileSkin);
-    canvas.setGlobalAlpha(1.0f);
+    // The card is every menu's panelCard, faded as ONE picture. Under a global
+    // alpha its two fills (the border's rounded rect, then the body over it)
+    // would stack, leaving the border paler than the body it frames. The
+    // picture only changes with the bounds, which the kept layer keys on.
+    {
+        LayerBox box;
+        switch (beginKeptLayer(canvas, cardLayer_, panel, box, 0, cardLayerKey_)) {
+            case LayerStart::Paint:
+                panelCard(*cardLayer_, panel, kProfileSkin);
+                endLayer(canvas, *cardLayer_, box, kCardAlpha);
+                break;
+            case LayerStart::Keep:
+                blitLayer(canvas, *cardLayer_, box, kCardAlpha);
+                break;
+            case LayerStart::Off:
+                break;
+        }
+    }
 
     const Rect closeRect = closeButtonRect(panel);
     panelClose(canvas, closeRect, inPanel && closeRect.contains(mouse));
@@ -394,18 +403,14 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
         const LevelProgress progress = levelFromTotalXp(view.totalXp);
         const double ratio =
             progress.xpForNext > 0 ? clamp(progress.xpIntoLevel / progress.xpForNext, 0.0, 1.0) : 0.0;
-        setFill(canvas, kXpTrack);
-        roundPath(canvas, bar, kBarHeight * 0.5);
-        canvas.fill();
+        fillRound(canvas, bar, kBarHeight * 0.5, kControlDark);
         if (ratio > 0.0) {
             canvas.save();
             roundPath(canvas, bar, kBarHeight * 0.5);
             canvas.clip();
-            setFill(canvas, kXpFill);
-            canvas.beginPath();
-            canvas.rect(static_cast<float>(bar.x), static_cast<float>(bar.y),
-                        static_cast<float>(bar.w * ratio), static_cast<float>(bar.h));
-            canvas.fill();
+            setFill(canvas, kXpBar);
+            canvas.fillRect(static_cast<float>(bar.x), static_cast<float>(bar.y),
+                            static_cast<float>(bar.w * ratio), static_cast<float>(bar.h));
             canvas.restore();
         }
         text(canvas,
@@ -464,23 +469,17 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
 
     // --- counters -------------------------------------------------------------
     if (visible(top + l.statsY, l.statsHeight)) {
+        // The account's numbers on a card of their own, the Account menu's:
+        // its frame, and its cells inset in that card's border.
         const Rect box{x + l.statsX, top + l.statsY, l.statsWidth, l.statsHeight};
-        setFill(canvas, borderOf(kStatsBoxFill));
-        roundPath(canvas, box, 8.0);
-        canvas.fill();
-        setFill(canvas, kStatsBoxFill);
-        roundPath(canvas, Rect{box.x + 2.0, box.y + 2.0, box.w - 4.0, box.h - 4.0}, 7.0);
-        canvas.fill();
+        panelCard(canvas, box, kAccountSkin);
         for (std::size_t i = 0; i < stats.size(); ++i) {
             const int row = static_cast<int>(i) / l.statColumns;
             const int col = static_cast<int>(i) % l.statColumns;
             const Rect cell{box.x + kStatPad + col * (l.statCellWidth + kStatGap),
                             box.y + kStatPad + row * (kStatCellHeight + kStatGap), l.statCellWidth,
                             kStatCellHeight};
-            // An inset box on a card is the card's own border colour.
-            setFill(canvas, borderOf(kStatsBoxFill));
-            roundPath(canvas, cell, 6.0);
-            canvas.fill();
+            fillRound(canvas, cell, kMenuRadius, kAccountSkin.border);
             text(canvas, stats[i].label, cell.x + cell.w * 0.5, cell.y + 14.0,
                  style(12.0, kSubtle, Align::Centre));
             text(canvas, stats[i].value, cell.x + cell.w * 0.5, cell.y + 32.0,
@@ -489,13 +488,10 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
     }
 
     // --- bag ------------------------------------------------------------------
-    // Its own plate, darker than the card, behind the whole of it.
+    // On a card of its own, the Inventory menu's, behind the whole of it.
     if (visible(top + l.plateY, l.plateHeight)) {
-        canvas.setGlobalAlpha(kPlateAlpha);
-        setFill(canvas, kProfileSkin.border);
-        roundPath(canvas, Rect{x + l.plateX, top + l.plateY, l.plateWidth, l.plateHeight}, 10.0);
-        canvas.fill();
-        canvas.setGlobalAlpha(1.0f);
+        panelCard(canvas, Rect{x + l.plateX, top + l.plateY, l.plateWidth, l.plateHeight},
+                  kInventorySkin);
     }
     const double bagLeft = x + l.bagX;
     if (visible(top + l.bagY, kCaptionHeight)) {
@@ -515,7 +511,7 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
             const double centre = bagLeft + l.bagWidth * 0.5;
             const double midY = labelTop + kSectionHeader * 0.5;
             const double half = measure(caption, kSectionLabelSize) * 0.5;
-            setStroke(canvas, kProfileSkin.fill);
+            setStroke(canvas, kInventorySkin.accent);
             canvas.setLineWidth(static_cast<float>(kRuleWidth));
             canvas.setLineCap("round");
             if (centre - half - kRuleGap > bagLeft) {

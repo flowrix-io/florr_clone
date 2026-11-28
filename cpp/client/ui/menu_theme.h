@@ -41,7 +41,9 @@ inline constexpr std::uint32_t kCloseFace = 0xAE5B58u;
 inline constexpr std::uint32_t kCloseRim = borderOf(kCloseFace);
 
 inline constexpr PanelSkin kInventorySkin{0x6B9DD6u};
-/// The /profile card: gray, drawn translucent so the game shows through.
+/// The /profile card: gray, drawn translucent so the game shows through. The
+/// cards on it are the menus they stand for: the counters kAccountSkin, the
+/// bag kInventorySkin.
 inline constexpr PanelSkin kProfileSkin{0x555555u};
 /// The craft key's four windows are florr's, in florr's themes: each is the
 /// colour its controller answers with. Its border is borderOf(theme), like

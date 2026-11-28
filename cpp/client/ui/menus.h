@@ -1509,6 +1509,9 @@ private:
     ui::Scroller scroll_;
     /// The card the scroll position belongs to: a new answer starts at the top.
     std::string shownName_;
+    /// The translucent frame, painted once per size and faded as one picture.
+    std::unique_ptr<Canvas> cardLayer_;
+    std::uint64_t cardLayerKey_ = 0;
 };
 
 /// Frame time and memory graphs, client and server, this frame's drawing
