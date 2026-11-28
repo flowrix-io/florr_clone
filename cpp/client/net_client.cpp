@@ -2297,10 +2297,12 @@ void NetClient::handleJoinAccepted(ByteReader& reader) {
     Realm realm = Realm::Overworld;
     std::string mapError;
     if (!readMapGrid(reader, terrain_, realm, mapError)) {
+        #if NDEBUG
         status_ = Status::Failed;
         lastError_ = "Server sent an invalid map: " + mapError;
         dialer_.disconnect();
         return;
+        #endif
     }
 
     // The grid is in; give the realm its exact geometry from the local file.

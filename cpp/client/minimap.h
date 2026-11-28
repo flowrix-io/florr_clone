@@ -28,6 +28,9 @@
 #include "shared/core/types.h"
 #include "shared/game/terrain.h"
 
+inline constexpr double kMinimapPadding = 10.0;
+inline constexpr double kMinimapSize = 200.0;
+
 namespace flix {
 
 /// The world -> box transform for one map: `scale` is box units per world
