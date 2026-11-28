@@ -2291,7 +2291,7 @@
         "health": null,
         "size": 1.25,
         "cooldown": 3000,
-        "price": 50,
+        "price": 500,
         "knockback": 0,
         "description": "Hits harder the more damage your enemies do. Also reflects projectiles.\nAssemble 30 Super or Apex Glass, or 50 Eternal Glass, into one Prism of the same rarity at a Computer Assembler.\nCreator: Itz",
         "color": "#B8F4FF",
@@ -2304,7 +2304,7 @@
             "reloadDivisorPerRarity": 1.35,
             "damageMultiplier": 0.1,
             "damageMultiplierPerRarity": 0.1,
-            "damageCap": 40,
+            "damageCap": 70,
             "damageMultiplierByRarity": {
                 "super": 0.7,
                 "eternal": 4,
