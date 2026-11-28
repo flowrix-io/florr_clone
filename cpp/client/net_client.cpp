@@ -2092,33 +2092,16 @@ void NetClient::handlePlayerProfileView(ByteReader& reader) {
 void NetClient::handleMobDamageBoard(ByteReader& reader) {
     const std::uint8_t count = reader.u8();
     if (!reader.ok()) return;
-    if (count == 0) {
-        mobDamageBoard_ = MobDamageBoardState{};
-        return;
-    }
     MobDamageBoardState board;
-    board.mobIndex = reader.u16();
-    board.rarity = clampRarity(reader.u8());
-    const std::uint32_t age = reader.u32();
-    board.ageMillis = age == 0xFFFFFFFFu ? -1.0 : static_cast<double>(age);
-    board.rows.reserve(count);
+    board.shares.reserve(count);
     for (std::uint8_t i = 0; i < count; ++i) {
-        MobBoardRow row;
-        row.name = reader.str();
-        row.rank = reader.u16();
-        row.permille = reader.u16();
-        const std::uint8_t flags = reader.u8();
-        row.self = (flags & 1) != 0;
-        row.eligible = (flags & 2) != 0;
-        row.squad = (flags & 4) != 0;
-        board.rows.push_back(std::move(row));
+        MobDamageShare share;
+        share.mobNetId = reader.u32();
+        share.permille = reader.u16();
+        share.eligible = (reader.u8() & 1) != 0;
+        board.shares.push_back(share);
     }
     if (!reader.ok()) return;
-    // A mob index this build has no art or name for is a server newer than the
-    // client; the handshake's content hash keeps that from happening, but a
-    // bad index must never reach content().mob().
-    if (board.mobIndex >= content().mobCount()) return;
-    board.active = true;
     board.receivedAtMillis = renderClockMillis();
     mobDamageBoard_ = std::move(board);
 }

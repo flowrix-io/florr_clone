@@ -662,8 +662,8 @@ bool SettingsPanel::render(MenuContext& ctx) {
             p.checkbox(kShowStats, "Show Performance Stats");
             p.checkbox(kDynamicSkybox, "Dynamic Skybox");
             p.checkbox(kMobDeathAnimation, "Mob Death Animation");
-            p.checkbox(kShowMobDamageBoard, "Mob Damage Board (Eternal & Apex mobs)");
-            p.checkbox(kShowMobDamageBoardSuper, "Mob Damage Board on Super mobs too");
+            p.checkbox(kShowMobDamageBoard, "Damage % on boss bars (Eternal & Apex)");
+            p.checkbox(kShowMobDamageBoardSuper, "Damage % on Super boss bars too");
             p.checkbox(kAntialiasing, "Anti-aliasing");
             p.checkbox(kGpuAcceleration, "GPU Acceleration");
             p.checkbox(kDesynchronizedCanvas, "Low Latency Canvas (may flicker)");

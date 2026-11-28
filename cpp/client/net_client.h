@@ -136,31 +136,29 @@ struct LeaderboardRow {
     double totalXp = 0;
 };
 
-/// One row of the mob damage board: a player and their share of the damage a
-/// mob has taken, in thousandths.
-struct MobBoardRow {
-    std::string name;
-    int rank = 0;
-    /// Thousandths of the MOB's max health this player has dealt.
+/// How much of one boss this flower and its squad have dealt (net::MobDamageBoard).
+struct MobDamageShare {
+    std::uint32_t mobNetId = 0;
+    /// Thousandths of the MOB's max health this flower and its squad have dealt.
     int permille = 0;
-    bool self = false;
-    /// The loot rule would pay this player right now.
+    /// The loot rule would pay this flower or its squad right now.
     bool eligible = false;
-    /// In this player's squad, and paid.
-    bool squad = false;
 };
 
-/// The damage board for the mob this player last hit (net::MobDamageBoard).
-/// `receivedAtMillis` is on renderClockMillis(); the panel drops itself when
-/// the server has gone quiet for a while, which covers a death or a lag spike.
+/// This flower's share of every boss it is fighting (net::MobDamageBoard).
+/// `receivedAtMillis` is on renderClockMillis(); the shares drop themselves
+/// when the server has gone quiet for a while, which covers a death or a lag
+/// spike.
 struct MobDamageBoardState {
-    bool active = false;
-    std::uint16_t mobIndex = 0;
-    Rarity rarity = Rarity::Common;
-    /// The mob's age when this arrived, or -1 when the server did not know.
-    double ageMillis = -1.0;
     double receivedAtMillis = 0.0;
-    std::vector<MobBoardRow> rows;
+    std::vector<MobDamageShare> shares;
+
+    const MobDamageShare* find(std::uint32_t netId) const {
+        for (const MobDamageShare& share : shares) {
+            if (share.mobNetId == netId) return &share;
+        }
+        return nullptr;
+    }
 };
 
 /// One entry of the global notification feed.

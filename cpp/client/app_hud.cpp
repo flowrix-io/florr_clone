@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -97,6 +98,8 @@ constexpr double kAnnouncementTextSize = 16.0;
 constexpr double kAnnouncementRadius = 5.0;
 constexpr std::uint32_t kAnnouncementFill = 0x000000u;
 constexpr double kAnnouncementFillAlpha = 64.0 / 255.0;
+/// A boss bar's damage share while the loot rule would pay for it.
+constexpr std::uint32_t kDamageShareGold = 0xFFD700u;
 
 /// The reference's `formatNumber`: one decimal place and a suffix past a
 /// thousand, and the exact integer while ALT is held.
@@ -364,7 +367,6 @@ void App::drawHud(Canvas& canvas, double time) {
     drawSquadInvite(canvas);
 
     drawMinimap(canvas);
-    drawMobDamageBoard(canvas, time);
 
     const double bossBarsBottom = drawBossBars(canvas, altHeld);
     // Under the boss bars, which share the top of the screen with it and are
@@ -683,6 +685,11 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
     constexpr double kIconScale = 0.8 * 1.5;
     constexpr double kIconRadius = kHudFlowerRadius * kIconScale;
     const Vec2 eye = net_.view().self().position;
+    /// How much of each boss this flower and its squad have dealt. The server
+    /// resends it every quarter second while the fight is on; silence means
+    /// it ended (the mob died, or this flower did), or the line lagged.
+    const MobDamageBoardState& damage = net_.mobDamageBoard();
+    const bool damageFresh = renderClockMillis() - damage.receivedAtMillis <= 1500.0;
 
     // One see-through layer, like the block in the corner. ui::healthBar
     // clips the fill apart from its plate so the two never blend into each
@@ -735,6 +742,21 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
                            formatNumber(maxHealth, true)
                      : std::string(rarityLabel(boss.rarity)),
              centreX, barY + kBarHeight + kTierDrop, tier);
+
+        // This flower's and its squad's share of the mob's health, on the
+        // same line as the tier at the plate's left end: gold while the loot
+        // rule would pay for it.
+        if (const MobDamageShare* share = damageFresh ? damage.find(boss.netId) : nullptr) {
+            char percent[16];
+            std::snprintf(percent, sizeof percent, "%.1f%%", share->permille / 10.0);
+            TextStyle dealt;
+            dealt.size = kTierSize;
+            dealt.align = Align::Left;
+            dealt.baseline = Baseline::Alphabetic;
+            dealt.fill = share->eligible ? kDamageShareGold : kPaper;
+            text(canvas, percent, bar.plateX + bar.plateRadius * 0.5,
+                 barY + kBarHeight + kTierDrop, dealt);
+        }
 
         // The mob itself, no plate, centred on the bar's right end at 1.5x
         // the size a squadmate's avatar is drawn -- its picture's longer side as

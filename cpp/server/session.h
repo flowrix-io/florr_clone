@@ -99,8 +99,8 @@ struct Session {
     Entity splitOther = NULL_ENTITY;
 
     // -- the mob damage board (GameServer::sendMobDamageBoard) ----------------
-    /// The boss-tier mobs this player has damaged and is still following: the
-    /// board shows the nearest of them. Dropped when the mob is gone or two
+    /// The boss-tier mobs this player has damaged and is still following: each
+    /// one's share is sent, and the client shows it on that mob's boss bar. Dropped when the mob is gone or two
     /// minutes after the player's last hit on it.
     struct BoardTrack {
         Entity mob = NULL_ENTITY;
