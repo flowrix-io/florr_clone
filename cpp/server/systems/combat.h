@@ -34,6 +34,7 @@
 #include "shared/game/config.h"
 #include "shared/game/rarity.h"
 #include "shared/game/spatial.h"
+#include "shared/game/tick_rate.h"
 
 namespace flix {
 
@@ -54,10 +55,11 @@ inline constexpr double kMobContactKnockback = 25.0;
 /// twice the closing speed, the closing speed floored at half an acceleration
 /// and capped at twenty-five. gardn's figures are per 20 Hz tick; the kick and
 /// the floor land on EVERY tick the pair overlaps, so they are restated for
-/// this server's 30 to push as hard per second. The reflection is a one-off
-/// -- once it lands the pair is parting -- and is not rescaled.
-inline constexpr double kGardnBounceKick = 5.0 * 20.0 * (20.0 / 30.0);
-inline constexpr double kGardnBounceMinClosing = 2.5 * 20.0 * (20.0 / 30.0);
+/// this server's tick rate to push as hard per second (gardn's own at 20 Hz).
+/// The reflection is a one-off -- once it lands the pair is parting -- and is
+/// not rescaled.
+inline constexpr double kGardnBounceKick = tickrate::everyTickPerTick(5.0 * 20.0, 20);
+inline constexpr double kGardnBounceMinClosing = tickrate::everyTickPerTick(2.5 * 20.0, 20);
 inline constexpr double kGardnBounceMaxClosing = 125.0 * 20.0;
 
 /// What a gardn-motion mob (MobStats::gardnMotion) is knocked back by when its
@@ -91,7 +93,13 @@ inline constexpr double kPvpPetalSelfDamage = 1.0;
 /// enough that the debuff does not strobe at the boundary, short enough that
 /// escaping a web means something.
 inline constexpr double kGroundEffectSlowLingerMillis = 250.0;
-inline constexpr double kPostHitInvulnerabilityMillis = 50.0;
+/// What every hit on a flower leaves it untouchable for, and all that paces a
+/// mob resting on it. Stated in ticks: the reference's 50 ms at 30 Hz spans
+/// one tick but not two, so resting contact bites every other tick. Held at a
+/// tick and a half so it still does at any rate -- at 20 Hz a flat 50 ms is a
+/// single tick and would bite every one, a third more damage a second where
+/// everything else the tick paces deals less.
+inline constexpr double kPostHitInvulnerabilityMillis = 1.5 * net::kTickMillis;
 /// A shield's exponential time constant (gardn's 15 s): left alone it keeps
 /// about 37% of itself after this long. Below kShieldDropBelow it is gone.
 inline constexpr double kShieldDecaySeconds = 15.0;

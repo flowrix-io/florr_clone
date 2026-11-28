@@ -72,6 +72,7 @@
 #include "shared/core/world.h"
 #include "shared/game/components.h"
 #include "shared/game/spatial.h"
+#include "shared/game/tick_rate.h"
 #include "shared/game/terrain.h"
 #include "server/systems/observers.h"
 
@@ -113,15 +114,17 @@ inline constexpr int kTargetLosRayCap = 8;
 // flower's top speed, and that was taken out on purpose.
 
 /// Fraction of the drift velocity lost per TICK. Calibrated per tick and not
-/// per second, exactly as in the reference: it is gardn's 1/3 at 20 TPS
-/// restated for this server's 30.
-inline constexpr double kPassiveFriction = 0.25;
+/// per second, exactly as in the reference: it is gardn's 1/3 at 20 TPS,
+/// restated for this server's tick rate (shared/game/tick_rate.h) so the drift
+/// decays as fast in a second whatever the rate. At 20 Hz it is gardn's.
+inline constexpr double kPassiveFriction = tickrate::frictionPerTick(1.0 / 3.0, 20);
 
 /// The hop's acceleration, as a fraction of the mob's speed, before the ramp.
-/// Distance per hop is the sum of the accelerations divided by the friction,
-/// so scaling this is what scales the hop. The TypeScript server's figure, to
-/// the unit: `speed * ENEMY_SPEED_MULTIPLIER * 0.25` per tick.
-inline constexpr double kPassiveAccelScale = 0.25;
+/// What the push settles at is push / friction, so this moves with the
+/// friction: a mob pushed at its authored speed settles at that speed, as it
+/// did when the TypeScript server stated both as 0.25 per 30 Hz tick
+/// (`speed * ENEMY_SPEED_MULTIPLIER * 0.25`).
+inline constexpr double kPassiveAccelScale = kPassiveFriction;
 
 /// The two-state clock, in milliseconds: a second idle, then a Moving phase
 /// that coasts for the first half-second and ramps over the two after it.
@@ -163,7 +166,7 @@ inline constexpr double kMaxWanderSpeed = kPlayerMaxSpeed;
 // states as 0.95. See gardnStep().
 
 /// gardn's mob friction, lost per gardn tick, and how many of those ticks run
-/// in a second. The pair defines the decay; this server's own 30 Hz tick never
+/// in a second. The pair defines the decay; this server's own tick rate never
 /// enters into it.
 inline constexpr double kGardnFriction = 1.0 / 3.0;
 inline constexpr double kGardnTicksPerSecond = 20.0;

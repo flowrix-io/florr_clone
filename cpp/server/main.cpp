@@ -536,7 +536,7 @@ int main(int argc, char** argv) {
         },
         server,
         // 0 lets the runtime pick; on Node that is a timer well above the
-        // 30Hz the simulation ticks at, and step() ticks only when one is due.
+        // rate the simulation ticks at, and step() ticks only when one is due.
         0, 0);
     return 0;
 #else

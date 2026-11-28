@@ -12,6 +12,15 @@
 #include <string>
 #include <vector>
 
+#include "shared/net/protocol.h"
+
+/// How many simulation ticks `seconds` is at this build's tick rate, rounded
+/// to the nearest. A test that steps the world for a stretch of time says it
+/// in seconds through this, so it means the same at any net::kTicksPerSecond.
+inline int ticksFor(double seconds) {
+    return static_cast<int>(std::lround(seconds * flix::net::kTicksPerSecond));
+}
+
 namespace testing {
 
 struct Case {

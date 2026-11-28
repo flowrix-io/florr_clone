@@ -996,7 +996,7 @@ TEST(dashboard_requests_are_billed_like_the_console_commands_they_stand_in_for) 
         helper.adminControl(id, "visitor");
         helper.adminRelease();
     }
-    h.step(10, all);
+    h.step(ticksFor(10 / 30.0), all);
     const int notices = steeringNotices();
     CHECK(notices > 0);
     CHECK(notices <= 12);
@@ -1012,7 +1012,7 @@ TEST(dashboard_requests_are_billed_like_the_console_commands_they_stand_in_for) 
     CHECK(helper.adminDashboard().playersRefused);
 
     // And the budget comes back as the console's does, at two a second.
-    h.step(60, all);
+    h.step(ticksFor(60 / 30.0), all);
     helper.adminDashboardPlayers("", 0);
     CHECK(h.stepUntil(all, [&] { return !helper.adminDashboard().playersPending; }));
     CHECK(!helper.adminDashboard().playersRefused);

@@ -15,6 +15,7 @@
 #include <string>
 
 #include "shared/core/types.h"
+#include "shared/game/tick_rate.h"
 #include "shared/net/protocol.h"
 
 namespace flix {
@@ -407,25 +408,33 @@ inline constexpr double kPetalHitIntervalMillis = 0.0;
 // each of those is a second force, and stacked on the step they read as forces
 // fighting over the petal.
 //
-// The figures below are gardn's restated for this server's 30 Hz tick so the
-// motion is the same second for second: the friction is 0.5^(20/30), the same
-// decay per second, and the pull is the one that keeps the swing's frequency.
-// Every fifth of a second the two land on the same spot
-// (petal_tests: the_ring_step_moves_a_petal_as_gardns_does), and a flower
-// running flat out leaves its ring about 15 units behind, as gardn's does.
+// The figures below are gardn's restated for this server's tick rate
+// (shared/game/tick_rate.h) so the motion is the same second for second: the
+// friction keeps the same share of the velocity over a second, and the pull is
+// the one that keeps the swing's frequency. At 20 Hz they are gardn's own
+// figures. A flower running flat out leaves its ring about 15 units behind,
+// as gardn's does (petal_tests: the_ring_step_moves_a_petal_as_gardns_does).
+
+/// gardn's petal step at its own 20 Hz: keep half, add half the gap.
+inline constexpr int kGardnPetalRate = 20;
+inline constexpr double kGardnPetalKeep = 0.5;
+inline constexpr double kGardnPetalPull = 0.5;
 
 /// The share of a petal's velocity it keeps from one tick to the next.
 /// gardn's 1 - 0.5 per 20 Hz tick.
-inline constexpr double kPetalFriction = 0.629961;
+inline constexpr double kPetalFriction = tickrate::retainedPerTick(kGardnPetalKeep, kGardnPetalRate);
 /// The share of the gap to its target added to a petal's per-tick velocity.
 /// gardn's 0.5 per 20 Hz tick.
-inline constexpr double kPetalPull = 0.255231;
+inline constexpr double kPetalPull =
+    tickrate::ringPullPerTick(kGardnPetalKeep, kGardnPetalPull, kGardnPetalRate);
 /// What a homing petal -- rose, shell, orb -- is pushed toward its flower by,
 /// in units per tick per tick, in place of the pull: gardn's burst heal and
 /// shield set the acceleration to a flat `PLAYER_ACCELERATION * 4` toward the
 /// flower (Petal.cc), which against the same friction tops out at 800 units a
-/// second. Restated for our tick to keep that top speed and that friction.
-inline constexpr double kPetalHomingPush = 9.867719;
+/// second. Restated for our tick to keep that top speed and that friction:
+/// 20 at gardn's 20 Hz.
+inline constexpr double kPetalHomingPush =
+    800.0 * (1.0 - kPetalFriction) / net::kTicksPerSecond;
 
 /// Rate of the first-order approach the two scripted flights still use -- a
 /// pearl recalled from the ground, and the ring changing hands to or from a

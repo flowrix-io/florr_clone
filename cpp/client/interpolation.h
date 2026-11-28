@@ -145,8 +145,9 @@ struct FlowerChase {
 };
 
 /// What the age of the newest snapshot adds to a plain ease's lag: measured
-/// against the real server, a little under half the gap.
-inline constexpr double kSnapshotAgeLagMillis = 8.0;
+/// against the real server as 8 ms at a 30 Hz tick, and scaled with the tick,
+/// since the newest snapshot ages over one tick's gap.
+inline constexpr double kSnapshotAgeLagMillis = 8.0 * net::kTickMillis / (1000.0 / 30.0);
 
 /// The least of the slider's own ease that is always left, so that turning it
 /// still does something once the delay has used the rest.

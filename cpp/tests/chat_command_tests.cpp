@@ -3261,7 +3261,9 @@ TEST(a_line_with_a_blocked_word_reaches_nobody_and_the_speaker_is_told) {
         CHECK(say(h,alice,message));h.step(4,{&alice,&bob});CHECK_EQ(bob.chat().size(),bobBefore);
         CHECK(say(h,alice,std::string("/w bob ")+message));h.step(4,{&alice,&bob});CHECK_EQ(bob.chat().size(),bobBefore);
     }
-    // And a clean line still gets through.
+    // And a clean line still gets through, once the refused lines' share of
+    // the chat budget (half a line a second) has come back: they were billed.
+    h.step(ticksFor(2.0), {&alice, &bob});
     alice.sendChat("good game");
     CHECK(h.stepUntil({&alice, &bob}, [&] { return bob.chat().size() > bobBefore; }, 120));
     CHECK(lineReading(bob, "good game") != nullptr);

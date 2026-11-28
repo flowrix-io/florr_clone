@@ -2496,10 +2496,9 @@ private:
     /// Logs the window when `print`, and starts the next one either way.
     void reportTickPhases(bool print);
 
-    /// When the next snapshot is due. The wire runs slower than the
-    /// simulation: physics wants 30 Hz resolution, clients do not, and the
-    /// per-recipient encode/cull/delta pass is the most expensive thing in the
-    /// tick that nothing simulated depends on.
+    /// When the next snapshot is due, should net::kSnapshotsPerSecond ever be
+    /// set below the tick rate: the per-recipient encode/cull/delta pass is
+    /// the most expensive thing in the tick that nothing simulated depends on.
     double nextSnapshotMillis_ = 0;
     /// Counts snapshots actually sent, which is what the far-band update
     /// cadence is staggered against (Replicator::farSnapshotStride).

@@ -278,7 +278,7 @@ inline constexpr double kMobDespawnDelayMillis = 30000.0;
 inline constexpr double kLatentSleepDelayMillis = 3000.0;
 
 /// The census runs on its own cadence rather than every tick: it is
-/// O(mobs x players), and at 30Hz nothing about the population changes fast
+/// O(mobs x players), and at the tick rate nothing about the population changes fast
 /// enough to need it more often than this. The promotion pass rides with it,
 /// which is what kLatentWakeMargin is sized against; between passes only a
 /// flower that has outrun that margin is woken round (SpawnSystem::wakeAhead).

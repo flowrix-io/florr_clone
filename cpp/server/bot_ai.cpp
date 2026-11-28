@@ -981,7 +981,10 @@ void GameServer::botDrive(Bot& bot, Vec2 direction, double speedMultiplier, doub
     } else {
         const double current = std::atan2(ai.heading.y, ai.heading.x);
         const double wanted = std::atan2(out.y, out.x);
-        const double maxTurn = persona.turnRate * agility;
+        // turnRate is per 30 Hz tick, the rate the personas were tuned at;
+        // restated per this tick so a bot turns as fast in a second.
+        const double maxTurn =
+            persona.turnRate * agility * (30.0 / static_cast<double>(net::kTicksPerSecond));
         const double delta = clamp(wrapAngle(wanted - current), -maxTurn, maxTurn);
         ai.heading = Vec2::fromAngle(current + delta);
     }
@@ -2829,7 +2832,7 @@ void GameServer::stepOneBot(Bot& bot, double nowMillis) {
         ai.persona.noisePhase = rng.unit() * kTau;
         ai.persona.standoffBias = -(2.0 + rng.unit() * 38.0);   // 2-40 units inside max reach
         ai.persona.reactionMillis = 110.0 + rng.unit() * 300.0;
-        ai.persona.turnRate = 0.26 + rng.unit() * 0.22;         // rad/tick
+        ai.persona.turnRate = 0.26 + rng.unit() * 0.22;         // rad per 30 Hz tick
         ai.persona.cruise = 0.42 + rng.unit() * 0.32;
         ai.persona.aggression = 0.85 + rng.unit() * 0.30;
         ai.persona.restlessness = 0.7 + rng.unit() * 0.6;

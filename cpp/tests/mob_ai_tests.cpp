@@ -390,7 +390,7 @@ TEST(a_gardn_mob_hops_gardns_stride_whatever_its_speed_or_size) {
         sim.autoActive = false;
         const Entity mob = sim.spawnMob(id, kOrigin, rarity);
         double path = 0.0;
-        for (int i = 0; i < 240; ++i) {  // 8s: two full hop cycles
+        for (int i = 0; i < ticksFor(8.0); ++i) {  // 8s: two full hop cycles
             sim.tickIntent();
             path += sim.velocityOf(mob).length() * sim.dt;
         }
@@ -639,20 +639,20 @@ TEST(a_wall_drops_a_hostile_target_only_after_a_second_and_a_half) {
         // Ducking behind the wall is not a free escape: gardn waits six
         // quarter-second sight checks before giving up.
         sim.world.get<Transform>(player).position = Terrain::tileCenter(wallTx + 1, row);
-        sim.tickIntent(41);                         // ~1.37 s
+        sim.tickIntent(ticksFor(41 / 30.0));                         // ~1.37 s
         CHECK_EQ(sim.brainOf(mob).target, player);
-        sim.tickIntent(10);                         // past 1.5 s
+        sim.tickIntent(ticksFor(10 / 30.0));                         // past 1.5 s
         CHECK_EQ(sim.brainOf(mob).target, NULL_ENTITY);
 
         // Gone for good: no re-acquisition through the wall, and the hit it
         // took mid-chase does not provoke it all over again.
-        sim.tickIntent(30);
+        sim.tickIntent(ticksFor(30 / 30.0));
         CHECK_EQ(sim.brainOf(mob).target, NULL_ENTITY);
 
         // A NEW hit from behind the wall provokes a new chase, with a full
         // grace of its own rather than the one the last chase used up.
         sim.hurt(mob, player);
-        sim.tickIntent(41);
+        sim.tickIntent(ticksFor(41 / 30.0));
         CHECK_EQ(sim.brainOf(mob).target, player);
     }
     {
@@ -663,11 +663,11 @@ TEST(a_wall_drops_a_hostile_target_only_after_a_second_and_a_half) {
         const Entity player = sim.spawnPlayer(inSight);
         sim.tickIntent(2);
         sim.world.get<Transform>(player).position = Terrain::tileCenter(wallTx + 1, row);
-        sim.tickIntent(30);
+        sim.tickIntent(ticksFor(30 / 30.0));
         sim.world.get<Transform>(player).position = inSight;
         sim.tickIntent();
         sim.world.get<Transform>(player).position = Terrain::tileCenter(wallTx + 1, row);
-        sim.tickIntent(30);
+        sim.tickIntent(ticksFor(30 / 30.0));
         CHECK_EQ(sim.brainOf(mob).target, player);
     }
 }
@@ -1081,9 +1081,9 @@ TEST(a_mob_in_contact_stamps_its_attack_on_the_configured_cadence) {
     CHECK_EQ(sim.totalAttacks, std::uint64_t(1));
     CHECK_NEAR(sim.brainOf(mob).lastAttackMillis, 10000.0, 1e-9);
 
-    sim.tickIntent(40);                                         // 1.6s: still on cooldown
+    sim.tickIntent(ticksFor(40 / 30.0));                                         // 1.6s: still on cooldown
     CHECK_EQ(sim.totalAttacks, std::uint64_t(1));
-    sim.tickIntent(20);                                         // past 2s
+    sim.tickIntent(ticksFor(20 / 30.0));                                         // past 2s
     CHECK_EQ(sim.totalAttacks, std::uint64_t(2));
 }
 
@@ -3312,7 +3312,7 @@ TEST(a_spider_lays_a_web_where_it_stands_once_a_second) {
     CHECK(sim.world.has<Replicated>(web));
 
     // Two and a half seconds on: one at 1 s and one at 2 s, and no more.
-    sim.tickIntent(75);
+    sim.tickIntent(ticksFor(75 / 30.0));
     CHECK_EQ(websIn(sim.world).size(), std::size_t(3));
 }
 
@@ -3324,7 +3324,7 @@ TEST(only_a_legendary_spider_or_above_lays_webs) {
         const Rarity rarity = clampRarity(t);
         Sim sim;
         sim.spawnMob("spider", kOrigin, rarity);
-        sim.tickIntent(45);   // a second and a half: two webs if it lays at all
+        sim.tickIntent(ticksFor(45 / 30.0));   // a second and a half: two webs if it lays at all
         const std::size_t laid = websIn(sim.world).size();
         if (rarityIndex(rarity) >= rarityIndex(Rarity::Legendary)) {
             CHECK_EQ(laid, std::size_t(2));
@@ -3384,7 +3384,7 @@ TEST(a_bumble_bee_drops_still_pollen_at_its_tail_once_a_second) {
     CHECK(back.x * going.x + back.y * going.y < 0.0);
 
     // Two and a half seconds on: one at 1 s and one at 2 s, and no more.
-    sim.tickIntent(75);
+    sim.tickIntent(ticksFor(75 / 30.0));
     CHECK_EQ(shotCount(sim), 3);
 }
 
@@ -3446,27 +3446,27 @@ TEST(a_crab_sidesteps_left_right_left_then_charges_on_a_locked_heading) {
 
     // Three legs of 0.8 s, sideways across the flower, flipping each time, and
     // facing it the whole way.
-    sim.tickIntent(19);                             // ~0.63 s
+    sim.tickIntent(ticksFor(19 / 30.0));                             // ~0.63 s
     CHECK(sim.velocityOf(crab).y > 0.95 * strafe);
     CHECK_NEAR(sim.velocityOf(crab).x, 0.0, 1e-6);
     CHECK(std::cos(sim.angleOf(crab)) > 0.999);
-    sim.tickIntent(25);                             // ~1.47 s
+    sim.tickIntent(ticksFor(25 / 30.0));                             // ~1.47 s
     CHECK(sim.velocityOf(crab).y < -0.95 * strafe);
-    sim.tickIntent(25);                             // ~2.30 s
+    sim.tickIntent(ticksFor(25 / 30.0));                             // ~2.30 s
     CHECK(sim.velocityOf(crab).y > 0.95 * strafe);
 
     // At 2.4 s it locks onto the flower and charges. The flower dodging after
     // the commit changes nothing: the charge goes where it was aimed.
-    sim.tickIntent(6);                              // ~2.5 s
+    sim.tickIntent(ticksFor(6 / 30.0));                              // ~2.5 s
     CHECK_EQ(sim.brainOf(crab).crabPhase, CrabPhase::Charge);
     sim.world.get<Transform>(player).position = kOrigin + Vec2{0, ring};
-    sim.tickIntent(20);                             // ~3.17 s
+    sim.tickIntent(ticksFor(20 / 30.0));                             // ~3.17 s
     CHECK(sim.velocityOf(crab).x > 0.99 * strafe * kCrabChargeScale);
     CHECK(std::abs(sim.velocityOf(crab).y) < 5.0);
     CHECK(std::cos(sim.angleOf(crab)) > 0.999);
 
     // After 1.5 s of charge it is sidling again, facing where the flower is.
-    sim.tickIntent(30);                             // ~4.17 s
+    sim.tickIntent(ticksFor(30 / 30.0));                             // ~4.17 s
     CHECK_EQ(sim.brainOf(crab).crabPhase, CrabPhase::Strafe);
     CHECK(std::sin(sim.angleOf(crab)) > 0.999);
 }
@@ -3490,7 +3490,7 @@ TEST(a_crab_that_loses_its_target_starts_its_next_fight_from_the_first_leg) {
     Sim sim;
     const Entity crab = sim.spawnMob("crab", kOrigin);
     const Entity player = sim.spawnPlayer(kOrigin + Vec2{200, 0});
-    sim.tickIntent(80);                             // into the charge
+    sim.tickIntent(ticksFor(80 / 30.0));                             // into the charge
     CHECK_EQ(sim.brainOf(crab).crabPhase, CrabPhase::Charge);
     sim.world.add<Dead>(player, Dead{crab});
     sim.tickIntent();
@@ -3699,7 +3699,7 @@ TEST(a_mending_starfish_runs_from_the_flower_and_hunts_again_once_whole) {
     sim.hurt(mob, player, 0.65 * max);
 
     const double before = sim.gap(mob, player);
-    sim.tick(30);
+    sim.tick(ticksFor(30 / 30.0));
     CHECK_EQ(sim.brainOf(mob).target, player);
     CHECK(sim.velocityOf(mob).x < 0.0);
     CHECK(sim.gap(mob, player) > before + 50.0);
@@ -3710,7 +3710,7 @@ TEST(a_mending_starfish_runs_from_the_flower_and_hunts_again_once_whole) {
     sim.tick(static_cast<int>(std::lround(10.0 / sim.dt)));
     CHECK_NEAR(sim.world.get<Health>(mob).current, max, 1e-9);
     sim.world.get<Transform>(player).position = sim.positionOf(mob) + Vec2{150, 0};
-    sim.tick(10);
+    sim.tick(ticksFor(10 / 30.0));
     CHECK_EQ(sim.brainOf(mob).target, player);
     CHECK(sim.velocityOf(mob).x > 0.0);
     CHECK((computeEntityState(sim.world, mob, sim.now) & net::StateChasing) != 0);

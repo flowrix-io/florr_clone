@@ -324,7 +324,9 @@ TEST(the_secret_passage_opens_the_trial_room_only_at_the_map_edge) {
         }
     }
     CHECK(teleported);
-    CHECK(westmostInGarden < world.get<Body>(session->entity).radius + 8.0);
+    // Within a tick's travel of the edge: the last tick still in the garden.
+    CHECK(westmostInGarden <
+          world.get<Body>(session->entity).radius + kPlayerMaxSpeed * net::kTickSeconds);
     CHECK(GameServerPeer::trialGroundsUnlocked(h.server, *session));
     CHECK(distance(world.get<Transform>(session->entity).position,
                    Vec2{1.5 * kTileSize, 1.5 * kTileSize}) < 50.0);

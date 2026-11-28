@@ -225,7 +225,7 @@ struct Rig {
     /// a frozen ring the target does not move, so this converges to the point
     /// itself rather than to an orbit around it. Eight seconds: gardn's swing
     /// keeps 0.794 of itself a tick, which this leaves far below a trillionth.
-    void settleRing(int ticks = 240) { tick(ticks); }
+    void settleRing(int ticks = ticksFor(8.0)) { tick(ticks); }
 
     void tick(int count = 1) {
         for (int i = 0; i < count; ++i) {
@@ -454,7 +454,7 @@ TEST(yin_yangs_turn_the_ring_by_how_many_are_worn) {
     CHECK_NEAR(turnWith(kLoadoutActiveSlots), 5.0 * turn, 1e-9);
 }
 
-/// The ring step is gardn's, restated for our 30 Hz tick: a petal knocked off
+/// The ring step is gardn's, restated for our tick rate: a petal knocked off
 /// its point travels back the way gardn's would, second for second. gardn's
 /// own step is run beside it at its own 20 Hz, and the two are compared at
 /// every instant both clocks share (every tenth of a second).
@@ -477,9 +477,10 @@ TEST(the_ring_step_moves_a_petal_as_gardns_does) {
     double gardnVelocity = 0.0;
     double deepest = 0.0;
     double worst = 0.0;
-    for (int tick = 1; tick <= 30; ++tick) {
+    const int perTenth = net::kTicksPerSecond / 10;
+    for (int tick = 1; tick <= net::kTicksPerSecond; ++tick) {
         rig.tick();
-        if (tick % 3 != 0) continue;
+        if (tick % perTenth != 0) continue;
         for (int step = 0; step < 2; ++step) {
             gardnVelocity *= 1.0 - 0.5;
             gardnVelocity += 0.5 * (0.0 - gardnGap);
@@ -491,7 +492,7 @@ TEST(the_ring_step_moves_a_petal_as_gardns_does) {
         // The first tenth of a second is left out: the two clocks start the
         // swing on different phases of a tick, which is all that separates
         // them, and by the fifth of a second they have met.
-        if (tick >= 6) worst = std::max(worst, std::fabs(ours - gardnGap));
+        if (tick >= 2 * perTenth) worst = std::max(worst, std::fabs(ours - gardnGap));
     }
     CHECK(worst < knock * 0.025);
     // And it is gardn's swing, not a settle: it goes a quarter past the point.
@@ -905,7 +906,7 @@ TEST(a_petal_orbits_a_mob_its_ring_passes_and_goes_back_after) {
         double around = 0.0;
         double lastBearing = (rig.position(petal) - at).angle();
         int touching = 0;
-        for (int i = 0; i < 60; ++i) {
+        for (int i = 0; i < ticksFor(2.0); ++i) {
             rig.tick();
             const Vec2 velocity = (rig.position(petal) - last) / net::kTickSeconds;
             if (i > 0) worst = std::max(worst, (velocity - lastVelocity).length() / net::kTickSeconds);
@@ -923,9 +924,11 @@ TEST(a_petal_orbits_a_mob_its_ring_passes_and_goes_back_after) {
         CHECK(around < 0.0);
         if (radius == 10.0) CHECK(around < -2.0 * kPi * 0.8);
         CHECK(worst < 20000.0);
-        // Gone on round the ring, and not yet back to the mob: on the ring.
-        rig.tick(30);
-        CHECK_NEAR(rig.radiusOf(petal), kRestOrbit, 1.0);
+        // Gone on round the ring, and not yet back to the mob: on the ring --
+        // the steady orbit a turning ring's spring settles into, 1.02 out at
+        // gardn's 20 Hz and 0.97 at 30.
+        rig.tick(ticksFor(1.0));
+        CHECK_NEAR(rig.radiusOf(petal), kRestOrbit, 1.1);
     }
 }
 
@@ -2099,19 +2102,20 @@ TEST(the_reload_talent_paces_a_projectile_petals_volleys) {
     };
 
     Rig plain;
-    const int slow = volleys(plain, 300);
+    const int slow = volleys(plain, ticksFor(10.0));
 
     Rig eternal;
     eternal.world.add<PlayerSkillTree>(eternal.player);
     eternal.world.get<PlayerSkillTree>(eternal.player)
         .skills.set(SkillId::Reload, rarityIndex(Rarity::Eternal));
-    const int fast = volleys(eternal, 300);
+    const int fast = volleys(eternal, ticksFor(10.0));
 
     CHECK(slow > 0);
     // Not an exact ratio: the first volley of each run is paced by the equip
     // reload rather than by the shot timer, so eternal lands near, not exactly
-    // on, 1/0.292 times the count.
-    CHECK(fast >= slow * 3);
+    // on, 1/0.292 times the count -- and every volley also spends the tick
+    // its petal respawns on, which at 20 Hz is a sixth of an eternal cycle.
+    CHECK(fast >= slow * 2.8);
 }
 
 TEST(a_golden_leaf_cuts_the_reload_of_the_rest_of_its_bar) {
@@ -2881,23 +2885,23 @@ TEST(a_totem_heals_for_ten_seconds_after_each_kill_and_kills_stack) {
     CHECK_NEAR(rig.modifiers().killHealDurationMillis, 10000.0, 1e-12);
 
     // Worn is not enough: with no kill, the flower's own 1/s and no more.
-    CHECK_NEAR(gainOver(rig, 30), 1.0, 1e-9);
+    CHECK_NEAR(gainOver(rig, ticksFor(1.0)), 1.0, 1e-9);
 
     const double first = rig.now;
     rig.system.creditKill(rig.world, rig.player, rig.now);
     // One stack: the base 1/s plus the rare totem's 9.
-    CHECK_NEAR(gainOver(rig, 30), 10.0, 1e-9);
+    CHECK_NEAR(gainOver(rig, ticksFor(1.0)), 10.0, 1e-9);
     // A second kill six seconds later is a second stack beside the first
     // (user's rule), not a restart of it...
-    rig.tick(150);
+    rig.tick(ticksFor(150 / 30.0));
     rig.system.creditKill(rig.world, rig.player, rig.now);
-    CHECK_NEAR(gainOver(rig, 30), 19.0, 1e-9);
+    CHECK_NEAR(gainOver(rig, ticksFor(1.0)), 19.0, 1e-9);
     // ...and each runs out ten seconds after its own kill.
-    rig.tick(120);
+    rig.tick(ticksFor(120 / 30.0));
     CHECK(rig.now > first + 10000.0);
-    CHECK_NEAR(gainOver(rig, 30), 10.0, 1e-9);
-    rig.tick(150);
-    CHECK_NEAR(gainOver(rig, 30), 1.0, 1e-9);
+    CHECK_NEAR(gainOver(rig, ticksFor(1.0)), 10.0, 1e-9);
+    rig.tick(ticksFor(150 / 30.0));
+    CHECK_NEAR(gainOver(rig, ticksFor(1.0)), 1.0, 1e-9);
     CHECK(rig.world.get<PetalSlotState>(rig.player).killHealStacks.empty());
 }
 
@@ -2936,7 +2940,7 @@ TEST(totems_sum_their_heal_per_stack_and_take_the_healing_talent) {
     // One kill is one stack, however many totems are worn.
     rig.system.creditKill(rig.world, rig.player, rig.now);
     CHECK_EQ(rig.world.get<PetalSlotState>(rig.player).killHealStacks.size(), std::size_t(1));
-    CHECK_NEAR(gainOver(rig, 30), 11.0, 1e-9);
+    CHECK_NEAR(gainOver(rig, ticksFor(1.0)), 11.0, 1e-9);
 
     Rig talented;
     talented.world.add<PlayerSkillTree>(talented.player);
@@ -2963,14 +2967,14 @@ TEST(a_totem_stack_is_earned_only_wearing_one_and_dies_with_the_flower) {
     // Put on after the kill: there is no stack for it to pay into.
     rig.equip(1, "totem", Rarity::Rare);
     rig.settleEquips();
-    CHECK_NEAR(gainOver(rig, 30), 1.0, 1e-9);
+    CHECK_NEAR(gainOver(rig, ticksFor(1.0)), 1.0, 1e-9);
 
     // Earned, then taken off: the heal goes with the petal.
     rig.system.creditKill(rig.world, rig.player, rig.now);
     CHECK_EQ(stacks(), std::size_t(1));
     rig.unequip(1);
     rig.tick();
-    CHECK_NEAR(gainOver(rig, 30), 1.0, 1e-9);
+    CHECK_NEAR(gainOver(rig, ticksFor(1.0)), 1.0, 1e-9);
 
     // Earned, then the flower dies: a respawn has killed nothing yet.
     rig.equip(1, "totem", Rarity::Rare);
@@ -3291,7 +3295,7 @@ TEST(a_burst_heal_charges_homes_consumes_and_reloads) {
     rig.settleEquips();
     rig.world.get<Health>(rig.player).current = 50.0;
     rig.setFlags(net::InputAttack);
-    rig.tick(60);   // well past the petal's 1000ms charge
+    rig.tick(ticksFor(60 / 30.0));   // well past the petal's 1000ms charge
 
     // Input does not gate a rose: after charging it flies home because health
     // is missing, delivers one burst, and enters its normal break cooldown.
@@ -4255,7 +4259,7 @@ TEST(a_projectile_petal_that_breaks_stops_firing) {
     rig.damage(rig.petals(0).front(), 5.0);
     rig.tick();
     CHECK_EQ(rig.petals(0).size(), std::size_t(0));
-    rig.tick(20);
+    rig.tick(ticksFor(20 / 30.0));
     CHECK_EQ(rig.countOf(net::EntityKind::Projectile), std::size_t(3));
 }
 
@@ -5323,7 +5327,8 @@ TEST(two_players_keep_separate_rings) {
         // The second flower's ring still turns -- it wears no anchor -- so its
         // shards hold the steady orbit a spring settles into rather than the
         // ring radius exactly.
-        const double slack = instance.owner == rig.player ? 1e-6 : 1.0;
+        // gardn's own 20 Hz step settles a 65-unit ring 1.02 out; 30 Hz, 0.97.
+        const double slack = instance.owner == rig.player ? 1e-6 : 1.1;
         CHECK_NEAR((rig.world.get<Transform>(petal).position - owner).length(),
                    rig.world.get<PetalRing>(instance.owner).radius, slack);
     }
@@ -5444,7 +5449,7 @@ TEST(a_wing_lunges_past_the_ring_and_comes_back_while_attacking) {
     }
     CHECK(crests.size() >= 2);
     const double period = (kPi / kWingOrbitLungeRate) / net::kTickSeconds;
-    CHECK_NEAR(period, 37.7, 0.1);
+    CHECK_NEAR(period * net::kTickSeconds, 1.2566, 0.001);
     for (std::size_t i = 1; i < crests.size(); ++i) {
         CHECK_NEAR(static_cast<double>(crests[i] - crests[i - 1]), period, 2.0);
     }
@@ -5963,7 +5968,7 @@ TEST(the_ring_flies_back_to_the_flower_when_its_moon_breaks) {
     // Flown home on the glide, not flung past it on the spring: no tick of the
     // trip carries it further from the flower than it started.
     double gap = distance(rig.position(basic), rig.position(rig.player));
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < ticksFor(10 / 30.0); ++i) {   // the 300 ms glide, and a tick
         rig.tick();
         const double now = distance(rig.position(basic), rig.position(rig.player));
         CHECK(now <= gap + 1e-9);
@@ -7194,7 +7199,7 @@ TEST(a_starfish_is_a_steady_regen_under_three_quarters_health) {
     CHECK(rig.max() > 300.0);
     // A common starfish adds 2.25/s on top of the flower's own 1/s, spread
     // evenly over the ticks: no burst like a rose's.
-    const auto [gained, biggest] = rig.gainOver(30 * 4);
+    const auto [gained, biggest] = rig.gainOver(ticksFor(4.0));
     CHECK_NEAR(gained, 4.0 * (kBaseRegenPerSecond + 2.25), 0.01);
     CHECK_NEAR(biggest, (kBaseRegenPerSecond + 2.25) * net::kTickSeconds, 1e-6);
 }
@@ -7202,13 +7207,13 @@ TEST(a_starfish_is_a_steady_regen_under_three_quarters_health) {
 TEST(a_starfish_stops_once_the_flower_is_back_over_three_quarters) {
     if (!contentLoaded()) return;
     StarfishRig rig(0.8);
-    const auto [gained, biggest] = rig.gainOver(30 * 4);
+    const auto [gained, biggest] = rig.gainOver(ticksFor(4.0));
     CHECK_NEAR(gained, 4.0 * kBaseRegenPerSecond, 0.01);
     (void)biggest;
 
     // And it picks up again the moment the bar drops under the line.
     rig.world.get<Health>(rig.player).current = rig.max() * 0.74;
-    const auto [regained, _] = rig.gainOver(30 * 2);
+    const auto [regained, _] = rig.gainOver(ticksFor(2.0));
     CHECK_NEAR(regained, 2.0 * (kBaseRegenPerSecond + 2.25), 0.01);
 }
 

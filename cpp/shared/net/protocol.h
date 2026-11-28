@@ -45,8 +45,9 @@ inline constexpr std::uint32_t kMaxFrameBytes = 1u << 20;   // 1 MiB
 
 /// Simulation rate. Fixed, because the physics integrates a constant step:
 /// input, movement and cooldowns are all expressed per tick.
-// The TypeScript server this was ported from advanced gameplay at 30 Hz, and
-// so does this one. This is simulation behaviour, not a transport
+// The TypeScript server this was ported from advanced gameplay at 30 Hz; this
+// one runs at 20 (gardn's rate) to fit a one-vCPU host. This is simulation
+// behaviour, not a transport
 // implementation detail: contact opportunities, fixed-step mob AI and every
 // one-tick transition depend on it.
 inline constexpr int kTicksPerSecond = 20;
@@ -55,18 +56,17 @@ inline constexpr double kTickMillis = 1000.0 / kTicksPerSecond;
 
 /// How often each client is sent a snapshot.
 ///
-/// 20 Hz, below the 30 Hz tick, to cut what the server spends encoding and
-/// writing frames. A tick can only send on a tick, so the gaps alternate 33
-/// and 67 ms, and the client plays back behind by the longer one
-/// (kSnapshotGapMillis in client/interpolation.h). It was every tick from
-/// "new physics" (025385dc) until then: steadier motion, half again the cost.
-inline constexpr int kSnapshotsPerSecond = 20;
+/// Every tick, whatever the tick rate is. A rate below it can only send on
+/// some ticks and not others -- 20 of a 30 Hz tick alternates 33 and 67 ms
+/// gaps, a 10 Hz beat under everything that moved -- and the client has to run
+/// behind by the LONGER gap to glide across it. At the tick rate the gaps are
+/// even (gardn sends every one of its ticks too).
+inline constexpr int kSnapshotsPerSecond = kTicksPerSecond;
 inline constexpr double kSnapshotMillis = 1000.0 / kSnapshotsPerSecond;
 
-/// The most inputs a client sends a second, matched to the snapshot rate. Below
-/// the tick rate, so one tick in three steers by the input the last one used
-/// already; the server always steers by the newest it has.
-inline constexpr int kInputsPerSecond = 20;
+/// The most inputs a client sends a second: one per tick, the same rate as
+/// the snapshots. The server steers by the newest input each tick finds.
+inline constexpr int kInputsPerSecond = kTicksPerSecond;
 
 // ---------------------------------------------------------------------------
 // Message ids

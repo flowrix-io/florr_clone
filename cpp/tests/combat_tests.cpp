@@ -136,17 +136,18 @@ TEST(a_shield_shrinks_like_gardns_and_is_gone_below_half_a_point) {
     CHECK_NEAR(arena.world.get<ShieldState>(player).amount, 0.0, 1e-12);
 }
 
-TEST(a_direct_player_hit_grants_the_typescript_fifty_millisecond_window) {
+TEST(a_direct_player_hit_grants_the_post_hit_window) {
     Arena arena;
     const Entity player = arena.player({0, 0});
     const Entity mob = arena.mob({100, 0}, 100);
 
     CHECK(!arena.combat.applyDamage(arena.world, player, mob, 10.0, 1000.0).refused);
     CHECK_NEAR(arena.health(player), 90.0, 1e-9);
-    CHECK_NEAR(arena.world.get<Health>(player).hitCooldownUntilMillis, 1050.0, 1e-9);
-    CHECK(arena.combat.applyDamage(arena.world, player, mob, 10.0, 1049.0).refused);
+    CHECK_NEAR(arena.world.get<Health>(player).hitCooldownUntilMillis, 1000.0 + kPostHitInvulnerabilityMillis, 1e-9);
+    CHECK(arena.combat.applyDamage(arena.world, player, mob, 10.0, 999.0 + kPostHitInvulnerabilityMillis).refused);
     CHECK_NEAR(arena.health(player), 90.0, 1e-9);
-    CHECK(!arena.combat.applyDamage(arena.world, player, mob, 10.0, 1050.0).refused);
+    CHECK(!arena.combat.applyDamage(arena.world, player, mob, 10.0,
+                                    1000.0 + kPostHitInvulnerabilityMillis).refused);
     CHECK_NEAR(arena.health(player), 80.0, 1e-9);
 }
 
@@ -155,7 +156,7 @@ TEST(the_post_hit_window_is_not_replicated_as_invulnerability) {
     const Entity player = arena.player({0, 0});
     const Entity mob = arena.mob({100, 0}, 100);
 
-    // A mob's bite refuses the next one for 50 ms, but the bar must not turn
+    // A mob's bite refuses the next one for a moment, but the bar must not turn
     // the spawn shield's yellow every time it lands.
     CHECK(!arena.combat.applyDamage(arena.world, player, mob, 10.0, 1000.0).refused);
     CHECK(arena.combat.applyDamage(arena.world, player, mob, 10.0, 1010.0).refused);
@@ -181,9 +182,9 @@ TEST(a_sponge_queues_a_direct_hit_and_repays_it_after_invulnerability) {
     CHECK_NEAR(arena.health(player), 100.0, 1e-9);
     CHECK_EQ(arena.world.get<SpongeDamageState>(player).effects.size(), std::size_t(1));
 
-    arena.step(1033.0);
+    arena.step(1000.0 + net::kTickMillis);
     CHECK_NEAR(arena.health(player), 100.0, 1e-9);
-    arena.step(1066.0);
+    arena.step(1000.0 + 2.0 * net::kTickMillis);
     CHECK_NEAR(arena.health(player), 100.0 - 10.0 * net::kTickSeconds, 1e-9);
 }
 
@@ -777,12 +778,12 @@ TEST(mob_contact_is_paced_by_the_flowers_post_hit_window_alone) {
     CHECK_NEAR(a.world.get<Health>(player).hitCooldownUntilMillis,
                kPostHitInvulnerabilityMillis, 1e-9);
 
-    // 50 ms spans one 33 ms tick but not two, so resting contact costs a hit
+    // The window spans one tick but not two, so resting contact costs a hit
     // every other tick -- not one a tick, and not one every 500 ms.
     for (int tick = 1; tick <= 10; ++tick) a.step(tick * net::kTickMillis);
     CHECK_NEAR(a.health(player), 40.0, 1e-9);
 
-    a.step(500.0);
+    a.step(1000.0);
     CHECK_NEAR(a.health(player), 30.0, 1e-9);
 }
 
@@ -1966,10 +1967,10 @@ TEST(a_timed_ground_effect_expires_and_stops_applying) {
     a.world.add<Lifetime>(field, Lifetime{net::kTickSeconds * 1.5});
 
     a.step(0.0);
-    CHECK_NEAR(a.health(mob), 99.0, 1e-9);
+    CHECK_NEAR(a.health(mob), 100.0 - 30.0 * net::kTickSeconds, 1e-9);
     a.step(net::kTickMillis);
     CHECK(a.world.has<Dead>(field));
-    CHECK_NEAR(a.health(mob), 99.0, 1e-9);
+    CHECK_NEAR(a.health(mob), 100.0 - 30.0 * net::kTickSeconds, 1e-9);
 }
 
 namespace {
@@ -2480,7 +2481,7 @@ TEST(a_flower_that_dodges_takes_nothing_but_still_spends_the_attack) {
     CHECK_NEAR(a.health(player), 100.0, 1e-9);
     // The window a landed hit buys, or mob contact would simply try again on
     // the next tick and the dodge would have cost the mob nothing.
-    CHECK_NEAR(a.world.get<Health>(player).hitCooldownUntilMillis, 1050.0, 1e-9);
+    CHECK_NEAR(a.world.get<Health>(player).hitCooldownUntilMillis, 1000.0 + kPostHitInvulnerabilityMillis, 1e-9);
     // Root banks for blows that land; one that went wide spends no stack.
     CHECK_EQ(a.world.get<ArmorStackState>(player).stacks, 3);
 
@@ -4666,8 +4667,8 @@ TEST(a_cotton_that_catches_the_whole_hit_spares_the_flower_but_opens_its_window)
     CHECK_NEAR(a.world.get<Health>(player).flashUntilMillis, 0.0, 1e-12);
     // But the flower was hit, and is owed the window a hit buys -- or a mob
     // touching it would take the cotton apart on consecutive ticks.
-    CHECK_NEAR(a.world.get<Health>(player).hitCooldownUntilMillis, 1050.0, 1e-9);
-    CHECK(a.combat.applyDamage(a.world, player, mob, 10.0, 1049.0).refused);
+    CHECK_NEAR(a.world.get<Health>(player).hitCooldownUntilMillis, 1000.0 + kPostHitInvulnerabilityMillis, 1e-9);
+    CHECK(a.combat.applyDamage(a.world, player, mob, 10.0, 999.0 + kPostHitInvulnerabilityMillis).refused);
     CHECK_NEAR(a.health(cotton), 10.0, 1e-9);
 }
 
@@ -4719,7 +4720,7 @@ TEST(a_cotton_sits_behind_the_sponge_and_catches_its_repayment) {
     CHECK_NEAR(a.world.get<SpongeDamageState>(player).effects[0].remainingDamage, 10.0, 1e-9);
 
     // Each tick's repayment lands on the cotton instead of the flower.
-    a.step(1066.0);
+    a.step(1000.0 + 2.0 * net::kTickMillis);
     CHECK_NEAR(a.health(cotton), 20.0 - 10.0 * net::kTickSeconds, 1e-9);
     CHECK_NEAR(a.health(player), 100.0, 1e-9);
 }

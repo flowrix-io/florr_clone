@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "shared/net/protocol.h"
+
 namespace flix::cluster {
 
 /// One biome, as the placement sees it.
@@ -67,8 +69,8 @@ std::vector<Move> homecomings(const std::vector<BiomeLoad>& biomes,
 /// and that is worth doing to rescue a tick and not to tidy a number.
 Move rebalance(const std::vector<BiomeLoad>& biomes, const std::vector<ServerLoad>& servers);
 
-/// Two thirds of a 30 Hz tick: past this a server is running out of room.
-inline constexpr double kOverloadedTickMillis = 22.0;
+/// Two thirds of a tick: past this a server is running out of room.
+inline constexpr double kOverloadedTickMillis = net::kTickMillis * 2.0 / 3.0;
 /// The least cost a move has to take off the busiest server, against what it
 /// carries, for the move to be worth making.
 inline constexpr double kWorthwhileShare = 0.15;

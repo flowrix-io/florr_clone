@@ -514,7 +514,8 @@ struct BotPersona {
     double standoffBias = 0;
     /// Delay between spotting a target and committing to it.
     double reactionMillis = 0;
-    /// Maximum heading change per tick. Low reads as lumbering.
+    /// Maximum heading change per 30 Hz tick (bot_ai.cpp restates it for the
+    /// real tick rate). Low reads as lumbering.
     double turnRate = 0.3;
     /// Cruise speed while roaming.
     double cruise = 0.5;

@@ -57,9 +57,9 @@ constexpr double kMaxPoisonPerMillis = 1000.0;
 constexpr double kMaxReflectionDamageMultiplier = 1000.0;
 
 /// A weaving shot crosses its own axis twice per cycle, and the server steps
-/// 30 times a second. Fifteen cycles a second is the Nyquist point, where the
-/// weave aliases into a straight line with jitter on it; a third of that still
-/// leaves six samples a cycle, which draws as a curve.
+/// 20 times a second. Ten cycles a second is the Nyquist point, where the
+/// weave aliases into a straight line with jitter on it; half of that still
+/// leaves four samples a cycle, which draws as a curve.
 constexpr double kMaxWaveFrequency = 5.0;
 
 /// Amplitude is in multiples of the shot's own radius. A hundred of them is
