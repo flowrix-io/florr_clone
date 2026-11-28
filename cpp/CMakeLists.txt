@@ -651,8 +651,8 @@ if(EMSCRIPTEN)
   # browser's Canvas2D surfaces rather than a Wasm software framebuffer.
   set(FLIX_WEB_LINK_OPTIONS
   "-sEXIT_RUNTIME=0"
-  "-sALLOW_MEMORY_GROWTH=1"
-  "-sINITIAL_MEMORY=256MB"
+  "-msimd128"
+  "-sMALLOC=mimalloc"
   )
 
   # Emscripten's own checks are the web half of the flavour: out-of-bounds
@@ -731,6 +731,9 @@ if(EMSCRIPTEN)
     "-flto"
     "-msimd128"
     "-sEVAL_CTORS=0"
+    "-sWASM_BIGINT"
+    "-sALLOW_MEMORY_GROWTH=1"
+    "-sINITIAL_MEMORY=128MB"
     ${FLIX_WEB_CLIENT_OPT}
     ${FLIX_EMBED_DATA}
     ${FLIX_CLIENT_FONT_FILES}
@@ -766,6 +769,8 @@ if(EMSCRIPTEN)
     # in a release build, as an out-of-bounds access with no name on it. The
     # parser's own kMaxDepth of 200 is the bound on how far this has to go.
     "-sSTACK_SIZE=8388608"
+    "-sINITIAL_MEMORY=768MB"
+    "-sALLOW_MEMORY_GROWTH=1"
     # The database is a real file that has to survive a restart, so the one
     # directory it lives in is mounted from the host filesystem. Everything
     # else -- all of the embedded content above -- stays in memory.
@@ -782,6 +787,7 @@ if(EMSCRIPTEN)
     "-msimd128"
     "-sEVAL_CTORS=0"
     "-lnodefs.js"
+    "-sWASM_BIGINT"
     "-sEXPORTED_RUNTIME_METHODS=['FS']"
     "-O3"
     ${FLIX_EMBED_DATA}

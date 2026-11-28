@@ -211,6 +211,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::GuildInviteToSquad:
         case net::ClientMessage::StartTrialChamber:
         case net::ClientMessage::GuildSetOfficer:
+        case net::ClientMessage::SetProfileHidden:
             if (!spend(session->requestAllowance)) return;
             break;
         // PublishSkin and EditSkin are billed too, but by their handler, which
@@ -231,11 +232,31 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         }
     }
 
+    // The bag is read-only on a Trial Grounds run: nothing is crafted, traded,
+    // bought, redeemed or claimed into it until the run is over. Loadout
+    // changes still go through -- they move petals, they make none.
+    if (session->inTrial()) {
+        switch (id) {
+            case net::ClientMessage::Craft: case net::ClientMessage::OracleCraft:
+            case net::ClientMessage::Trade: case net::ClientMessage::TitanForge:
+            case net::ClientMessage::Assemble: case net::ClientMessage::Absorb:
+            case net::ClientMessage::BuyPetal: case net::ClientMessage::ClaimTrialReward:
+            case net::ClientMessage::RedeemCode:
+                sendNotice(connection, net::NoticeSeverity::Warning,
+                           "Your inventory is read-only in the Trial Grounds.");
+                return;
+            default: break;
+        }
+    }
+
     switch (id) {
         case net::ClientMessage::Hello:         handleHello(*session, connection, reader); break;
         case net::ClientMessage::Register:      handleRegister(*session, connection, reader); break;
         case net::ClientMessage::RegisterGuest: handleRegisterGuest(*session, connection); break;
         case net::ClientMessage::SetUsername:   handleSetUsername(*session, connection, reader); break;
+        case net::ClientMessage::SetProfileHidden:
+            handleSetProfileHidden(*session, connection, reader);
+            break;
         case net::ClientMessage::Login:         handleLogin(*session, connection, reader); break;
         case net::ClientMessage::ResumeSession: handleResume(*session, connection, reader); break;
         case net::ClientMessage::ChangePassword:
