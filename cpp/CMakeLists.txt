@@ -770,7 +770,7 @@ if(EMSCRIPTEN)
     # parser's own kMaxDepth of 200 is the bound on how far this has to go.
     "-sSTACK_SIZE=8388608"
     "-sINITIAL_MEMORY=768MB"
-    "-sALLOW_MEMORY_GROWTH=0"
+    "-sALLOW_MEMORY_GROWTH=1"
     # The database is a real file that has to survive a restart, so the one
     # directory it lives in is mounted from the host filesystem. Everything
     # else -- all of the embedded content above -- stays in memory.
