@@ -2097,7 +2097,7 @@
     },
     "glitch_light": {
         "name": "Glitch Light",
-        "damage": 8,
+        "damage": 5,
         "health": 5,
         "size": 1,
         "cooldown": 800,
