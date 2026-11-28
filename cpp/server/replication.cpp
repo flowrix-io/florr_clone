@@ -194,10 +194,9 @@ void Replicator::indexWorld(World& world, double nowMillis) {
     index_.clear();
     Query<NetId, Replicated, Transform> replicated{world};
     replicated.each([&](Entity e, NetId& id, Replicated&, Transform& transform) {
-        const Npc* npc = world.tryGet<Npc>(e);
         index_.push_back(Indexed{e, transform.position, id.value, transform.realm,
                                  world.has<DropItem>(e),
-                                 npc != nullptr && npc->service == NpcService::Market});
+                                 false});
     });
     // By (realm, netId), sorted as one packed integer per entity -- realm,
     // net id, then where the entry sits -- and gathered after: the sort was a
