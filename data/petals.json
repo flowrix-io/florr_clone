@@ -1490,9 +1490,9 @@
         "petMobType": "sandstorm",
         "petMobRarity": "common",
         "petCount": 1,
-        "petLifetimeMs": 20000,
-        "petManaCost": 20,
-        "petSummonIntervalScale": 0.25,
+        "petLifetimeMs": 15000,
+        "petManaCost": 40,
+        "petSummonIntervalScale": 1.0,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-9.5 -13.5 17 27\" xmlns=\"http://www.w3.org/2000/svg\"><g fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M 0 10 L 0 0 L 4 -7 M 0 0 L -6 -10\" stroke=\"#35B8C6\" stroke-width=\"7\" /><path d=\"M 0 10 L 0 0 L 4 -7 M 0 0 L -6 -10\" stroke=\"#42E3F5\" stroke-width=\"3\" /></g></svg>",
         "isAdminPetal": false
     },
