@@ -370,6 +370,25 @@ TEST(luck_is_a_root_branch_that_only_adds_dice_luck) {
     CHECK_NEAR(skills.diceLuckBonus(), 0.0, 1e-12);
 }
 
+TEST(poison_is_a_root_branch_on_the_petal_damage_curve) {
+    SkillSet skills;
+    CHECK(skillFork(SkillId::Poison) == nullptr);
+    CHECK(skills.prerequisiteMet(SkillId::Poison));
+    CHECK_EQ(skillTierCount(SkillId::Poison), kLadderRarityCount);
+    CHECK(skillFromKey("poison") == SkillId::Poison);
+    CHECK_NEAR(skills.poisonScale(), 1.0, 1e-12);
+    skills.set(SkillId::Poison, 0);
+    CHECK_EQ(skills.spent(), 1);
+    CHECK_NEAR(skills.poisonScale(), kEffectSkillScale[0], 1e-12);
+    skills.set(SkillId::Poison, kLadderRarityCount - 1);
+    CHECK_NEAR(skills.poisonScale(), kEffectSkillScale[kLadderRarityCount - 1], 1e-12);
+    // It is a branch of its own: the Damage one is untouched.
+    CHECK_NEAR(skills.effectScale(SkillId::Damage), 1.0, 1e-12);
+    // A corrupt tier grants nothing.
+    skills.set(SkillId::Poison, kLadderRarityCount);
+    CHECK_NEAR(skills.poisonScale(), 1.0, 1e-12);
+}
+
 TEST(magnetism_is_bought_over_the_wire_after_legendary_absorption) {
     Harness h("talent-magnetism", [](const std::string& path) {
         seedAccount(path, "magneto", "password7", 0, 1e15);

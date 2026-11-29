@@ -1892,6 +1892,7 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
         // side at all. Collapsing the two costs an apex-talented ring 2.5x its
         // damage, so the two factors are published separately.
         aggregate.modifiers.petalDamageScale = tree->skills.effectScale(SkillId::Damage);
+        aggregate.modifiers.poisonScale = tree->skills.poisonScale();
         aggregate.modifiers.maxHealthScale *= tree->skills.statScale(SkillId::PlayerHealth);
         const double petalHealing = aggregate.modifiers.passiveHealPerSecond - 1.0;
         aggregate.modifiers.passiveHealPerSecond =

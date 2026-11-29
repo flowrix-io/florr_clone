@@ -42,6 +42,10 @@ enum class SkillId : std::uint8_t {
     /// Luck points for the Dice petal's roll, and for nothing else: spawns,
     /// drops and every other luck reader still see the flower's own luck.
     Luck,
+    /// The rate of the poison the flower's petals leave -- ring contact and
+    /// shots alike -- and nothing else: their direct damage stays the Damage
+    /// branch's.
+    Poison,
     Count,
 };
 
@@ -53,12 +57,12 @@ inline constexpr int kSkillCount = static_cast<int>(SkillId::Count);
 /// account.
 inline constexpr std::array<const char*, kSkillCount> kSkillKeys = {
     "damage", "petalHealth", "playerHealth", "healingMultiplier", "absorbing", "reload",
-    "secondChance", "petHealth", "duplicator", "magnetism", "prestige", "luck",
+    "secondChance", "petHealth", "duplicator", "magnetism", "prestige", "luck", "poison",
 };
 
 inline constexpr std::array<const char*, kSkillCount> kSkillLabels = {
     "Damage", "Petal Health", "Flower Health", "Healing", "Absorption", "Reload", "Second Chance",
-    "Pet Health", "Duplicator", "Magnetism", "Prestige", "Luck",
+    "Pet Health", "Duplicator", "Magnetism", "Prestige", "Luck", "Poison",
 };
 
 /// How many tiers each branch has. Six of them stop short of the full
@@ -69,6 +73,7 @@ inline constexpr std::array<const char*, kSkillCount> kSkillLabels = {
 inline constexpr std::array<int, kSkillCount> kSkillTiers = {
     kLadderRarityCount, kLadderRarityCount, kLadderRarityCount, 4, kLadderRarityCount,
     rarityIndex(Rarity::Eternal) + 1, 2, kLadderRarityCount, 2, 3, 1, kLadderRarityCount,
+    kLadderRarityCount,
 };
 
 /// What one tier costs in talent points. Steep at the top, so the last tiers
@@ -224,6 +229,13 @@ inline constexpr std::array<double, kLadderRarityCount> kLuckSkillBonus = {
     0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0,
 };
 
+/// Applied to the poison a flower's petals leave, per second. The effect
+/// curve, the one petal damage takes from the Damage branch: poison never
+/// carries that branch, so a poison build climbing this one keeps pace with a
+/// damage build climbing Damage, tier for tier.
+inline constexpr const std::array<double, kLadderRarityCount>& kPoisonSkillScale =
+    kEffectSkillScale;
+
 /// `tier` is a rarity index, or -1 for a branch never touched. Out-of-range
 /// tiers read as neutral rather than clamping, because the only way to get one
 /// is a corrupt record, and a corrupt record must not grant a bonus.
@@ -262,6 +274,9 @@ struct SkillSet {
     /// What every petal cooldown is multiplied by. A factor below one, so it
     /// is the one scale a caller must not clamp UP to 1.0 on a missing tree.
     double reloadScale() const { return scaleAt(kReloadSkillScale, level(SkillId::Reload)); }
+
+    /// What the poison a flower's petals leave is multiplied by, per second.
+    double poisonScale() const { return scaleAt(kPoisonSkillScale, level(SkillId::Poison)); }
 
     /// True when `id` may be bought: always for a branch off the flower, and
     /// for a fork once its parent has reached the tier it hangs off.

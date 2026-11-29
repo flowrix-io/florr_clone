@@ -698,6 +698,10 @@ struct PlayerModifiers {
     /// NO petal damage modifier at all, so collapsing the two costs a fully
     /// talented ring roughly two and a half times its damage.
     double petalDamageScale = 1.0;
+    /// What the poison this flower's petals leave -- ring contact and shots
+    /// -- is multiplied by, per second: the Poison talent. Read at each hit,
+    /// as petalDamageScale is, so a respec lands on the next one.
+    double poisonScale = 1.0;
     /// Flat addition to the level's body damage, granted by a worn cutter.
     /// Published here rather than recomputed at each impact so that the
     /// level-up path can rebuild the same figure the petal pass wrote.

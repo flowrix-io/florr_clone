@@ -2820,6 +2820,9 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         if (const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(petal.owner)) {
             source.damage *= modifiers->petalDamageScale;
             source.critDamage *= modifiers->petalDamageScale;
+            // Poison takes the Poison talent and not the Damage one: the
+            // rate is what the talent scales, the duration stays the petal's.
+            source.poisonPerSecond *= modifiers->poisonScale;
         }
         melee_.push_back(source);
     });
@@ -3877,8 +3880,14 @@ void CombatSystem::tickProjectiles(World& world, const SpatialGrid& grid,
                 } else {
                     applyKnockback(world, impact.victim, impact.offset, stats.knockback);
                 }
-                applyPoison(world, impact.victim, shot.entity, stats.poisonPerSecond,
-                            stats.poisonDurationMillis, nowMillis);
+                // The firing flower's Poison talent, read at impact as the
+                // ring's is at contact.
+                const PlayerModifiers* ownerModifiers = world.tryGet<PlayerModifiers>(owner);
+                const double poisonScale =
+                    ownerModifiers != nullptr ? ownerModifiers->poisonScale : 1.0;
+                applyPoison(world, impact.victim, shot.entity,
+                            stats.poisonPerSecond * poisonScale, stats.poisonDurationMillis,
+                            nowMillis);
                 applyExtraPoison(world, impact.victim, stats.extraPoisonMillis, nowMillis);
                 applySlow(world, impact.victim, stats.slowFactor, stats.slowDurationMillis,
                           rarity, nowMillis);

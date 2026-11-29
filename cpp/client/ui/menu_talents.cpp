@@ -223,8 +223,9 @@ struct Branch {
 ///     on its left edge, a column clear of Healing: Magnetism hooks off
 ///     legendary to the left and curls down and back in, and Duplicator
 ///     climbs off mythic up-left above it;
-///   - Luck climbs the zig-zag at the far right, the gap Petal Health and
-///     Pet Health keep from each other between it and Absorption.
+///   - Luck climbs the zig-zag right of Absorption, the gap Petal Health
+///     and Pet Health keep from each other between them, and Poison climbs
+///     the next one at the far right, the same gap again.
 /// Checked across every scroll: no two nodes come closer than 92 (florr's own
 /// tree comes to 81), Magnetism's none closer than 116, and no connector
 /// crosses another.
@@ -242,6 +243,7 @@ const std::vector<Branch>& branches() {
         {SkillId::Absorbing, zigZag(27.0, true, {2, 5.5})},
         {SkillId::Duplicator, {{26.0, 4.8}, {25.2, 5.5}}},
         {SkillId::Luck, zigZag(30.5, false, {2, 5.5})},
+        {SkillId::Poison, zigZag(34.0, false, {2, 5.5})},
     };
     return kBranches;
 }
@@ -443,6 +445,12 @@ std::vector<TipRow> description(SkillId skill, int tier) {
             row({{"Does not affect spawns or drops."}});
             break;
         }
+        case SkillId::Poison:
+            // The rate only: a poison still lasts as long as its petal says.
+            row({{"Increases petal "}, {"Poison", kStatPoison},
+                 {" damage per second " + fromTo(kPoisonSkillScale, tier)}});
+            row({{"Does not change how long poison lasts."}});
+            break;
         case SkillId::Prestige:
             row({{"Unlocks the "}, {"Prestige", kPrestigeYellow}, {" biomes."}});
             row({{"Every mob there is +1 rarity."}});
@@ -805,6 +813,30 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
                 canvas.fillCircle(static_cast<float>(p.x), static_cast<float>(p.y),
                                   static_cast<float>(pip));
             }
+            break;
+        }
+        case SkillId::Poison: {        // a drop of venom and a bubble
+            // A teardrop: a round base, and two straight sides running from
+            // its tangents up to the tip, so the outline has no kink. The
+            // bubble at its shoulder is what says venom rather than water.
+            const double r = size * 0.27;
+            const Vec2 centre = at + Vec2{-size * 0.06, size * 0.17};
+            const Vec2 tip = at + Vec2{-size * 0.06, -size * 0.45};
+            const double reach = centre.y - tip.y;
+            const double turn = std::acos(r / reach);
+            const double right = -kPi * 0.5 + turn;
+            canvas.beginPath();
+            canvas.moveTo(static_cast<float>(tip.x), static_cast<float>(tip.y));
+            canvas.lineTo(static_cast<float>(centre.x + r * std::cos(right)),
+                          static_cast<float>(centre.y + r * std::sin(right)));
+            canvas.arc(static_cast<float>(centre.x), static_cast<float>(centre.y),
+                       static_cast<float>(r), static_cast<float>(right),
+                       static_cast<float>(kPi * 1.5 - turn));
+            canvas.closePath();
+            canvas.fill();
+            canvas.fillCircle(static_cast<float>(at.x + size * 0.30),
+                              static_cast<float>(at.y - size * 0.22),
+                              static_cast<float>(size * 0.10));
             break;
         }
         default: break;

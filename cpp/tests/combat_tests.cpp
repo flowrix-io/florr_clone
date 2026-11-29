@@ -4289,6 +4289,50 @@ TEST(the_luck_talent_adds_its_points_to_a_dice_roll) {
     CHECK_NEAR(a.world.get<PlayerModifiers>(player).luck, modifiers.luck, 1e-12);
 }
 
+TEST(the_poison_talent_scales_a_petals_poison_rate_and_nothing_else) {
+    const Fixture& f = fixture();
+    CHECK(f.ok);
+    if (!f.ok) return;
+
+    Arena a;
+    const Entity player = a.player({1000, 1000});
+    PlayerModifiers modifiers;
+    modifiers.poisonScale = 3.0;
+    a.world.add<PlayerModifiers>(player, modifiers);
+    const Entity mob = a.mob({1040, 1000}, 500.0);
+    equipPetal(a, player, f.venom, Rarity::Common, {1025, 1000});
+
+    a.step(0.0, f.registry);
+    const Afflictions& venomed = a.world.get<Afflictions>(mob);
+    // 10/s in the JSON, tripled; the duration is the petal's own.
+    CHECK_NEAR(venomed.poisonPerSecond, 30.0, 1e-9);
+    CHECK_NEAR(venomed.poisonUntilMillis, 2000.0, 1e-9);
+    // The direct hit is untouched: that is the Damage talent's.
+    CHECK_NEAR(a.health(mob), 499.0, 1e-9);
+    a.step(net::kTickMillis, f.registry);
+    CHECK_NEAR(a.health(mob), 499.0 - 1.0 - 30.0 * net::kTickSeconds, 1e-6);
+}
+
+TEST(the_poison_talent_scales_the_poison_a_petal_shot_leaves) {
+    const Fixture& f = fixture();
+    CHECK(f.ok);
+    if (!f.ok) return;
+
+    Arena a;
+    const Entity player = a.player({500, 1000});
+    PlayerModifiers modifiers;
+    modifiers.poisonScale = 2.5;
+    a.world.add<PlayerModifiers>(player, modifiers);
+    const Entity mob = a.mob({1000, 1000}, 500.0);
+    const Entity shot = spawnShot(a, {1005, 1000}, {1000, 0}, 1.0, 500.0, player, player);
+    a.world.get<Projectile>(shot).petalConfigIndex = f.venom;
+
+    a.step(0.0, f.registry);
+    CHECK(a.world.has<Afflictions>(mob));
+    if (!a.world.has<Afflictions>(mob)) return;
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 25.0, 1e-9);
+}
+
 TEST(a_bean_hits_harder_only_while_no_other_player_is_in_view) {
     const Fixture& f = fixture();
     CHECK(f.ok);

@@ -488,9 +488,10 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // florr's Petal/Attribute/Poison, "Poison: 69 (23/s)": the whole dose one
     // hit leaves, then the rate it ticks at. Gated the way applyPoison is: a
     // rate with no duration never lands, so it is not printed either. The
-    // Damage talent is not applied -- the server's poison does not carry it.
+    // rate carries the Poison talent, as the server's does; the Damage talent
+    // is not applied -- the server's poison does not carry it.
     if (stats.poisonPerSecond > 0.0 && stats.poisonDurationMillis > 0.0) {
-        const double perSecond = stats.poisonPerSecond;
+        const double perSecond = stats.poisonPerSecond * skills.poisonScale();
         const double total = perSecond * stats.poisonDurationMillis / 1000.0;
         TooltipLine poison{"Poison: " + fineNumber(total) + " (" + fineNumber(perSecond) + "/s)",
                            12.0};

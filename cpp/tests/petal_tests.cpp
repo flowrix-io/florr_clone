@@ -1822,6 +1822,24 @@ TEST(a_strike_is_paid_at_the_petal_damage_rate) {
     CHECK_NEAR(lastStrikeDamage(talented), kFallbackStrike * scale, 1e-9);
 }
 
+TEST(the_poison_talent_is_published_on_the_flower_and_leaves_damage_alone) {
+    if (!contentLoaded()) return;
+    Rig plain;
+    plain.equip(0, "grapes");
+    plain.settleEquips();
+    CHECK_NEAR(plain.modifiers().poisonScale, 1.0, 1e-12);
+
+    Rig talented;
+    talented.world.add<PlayerSkillTree>(talented.player);
+    talented.world.get<PlayerSkillTree>(talented.player)
+        .skills.set(SkillId::Poison, rarityIndex(Rarity::Legendary));
+    talented.equip(0, "grapes");
+    talented.settleEquips();
+    CHECK_NEAR(talented.modifiers().poisonScale,
+               kPoisonSkillScale[static_cast<std::size_t>(rarityIndex(Rarity::Legendary))], 1e-12);
+    CHECK_NEAR(talented.modifiers().petalDamageScale, plain.modifiers().petalDamageScale, 1e-12);
+}
+
 TEST(a_strike_climbs_the_rarity_ladder_with_the_petal) {
     if (!contentLoaded()) return;
     // A petal whose own damage stat carries the tier: petalStats has already
