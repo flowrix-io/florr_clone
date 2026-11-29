@@ -1082,9 +1082,15 @@ struct PetalConfig {
 
     /// The `damageCooldown` key, or kPetalHitIntervalMillis (zero) when the
     /// petal declares none. Non-zero therefore means exactly what truthiness
-    /// means in the reference: this petal is throttled, and per INSTANCE
-    /// rather than per victim. Three petals are: glass, glasss and infinity.
+    /// means in the reference: this petal is throttled -- per INSTANCE unless
+    /// `damageCooldownPerMob` below says per victim.
     double damageIntervalMillis = kPetalHitIntervalMillis;
+    /// The `damageCooldownPerMob` key: the `damageCooldown` window is kept
+    /// per MOB rather than per petal instance, so one instance hits each mob
+    /// it touches at most once a window but every mob of a clump in the same
+    /// tick. Glass. Without it (glasss, infinity, prism) one instance lands
+    /// one hit a window however many mobs it is sitting on.
+    bool damageCooldownPerMob = false;
 
     double cameraZoom = 1.0;    ///< < 1 zooms out
     double lightRadius = 0;

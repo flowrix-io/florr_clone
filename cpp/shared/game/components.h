@@ -211,14 +211,37 @@ struct HitCooldowns {
         entries.push_back({victim, readyAtMillis});
     }
 
+    /// ready() and arm() in one pass, for a source that hits many victims a
+    /// tick: true, with `victim` stamped until `readyAtMillis`, when it may
+    /// hit now; false, untouched, when it is still waiting on that victim.
+    ///
+    /// A new victim takes the slot of an entry that has already run out
+    /// rather than growing the list, so the list stays as long as the number
+    /// of victims hit within the last window -- what is actually touching the
+    /// petal -- and not however many it has met since the last prune().
+    bool tryArm(Entity victim, double nowMillis, double readyAtMillis) {
+        Entry* spare = nullptr;
+        for (Entry& e : entries) {
+            if (e.victim == victim) {
+                if (nowMillis < e.readyAtMillis) return false;
+                e.readyAtMillis = readyAtMillis;
+                return true;
+            }
+            if (spare == nullptr && nowMillis >= e.readyAtMillis) spare = &e;
+        }
+        if (spare != nullptr) *spare = {victim, readyAtMillis};
+        else entries.push_back({victim, readyAtMillis});
+        return true;
+    }
+
     /// A cooldown that names no victim.
     ///
     /// A petal with a `damageCooldown` is throttled on the petal INSTANCE
-    /// alone: one glass petal lands one hit per window no matter how many mobs
-    /// it is touching, because the reference keys the throttle on
+    /// alone: one infinity or prism lands one hit per window no matter how
+    /// many mobs it is touching, because the reference keys the throttle on
     /// `${player}_${slot}_${instance}` with the victim left out entirely
-    /// (src/server/playerState.ts:2729). Per-victim entries would turn the same
-    /// petal into a full-rate area attack in a clump.
+    /// (src/server/playerState.ts:2729). A petal that also names
+    /// `damageCooldownPerMob` (glass) keeps per-victim entries instead.
     double nextHitAtMillis = 0;
 
     bool globalReady(double nowMillis) const { return nowMillis >= nextHitAtMillis; }

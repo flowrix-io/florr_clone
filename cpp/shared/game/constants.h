@@ -385,7 +385,8 @@ inline constexpr double kDefaultPetalReloadMillis = 10000.0;
 /// worth roughly fifteen sixteenths of the whole ring's DPS.
 ///
 /// A petal that DOES declare one is throttled per INSTANCE, not per victim --
-/// see HitCooldowns::armGlobal.
+/// see HitCooldowns::armGlobal -- unless it also declares
+/// `damageCooldownPerMob` (glass), which keeps the window per victim.
 inline constexpr double kPetalHitIntervalMillis = 0.0;
 
 // -- ring physics ------------------------------------------------------------

@@ -1465,6 +1465,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
 
     p.damageIntervalMillis = ctx.range(src, "damageCooldown", kPetalHitIntervalMillis,
                                        0.0, kMaxDurationMillis);
+    p.damageCooldownPerMob = ctx.boolean(src, "damageCooldownPerMob");
     p.cameraZoom = ctx.range(src, "cameraZoom", 1.0, 0.1, 10.0);
     p.lightRadius = ctx.range(src, "lightRadius", 0.0, 0.0, kWorldSize);
     p.lightColorRgba = readColor(ctx, src, "lightColor", p.lightColor);

@@ -522,6 +522,10 @@ private:
         /// Mirror the struck mob's live body damage instead of this base.
         bool damageFromMobBody = false;
         double hitIntervalMillis = kMobHitIntervalMillis;
+        /// A petal's `hitIntervalMillis` is kept per victim, not per instance
+        /// (PetalConfig::damageCooldownPerMob). Every non-petal source already
+        /// keys on the victim.
+        bool hitIntervalPerVictim = false;
         double knockback = 0;
         double poisonPerSecond = 0;
         double poisonDurationMillis = 0;

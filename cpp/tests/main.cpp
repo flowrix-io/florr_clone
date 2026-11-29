@@ -629,6 +629,24 @@ TEST(hit_cooldowns_gate_repeat_damage_and_prune) {
     CHECK_EQ(cd.entries.size(), std::size_t(1));
 }
 
+TEST(hit_cooldowns_try_arm_gates_per_victim_and_reuses_spent_slots) {
+    HitCooldowns cd;
+    const Entity first = makeEntity(5, 0), second = makeEntity(6, 0), third = makeEntity(7, 0);
+    CHECK(cd.tryArm(first, 0, 1000));
+    // Another victim is free on the same tick; the first is not.
+    CHECK(cd.tryArm(second, 0, 1000));
+    CHECK(!cd.tryArm(first, 999, 1999));
+    CHECK_EQ(cd.entries.size(), std::size_t(2));
+    // At the window's end the first may be hit again, re-armed in place.
+    CHECK(cd.tryArm(first, 1000, 2000));
+    CHECK_EQ(cd.entries.size(), std::size_t(2));
+    // A new victim takes the second's spent slot rather than growing the list.
+    CHECK(cd.tryArm(third, 1500, 2500));
+    CHECK_EQ(cd.entries.size(), std::size_t(2));
+    CHECK(!cd.ready(third, 2000));
+    CHECK(cd.ready(second, 1500));
+}
+
 TEST(bounty_credits_accumulate_per_player) {
     Bounty b;
     const Entity a = makeEntity(1, 0), c = makeEntity(2, 0);

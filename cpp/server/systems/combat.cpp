@@ -2744,6 +2744,7 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         source.damage = stats.damage;
         source.damageFromMobBody = config.damageFromMobBody;
         source.hitIntervalMillis = stats.damageIntervalMillis;
+        source.hitIntervalPerVictim = config.damageCooldownPerMob;
         source.knockback = stats.knockback;
         source.poisonPerSecond = stats.poisonPerSecond;
         source.poisonDurationMillis = stats.poisonDurationMillis;
@@ -3067,18 +3068,20 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
             // window and by nothing else; pet/wild contact by nothing at all;
             // a flower's body by nothing. Only a petal whose config names a
             // `damageCooldown` waits, and that wait is keyed on the petal
-            // INSTANCE with no victim in the key -- one glass petal lands one
-            // hit per window however many mobs it is sitting on, rather than
-            // one per mob, which would make it a full-rate area attack.
+            // INSTANCE with no victim in the key -- one infinity lands one
+            // hit per window however many mobs it is sitting on -- unless it
+            // also names `damageCooldownPerMob`: glass hits each mob it
+            // touches once a window, every one of a clump on the same tick.
             const double interval = (mobTouchesPlayer || petPair)
                                         ? 0.0
                                         : std::max(0.0, source.hitIntervalMillis);
+            const bool perVictim = !source.isPetal || source.hitIntervalPerVictim;
             // Read, do not create: an attacker that has never landed a hit
             // should not pay an archetype move just for being near something.
             const HitCooldowns* armed =
                 interval > 0.0 ? world.tryGet<HitCooldowns>(source.attacker) : nullptr;
             if (armed != nullptr &&
-                !(source.isPetal ? armed->globalReady(nowMillis) : armed->ready(victim, nowMillis))) {
+                !(perVictim ? armed->ready(victim, nowMillis) : armed->globalReady(nowMillis))) {
                 continue;
             }
 
@@ -3274,8 +3277,11 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
             // attacker's own row may be one of the ones that moved.
             if (interval > 0.0) {
                 HitCooldowns& cooldowns = world.ensure<HitCooldowns>(source.attacker);
-                if (source.isPetal) cooldowns.armGlobal(nowMillis + interval);
-                else cooldowns.arm(victim, nowMillis + interval);
+                if (!perVictim) cooldowns.armGlobal(nowMillis + interval);
+                // ready() above passed, so this only stamps -- into a spent
+                // slot where there is one, keeping a glass's list as short as
+                // the clump it is in.
+                else (void)cooldowns.tryArm(victim, nowMillis, nowMillis + interval);
             }
 
             // The other half of the one-per-tick contact rule, for the

@@ -5519,6 +5519,50 @@ TEST(prism_mirror_returned_shots_stop_at_the_damage_cap) {
     }
 }
 
+TEST(glass_hits_every_mob_in_a_clump_but_each_one_only_once_a_second) {
+    const ContentRegistry& content = testsupport::shippedContent();
+    const auto index = content.petalIndex("glass");
+    CHECK(index != kNoPetal);
+    if (index == kNoPetal) return;
+    CHECK(content.petal(index).damageCooldownPerMob);
+    const double damage = content.petalStats(index, Rarity::Common).damage;
+    CHECK(damage > 0.0);
+
+    Arena a;
+    const Entity owner = a.player({1500, 1000});
+    const Entity first = a.mob({1010, 1000}, 1000.0);
+    const Entity second = a.mob({990, 1000}, 1000.0);
+    const Entity third = a.mob({1000, 1012}, 1000.0);
+    const Entity glass = equipPetal(a, owner, index, Rarity::Common, {1000, 1000});
+
+    // One instance, three mobs, one tick: each is struck.
+    a.step(1000.0, content);
+    for (const Entity mob : {first, second, third}) {
+        CHECK_NEAR(a.health(mob), 1000.0 - damage, 1e-9);
+    }
+    // ...and none of them again inside the second, however long it stays.
+    a.step(1000.0 + net::kTickMillis, content);
+    a.step(1999.0, content);
+    for (const Entity mob : {first, second, third}) {
+        CHECK_NEAR(a.health(mob), 1000.0 - damage, 1e-9);
+    }
+    // A mob arriving mid-window has no window of its own yet.
+    const Entity late = a.mob({1000, 988}, 1000.0);
+    a.step(1500.0, content);
+    CHECK_NEAR(a.health(late), 1000.0 - damage, 1e-9);
+    // The first three come round together; the late one keeps its own clock.
+    a.step(2000.0, content);
+    for (const Entity mob : {first, second, third}) {
+        CHECK_NEAR(a.health(mob), 1000.0 - 2.0 * damage, 1e-9);
+    }
+    CHECK_NEAR(a.health(late), 1000.0 - damage, 1e-9);
+    a.step(2500.0, content);
+    CHECK_NEAR(a.health(late), 1000.0 - 2.0 * damage, 1e-9);
+    // Unbreakable on contact still, and its ledger holds the clump, no more.
+    CHECK(!a.world.has<Dead>(glass));
+    CHECK(a.world.get<HitCooldowns>(glass).entries.size() <= std::size_t(4));
+}
+
 TEST(prism_mirror_phases_through_mobs_without_recoil_or_knockback_like_glass) {
     const ContentRegistry& content = testsupport::shippedContent();
     Arena a;
