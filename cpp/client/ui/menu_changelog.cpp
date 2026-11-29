@@ -735,6 +735,19 @@ constexpr ChangelogEntry kChangelog[] = {
         "You can now hide your profile in the Account menu"
       }
     },
+    {"November 28, 2026",
+      {
+        "Finally fixed lag",
+        "Nerfed Magic Stick",
+        "Added Luck and Poison talents",
+        "Rebalanced many petals above Eternal rarity",
+        "Buffed Prism Mirror",
+        "Buffed Glass",
+        "Bossbars now show the percent of damage you dealt to a mob",
+        "The profile page looks a bit better now",
+        "Sandstorm pets now stack on top of each other instead of spreading out",
+      }
+    }
 };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
