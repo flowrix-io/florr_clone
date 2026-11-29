@@ -2775,8 +2775,13 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         if (petalRollsDice(config)) {
             const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(petal.owner);
             const double luck = modifiers != nullptr ? modifiers->luck : kNeutralSpawnLuck;
-            source.diceChance =
-                kDiceChance + kDiceChancePerLuck * std::max(0.0, luck - kNeutralSpawnLuck);
+            // The Luck talent is dice-only, so it is added here rather than
+            // to PlayerModifiers::luck, which spawns and drops also read.
+            const PlayerSkillTree* tree = world.tryGet<PlayerSkillTree>(petal.owner);
+            const double talentLuck = tree != nullptr ? tree->skills.diceLuckBonus() : 0.0;
+            source.diceChance = kDiceChance +
+                                kDiceChancePerLuck *
+                                    (std::max(0.0, luck - kNeutralSpawnLuck) + talentLuck);
         }
         if (petalHitsHarderAlone(config) && standsAlone(world, petal.owner)) {
             source.damage *= kBeanAloneDamageScale;

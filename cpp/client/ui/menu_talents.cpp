@@ -36,6 +36,7 @@
 #include "client/render/mob_art.h"
 #include "client/ui/text.h"
 #include "client/world_view.h"
+#include "shared/game/config.h"
 #include "shared/game/constants.h"
 #include "shared/game/prestige.h"
 
@@ -221,7 +222,9 @@ struct Branch {
 ///   - Absorption's zig-zag is mirrored so legendary and mythic both stand
 ///     on its left edge, a column clear of Healing: Magnetism hooks off
 ///     legendary to the left and curls down and back in, and Duplicator
-///     climbs off mythic up-left above it.
+///     climbs off mythic up-left above it;
+///   - Luck climbs the zig-zag at the far right, the gap Petal Health and
+///     Pet Health keep from each other between it and Absorption.
 /// Checked across every scroll: no two nodes come closer than 92 (florr's own
 /// tree comes to 81), Magnetism's none closer than 116, and no connector
 /// crosses another.
@@ -238,6 +241,7 @@ const std::vector<Branch>& branches() {
         {SkillId::Magnetism, {{25.3, 2.5}, {23.7, 2.2}, {24.4, 0.6}}},
         {SkillId::Absorbing, zigZag(27.0, true, {2, 5.5})},
         {SkillId::Duplicator, {{26.0, 4.8}, {25.2, 5.5}}},
+        {SkillId::Luck, zigZag(30.5, false, {2, 5.5})},
     };
     return kBranches;
 }
@@ -424,6 +428,19 @@ std::vector<TipRow> description(SkillId skill, int tier) {
             std::snprintf(buffer, sizeof buffer, "Increases petal pick up range by %.0f.",
                           kMagnetismBonus[at]);
             row({{buffer}});
+            break;
+        }
+        case SkillId::Luck: {
+            // What the Dice rolls at this tier, on its own 5% and the 4% each
+            // luck point adds -- the figure the server rolls.
+            const double before = tier > 0 ? kLuckSkillBonus[static_cast<std::size_t>(tier - 1)] : 0.0;
+            const double after = kLuckSkillBonus[static_cast<std::size_t>(std::clamp(tier, 0, kLadderRarityCount - 1))];
+            std::snprintf(buffer, sizeof buffer, "Increases luck for the Dice petal from +%g to +%g.",
+                          before, after);
+            row({{buffer}});
+            row({{"Dice 35x chance: " + percent(kDiceChance + kDiceChancePerLuck * before) + " -> " +
+                  percent(kDiceChance + kDiceChancePerLuck * after) + "."}});
+            row({{"Does not affect spawns or drops."}});
             break;
         }
         case SkillId::Prestige:
@@ -764,6 +781,29 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
                 canvas.lineTo(static_cast<float>(at.x + half * 0.62),
                               static_cast<float>(tipY + half * 0.52));
                 canvas.stroke();
+            }
+            break;
+        }
+        case SkillId::Luck: {          // a die showing five
+            // The Dice petal's face: a rounded square outline, tilted the way
+            // the petal draws itself, with five pips. Stroked rather than
+            // filled, so the pips read without knowing the node's colour.
+            const double side = size * 0.80;
+            const double corner = side * 0.22;
+            const double pip = side * 0.105;
+            const double offset = side * 0.25;
+            canvas.translate(static_cast<float>(at.x), static_cast<float>(at.y));
+            canvas.rotate(static_cast<float>(-kPi / 12.0));
+            canvas.setLineWidth(static_cast<float>(size * 0.10));
+            canvas.beginPath();
+            canvas.roundRect(static_cast<float>(-side * 0.5), static_cast<float>(-side * 0.5),
+                             static_cast<float>(side), static_cast<float>(side),
+                             static_cast<float>(corner));
+            canvas.stroke();
+            for (const Vec2 p : {Vec2{0.0, 0.0}, Vec2{-offset, -offset}, Vec2{offset, -offset},
+                                 Vec2{-offset, offset}, Vec2{offset, offset}}) {
+                canvas.fillCircle(static_cast<float>(p.x), static_cast<float>(p.y),
+                                  static_cast<float>(pip));
             }
             break;
         }

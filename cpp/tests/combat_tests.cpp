@@ -4266,6 +4266,29 @@ TEST(a_dice_with_enough_luck_always_lands_its_multiplier) {
     CHECK_NEAR(a.health(mob), 500.0 - 5.0 * kDiceDamageScale, 1e-9);
 }
 
+TEST(the_luck_talent_adds_its_points_to_a_dice_roll) {
+    const Fixture& f = fixture();
+    CHECK(f.ok);
+    if (f.dice == kInvalidIndex) return;
+
+    Arena a;
+    const Entity player = a.player({1000, 1000});
+    // The flower's own luck stops just short of a sure 35x; only apex Luck's
+    // points carry the chance past 100%.
+    const double apex = kLuckSkillBonus[kLadderRarityCount - 1];
+    PlayerModifiers modifiers;
+    modifiers.luck = kNeutralSpawnLuck + (1.0 - kDiceChance) / kDiceChancePerLuck - apex + 0.5;
+    a.world.add<PlayerModifiers>(player, modifiers);
+    a.world.add<PlayerSkillTree>(player);
+    a.world.get<PlayerSkillTree>(player).skills.set(SkillId::Luck, kLadderRarityCount - 1);
+    const Entity mob = a.mob({1040, 1000}, 500.0);
+    equipPetal(a, player, f.dice, Rarity::Common, {1025, 1000});
+    a.step(0.0, f.registry);
+    CHECK_NEAR(a.health(mob), 500.0 - 5.0 * kDiceDamageScale, 1e-9);
+    // Dice-only: the flower's luck, which spawns and drops read, is untouched.
+    CHECK_NEAR(a.world.get<PlayerModifiers>(player).luck, modifiers.luck, 1e-12);
+}
+
 TEST(a_bean_hits_harder_only_while_no_other_player_is_in_view) {
     const Fixture& f = fixture();
     CHECK(f.ok);

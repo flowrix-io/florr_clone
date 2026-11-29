@@ -39,6 +39,9 @@ enum class SkillId : std::uint8_t {
     /// One node at the root: unlocks the prestige biomes (shared/game/
     /// prestige.h). Owned or not; it multiplies nothing.
     Prestige,
+    /// Luck points for the Dice petal's roll, and for nothing else: spawns,
+    /// drops and every other luck reader still see the flower's own luck.
+    Luck,
     Count,
 };
 
@@ -50,12 +53,12 @@ inline constexpr int kSkillCount = static_cast<int>(SkillId::Count);
 /// account.
 inline constexpr std::array<const char*, kSkillCount> kSkillKeys = {
     "damage", "petalHealth", "playerHealth", "healingMultiplier", "absorbing", "reload",
-    "secondChance", "petHealth", "duplicator", "magnetism", "prestige",
+    "secondChance", "petHealth", "duplicator", "magnetism", "prestige", "luck",
 };
 
 inline constexpr std::array<const char*, kSkillCount> kSkillLabels = {
     "Damage", "Petal Health", "Flower Health", "Healing", "Absorption", "Reload", "Second Chance",
-    "Pet Health", "Duplicator", "Magnetism", "Prestige",
+    "Pet Health", "Duplicator", "Magnetism", "Prestige", "Luck",
 };
 
 /// How many tiers each branch has. Six of them stop short of the full
@@ -65,7 +68,7 @@ inline constexpr std::array<const char*, kSkillCount> kSkillLabels = {
 /// universal is a petal tier, not a talent one.
 inline constexpr std::array<int, kSkillCount> kSkillTiers = {
     kLadderRarityCount, kLadderRarityCount, kLadderRarityCount, 4, kLadderRarityCount,
-    rarityIndex(Rarity::Eternal) + 1, 2, kLadderRarityCount, 2, 3, 1,
+    rarityIndex(Rarity::Eternal) + 1, 2, kLadderRarityCount, 2, 3, 1, kLadderRarityCount,
 };
 
 /// What one tier costs in talent points. Steep at the top, so the last tiers
@@ -214,6 +217,13 @@ inline constexpr std::array<double, kLadderRarityCount> kReloadSkillScale = {
     0.93, 0.857, 0.735, 0.630, 0.540, 0.463, 0.397, 0.340, 0.292, 0.25,
 };
 
+/// Luck points the Luck branch adds to a Dice petal's roll, each tier
+/// replacing the one below. A point is worth kDiceChancePerLuck (4%) on top
+/// of the dice's own 5%, so apex rolls the 35x one swing in five.
+inline constexpr std::array<double, kLadderRarityCount> kLuckSkillBonus = {
+    0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0,
+};
+
 /// `tier` is a rarity index, or -1 for a branch never touched. Out-of-range
 /// tiers read as neutral rather than clamping, because the only way to get one
 /// is a corrupt record, and a corrupt record must not grant a bonus.
@@ -287,6 +297,13 @@ struct SkillSet {
             return 0.0;
         }
         return kMagnetismBonus[static_cast<std::size_t>(t)];
+    }
+
+    /// Luck points the Luck branch adds to a Dice petal's roll -- and only
+    /// to that roll. Zero on an untouched branch or a corrupt tier.
+    double diceLuckBonus() const {
+        const int t = level(SkillId::Luck);
+        return (t >= 0 && t < kLadderRarityCount) ? kLuckSkillBonus[static_cast<std::size_t>(t)] : 0.0;
     }
 
     /// Whether this tree may join the prestige biomes.

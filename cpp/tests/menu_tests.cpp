@@ -353,6 +353,23 @@ TEST(magnetism_hangs_off_legendary_absorption_and_is_priced_on_its_own) {
     CHECK(skillFromKey("magnetism") == SkillId::Magnetism);
 }
 
+TEST(luck_is_a_root_branch_that_only_adds_dice_luck) {
+    SkillSet skills;
+    CHECK(skillFork(SkillId::Luck) == nullptr);
+    CHECK(skills.prerequisiteMet(SkillId::Luck));
+    CHECK_EQ(skillTierCount(SkillId::Luck), kLadderRarityCount);
+    CHECK(skillFromKey("luck") == SkillId::Luck);
+    CHECK_NEAR(skills.diceLuckBonus(), 0.0, 1e-12);
+    skills.set(SkillId::Luck, 0);
+    CHECK_EQ(skills.spent(), 1);
+    CHECK_NEAR(skills.diceLuckBonus(), kLuckSkillBonus[0], 1e-12);
+    skills.set(SkillId::Luck, kLadderRarityCount - 1);
+    CHECK_NEAR(skills.diceLuckBonus(), kLuckSkillBonus[kLadderRarityCount - 1], 1e-12);
+    // A corrupt tier grants nothing.
+    skills.set(SkillId::Luck, kLadderRarityCount);
+    CHECK_NEAR(skills.diceLuckBonus(), 0.0, 1e-12);
+}
+
 TEST(magnetism_is_bought_over_the_wire_after_legendary_absorption) {
     Harness h("talent-magnetism", [](const std::string& path) {
         seedAccount(path, "magneto", "password7", 0, 1e15);
