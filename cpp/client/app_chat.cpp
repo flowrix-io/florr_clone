@@ -288,6 +288,8 @@ constexpr ChatCommand kChatCommands[] = {
     {"/admin block_guests", "Stop an ip hash making guests: /admin block_guests <ip hash|username>", kForAdmins},
     {"/admin unblock_guests", "Let an ip hash make guests again: /admin unblock_guests <ip hash|username>", kForAdmins},
     {"/admin list_guest_blocks", "List ip hashes blocked from making guests", kForAdmins},
+    {"/admin skin_votes", "Who voted on a skin, newest accounts first (tier 1): /admin skin_votes <skin id|name>", kForAdmins},
+    {"/admin clear_skin_votes", "Take bombers' skin votes off (tier 1): /admin clear_skin_votes <username> [username...]", kForAdmins},
     {"/admin list_today_logins", "List accounts active in last 24h", kForAdmins},
     {"/admin list_active", "List accounts active in last 24h (shorthand)", kForAdmins},
     {"/cmd", "Execute server command (alias)", kForAdmins},

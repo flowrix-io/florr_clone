@@ -21,6 +21,7 @@
 #include "server/chat_moderation.h"
 #include "server/game_server_internal.h"
 #include "server/text.h"
+#include "shared/game/constants.h"
 #include "shared/game/skin_format.h"
 #include "shared/game/skin_likeness.h"
 
@@ -668,6 +669,177 @@ GameServer::SkinTally GameServer::skinTally(const std::string& id) {
     return found == skinTallies_.end() ? SkinTally{} : found->second;
 }
 
+void GameServer::moveSkinVote(const std::string& id, SkinVote before, SkinVote after) {
+    if (before == after) return;
+    SkinTally& tally = skinTallies_[id];
+    if (before == SkinVote::Like && tally.likes > 0) --tally.likes;
+    if (before == SkinVote::Dislike && tally.dislikes > 0) --tally.dislikes;
+    if (after == SkinVote::Like) ++tally.likes;
+    if (after == SkinVote::Dislike) ++tally.dislikes;
+}
+
+void GameServer::broadcastSkinTally(const std::string& id) {
+    const SkinTally tally = skinTally(id);
+    // Everyone, as a publish is: every Browse tab shows the same counts.
+    ByteWriter w;
+    w.u8(static_cast<std::uint8_t>(net::ServerMessage::SkinVotes));
+    w.str(id);
+    w.u32(tally.likes);
+    w.u32(tally.dislikes);
+    broadcastToAuthenticated(w);
+}
+
+std::string GameServer::skinVoteRefusal(const std::string& userId) const {
+    const PlayerRecord* record = database_.findProgress(userId);
+    const int level = record != nullptr ? levelFromTotalXp(record->totalXp).level : 1;
+    if (level < kSkinVoteMinLevel) {
+        return "Reach level " + std::to_string(kSkinVoteMinLevel) + " to vote on skins.";
+    }
+    const Account* account = database_.findUserById(userId);
+    if (account != nullptr && account->createdAtMillis != 0) {
+        const std::int64_t age = database_.nowMillis() - account->createdAtMillis;
+        if (age < kSkinVoteMinAccountAgeMillis) {
+            const std::int64_t hour = 60LL * 60 * 1000;
+            const std::int64_t hours = (kSkinVoteMinAccountAgeMillis - age + hour - 1) / hour;
+            return "Your account can vote on skins once it is a day old (in about " +
+                   std::to_string(hours) + (hours == 1 ? " hour)." : " hours).");
+        }
+    }
+    return {};
+}
+
+std::vector<std::string> GameServer::describeSkinVotes(const std::string& query) {
+    std::vector<std::string> lines;
+    const Json& catalog = database_.storedTable("customSkins");
+    std::string id;
+    if (catalog[query].isObject()) {
+        id = query;
+    } else {
+        std::vector<std::string> named;
+        for (const std::string& key : catalog.keys()) {
+            if (lowerCase(catalog[key]["name"].asString()) == lowerCase(query)) named.push_back(key);
+        }
+        if (named.empty()) {
+            lines.push_back("No skin with the id or name \"" + query + "\".");
+            return lines;
+        }
+        if (named.size() > 1) {
+            lines.push_back(std::to_string(named.size()) + " skins are called \"" + query +
+                            "\"; ask by id:");
+            for (const std::string& key : named) {
+                lines.push_back("  " + key + " by " + catalog[key]["author"].asString());
+            }
+            return lines;
+        }
+        id = named.front();
+    }
+
+    // Read-only, so the const lookups.
+    struct Voter {
+        std::string name;
+        std::int64_t createdAtMillis = 0;
+        int level = 1;
+        std::size_t votes = 0;
+        std::size_t dislikes = 0;
+    };
+    std::vector<Voter> sides[2];
+    const Database& db = database_;
+    const std::int64_t now = db.nowMillis();
+    constexpr std::int64_t kHour = 60LL * 60 * 1000;
+    constexpr std::int64_t kWeek = 7 * 24 * kHour;
+    std::size_t youngDislikers = 0;
+    for (const std::string& userId : db.playerIds()) {
+        const PlayerRecord* record = db.findProgress(userId);
+        if (record == nullptr) continue;
+        const auto vote = record->skinVotes.find(id);
+        if (vote == record->skinVotes.end() || vote->second == SkinVote::None) continue;
+        const Account* account = db.findUserById(userId);
+        Voter voter;
+        voter.name = account != nullptr ? account->username : userId;
+        voter.createdAtMillis = account != nullptr ? account->createdAtMillis : 0;
+        voter.level = levelFromTotalXp(record->totalXp).level;
+        for (const auto& entry : record->skinVotes) {
+            ++voter.votes;
+            if (entry.second == SkinVote::Dislike) ++voter.dislikes;
+        }
+        const bool like = vote->second == SkinVote::Like;
+        if (!like && voter.createdAtMillis != 0 && now - voter.createdAtMillis < kWeek) {
+            ++youngDislikers;
+        }
+        sides[like ? 0 : 1].push_back(std::move(voter));
+    }
+
+    const SkinTally tally = skinTally(id);
+    lines.push_back("\"" + catalog[id]["name"].asString() + "\" by " +
+                    catalog[id]["author"].asString() + " (" + id + "): " +
+                    std::to_string(tally.likes) + " like(s), " + std::to_string(tally.dislikes) +
+                    " dislike(s); " + std::to_string(youngDislikers) +
+                    " of the dislikes are from accounts under a week old.");
+    const auto age = [&](std::int64_t createdAt) -> std::string {
+        if (createdAt == 0) return "an old account";
+        const std::int64_t hours = std::max<std::int64_t>(0, now - createdAt) / kHour;
+        return hours < 48 ? "made " + std::to_string(hours) + "h ago"
+                          : "made " + std::to_string(hours / 24) + "d ago";
+    };
+    constexpr std::size_t kShown = 30;
+    for (int side = 0; side < 2; ++side) {
+        std::vector<Voter>& voters = sides[side];
+        if (voters.empty()) continue;
+        // Newest accounts first: a batch of throwaways, made together, lands
+        // together at the top, with the same level and the same dislikes.
+        std::stable_sort(voters.begin(), voters.end(), [](const Voter& a, const Voter& b) {
+            return a.createdAtMillis > b.createdAtMillis;
+        });
+        lines.push_back(side == 0 ? "Likes, newest accounts first:"
+                                  : "Dislikes, newest accounts first:");
+        for (std::size_t i = 0; i < voters.size() && i < kShown; ++i) {
+            const Voter& v = voters[i];
+            lines.push_back("  " + v.name + " - level " + std::to_string(v.level) + ", " +
+                            age(v.createdAtMillis) + ", " + std::to_string(v.dislikes) + " of " +
+                            std::to_string(v.votes) + " vote(s) are dislikes");
+        }
+        if (voters.size() > kShown) {
+            lines.push_back("  and " + std::to_string(voters.size() - kShown) + " more");
+        }
+    }
+    return lines;
+}
+
+int GameServer::clearSkinVotes(const std::vector<std::string>& userIds) {
+    skinTally({});   // fresh counts, which the steps below move
+    int cleared = 0;
+    std::unordered_set<std::string> touched;
+    std::unordered_set<std::string> voters;
+    for (const std::string& userId : userIds) {
+        const PlayerRecord* seen = std::as_const(database_).findProgress(userId);
+        if (seen == nullptr || seen->skinVotes.empty()) continue;
+        for (const auto& [skinId, vote] : seen->skinVotes) {
+            moveSkinVote(skinId, vote, SkinVote::None);
+            touched.insert(skinId);
+            ++cleared;
+        }
+        database_.progress(userId).skinVotes.clear();
+        voters.insert(userId);
+    }
+    if (cleared == 0) return 0;
+    database_.markDirty();
+
+    const Json& catalog = database_.storedTable("customSkins");
+    for (const std::string& id : touched) {
+        if (catalog[id].isObject()) broadcastSkinTally(id);
+    }
+    // A cleared account that is online is told where it stands now, so its
+    // buttons do not go on showing a vote that is gone.
+    for (auto& entry : sessions_) {
+        const Session& other = entry.second;
+        if (!other.authenticated() || voters.count(other.userId) == 0) continue;
+        net::Connection* peer = listener_.find(entry.first);
+        if (peer == nullptr) continue;
+        for (const std::string& id : touched) sendSkinOpinion(other, *peer, id);
+    }
+    return cleared;
+}
+
 void GameServer::forgetSkinOpinions(const std::unordered_set<std::string>& ids) {
     if (ids.empty()) return;
     for (const std::string& id : ids) skinTallies_.erase(id);
@@ -746,33 +918,38 @@ void GameServer::handleVoteSkin(Session& session, net::Connection& connection,
         sendSkinOpinion(session, connection, id);
         return;
     }
+    // A vote's weight is on the catalogue, so it is earned: a level and an
+    // account a day old, which a spam account made to dislike-bomb a skin has
+    // neither of. Taking a vote back is always allowed.
+    if (vote != SkinVote::None) {
+        const std::string refusal = skinVoteRefusal(session.userId);
+        if (!refusal.empty()) {
+            sendSkinChat(connection, refusal);
+            sendSkinOpinion(session, connection, id);
+            return;
+        }
+    }
 
     // Counted (stale or not) BEFORE the row changes, so the step below moves
     // a tally that does not already include this vote.
-    SkinTally tally = skinTally(id);
-    PlayerRecord& record = database_.progress(session.userId);
-    const auto found = record.skinVotes.find(id);
-    const SkinVote before = found == record.skinVotes.end() ? SkinVote::None : found->second;
+    skinTally(id);
+    const PlayerRecord* seen = std::as_const(database_).findProgress(session.userId);
+    SkinVote before = SkinVote::None;
+    if (seen != nullptr) {
+        if (const auto found = seen->skinVotes.find(id); found != seen->skinVotes.end()) {
+            before = found->second;
+        }
+    }
     if (before != vote) {
-        if (before == SkinVote::Like && tally.likes > 0) --tally.likes;
-        if (before == SkinVote::Dislike && tally.dislikes > 0) --tally.dislikes;
-        if (vote == SkinVote::Like) ++tally.likes;
-        if (vote == SkinVote::Dislike) ++tally.dislikes;
+        moveSkinVote(id, before, vote);
+        PlayerRecord& record = database_.progress(session.userId);
         if (vote == SkinVote::None) record.skinVotes.erase(id);
         else record.skinVotes[id] = vote;
-        skinTallies_[id] = tally;
         database_.markDirty();
     }
     sendSkinOpinion(session, connection, id);
     if (before == vote) return;
-
-    // Everyone, as a publish is: every Browse tab shows the same counts.
-    ByteWriter w;
-    w.u8(static_cast<std::uint8_t>(net::ServerMessage::SkinVotes));
-    w.str(id);
-    w.u32(tally.likes);
-    w.u32(tally.dislikes);
-    broadcastToAuthenticated(w);
+    broadcastSkinTally(id);
 }
 
 void GameServer::handleFavoriteSkin(Session& session, net::Connection& connection,

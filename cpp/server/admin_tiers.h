@@ -64,6 +64,8 @@ enum class AdminPower {
     SpawnMobs,      ///< `spawn` and `spawn_npc`
     BlockGuests,    ///< `block_guests`, `unblock_guests`, `list_guest_blocks`
     MuteHistory,    ///< `mute_history`: who muted and unmuted an account, when
+    SkinVotes,      ///< `skin_votes` and `clear_skin_votes`: who voted on a
+                    ///< skin, and taking a dislike-bomber's votes back off
 };
 
 /// The lowest tier (the largest number) that still holds `power`.
@@ -75,6 +77,7 @@ constexpr int lowestTierWith(AdminPower power) {
         case AdminPower::SpawnMobs: return 3;
         case AdminPower::BlockGuests: return 1;
         case AdminPower::MuteHistory: return 1;
+        case AdminPower::SkinVotes: return 1;
     }
     return kTopAdminTier;
 }
@@ -107,6 +110,7 @@ inline const char* adminPowerVerb(AdminPower power) {
         case AdminPower::SpawnMobs: return "spawn mobs";
         case AdminPower::BlockGuests: return "block guest accounts";
         case AdminPower::MuteHistory: return "see who muted or unmuted a player";
+        case AdminPower::SkinVotes: return "see or clear skin votes";
     }
     return "do that";
 }

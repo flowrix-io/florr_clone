@@ -174,6 +174,34 @@ still arrive. The database editor can fix that table too, and the filter
 re-reads it on every edit. Every mute and term edit is logged under `[chat]`
 with who made it.
 
+### Skin votes
+
+A like or a dislike on a published skin is a mark on the shared catalogue, so
+an account has to earn it. Not a guest, not the skin's author, and an account
+at level 15 or above that is at least a day old
+(`GameServer::kSkinVoteMinLevel`, `kSkinVoteMinAccountAgeMillis`; accounts
+made before `createdAt` was recorded count as old). A refused vote says why in
+chat. Taking a vote back is always allowed. The rule is checked when a vote is
+cast, so votes cast before it still count.
+
+Each account that votes is one like or one dislike. Votes are never grouped or
+limited by address: many real players share one school connection, and a
+bomber on a VPN or proxy has a new address for every account. The cost of a
+throwaway account is the level and the day it has to wait.
+
+Tier 1 admins and the server owner can look into a skin's votes and take a
+bomber's off:
+
+| command | |
+|---|---|
+| `/admin skin_votes <skin id\|skin name>` | the skin's counts, how many of the dislikes come from accounts under a week old, then every liker and disliker with their level, account age, and how many of their votes are dislikes, newest accounts first |
+| `/admin clear_skin_votes <username> [username...]` | take every skin vote off those accounts |
+
+Alts made together show up together at the top of the list, with similar
+levels and votes that are nearly all dislikes. Clearing updates the counts on
+every Browse tab at once and is logged under `[admin]`. The accounts
+themselves are left alone.
+
 ### Admin passwords
 
 No admin's password can be changed from inside the game, at any tier, banned

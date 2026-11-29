@@ -1237,6 +1237,10 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
                     "address; a username means the hash it was made from (tier 1 only)");
             command("unblock_guests &lt;ip hash|username&gt;");
             command("list_guest_blocks");
+            command("skin_votes &lt;skin id|skin name&gt; - Who liked and disliked a skin, with "
+                    "each account's level and age, newest first (tier 1 only)");
+            command("clear_skin_votes &lt;username&gt; [username...] - Take every skin vote "
+                    "off those accounts (tier 1 only)");
             command("list_today_logins");
             command("guild_list");
             command("guild_info &lt;guild name&gt;");
@@ -2022,6 +2026,45 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
                     ? "Ip hash " + hash + " may make guest accounts again."
                     : "Ip hash " + hash + " was not blocked.");
         }
+        return;
+    }
+
+    if (verb == "skin_votes") {
+        if (lacks(AdminPower::SkinVotes)) return;
+        if (rest.empty()) {
+            out("Usage: skin_votes <skin id|skin name>");
+            return;
+        }
+        for (const std::string& line : describeSkinVotes(rest)) out(line);
+        return;
+    }
+
+    if (verb == "clear_skin_votes") {
+        if (lacks(AdminPower::SkinVotes)) return;
+        if (words.size() < 2) {
+            out("Usage: clear_skin_votes <username> [username...]");
+            return;
+        }
+        // By account only, several at a time as skin_votes lists them --
+        // never by address, which a whole school shares and a VPN changes.
+        std::vector<std::string> ids;
+        std::vector<std::string> names;
+        for (std::size_t i = 1; i < words.size(); ++i) {
+            const Account* account = std::as_const(database_).findUser(words[i]);
+            if (account == nullptr) {
+                out("No account \"" + words[i] + "\"; nothing was cleared.");
+                return;
+            }
+            if (std::find(ids.begin(), ids.end(), account->id) != ids.end()) continue;
+            ids.push_back(account->id);
+            names.push_back(account->username);
+        }
+        const int cleared = clearSkinVotes(ids);
+        std::string who;
+        for (const std::string& name : names) who += (who.empty() ? "" : ", ") + name;
+        audit("cleared " + std::to_string(cleared) + " skin vote(s) from " + who);
+        out("Took " + std::to_string(cleared) + " skin vote(s) off " + std::to_string(ids.size()) +
+            " account(s).");
         return;
     }
 

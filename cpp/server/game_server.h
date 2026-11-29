@@ -1706,12 +1706,37 @@ private:
     void foldLookAlikeSkins();
     /// How many accounts like and dislike skin `id`, from the votes on every
     /// account's row. Counted again from scratch only after something other
-    /// than handleVoteSkin rewrote rows (skinTalliesStale_).
+    /// than handleVoteSkin rewrote rows (skinTalliesStale_). One per account,
+    /// never per address: players at one school share an address, and a
+    /// bomber on a VPN has a new one for every account.
     struct SkinTally {
         std::uint32_t likes = 0;
         std::uint32_t dislikes = 0;
     };
     SkinTally skinTally(const std::string& id);
+    /// What an account must have to vote on a skin at all: this level, and
+    /// an account this old (accounts that predate createdAt are). A bar a
+    /// dislike-bomber has to clear again on every account it makes. Checked
+    /// when a vote is cast, never at the count, so a vote that was counted
+    /// stays counted.
+    static constexpr int kSkinVoteMinLevel = 15;
+    static constexpr std::int64_t kSkinVoteMinAccountAgeMillis = 24LL * 60 * 60 * 1000;
+    /// Why `userId` may not vote on skins yet, or "" when it may.
+    std::string skinVoteRefusal(const std::string& userId) const;
+    /// `/admin skin_votes`: who voted on skin `query` (an id or a name), each
+    /// with what gives a throwaway account away -- its level, its age, and
+    /// how much of its voting is dislikes -- newest accounts first, so a
+    /// batch made together sits together. Never by address: see SkinTally.
+    std::vector<std::string> describeSkinVotes(const std::string& query);
+    /// `/admin clear_skin_votes`: takes every skin vote off the accounts in
+    /// `userIds` and moves the counts. How many votes went.
+    int clearSkinVotes(const std::vector<std::string>& userIds);
+    /// Moves skin `id`'s tally for one account going from `before` to
+    /// `after`. The tallies must be fresh (skinTally) and the row not yet
+    /// counted with `after`.
+    void moveSkinVote(const std::string& id, SkinVote before, SkinVote after);
+    /// SkinVotes: skin `id`'s counts, to every signed-in client.
+    void broadcastSkinTally(const std::string& id);
     /// Puts skin's tally (skinTally) on it, for the wire.
     void fillTally(CustomSkin& skin);
     /// A new or edited skin, to every signed-in client: SkinPublished replaces

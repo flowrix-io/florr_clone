@@ -22,6 +22,7 @@ using flix::testsupport::Harness;
 using flix::testsupport::loginAs;
 using flix::testsupport::loginNew;
 using flix::testsupport::sawText;
+using flix::testsupport::say;
 
 namespace {
 
@@ -50,6 +51,18 @@ void seedCatalog(Database& db) {
     catalog["sk_blue"] = skinToJson(disc("sk_blue", "artist", "#3a86ff", 200));
 }
 
+/// An account that may vote (GameServer::skinVoteRefusal): well past the
+/// level, and older than the field that dates it. `hash` is the network it
+/// was made from, as registration records it.
+std::string seedVoter(Database& db, const char* name, const std::string& hash = {}) {
+    CreateResult created = db.createUser(name, "hunter2!", hash);
+    if (!created.ok()) return {};
+    created.account->createdAtMillis = 0;
+    const std::string id = created.account->id;
+    db.progress(id).totalXp = 100000;
+    return id;
+}
+
 const CustomSkin* skinIn(const NetClient& client, const char* id) {
     return client.findSkin(id);
 }
@@ -67,6 +80,7 @@ TEST(a_vote_moves_the_tally_for_everyone_and_is_kept_on_the_voters_row) {
         std::string error;
         db.load(path, error);
         seedCatalog(db);
+        seedVoter(db, "fan");
         db.markDirty();
         db.save();
     }, flix::testsupport::dataDir(), 0);
@@ -74,7 +88,7 @@ TEST(a_vote_moves_the_tally_for_everyone_and_is_kept_on_the_voters_row) {
 
     NetClient fan;
     NetClient watcher;
-    CHECK(loginNew(h, fan, "fan", "hunter2!"));
+    CHECK(loginAs(h, fan, "fan", "hunter2!"));
     CHECK(loginNew(h, watcher, "watcher", "hunter2!"));
     CHECK(browseAll(h, watcher, {&fan}));
     CHECK(skinIn(watcher, "sk_red") != nullptr);
@@ -114,6 +128,7 @@ TEST(a_vote_never_touches_the_skin_catalogs_save_text) {
         std::string error;
         db.load(path, error);
         seedCatalog(db);
+        seedVoter(db, "fan");
         db.markDirty();
         db.save();
     }, flix::testsupport::dataDir(), 0);
@@ -122,7 +137,7 @@ TEST(a_vote_never_touches_the_skin_catalogs_save_text) {
     CHECK(h.server.database().tableTextCached("customSkins"));
 
     NetClient fan;
-    CHECK(loginNew(h, fan, "fan", "hunter2!"));
+    CHECK(loginAs(h, fan, "fan", "hunter2!"));
     fan.voteSkin("sk_red", SkinVote::Like);
     fan.favoriteSkin("sk_blue", true);
     CHECK(h.stepUntil({&fan}, [&] {
@@ -215,6 +230,7 @@ TEST(taking_a_skin_down_forgets_every_vote_and_star_on_it) {
         std::string error;
         db.load(path, error);
         seedCatalog(db);
+        seedVoter(db, "fan");
         db.markDirty();
         db.save();
     }, flix::testsupport::dataDir(), 0);
@@ -222,7 +238,7 @@ TEST(taking_a_skin_down_forgets_every_vote_and_star_on_it) {
 
     NetClient fan;
     NetClient artist;
-    CHECK(loginNew(h, fan, "fan", "hunter2!"));
+    CHECK(loginAs(h, fan, "fan", "hunter2!"));
     CHECK(loginAs(h, artist, "artist", "hunter2!"));
     CHECK(browseAll(h, fan, {&artist}));
     CHECK(browseAll(h, artist, {&fan}));
@@ -239,6 +255,130 @@ TEST(taking_a_skin_down_forgets_every_vote_and_star_on_it) {
     CHECK(fan.skinVote("sk_red") == SkinVote::None);
     const PlayerRecord* row = rowOf(h, "fan");
     CHECK(row && row->skinVotes.empty() && row->favoriteSkins.empty());
+}
+
+TEST(a_new_or_low_level_account_cannot_vote_but_may_take_a_vote_back) {
+    // What makes a dislike-bomb cost something: every throwaway account would
+    // have to be played to the level and then kept for a day.
+    Harness h("skin-votes-earned", [](const std::string& path) {
+        Database db;
+        std::string error;
+        db.load(path, error);
+        seedCatalog(db);
+        // Levelled, but made just now -- and holding a vote from before the
+        // rule, which it may still take back.
+        const std::string young = db.createUser("young", "hunter2!").account->id;
+        db.progress(young).totalXp = 100000;
+        db.progress(young).skinVotes["sk_blue"] = SkinVote::Dislike;
+        db.markDirty();
+        db.save();
+    }, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient fresh;
+    CHECK(loginNew(h, fresh, "fresh", "hunter2!"));
+    CHECK(browseAll(h, fresh));
+    fresh.voteSkin("sk_red", SkinVote::Dislike);
+    CHECK(h.stepUntil({&fresh}, [&] { return sawText(fresh, "Reach level 15"); }));
+    CHECK(rowOf(h, "fresh")->skinVotes.empty());
+
+    NetClient young;
+    CHECK(loginAs(h, young, "young", "hunter2!"));
+    CHECK(browseAll(h, young, {&fresh}));
+    young.voteSkin("sk_red", SkinVote::Dislike);
+    CHECK(h.stepUntil({&young}, [&] { return sawText(young, "a day old"); }));
+    CHECK(rowOf(h, "young")->skinVotes.count("sk_red") == 0);
+    CHECK_EQ(skinIn(fresh, "sk_red")->dislikes, 0u);
+
+    CHECK_EQ(skinIn(fresh, "sk_blue")->dislikes, 1u);
+    young.voteSkin("sk_blue", SkinVote::None);
+    CHECK(h.stepUntil({&young, &fresh}, [&] {
+        const CustomSkin* blue = skinIn(fresh, "sk_blue");
+        return blue && blue->dislikes == 0;
+    }));
+    CHECK(rowOf(h, "young")->skinVotes.empty());
+}
+
+TEST(accounts_sharing_a_network_each_count) {
+    // One school, one address: every player there still has a vote.
+    const std::string school(24, 'a');
+    Harness h("skin-votes-network", [&](const std::string& path) {
+        Database db;
+        std::string error;
+        db.load(path, error);
+        seedCatalog(db);
+        for (const char* name : {"kid1", "kid2"}) {
+            db.progress(seedVoter(db, name, school)).skinVotes["sk_red"] = SkinVote::Like;
+        }
+        seedVoter(db, "kid3", school);
+        db.markDirty();
+        db.save();
+    }, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient watcher;
+    CHECK(loginNew(h, watcher, "watcher", "hunter2!"));
+    CHECK(browseAll(h, watcher));
+    CHECK_EQ(skinIn(watcher, "sk_red")->likes, 2u);
+    NetClient kid;
+    CHECK(loginAs(h, kid, "kid3", "hunter2!"));
+    kid.voteSkin("sk_red", SkinVote::Like);
+    CHECK(h.stepUntil({&kid, &watcher}, [&] {
+        const CustomSkin* red = skinIn(watcher, "sk_red");
+        return red && red->likes == 3;
+    }));
+}
+
+TEST(an_admin_sees_who_voted_on_a_skin_and_clears_a_bombers_votes) {
+    Harness h("skin-votes-clear", [&](const std::string& path) {
+        Database db;
+        std::string error;
+        db.load(path, error);
+        seedCatalog(db);
+        // Three alts made just now (levelled, voting from before the rule),
+        // and one critic of long standing.
+        for (const char* name : {"alt1", "alt2", "alt3"}) {
+            CreateResult made = db.createUser(name, "hunter2!");
+            PlayerRecord& row = db.progress(made.account->id);
+            row.totalXp = 400;
+            row.skinVotes["sk_red"] = SkinVote::Dislike;
+            row.skinVotes["sk_blue"] = SkinVote::Dislike;
+        }
+        PlayerRecord& critic = db.progress(seedVoter(db, "critic"));
+        critic.skinVotes["sk_red"] = SkinVote::Dislike;
+        critic.skinVotes["sk_blue"] = SkinVote::Like;
+        CreateResult boss = db.createUser("boss", "hunter2!");
+        boss.account->admin = true;
+        db.markDirty();
+        db.save();
+    }, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient boss;
+    CHECK(loginAs(h, boss, "boss", "hunter2!"));
+    CHECK(browseAll(h, boss));
+    CHECK_EQ(skinIn(boss, "sk_red")->dislikes, 4u);
+
+    // By name, as the Browse tab shows it.
+    CHECK(say(h, boss, "/admin skin_votes SK_RED"));
+    CHECK(h.stepUntil({&boss}, [&] { return sawText(boss, "critic - level"); }));
+    CHECK(sawText(boss, "4 dislike(s); 3 of the dislikes are from accounts under a week old."));
+    CHECK(sawText(boss, "alt1 - level 16, made 0h ago, 2 of 2 vote(s) are dislikes"));
+    CHECK(sawText(boss, "an old account, 1 of 2 vote(s) are dislikes"));
+
+    CHECK(say(h, boss, "/admin clear_skin_votes alt1 alt2 nobody"));
+    CHECK(h.stepUntil({&boss}, [&] { return sawText(boss, "No account \"nobody\""); }));
+    CHECK(rowOf(h, "alt1")->skinVotes.size() == 2);
+
+    CHECK(say(h, boss, "/admin clear_skin_votes alt1 alt2 alt3"));
+    CHECK(h.stepUntil({&boss}, [&] {
+        const CustomSkin* red = skinIn(boss, "sk_red");
+        const CustomSkin* blue = skinIn(boss, "sk_blue");
+        return red && blue && red->dislikes == 1 && blue->dislikes == 0 && blue->likes == 1;
+    }));
+    CHECK(sawText(boss, "Took 6 skin vote(s) off 3 account(s)."));
+    CHECK(rowOf(h, "alt2")->skinVotes.empty() && rowOf(h, "alt3")->skinVotes.empty());
+    CHECK(rowOf(h, "critic")->skinVotes.size() == 2);
 }
 
 TEST(a_stored_vote_is_a_like_or_a_dislike_and_nothing_else) {
