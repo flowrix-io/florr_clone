@@ -1139,7 +1139,8 @@ struct PetalConfig {
     /// A TIMED summon: non-zero, each action hatches `petCount` fresh pets that
     /// last this long, on top of any still out, instead of keeping one squad
     /// topped up. Uncounted against the squad cap a plain egg has -- what
-    /// limits them is `petManaCost` and the reload. The magic stick.
+    /// limits them is `petManaCost` and the reload. It does not stack: only
+    /// the best copy on the bar (bestCopySlot) summons. The magic stick.
     double petLifetimeMillis = 0;
     /// Mana one timed summon costs, before rarity: on the same doubling ladder
     /// as requiredMana. A summon that cannot be paid for is skipped until the

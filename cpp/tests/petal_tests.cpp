@@ -4540,6 +4540,28 @@ TEST(a_timed_summoner_hatches_one_per_reload_until_the_mana_runs_out) {
     CHECK(rig.tickUntil([&] { return rig.petCount() == 0; }, 30 * 10));
 }
 
+TEST(copies_of_a_timed_summoner_do_not_stack) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    // Three stormcallers summon no faster than one: only the best copy on the
+    // bar hatches, so a reload's worth of time brings one storm, not three.
+    rig.equip(0, "vessel");
+    rig.equip(1, "stormcaller");
+    rig.equip(2, "stormcaller");
+    rig.equip(3, "stormcaller");
+    rig.settleEquips();
+    CHECK(rig.tickUntil([&] { return rig.petCount() >= 1; }));
+    const double first = rig.now;
+    CHECK_EQ(rig.petCount(), std::size_t(1));
+    CHECK(rig.tickUntil([&] { return rig.petCount() >= 2; }, 40));
+    CHECK_NEAR(rig.now - first, 1000.0, net::kTickMillis * 1.5);
+    CHECK_EQ(rig.petCount(), std::size_t(2));
+    Query<Pet> pets{rig.world};
+    for (const Entity pet : pets.collect()) {
+        CHECK_EQ(int(rig.world.get<Pet>(pet).slot), 1);
+    }
+}
+
 TEST(a_timed_summons_price_doubles_per_tier) {
     if (!contentLoaded()) return;
     Rig rig;

@@ -2798,8 +2798,20 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             // corpse moves a flower between archetypes, and the player's
             // columns move with it.
             if (config.petLifetimeMillis > 0.0) {
-                summonTimedPets(world, registry, player, slot, config, stats, rarity,
-                                world.get<PetalSlotState>(player), nowMillis);
+                // A timed summon does not stack: only the best copy on the bar
+                // (bestCopySlot) hatches, and every other magic stick is a
+                // plain petal on the ring. Without this, a bar of sticks would
+                // pour out a storm per stick per action.
+                const Loadout* worn = world.tryGet<Loadout>(player);
+                const bool summons =
+                    worn != nullptr &&
+                    bestCopySlot(configIndex, [&](int i) {
+                        return equippedPetal(registry, *worn, i);
+                    }) == static_cast<int>(slot);
+                if (summons) {
+                    summonTimedPets(world, registry, player, slot, config, stats, rarity,
+                                    world.get<PetalSlotState>(player), nowMillis);
+                }
             } else {
                 maintainPets(world, registry, player, slot, config, stats, rarity,
                              world.get<PetalSlotState>(player));

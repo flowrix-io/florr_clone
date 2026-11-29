@@ -4059,15 +4059,15 @@ TEST(a_sandstorm_passes_through_other_mobs_and_its_pet_hits_on_the_way) {
         CHECK(a.health(pet) < 1e9);
     }
 }
-TEST(sandstorms_of_one_team_push_each_other_apart_but_not_other_mobs) {
-    // collides_with_own_kind: a stick's storms keep apart from one another,
-    // while a ladybug and a storm of the other team still pass through them.
+TEST(sandstorms_pass_through_each_other_and_other_mobs) {
+    // No collides_with_own_kind: a stick's storms overlap one another freely,
+    // as they do a ladybug and a storm of the other team.
     std::string error;
     CHECK(loadContent(testsupport::dataDir(), error));
     if (!error.empty()) return;
     const std::uint16_t sandstorm = content().mobIndex("sandstorm");
     const std::uint16_t ladybug = content().mobIndex("ladybug");
-    CHECK(content().mob(sandstorm).collidesWithOwnKind);
+    CHECK(!content().mob(sandstorm).collidesWithOwnKind);
 
     Arena a;
     Terrain terrain;
@@ -4095,11 +4095,9 @@ TEST(sandstorms_of_one_team_push_each_other_apart_but_not_other_mobs) {
         movement.run(a.world, terrain, nowMillis, net::kTickSeconds);
         nowMillis += net::kTickMillis;
     }
-    // The two pet storms have been shoved clear of each other.
-    CHECK(distance(a.world.get<Transform>(first).position,
-                   a.world.get<Transform>(second).position) > 25.0);
-    // The wild ladybug and the wild storm are in the pet storms' way and are
-    // neither pushed by them nor push them: they stay where they were put.
+    // Nothing was pushed: every body stays where it was put.
+    CHECK_NEAR(distance(a.world.get<Transform>(first).position, at), 0.0, 1e-9);
+    CHECK_NEAR(distance(a.world.get<Transform>(second).position, at + Vec2{5.0, 0.0}), 0.0, 1e-9);
     CHECK_NEAR(distance(a.world.get<Transform>(wildLadybug).position, at + Vec2{0.0, 5.0}), 0.0, 1e-9);
     CHECK_NEAR(distance(a.world.get<Transform>(wildStorm).position, at + Vec2{0.0, -5.0}), 0.0, 1e-9);
 }
