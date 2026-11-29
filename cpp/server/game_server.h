@@ -1846,6 +1846,11 @@ private:
     /// is never announced.
     void announceBossDefeat(Entity mob, const MobType&,
                             const std::vector<Bounty::Share>& ranked);
+    /// Whether a dying mob counts as a BOSS for chat: super or above, and not
+    /// one whose spawn went unannounced -- a prestige twin's super, a wave's
+    /// below eternal, a QuietBoss -- nor a summon or a centipede's bead.
+    /// announceBossDefeat and reportBossDamage both ask it.
+    bool diedAsBoss(Entity mob, const MobType&) const;
     /// Tells everyone who landed damage on a dying super or apex, privately,
     /// how much: "You dealt 55m damage to the Super Ladybug." Read straight
     /// off the corpse's Bounty ledger, so it reaches every contributor --

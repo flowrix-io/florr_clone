@@ -281,12 +281,40 @@ std::string compactDamage(double value) {
 
 } // namespace
 
+bool GameServer::diedAsBoss(Entity mob, const MobType& type) const {
+    // The tiers announced on the way out are exactly the tiers announced on the
+    // way in -- ONE constant, so raising kAnnouncedRarity cannot leave chat
+    // mourning a boss nobody was told about. An ultra dies as quietly as it
+    // spawned.
+    if (rarityIndex(type.rarity) < rarityIndex(kAnnouncedRarity)) return false;
+    // Nor does a prestige biome's super, whose spawn was never announced
+    // either: there it is the bands' everyday stock (shared/game/prestige.h).
+    // Nor a wave's, below eternal, for the same reason (announceIfNotable).
+    // Nor a super born on ground that grows them as everyday stock
+    // (kQuietBossChance): its spawn was silent, so its defeat is.
+    if (world_.has<QuietBoss>(mob)) return false;
+    if (const Transform* at = world_.tryGet<Transform>(mob)) {
+        if (worldMaps_.isPrestige(at->realm)) return false;
+        if (at->realm == kWavesRealm && rarityIndex(type.rarity) < rarityIndex(Rarity::Eternal)) {
+            return false;
+        }
+    }
+    // The head's death is the animal's. A centipede's beads each carry their
+    // own ledger and die one by one, and a line per bead would be ten more
+    // deaths than the one spawn line chat was given.
+    if (content().mob(type.configIndex).chainBody) return false;
+    // A flower's summon was never announced on the way in, and losing one is
+    // not a boss falling -- it simply hatches again.
+    if (world_.has<Pet>(mob)) return false;
+    return true;
+}
+
 void GameServer::reportBossDamage(Entity mob, const MobType& type) {
     if (type.rarity != Rarity::Super && type.rarity != Rarity::Apex) return;
-    // A summon is a flower's, and a centipede's beads each die on their own
-    // ledger: the head's line is the animal's, as the defeat line is.
-    if (world_.has<Pet>(mob)) return;
-    if (content().mob(type.configIndex).chainBody) return;
+    // Only a mob that died as a BOSS: the same test the defeat line makes, so
+    // a prestige twin's or a wave's super, or one from ground that grows them
+    // as stock, is not followed by a damage line either.
+    if (!diedAsBoss(mob, type)) return;
     const Bounty* bounty = world_.tryGet<Bounty>(mob);
     if (bounty == nullptr) return;
 
@@ -319,30 +347,7 @@ void GameServer::reportBossDamage(Entity mob, const MobType& type) {
 
 void GameServer::announceBossDefeat(Entity mob, const MobType& type,
                                     const std::vector<Bounty::Share>& ranked) {
-    // The tiers announced on the way out are exactly the tiers announced on the
-    // way in -- ONE constant, so raising kAnnouncedRarity cannot leave chat
-    // mourning a boss nobody was told about. An ultra dies as quietly as it
-    // spawned.
-    if (rarityIndex(type.rarity) < rarityIndex(kAnnouncedRarity)) return;
-    // Nor does a prestige biome's super, whose spawn was never announced
-    // either: there it is the bands' everyday stock (shared/game/prestige.h).
-    // Nor a wave's, below eternal, for the same reason (announceIfNotable).
-    // Nor a super born on ground that grows them as everyday stock
-    // (kQuietBossChance): its spawn was silent, so its defeat is.
-    if (world_.has<QuietBoss>(mob)) return;
-    if (const Transform* at = world_.tryGet<Transform>(mob)) {
-        if (worldMaps_.isPrestige(at->realm)) return;
-        if (at->realm == kWavesRealm && rarityIndex(type.rarity) < rarityIndex(Rarity::Eternal)) {
-            return;
-        }
-    }
-    // The head's death is the animal's. A centipede's beads each carry their
-    // own ledger and die one by one, and a line per bead would be ten more
-    // deaths than the one spawn line chat was given.
-    if (content().mob(type.configIndex).chainBody) return;
-    // A flower's summon was never announced on the way in, and losing one is
-    // not a boss falling -- it simply hatches again.
-    if (world_.has<Pet>(mob)) return;
+    if (!diedAsBoss(mob, type)) return;
     const std::string& name = content().mob(type.configIndex).name;
     const std::string opening = rarityBoldTag(type.rarity) + "A " + rarityLabel(type.rarity) + " " +
                                 name + " has been defeated";

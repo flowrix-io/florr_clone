@@ -1888,3 +1888,54 @@ TEST(a_super_kill_tells_each_flower_that_hurt_it_how_much_it_dealt) {
     CHECK_EQ(heard(hitter, "You dealt 55m damage to the Super Hornet."), 1);
     CHECK_EQ(heard(bystander, "You dealt"), 0);
 }
+
+TEST(a_super_that_is_not_a_boss_gets_no_damage_line) {
+    // The damage line follows the defeat line: a super whose spawn went
+    // unannounced -- one in a prestige twin, or one tagged QuietBoss on ground
+    // that grows them as stock -- dies with neither.
+    Harness h("super-damage-line-quiet", {}, dataDir(), 0);
+    CHECK(h.ready);
+    if (!h.ready) return;
+    NetClient hitter;
+    CHECK(loginNew(h, hitter, "hitter", "password7"));
+    hitter.joinGame(1280, 720, {}, "hitter");
+    CHECK(h.stepUntil({&hitter}, [&] { return hitter.status() == NetClient::Status::Playing; }));
+
+    World& world = h.server.world();
+    const Entity body = bodyNamed(world, "hitter");
+    CHECK(body != NULL_ENTITY);
+    if (body == NULL_ENTITY) return;
+    const Transform at = world.get<Transform>(body);
+    bool twin = false;
+    const Realm prestige = h.server.worldMaps().prestigeRealm(at.realm, twin);
+    CHECK(twin);
+    if (!twin) return;
+    const std::uint16_t hornet = content().mobIndex("hornet");
+    SpawnSystem& spawner = flix::testsupport::GameServerPeer::spawning(h.server);
+    const auto doomed = [&](Realm realm) {
+        const Entity mob = spawner.spawnMob(world, h.server.terrain(), content(), hornet,
+                                            Rarity::Super, at.position + Vec2{600.0, 0.0},
+                                            realm, h.clock, h.probeRng);
+        if (mob == NULL_ENTITY) return mob;
+        if (!world.has<Bounty>(mob)) world.add<Bounty>(mob, Bounty{});
+        world.get<Bounty>(mob).credit(body, 55'400'000.0);
+        if (!world.has<Afflictions>(mob)) world.add<Afflictions>(mob, Afflictions{});
+        world.get<Afflictions>(mob).poisonStacks.push_back({NULL_ENTITY, 1e12, 1e18});
+        return mob;
+    };
+    const Entity quiet = doomed(at.realm);
+    const Entity twinSuper = doomed(prestige);
+    CHECK(quiet != NULL_ENTITY && twinSuper != NULL_ENTITY);
+    if (quiet == NULL_ENTITY || twinSuper == NULL_ENTITY) return;
+    if (!world.has<QuietBoss>(quiet)) world.add<QuietBoss>(quiet);
+    CHECK(h.stepUntil({&hitter}, [&] {
+        return !world.isAlive(quiet) && !world.isAlive(twinSuper);
+    }, 120));
+    h.step(static_cast<int>(1000.0 / net::kTickMillis), {&hitter});
+
+    int lines = 0;
+    for (const auto& line : hitter.chat()) {
+        if (line.text.find("You dealt") != std::string::npos) ++lines;
+    }
+    CHECK_EQ(lines, 0);
+}
