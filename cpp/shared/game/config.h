@@ -1322,9 +1322,6 @@ struct PetalStats {
     /// bar, itself included: 2.5% a tier. Zero for every other petal. See
     /// barReloadCut.
     double reloadCut = 0;
-    /// This petal's own reload ignores the golden leaves on its bar (the
-    /// shovel). The Reload talent still applies.
-    bool reloadIgnoresBarCut = false;
     /// The shortest this petal's reload may be after every reduction, 0 for
     /// none: a shovel below apex reloads slower than it keeps its flower
     /// underground, so only an apex one can chain burrows.
@@ -2012,10 +2009,9 @@ double barReloadCut(const ContentRegistry& registry, EquippedAt&& equippedAt) {
 }
 
 /// What a flower's reloads are sized by: the Reload talent's multiplier and
-/// the share its bar's golden leaves take off (barReloadCut). Kept apart
-/// rather than multiplied into one number because a petal may ignore the
-/// leaves (PetalStats::reloadIgnoresBarCut -- the shovel), and the server's
-/// slots, the client's wedge and the tooltip must all agree on it.
+/// the share its bar's golden leaves take off (barReloadCut), then floored at
+/// the petal's own minReloadMillis (the shovel) -- which the server's slots,
+/// the client's wedge and the tooltip must all agree on.
 struct ReloadScale {
     double talent = 1.0;
     double barCut = 0.0;
@@ -2025,8 +2021,7 @@ struct ReloadScale {
     /// What `millis` of `stats`'s reload comes to, floored at the petal's
     /// own minReloadMillis.
     double apply(const PetalStats& stats, double millis) const {
-        const double leaves = stats.reloadIgnoresBarCut ? 1.0 : 1.0 - barCut;
-        return std::max(millis * talent * leaves, stats.minReloadMillis);
+        return std::max(millis * talent * (1.0 - barCut), stats.minReloadMillis);
     }
 };
 

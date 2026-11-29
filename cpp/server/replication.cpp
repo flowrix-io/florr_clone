@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "server/systems/combat.h"
 #include "server/systems/petals.h"
 #include "shared/game/constants.h"
 
@@ -700,7 +701,11 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
         /// sponge still holding a sliver of a hit reads as 1 rather than
         /// dropping to 0 a moment early.
         std::uint32_t counter = net::kNoSlotCounter;
+        /// Not counting down: the flower is underground, where nothing on
+        /// the bar reloads (PetalSystem::holdReloads).
+        bool held = false;
     };
+    const bool viewerBurrowed = CombatSystem::burrowed(world, viewer);
     const auto report = [&](int i, SlotReport& out) {
         if (viewerLoadout == nullptr) return false;
         const auto index = static_cast<std::size_t>(i);
@@ -725,6 +730,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             out.reloadRemaining = slot.reloadReadyAtMillis - frame.nowMillis;
         }
         out.reloadRemaining = std::max(0.0, out.reloadRemaining);
+        out.held = viewerBurrowed && out.reloadRemaining > 0.0;
         if (live != nullptr) out.health = live->healthFraction;
         if (live != nullptr && live->counter >= 0.0) {
             out.counter = static_cast<std::uint32_t>(
@@ -749,7 +755,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
     for (int i = 0; i < kLoadoutActiveSlots; ++i) {
         SlotReport slotReport;
         if (!report(i, slotReport)) continue;
-        out.u8(static_cast<std::uint8_t>(i));
+        out.u8(static_cast<std::uint8_t>(i) | (slotReport.held ? net::kSlotReloadHeld : 0));
         // A reload past a minute is one the bar cannot show meaningfully
         // anyway; clamping keeps the field two bytes.
         out.u16(static_cast<std::uint16_t>(std::min(slotReport.reloadRemaining, 65535.0)));

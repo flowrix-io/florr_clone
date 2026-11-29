@@ -1427,6 +1427,41 @@ TEST(snapshot_reports_the_viewers_reloading_slots) {
     CHECK_NEAR(client.self().slotReloadRemainingMillis[2], 1000.0, 1.0);
 }
 
+TEST(an_underground_flowers_held_reloads_do_not_sweep_between_snapshots) {
+    // A popped shovel holds every reload on the bar, its own included. The server
+    // reports the held ones at the same figure every snapshot, so a client
+    // counting them down on its own clock would sweep the wedge and snap it
+    // back twenty times a second.
+    Fixture f;
+    Loadout loadout;
+    loadout.slots[0] = LoadoutSlot{0, Rarity::Common, 9000.0, true};   // the shovel
+    loadout.slots[2] = LoadoutSlot{0, Rarity::Common, 3200.0, true};   // held
+    f.world.add<Loadout>(f.viewer, loadout);
+    Afflictions afflictions;
+    afflictions.burrowed = true;
+    afflictions.burrowedUntilMillis = 5000.0;
+    f.world.add<Afflictions>(f.viewer, afflictions);
+
+    WorldView client;
+    f.tick(client, 1, 2000);
+    CHECK(client.self().slotReloadHeld[2]);
+    CHECK(client.self().slotReloadHeld[0]);
+    CHECK(!client.self().slotReloadHeld[1]);
+    CHECK_NEAR(client.self().slotReloadRemainingMillis[2], 1200.0, 1.0);
+    CHECK_NEAR(client.self().slotReloadRemainingMillis[0], 7000.0, 1.0);
+
+    client.interpolate(2000, 0.2);
+    CHECK_NEAR(client.self().slotReloadRemainingMillis[2], 1200.0, 1.0);
+    CHECK_NEAR(client.self().slotReloadRemainingMillis[0], 7000.0, 1.0);
+
+    // Surfaced: the held slot is reported running again, and sweeps.
+    f.world.get<Afflictions>(f.viewer).burrowed = false;
+    f.tick(client, 2, 2050);
+    CHECK(!client.self().slotReloadHeld[2]);
+    client.interpolate(2050, 0.2);
+    CHECK_NEAR(client.self().slotReloadRemainingMillis[2], 950.0, 1.0);
+}
+
 TEST(a_slot_that_finished_reloading_drops_off_the_wire) {
     // Streamed state, not a one-shot event: the wedge clears because the slot
     // stops being reported, so a client that missed a frame is not left with a

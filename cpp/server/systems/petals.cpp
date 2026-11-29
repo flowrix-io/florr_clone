@@ -634,19 +634,26 @@ void PetalSystem::run(World& world, const ContentRegistry& registry, double nowM
         }
         // Before the slot pass, because retiring a pet puts the petal that
         // hatched it back on cooldown and the slot pass is what serves that.
-        // Back up once the shovel's time is out.
+        // Back up once the shovel's time is out -- its last stretch held, as
+        // every tick of it was, up to the instant it ended.
         if (Afflictions* afflictions = world.tryGet<Afflictions>(player);
             afflictions != nullptr && afflictions->burrowed &&
             nowMillis >= afflictions->burrowedUntilMillis) {
+            holdReloads(world, player, afflictions->burrowedUntilMillis);
             afflictions->burrowed = false;
         }
         if (CombatSystem::burrowed(world, player)) {
             // Underground (a popped shovel): the whole ring goes, pets and
-            // all, and comes back when the flower does. Once, on the first
-            // tick down: reconcileSlots first, so the shovel spent last tick
-            // is charged its reload, then the field is cleared as a corpse's
-            // is -- every other slot keeps its state and is back out the tick
-            // the flower surfaces. Nothing else on the ring runs meanwhile.
+            // all, and comes back when the flower does. Nothing on the bar
+            // reloads meanwhile, the shovel that was popped included: every
+            // reload is held where it stood, first, so a slot charged below
+            // (the shovel's own) starts held.
+            holdReloads(world, player, nowMillis);
+            // Once, on the first tick down: reconcileSlots first, so the
+            // shovel spent last tick is charged its reload, then the field is
+            // cleared as a corpse's is -- every other slot keeps its state and
+            // is back out the tick the flower surfaces. Nothing else on the
+            // ring runs meanwhile.
             if (const Loadout* loadout = world.tryGet<Loadout>(player);
                 loadout != nullptr && !loadout->spawned.empty()) {
                 reconcileSlots(world, registry, player, nowMillis);
@@ -875,6 +882,29 @@ void PetalSystem::clearRing(World& world, Entity player) {
         // one made to the flower once it is up again starts from scratch,
         // reload and all.
         state->lent = PetalSlotState::Lent{};
+    }
+}
+
+void PetalSystem::holdReloads(World& world, Entity player, double uptoMillis) {
+    Afflictions* afflictions = world.tryGet<Afflictions>(player);
+    if (afflictions == nullptr) return;
+    const double from = afflictions->reloadsHeldAtMillis;
+    if (uptoMillis <= from) return;
+    afflictions->reloadsHeldAtMillis = uptoMillis;
+    const double held = uptoMillis - from;
+    Loadout* loadout = world.tryGet<Loadout>(player);
+    if (loadout == nullptr) return;
+    PetalSlotState* state = world.tryGet<PetalSlotState>(player);
+    for (std::size_t i = 0; i < loadout->slots.size(); ++i) {
+        LoadoutSlot& slot = loadout->slots[i];
+        PetalSlotState::Slot* live = state != nullptr ? &state->slots[i] : nullptr;
+        // Only a reload still running at the last hold: one already out is
+        // not put back on a clock.
+        if (slot.reloadReadyAtMillis > from) slot.reloadReadyAtMillis += held;
+        if (live == nullptr) continue;
+        for (double& ready : live->instanceReadyAtMillis) {
+            if (ready > from) ready += held;
+        }
     }
 }
 
@@ -2641,7 +2671,22 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 afflictions->burrowed = true;
                 afflictions->burrowedUntilMillis =
                     std::max(afflictions->burrowedUntilMillis, nowMillis + stats.burrowMillis);
+                // The ring's reloads stop here (holdReloads), this shovel's
+                // own included: it starts reloading when the flower surfaces.
+                afflictions->reloadsHeldAtMillis = nowMillis;
+                const std::uint8_t popped = instance->slot;
                 world.add<Dead>(petal, Dead{player});
+                // Every other petal on the bar is spent with it: the flower
+                // surfaces with the whole loadout to reload, and none of it --
+                // a second shovel least of all -- is left loaded to act the
+                // moment it is up. A slot already reloading keeps what it had
+                // left. Each reload is held underground (holdReloads), so it
+                // runs from the moment the flower surfaces.
+                for (int i = 0; i < kLoadoutActiveSlots; ++i) {
+                    if (i == popped) continue;
+                    spendSlot(world, registry, player, static_cast<std::uint8_t>(i), nowMillis,
+                              false);
+                }
                 // The rest of the ring goes underground with the flower: it
                 // is cleared next tick (run), so nothing else acts now.
                 break;

@@ -306,6 +306,11 @@ struct Afflictions {
     /// out or the flower goes down.
     bool burrowed = false;
     double burrowedUntilMillis = 0;
+    /// How far the ring's reloads have been held for the burrow: every
+    /// reload still running at this instant has already been pushed back by
+    /// the time underground up to it (PetalSystem::holdReloads). Nothing on
+    /// the bar reloads underground, the shovel that was popped included.
+    double reloadsHeldAtMillis = 0;
 
     /// Armour a bur has stripped, and when it grows back. Subtracted from
     /// Armor::amount while live, which is what takes a mob's effective armour

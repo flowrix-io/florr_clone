@@ -3693,11 +3693,13 @@ TEST(a_popped_shovel_takes_the_flower_underground_for_its_flat_time) {
     CHECK(under());
     rig.reap();
     rig.tick();
-    // The whole ring is gone, the spent shovel on its reload and the rest
-    // merely off the field.
+    // The whole ring is gone and every slot on the bar is spent: the shovel
+    // and the bone alike are on their reloads.
     CHECK(rig.petals().empty());
     CHECK(rig.slot(0).broken);
-    CHECK(!rig.slot(1).broken);
+    CHECK(rig.slot(1).broken);
+    const double boneLeft = rig.slot(1).reloadReadyAtMillis - rig.now;
+    CHECK(boneLeft > 0.0);
     CHECK((rig.world.get<PlayerVisuals>(rig.player).equipFlags & EquipUnderground) != 0);
     // Held underground: nothing comes back while it lasts.
     rig.tick(10);
@@ -3708,11 +3710,101 @@ TEST(a_popped_shovel_takes_the_flower_underground_for_its_flat_time) {
     CHECK(until > rig.now && until <= rig.now + stats.burrowMillis);
     CHECK(rig.tickUntil([&] { return !under(); }));
     CHECK(rig.now >= until);
-    // Surfaced: the untouched slot is straight back out, the shovel is not.
+    // Surfaced: nothing is straight back out. The bone returns once its
+    // reload -- held the whole time underground -- has run above ground.
+    rig.tick();
+    CHECK(rig.petals().empty());
+    CHECK((rig.world.get<PlayerVisuals>(rig.player).equipFlags & EquipUnderground) == 0);
+    const double surfacedAt = rig.now;
+    CHECK(rig.tickUntil([&] { return rig.petals(1).size() == 1; }));
+    CHECK(rig.now - surfacedAt >= boneLeft - 3.0 * net::kTickMillis);
+    CHECK(rig.petals(0).empty());
+}
+
+TEST(nothing_reloads_while_its_flower_is_underground_not_even_the_shovel) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "spade");
+    rig.equip(1, "bone");
+    rig.settleEquips(2000);
     rig.tick();
     CHECK_EQ(rig.petals(1).size(), std::size_t(1));
-    CHECK(rig.petals(0).empty());
-    CHECK((rig.world.get<PlayerVisuals>(rig.player).equipFlags & EquipUnderground) == 0);
+    // The bone breaks, and is on its reload when the shovel goes off.
+    rig.world.add<Dead>(rig.petals(1).front(), Dead{});
+    rig.reap();
+    rig.tick();
+    CHECK(rig.slot(1).broken);
+    const double left = rig.slot(1).reloadReadyAtMillis - rig.now;
+    CHECK(left > 0.0);
+
+    const auto under = [&] { return rig.world.get<Afflictions>(rig.player).burrowed; };
+    rig.setFlags(net::InputDefend);
+    rig.tick();
+    CHECK(under());
+    rig.setFlags(0);
+    rig.reap();
+    rig.tick();
+    CHECK(rig.slot(0).broken);
+    const double shovelLeft = rig.slot(0).reloadReadyAtMillis - rig.now;
+    // Burrowed for longer than the bone's reload, which never runs out.
+    CHECK(rig.tickUntil([&] { return !under(); }));
+    CHECK(rig.slot(1).broken);
+    // Surfaced with what it had left, give or take the two ticks either side.
+    const double after = rig.slot(1).reloadReadyAtMillis - rig.now;
+    CHECK(after <= left + 1e-9);
+    CHECK(after >= left - 2.0 * net::kTickMillis - 1e-9);
+    // Nor did the shovel's own: it starts reloading once the flower is up.
+    const double shovelAfter = rig.slot(0).reloadReadyAtMillis - rig.now;
+    CHECK(shovelAfter <= shovelLeft + 1e-9);
+    CHECK(shovelAfter >= shovelLeft - 2.0 * net::kTickMillis - 1e-9);
+    CHECK(rig.tickUntil([&] { return !rig.slot(1).broken; }));
+}
+
+TEST(popping_a_shovel_spends_the_whole_bar_and_nothing_reloads_underground) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "spade");
+    rig.equip(1, "spade");
+    rig.equip(2, "bone");
+    rig.settleEquips(2000);
+    rig.tick();
+    const auto under = [&] { return rig.world.get<Afflictions>(rig.player).burrowed; };
+    const auto left = [&](int i) {
+        return rig.slot(i).broken ? rig.slot(i).reloadReadyAtMillis - rig.now : 0.0;
+    };
+    // One shovel goes off and the whole bar is spent with it: nothing is left
+    // loaded, the other shovel and the bone included.
+    rig.setFlags(net::InputDefend);
+    rig.tick();
+    CHECK(under());
+    rig.setFlags(0);
+    rig.reap();
+    rig.tick();
+    CHECK(rig.slot(0).broken);
+    CHECK(rig.slot(1).broken);
+    CHECK(rig.slot(2).broken);
+    const double shovel0 = left(0);
+    const double shovel1 = left(1);
+    const double bone = left(2);
+    CHECK(shovel0 > 0.0 && shovel1 > 0.0 && bone > 0.0);
+
+    // No reload runs for the whole burrow.
+    CHECK(rig.tickUntil([&] { return !under(); }));
+    CHECK(rig.slot(0).broken && rig.slot(1).broken && rig.slot(2).broken);
+    CHECK(left(0) >= shovel0 - 2.0 * net::kTickMillis - 1e-9);
+    CHECK(left(1) >= shovel1 - 2.0 * net::kTickMillis - 1e-9);
+    CHECK(left(2) >= bone - 2.0 * net::kTickMillis - 1e-9);
+    // Up: every petal comes back once its reload has run above ground, the
+    // bone first and the shovels after.
+    rig.tick();
+    CHECK(rig.petals().empty());
+    const double surfacedAt = rig.now;
+    CHECK(rig.tickUntil([&] { return rig.petals(2).size() == 1; }));
+    CHECK(rig.now - surfacedAt >= bone - 3.0 * net::kTickMillis);
+    CHECK(rig.petals(0).empty() && rig.petals(1).empty());
+    rig.setFlags(net::InputDefend);
+    CHECK(rig.tickUntil([&] { return under(); }, 2000));
+    CHECK(rig.now - surfacedAt >= std::min(shovel0, shovel1) - 3.0 * net::kTickMillis);
 }
 
 TEST(a_corruption_is_harmless_for_its_first_five_seconds_only) {
@@ -7346,22 +7438,27 @@ TEST(an_eternal_glitch_heals_its_own_pets_and_swings_at_nothing) {
     CHECK(rig.world.get<Health>(pet).current <= rig.world.get<Health>(pet).max);
 }
 
-TEST(a_shovel_ignores_golden_leaves_and_only_an_apex_one_can_chain_burrows) {
+TEST(golden_leaves_cut_a_shovel_but_only_an_apex_one_can_chain_burrows) {
     if (!contentLoaded()) return;
     const std::uint16_t spade = petalId("spade");
     const ReloadScale fastest(0.25, 0.9);
     for (int t = 0; t < kRarityCount; ++t) {
         const Rarity r = static_cast<Rarity>(t);
         const PetalStats s = fixture().registry.petalStats(spade, r);
-        CHECK(s.reloadIgnoresBarCut);
         const double reload = fastest.apply(s, s.reloadMillis);
+        // The leaves cut a shovel as they cut any petal, down to its floor.
+        CHECK_NEAR(reload, std::max(s.reloadMillis * 0.25 * 0.1, s.minReloadMillis), 1e-9);
         if (t < rarityIndex(Rarity::Apex)) {
             CHECK(reload >= s.burrowMillis + kShovelSurfaceMillis - 1e-9);
         } else {
             CHECK(reload <= s.burrowMillis);
         }
     }
-    // The leaves still cut every other petal.
+    // An apex shovel has no floor: half its reload with half off for leaves.
+    const PetalStats apex = fixture().registry.petalStats(spade, Rarity::Apex);
+    CHECK_NEAR(ReloadScale(1.0, 0.5).apply(apex, apex.reloadMillis), apex.reloadMillis * 0.5,
+               1e-9);
+    // And every other petal.
     const PetalStats basic = fixture().registry.petalStats(petalId("basic"), Rarity::Common);
     CHECK_NEAR(ReloadScale(1.0, 0.5).apply(basic, 1000.0), 500.0, 1e-9);
 }

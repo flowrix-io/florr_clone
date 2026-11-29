@@ -224,16 +224,19 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     // simply absent from the list, which is what keeps a missed frame from
     // stranding the bar's wedge or its drained tile.
     std::array<double, kLoadoutActiveSlots> slotReload{};
+    std::array<bool, kLoadoutActiveSlots> slotHeld{};
     std::array<double, kLoadoutActiveSlots> slotHealth = fullSlotHealth();
     std::array<int, kLoadoutActiveSlots> slotCounter = noSlotCounters();
     const std::uint8_t reportCount = reader.u8();
     for (std::uint8_t i = 0; i < reportCount && i < net::kMaxReportedSlots; ++i) {
-        const std::uint8_t slot = reader.u8();
+        const std::uint8_t slotByte = reader.u8();
+        const std::uint8_t slot = slotByte & static_cast<std::uint8_t>(~net::kSlotReloadHeld);
         const double remaining = reader.u16();
         const double health = reader.unitByte();
         const std::uint32_t counter = reader.u32();
         if (slot >= kLoadoutActiveSlots) continue;
         slotReload[slot] = remaining;
+        slotHeld[slot] = (slotByte & net::kSlotReloadHeld) != 0;
         slotHealth[slot] = health;
         // The sentinel is the petal saying it has no number at all; every
         // other value, zero included, is one the bar prints.
@@ -418,6 +421,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     self_.level = level;
     self_.stars = stars;
     self_.slotReloadRemainingMillis = slotReload;
+    self_.slotReloadHeld = slotHeld;
     self_.slotHealthFraction = slotHealth;
     self_.slotCounter = slotCounter;
 
@@ -639,7 +643,11 @@ void WorldView::interpolate(double nowMillis, double dtSeconds) {
     // Reload runs on the frame clock between snapshots. Twenty corrections a
     // second are enough to keep it honest and nowhere near enough to sweep a
     // wedge that turns through five revolutions smoothly.
-    for (double& remaining : self_.slotReloadRemainingMillis) {
+    // Except a held one (underground): the server is not counting it down,
+    // and a wedge swept here would only be put back by the next snapshot.
+    for (std::size_t i = 0; i < self_.slotReloadRemainingMillis.size(); ++i) {
+        if (self_.slotReloadHeld[i]) continue;
+        double& remaining = self_.slotReloadRemainingMillis[i];
         remaining = std::max(0.0, remaining - dtSeconds * 1000.0);
     }
 

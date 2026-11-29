@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 101;
+inline constexpr std::uint16_t kProtocolVersion = 102;
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -853,6 +853,12 @@ struct InputFrame {
 /// would leave the wedge stuck on a slot that reloaded long ago, or the tile
 /// drained on a petal back at full health, and the client has no way to notice.
 inline constexpr std::uint8_t kMaxReportedSlots = 10;
+
+/// Set on a slot entry's `slot` byte when its reload is HELD: the flower is
+/// underground (a popped shovel), where nothing on its bar reloads. The
+/// client then leaves the wedge where the server
+/// put it instead of counting it down between snapshots. (Version 102.)
+inline constexpr std::uint8_t kSlotReloadHeld = 0x80;
 
 /// A slot entry's `counter` when the petal in it has no number to print.
 /// Sentinel rather than zero, because zero is a number a sponge really does

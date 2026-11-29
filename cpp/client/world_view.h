@@ -278,6 +278,9 @@ struct SelfState {
     /// between snapshots -- twenty of those a second is a visibly stepped
     /// sweep on its own, and the wedge turns through five whole turns.
     std::array<double, kLoadoutActiveSlots> slotReloadRemainingMillis{};
+    /// The slot's reload is paused (the flower is underground): `interpolate`
+    /// leaves it alone.
+    std::array<bool, kLoadoutActiveSlots> slotReloadHeld{};
 
     /// How much of each orbiting slot's petal is still standing, 1.0 for
     /// untouched. The bar drains its tile by it. Unlike the reload it does not

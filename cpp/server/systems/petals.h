@@ -376,6 +376,11 @@ private:
     Entity attractor(World& world, Vec2 orbit, Realm realm, double radius, Entity holding);
 
     void clearRing(World& world, Entity player);
+    /// Underground, the ring does not reload: pushes every reload still
+    /// running on `player`'s bar back by the time from the last hold to
+    /// `uptoMillis`, so it resumes where it stood when the flower surfaces.
+    /// Every slot, the popped shovel's own included.
+    void holdReloads(World& world, Entity player, double uptoMillis);
     void reconcileSlots(World& world, const ContentRegistry& registry, Entity player,
                         double nowMillis);
     /// Decide this tick's loans (PetalSlotState::Lent::lender), at the

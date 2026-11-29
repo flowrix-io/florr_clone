@@ -2358,9 +2358,8 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     }
     // Only an apex shovel may chain burrows: below apex no Reload talent can
     // take its reload under the burrow plus kShovelSurfaceMillis, so the
-    // flower always surfaces for a while. Golden leaves never shorten it.
+    // flower always surfaces for a while.
     if (petalBurrows(c)) {
-        s.reloadIgnoresBarCut = true;
         if (rarityIndex(graded) < rarityIndex(Rarity::Apex)) {
             s.minReloadMillis = s.burrowMillis + kShovelSurfaceMillis;
         }
