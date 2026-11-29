@@ -307,7 +307,7 @@ std::string colourMarkup(const std::string& text, std::uint32_t rgb) {
 /// `reloadScale` -- the Reload talent and the bar's golden leaves -- for the
 /// same reason.
 std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rarity,
-                                           const SkillSet& skills, double reloadScale,
+                                           const SkillSet& skills, const ReloadScale& reloadScale,
                                            double flowerHealth) {
     const PetalConfig& config = content().petal(petalIndex);
     const PetalStats stats = content().petalStats(petalIndex, rarity);
@@ -326,7 +326,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             title.badges.push_back({oneDecimal(stats.requiredMana), kStatMana, TooltipIcon::Mana});
             title.badges.push_back({" +"});
         }
-        std::string reload = reloadSeconds(stats.reloadMillis * reloadScale);
+        std::string reload = reloadSeconds(reloadScale.apply(stats, stats.reloadMillis));
         // An egg or a stick waits out its reload a SECOND time once it is on
         // the ring before the pet comes out (PetalSystem's actionIntervalMillis,
         // which is the petal's own unscaled reload), so it reads "4s + 4s".
@@ -1015,7 +1015,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             // the flower's crack is always its fixed three.
             const int multiple =
                 scaled ? (apex ? kApexPetCount : 1) * (rarity == Rarity::Admin ? 3 : 1) : 1;
-            effectLine("Pets: " + std::to_string(count * multiple) + "x " +
+            effectLine("Pets: " + std::to_string(count * multiple + (scaled ? stats.extraPets : 0)) + "x " +
                            rarityLabel(petTier) + " " + mob.name,
                        kStatGeneric);
             const double ladder = petalStatScale(petTier) * strengthBoost(rarity);
@@ -1030,8 +1030,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             const bool apex = ladderRarity(rarity) == Rarity::Apex;
             const int multiple = (apex ? kApexPetCount : 1) * (rarity == Rarity::Admin ? 3 : 1);
             const int least = std::max(0, config.petCount);
-            effectLine("Pets: " + std::to_string(least * multiple) + "-" +
-                           std::to_string(std::max(least, config.petCountMax) * multiple) +
+            effectLine("Pets: " + std::to_string(least * multiple + stats.extraPets) + "-" +
+                           std::to_string(std::max(least, config.petCountMax) * multiple +
+                                          stats.extraPets) +
                            " random",
                        kStatGeneric);
         } else if (config.petMobIndex != kInvalidIndex) {
@@ -1321,7 +1322,7 @@ bool InventoryPanel::render(MenuContext& ctx) {
 namespace ui {
 
 std::vector<TooltipLine> petalTooltip(std::uint16_t petalIndex, Rarity rarity,
-                                      const SkillSet& skills, double reloadScale,
+                                      const SkillSet& skills, const ReloadScale& reloadScale,
                                       double flowerHealth) {
     return petalTooltipLines(petalIndex, rarity, skills, reloadScale, flowerHealth);
 }

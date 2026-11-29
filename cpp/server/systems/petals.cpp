@@ -154,12 +154,13 @@ std::uint8_t chargesFor(const PetalConfig& config) {
 /// returns the instant it breaks.
 ///
 /// `scale` is the Reload talent, which only ever shortens: 29% of the petal's
-/// own reload at eternal, the top of the branch. Floored at one tick, because a cooldown shorter
+/// own reload at eternal, the top of the branch -- and the bar's golden leaves,
+/// which a petal may ignore (ReloadScale::apply). Floored at one tick, because a cooldown shorter
 /// than the tick that measures it is no cooldown at all -- the slot would be
 /// ready again on the same frame it broke.
-double reloadMillisFor(const PetalStats& stats, double scale) {
+double reloadMillisFor(const PetalStats& stats, const ReloadScale& scale) {
     const double base = stats.reloadMillis > 0.0 ? stats.reloadMillis : kDefaultPetalReloadMillis;
-    return std::max(base * scale, net::kTickMillis);
+    return std::max(scale.apply(stats, base), net::kTickMillis);
 }
 
 /// What the golden leaves on `loadout`'s active row take off a reload.
@@ -171,11 +172,11 @@ double barReloadCutOf(const ContentRegistry& registry, const Loadout& loadout) {
 /// and the golden leaves on its bar. A flower with no tree at all reads as
 /// neutral rather than as an error: the ring runs on entities, and not every
 /// entity carrying a loadout came from an account.
-double reloadScaleOf(World& world, const ContentRegistry& registry, Entity player) {
+ReloadScale reloadScaleOf(World& world, const ContentRegistry& registry, Entity player) {
     const PlayerSkillTree* tree = world.tryGet<PlayerSkillTree>(player);
     const Loadout* loadout = world.tryGet<Loadout>(player);
-    return (tree ? tree->skills.reloadScale() : 1.0) *
-           (1.0 - (loadout ? barReloadCutOf(registry, *loadout) : 0.0));
+    return ReloadScale(tree ? tree->skills.reloadScale() : 1.0,
+                       loadout ? barReloadCutOf(registry, *loadout) : 0.0);
 }
 
 /// `range` is a multiple of the ring radius. The JSON leaves it out for every
@@ -360,6 +361,32 @@ bool flyThrownPetal(PetalInstance& instance, Transform& transform, Vec2 flower, 
     // The ring step has nothing to pick up from a pearl it did not fly.
     instance.ringVelocity = Vec2{};
     return true;
+}
+
+/// Heals every pet of `player`'s that a petal of `radius` at `at` touches by
+/// `amount`, up to the pet's full health and never through a dandelion's
+/// lockout. True if it touched any.
+bool healOwnPetsTouching(World& world, Entity player, Realm realm, Vec2 at, double radius,
+                         double amount, double nowMillis) {
+    const PetalSlotState* state = world.tryGet<PetalSlotState>(player);
+    if (state == nullptr) return false;
+    bool touched = false;
+    for (const PetalSlotState::Slot& slot : state->slots) {
+        for (const Entity pet : slot.pets) {
+            if (!world.isAlive(pet) || world.has<Dead>(pet)) continue;
+            const Transform* where = world.tryGet<Transform>(pet);
+            const Body* body = world.tryGet<Body>(pet);
+            Health* health = world.tryGet<Health>(pet);
+            if (where == nullptr || body == nullptr || health == nullptr) continue;
+            if (where->realm != realm || health->current <= 0.0) continue;
+            const double reach = radius + body->radius;
+            if ((where->position - at).lengthSq() > reach * reach) continue;
+            touched = true;
+            if (CombatSystem::healingBlocked(world, pet, nowMillis)) continue;
+            health->current = std::min(health->max, health->current + amount);
+        }
+    }
+    return touched;
 }
 
 bool hasTimedAction(const PetalConfig& config, const PetalStats& stats) {
@@ -865,7 +892,7 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
     const bool undead = world.has<Undead>(player);
     const double petalHealthScale =
         tree ? tree->skills.healthScale(SkillId::PetalHealth) : 1.0;
-    const double reloadScale = reloadScaleOf(world, registry, player);
+    const ReloadScale reloadScale = reloadScaleOf(world, registry, player);
     const SkillSet* skills = tree ? &tree->skills : nullptr;
 
     // What every sponge on the bar is still holding. One figure for the whole
@@ -2463,6 +2490,20 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             continue;
         }
 
+        // A glitch from eternal up heals its wearer's own pets on contact,
+        // with the heal its negative damage used to hand enemy mobs, on its
+        // ordinary hit interval. Not gated on extension: a glitch never swings
+        // out, and the pets it meets are the ones near the flower.
+        if (stats.healsOwnPets && stats.damage < 0.0 && nowMillis >= instance->nextActionMillis) {
+            const Body* body = world.tryGet<Body>(petal);
+            const double reach = body != nullptr ? body->radius : stats.radius;
+            if (healOwnPetsTouching(world, player, transform->realm, transform->position, reach,
+                                    -stats.damage, nowMillis)) {
+                instance->nextActionMillis =
+                    nowMillis + std::max(stats.damageIntervalMillis, net::kTickMillis);
+            }
+        }
+
         // Extension consumes web and pollen immediately. Web stays at its
         // neutral orbit while attacking and is thrown 620 units along its own
         // bearing; defending plants it where the pulled-in ring put it.
@@ -3814,7 +3855,8 @@ void PetalSystem::reloadHatcher(World& world, const ContentRegistry& registry, E
 
 void PetalSystem::reloadEggForPet(World& world, const ContentRegistry& registry,
                                   PetalSlotState& state, Loadout& loadout, std::uint8_t hatchedBy,
-                                  std::uint16_t mobIndex, double reloadScale, double nowMillis) {
+                                  std::uint16_t mobIndex, const ReloadScale& reloadScale,
+                                  double nowMillis) {
     if (mobIndex == kInvalidIndex || hatchedBy >= kLoadoutActiveSlots) return;
     // The egg the pet was filed under, and only that one: eggs of one type
     // stack, so a second stick's pair is no business of the first stick's.
@@ -3886,12 +3928,13 @@ void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
             return;
         }
         slotState.pendingPetRoll = 0;
-        summonRandomPets(world, registry, player, slot, petRarity, roll * multiple,
-                         owner->position, state, strengthBoost(rarity));
+        summonRandomPets(world, registry, player, slot, petRarity,
+                         roll * multiple + stats.extraPets, owner->position, state,
+                         strengthBoost(rarity));
         return;
     }
 
-    const int wanted = std::max(0, config.petCount) * multiple;
+    const int wanted = std::max(0, config.petCount) * multiple + stats.extraPets;
     if (wanted <= 0) return;
 
     // Counted per SLOT: eggs of one type stack, so a second stick hatches a
@@ -3991,7 +4034,8 @@ void PetalSystem::summonTimedPets(World& world, const ContentRegistry& registry,
     const bool apex = ladderRarity(rarity) == Rarity::Apex;
     const Rarity petRarity = apex ? Rarity::Eternal : rarity;
     const int rolled = config.petMobRandom ? config.rollPetCount(rng_) : std::max(0, config.petCount);
-    const int count = rolled * (apex ? kApexPetCount : 1) * (rarity == Rarity::Admin ? 3 : 1);
+    const int count = rolled * (apex ? kApexPetCount : 1) * (rarity == Rarity::Admin ? 3 : 1) +
+                      stats.extraPets;
     // At the cap the summon would land nothing, so it is not paid for either.
     if (count <= 0 || countOwnedPets(world, state) >= kMaxPetEntitiesPerPlayer) return;
     if (!spendMana(world, player, stats.petManaCost)) return;

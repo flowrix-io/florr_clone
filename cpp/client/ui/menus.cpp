@@ -1415,8 +1415,9 @@ double slotReloadProgress(const NetClient& net, int index) {
     const PetalStats stats = equippedPetalStats(content(), equipped);
     const double cut =
         barReloadCut(content(), [&](int i) { return profile.equipped(content(), i); });
-    const double total = (stats.reloadMillis > 0.0 ? stats.reloadMillis : kDefaultPetalReloadMillis) *
-                         profile.skills.reloadScale() * (1.0 - cut);
+    const double total = ReloadScale(profile.skills.reloadScale(), cut)
+                             .apply(stats, stats.reloadMillis > 0.0 ? stats.reloadMillis
+                                                                     : kDefaultPetalReloadMillis);
     // A remaining that outruns the total is a slot whose petal has just been
     // swapped for a slower one: clamped, it sweeps from the start rather than
     // showing an inverted wedge for a frame.

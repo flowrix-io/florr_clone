@@ -106,7 +106,10 @@ const char* const kPetalsJson = R"JSON({
   "sawblade": {"name":"Sawblade","damage":20,"health":10,"size":1,"cooldown":2500,"count":1,"defendOnly":true,"color":"#AAAAAA"},
   "carrot":   {"name":"Carrot","damage":18,"health":18,"size":1.4,"cooldown":1000,"count":1,"projectile":{"count":1,"distance":500,"speed":300,"spreadAngle":0},"color":"#F09148"},
   "starfish": {"name":"Starfish","damage":10,"health":10,"size":1,"cooldown":2000,"count":1,"passiveHeal":2.25,"passiveHealBelow":0.75,"color":"#A9403E"},
-  "saucer":   {"name":"Saucer","damage":15,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":1,"distance":700,"speed":350,"spreadAngle":0,"summonMobType":"critter","summonMax":3},"color":"#7C7C7C"}
+  "saucer":   {"name":"Saucer","damage":15,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":1,"distance":700,"speed":350,"spreadAngle":0,"summonMobType":"critter","summonMax":3},"color":"#7C7C7C"},
+  "stacked":  {"name":"Stacked","damage":10,"health":10,"size":1,"cooldown":3000,"count":1,"color":"#123456","rarityBuffs":{"apex":{"damage":3},"eternal":{"damage":2,"health":1.5,"reloadMs":1500}}},
+  "brood":    {"name":"Brood","damage":1,"health":4,"size":1,"cooldown":1000,"count":1,"petMobType":"critter","petCount":1,"color":"#AA00AB","rarityBuffs":{"apex":{"extraPets":2}}},
+  "mender":   {"name":"Mender","damage":-1,"health":128,"size":1,"cooldown":2000,"count":1,"defendOnly":true,"color":"#00FF00","rarityBuffs":{"eternal":{"healsOwnPets":true}}}
 })JSON";
 
 const char* const kMobsJson = R"JSON({
@@ -7248,4 +7251,105 @@ TEST(a_mob_under_the_flower_takes_one_hit_per_pollen_puff) {
         CHECK(taken >= perGrain);
         CHECK(taken <= perGrain * static_cast<double>(puffs.size()) + 1e-6);
     }
+}
+
+// ---------------------------------------------------------------------------
+// rarityBuffs: petals.json's per-tier balance buffs
+// ---------------------------------------------------------------------------
+
+TEST(rarity_buffs_apply_from_their_tier_up_and_compound) {
+    if (!contentLoaded()) return;
+    const std::uint16_t stacked = petalId("stacked");
+    const auto at = [&](Rarity r) { return fixture().registry.petalStats(stacked, r); };
+    CHECK_NEAR(at(Rarity::Super).damage, 10.0 * petalStatScale(Rarity::Super), 1e-6);
+    CHECK_NEAR(at(Rarity::Super).reloadMillis, 3000.0, 1e-9);
+    CHECK_NEAR(at(Rarity::Eternal).damage, 10.0 * petalStatScale(Rarity::Eternal) * 2.0, 1e-6);
+    CHECK_NEAR(at(Rarity::Eternal).health, 10.0 * petalStatScale(Rarity::Eternal) * 1.5, 1e-6);
+    CHECK_NEAR(at(Rarity::Eternal).reloadMillis, 1500.0, 1e-9);
+    // Apex is above eternal, so it takes both entries.
+    CHECK_NEAR(at(Rarity::Apex).damage, 10.0 * petalStatScale(Rarity::Apex) * 6.0, 1e-6);
+    CHECK_NEAR(at(Rarity::Apex).health, 10.0 * petalStatScale(Rarity::Apex) * 1.5, 1e-6);
+    CHECK_NEAR(at(Rarity::Universal).damage,
+               10.0 * petalStrengthScale(Rarity::Universal) * 6.0, 1e-6);
+}
+
+TEST(an_apex_egg_with_extra_pets_hatches_them_on_top_of_its_trio) {
+    if (!contentLoaded()) return;
+    CHECK_EQ(fixture().registry.petalStats(petalId("brood"), Rarity::Eternal).extraPets, 0);
+    Rig rig;
+    rig.equip(0, "brood", Rarity::Apex);
+    // An apex squad is three (kApexPetCount), and the buff adds two.
+    CHECK(rig.tickUntil([&] { return rig.petCount() == std::size_t(5); }));
+    rig.tick(100);
+    CHECK_EQ(rig.petCount(), std::size_t(5));
+}
+
+TEST(an_eternal_glitch_heals_its_own_pets_and_swings_at_nothing) {
+    if (!contentLoaded()) return;
+    const std::uint16_t mender = petalId("mender");
+    CHECK(!fixture().registry.petalStats(mender, Rarity::Super).healsOwnPets);
+    CHECK(fixture().registry.petalStats(mender, Rarity::Eternal).healsOwnPets);
+
+    Rig rig;
+    rig.equip(0, "mender", Rarity::Eternal);
+    rig.equip(1, "summoner");
+    CHECK(rig.tickUntil([&] { return rig.petCount() == 2 && !rig.petals(0).empty(); }));
+    Query<Pet> pets{rig.world};
+    const Entity pet = pets.collect().front();
+    Health& health = rig.world.get<Health>(pet);
+    health.current = 1.0;
+    // Parked on the glitch: a pet anywhere else on the field is not touched.
+    rig.world.get<Transform>(pet).position =
+        rig.world.get<Transform>(rig.petals(0).front()).position;
+    rig.tick();
+    CHECK(rig.world.get<Health>(pet).current > 1.0);
+    CHECK(rig.world.get<Health>(pet).current <= rig.world.get<Health>(pet).max);
+}
+
+TEST(a_shovel_ignores_golden_leaves_and_only_an_apex_one_can_chain_burrows) {
+    if (!contentLoaded()) return;
+    const std::uint16_t spade = petalId("spade");
+    const ReloadScale fastest(0.25, 0.9);
+    for (int t = 0; t < kRarityCount; ++t) {
+        const Rarity r = static_cast<Rarity>(t);
+        const PetalStats s = fixture().registry.petalStats(spade, r);
+        CHECK(s.reloadIgnoresBarCut);
+        const double reload = fastest.apply(s, s.reloadMillis);
+        if (t < rarityIndex(Rarity::Apex)) {
+            CHECK(reload >= s.burrowMillis + kShovelSurfaceMillis - 1e-9);
+        } else {
+            CHECK(reload <= s.burrowMillis);
+        }
+    }
+    // The leaves still cut every other petal.
+    const PetalStats basic = fixture().registry.petalStats(petalId("basic"), Rarity::Common);
+    CHECK_NEAR(ReloadScale(1.0, 0.5).apply(basic, 1000.0), 500.0, 1e-9);
+}
+
+TEST(the_shipped_eternal_and_apex_buffs_land_on_the_figures_asked_for) {
+    const ContentRegistry& content = testsupport::shippedContent();
+    if (content.petalCount() == 0) return;
+    const auto stats = [&](const char* id, Rarity r) {
+        return content.petalStats(content.petalIndex(id), r);
+    };
+    const auto near = [](double value, double want) {
+        return std::abs(value - want) <= want * 0.001;
+    };
+    CHECK(near(stats("claw", Rarity::Eternal).critDamage, 1.16e6));
+    CHECK(near(stats("cotton", Rarity::Eternal).health, 22.1e3));
+    CHECK(near(stats("corn", Rarity::Eternal).damage, 93.8e3));
+    CHECK(near(stats("lentil", Rarity::Eternal).modifiers.petalAttractionRadius, 114.0));
+    CHECK(near(stats("starfish", Rarity::Eternal).passiveHealPerSecond, 8.2e3));
+    CHECK(near(stats("wax", Rarity::Eternal).health, 13.5e6));
+    CHECK_NEAR(stats("wax", Rarity::Eternal).reloadMillis, 22000.0, 1e-9);
+    CHECK(near(stats("coin", Rarity::Eternal).health, 92.2e3));
+    CHECK(near(stats("coin", Rarity::Eternal).damage, 103.5e3));
+    CHECK(near(stats("fang", Rarity::Apex).health, 44.3e3));
+    CHECK(near(stats("lotus", Rarity::Eternal).modifiers.poisonArmor, 103.4e3));
+    CHECK_NEAR(stats("magic_stinger", Rarity::Eternal).reloadMillis, 1000.0, 1e-9);
+    CHECK_EQ(stats("egg", Rarity::Apex).extraPets, 2);
+    CHECK(stats("glitch", Rarity::Eternal).healsOwnPets);
+    CHECK(!stats("glitch", Rarity::Super).healsOwnPets);
+    // Below the named tier nothing moves.
+    CHECK(near(stats("claw", Rarity::Super).critDamage, 100.0 * petalStatScale(Rarity::Super)));
 }

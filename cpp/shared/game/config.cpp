@@ -1337,6 +1337,57 @@ std::vector<PetalConfig::RarityFill> parseRarityFills(Ctx& ctx, const Json& src)
     return fills;
 }
 
+/// `"rarityBuffs": {"eternal": {"damage": 1.3}}` -- see PetalConfig::RarityBuff.
+/// An entry naming no tier, or one that is not an object, is dropped with a
+/// warning; an unknown field inside one is warned about and ignored.
+std::vector<PetalConfig::RarityBuff> parseRarityBuffs(Ctx& ctx, const Json& src) {
+    std::vector<PetalConfig::RarityBuff> buffs;
+    if (!src.contains("rarityBuffs")) return buffs;
+    const Json& node = src["rarityBuffs"];
+    if (!node.isObject()) {
+        ctx.warn(std::string("rarityBuffs is ") + typeName(node) + "; ignored");
+        return buffs;
+    }
+    static const char* const kFields[] = {
+        "damage", "health", "critDamage", "heal", "poisonArmor", "attractionRange",
+        "reloadMs", "extraPets", "healsOwnPets",
+    };
+    for (const std::string& key : node.keys()) {
+        Rarity tier = Rarity::Common;
+        if (!tryParseRarity(key, tier)) {
+            ctx.warn("rarityBuffs names an unknown rarity '" + key + "'; ignored");
+            continue;
+        }
+        const Json& entry = node[key];
+        if (!entry.isObject()) {
+            ctx.warn("rarityBuffs." + key + " is " + typeName(entry) + "; ignored");
+            continue;
+        }
+        for (const std::string& field : entry.keys()) {
+            if (std::find_if(std::begin(kFields), std::end(kFields), [&](const char* known) {
+                    return field == known;
+                }) == std::end(kFields)) {
+                ctx.warn("rarityBuffs." + key + " has an unknown field '" + field + "'; ignored");
+            }
+        }
+        PetalConfig::RarityBuff buff;
+        buff.from = tier;
+        buff.damage = ctx.range(entry, "damage", 1.0, 0.0, 1000.0);
+        buff.health = ctx.range(entry, "health", 1.0, 0.0, 1000.0);
+        buff.critDamage = ctx.range(entry, "critDamage", 1.0, 0.0, 1000.0);
+        buff.heal = ctx.range(entry, "heal", 1.0, 0.0, 1000.0);
+        buff.poisonArmor = ctx.range(entry, "poisonArmor", 1.0, 0.0, 1000.0);
+        buff.attractionRange = ctx.range(entry, "attractionRange", 1.0, 0.0, 1000.0);
+        buff.reloadMillis = ctx.range(entry, "reloadMs", 0.0, 0.0, kMaxDurationMillis);
+        buff.extraPets = ctx.integer(entry, "extraPets", 0, 0, 64);
+        buff.healsOwnPets = ctx.boolean(entry, "healsOwnPets");
+        buffs.push_back(buff);
+    }
+    std::sort(buffs.begin(), buffs.end(),
+              [](const auto& a, const auto& b) { return a.from < b.from; });
+    return buffs;
+}
+
 PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
                        const std::unordered_map<std::string, std::uint16_t>& mobIds) {
     PetalConfig p;
@@ -1346,6 +1397,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.image = ctx.text(src, "image");
     p.colorRgba = readColor(ctx, src, "color", p.color);
     p.rarityFills = parseRarityFills(ctx, src);
+    p.rarityBuffs = parseRarityBuffs(ctx, src);
 
     // What one costs in the shop at the COMMON tier; shopPrice() runs the
     // rarity ladder up from here. Mandatory, for the reason the mob XP table
@@ -2303,6 +2355,30 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     }
     if (c.id == "antennae" && rarityIndex(tier) >= rarityIndex(Rarity::Rare)) {
         s.cameraZoom = 1.0 / antennaeVisionRangeScale(tier);
+    }
+    // Only an apex shovel may chain burrows: below apex no Reload talent can
+    // take its reload under the burrow plus kShovelSurfaceMillis, so the
+    // flower always surfaces for a while. Golden leaves never shorten it.
+    if (petalBurrows(c)) {
+        s.reloadIgnoresBarCut = true;
+        if (rarityIndex(graded) < rarityIndex(Rarity::Apex)) {
+            s.minReloadMillis = s.burrowMillis + kShovelSurfaceMillis;
+        }
+    }
+    // petals.json's per-tier balance buffs, after every named rule above so
+    // each one multiplies the figure the tier would otherwise have.
+    for (const PetalConfig::RarityBuff& buff : c.rarityBuffs) {
+        if (rarityIndex(graded) < rarityIndex(buff.from)) break;
+        s.damage *= buff.damage;
+        s.health *= buff.health;
+        s.critDamage *= buff.critDamage;
+        s.heal *= buff.heal;
+        s.passiveHealPerSecond *= buff.heal;
+        s.modifiers.poisonArmor *= buff.poisonArmor;
+        s.modifiers.petalAttractionRadius *= buff.attractionRange;
+        if (buff.reloadMillis > 0.0) s.reloadMillis = buff.reloadMillis;
+        s.extraPets += buff.extraPets;
+        s.healsOwnPets = s.healsOwnPets || buff.healsOwnPets;
     }
     // Admin starts with universal combat strength and apex utility, then
     // boosts the useful effects. Apply AFTER all named-petal overrides so

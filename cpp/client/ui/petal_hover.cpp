@@ -246,9 +246,9 @@ void paintPetalHover(Canvas& canvas, Window& window, const DragState& drag,
     if (!s.showing || s.shownPetal == kNoPetal || s.shownPetal >= content().petalCount()) return;
 
     // The reload the bar would actually run, as the slot wedge times it.
-    const double reloadScale =
-        profile.skills.reloadScale() *
-        (1.0 - barReloadCut(content(), [&](int i) { return profile.equipped(content(), i); }));
+    const ReloadScale reloadScale(
+        profile.skills.reloadScale(),
+        barReloadCut(content(), [&](int i) { return profile.equipped(content(), i); }));
     // The flower's own max health, before any petal: its level's, under its
     // Flower Health talent -- the figure a cactus's share is a share of.
     const double flowerHealth = maxHealthForLevel(profile.level) *

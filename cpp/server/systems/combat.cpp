@@ -2721,6 +2721,10 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         const PetalConfig& config = content.petal(petal.configIndex);
         if (config.noPhysics) return;   // a pure modifier has no body to hit with
         const PetalStats stats = content.petalStats(petal.configIndex, petal.rarity);
+        // A glitch from eternal up has turned its heal on its own side
+        // (PetalSystem heals its wearer's pets with it): it no longer swings at
+        // the enemy at all, so it cannot top a wild mob up either.
+        if (stats.healsOwnPets) return;
         // A loose petal swings at mobs only if it has DAMAGE to swing with --
         // the moon does, wax does not. Knockback alone is not enough: wax's
         // default 5 would make it a "zero swing" against every mob pressed

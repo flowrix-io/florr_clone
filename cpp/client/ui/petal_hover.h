@@ -27,6 +27,7 @@
 
 #include "client/ui/menu_widgets.h"
 #include "shared/core/types.h"
+#include "shared/game/config.h"
 #include "shared/game/rarity.h"
 
 class Canvas;
@@ -46,7 +47,7 @@ namespace flix::ui {
 /// `flowerHealth` is the viewer's own max health before petals -- what a
 /// health multiplier is shown as a number of.
 std::vector<TooltipLine> petalTooltip(std::uint16_t petalIndex, Rarity rarity,
-                                      const SkillSet& skills, double reloadScale,
+                                      const SkillSet& skills, const ReloadScale& reloadScale,
                                       double flowerHealth);
 
 /// Starts a frame's collection. `screen` is the canvas the frame is shown on,

@@ -629,7 +629,7 @@ private:
     /// them.
     void reloadEggForPet(World& world, const ContentRegistry& registry, PetalSlotState& state,
                          Loadout& loadout, std::uint8_t hatchedBy, std::uint16_t mobIndex,
-                         double reloadScale, double nowMillis);
+                         const ReloadScale& reloadScale, double nowMillis);
 
     /// `rarity` is the EQUIPPED petal's tier, which is what the pet inherits:
     /// the config's own `petMobRarity` is written in the JSON and read by

@@ -894,6 +894,30 @@ struct PetalConfig {
     };
     std::vector<RarityFill> rarityFills;
 
+    /// Balance buffs from a tier up, applied by buildPetalStats after every
+    /// other rule for the petal: `"rarityBuffs": {"eternal": {"damage": 1.3},
+    /// "apex": {"extraPets": 2}}`. Each entry covers its tier and every tier
+    /// above it (universal and Admin included), and the entries a tier
+    /// reaches all apply, the multipliers compounding -- so an apex petal
+    /// with an eternal and an apex entry takes both. Multipliers default to
+    /// 1; `reloadMs` replaces the reload outright (0 leaves it), and a later
+    /// entry's replaces an earlier one's.
+    struct RarityBuff {
+        Rarity from = Rarity::Common;
+        double damage = 1.0;
+        double health = 1.0;
+        double critDamage = 1.0;      ///< a claw's clawCritDamage
+        double heal = 1.0;            ///< burst and passive heal
+        double poisonArmor = 1.0;     ///< the poisonArmor modifier (lotus)
+        double attractionRange = 1.0; ///< the petalAttractionRadius modifier (lentil)
+        double reloadMillis = 0.0;
+        int extraPets = 0;            ///< added to the squad after the tier's multiple
+        /// Glitch: contact stops healing enemy mobs and heals the wearer's
+        /// own pets instead.
+        bool healsOwnPets = false;
+    };
+    std::vector<RarityBuff> rarityBuffs;
+
     double damage = 0;
     /// Normal melee copies the struck mob's body damage instead of this
     /// petal's fixed damage. Projectile reflection keeps its separate curve.
@@ -1297,6 +1321,18 @@ struct PetalStats {
     /// bar, itself included: 2.5% a tier. Zero for every other petal. See
     /// barReloadCut.
     double reloadCut = 0;
+    /// This petal's own reload ignores the golden leaves on its bar (the
+    /// shovel). The Reload talent still applies.
+    bool reloadIgnoresBarCut = false;
+    /// The shortest this petal's reload may be after every reduction, 0 for
+    /// none: a shovel below apex reloads slower than it keeps its flower
+    /// underground, so only an apex one can chain burrows.
+    double minReloadMillis = 0;
+    /// Pets added to the squad on top of the tier's multiple (rarityBuffs).
+    int extraPets = 0;
+    /// Glitch from eternal up: heals its wearer's pets on contact and no
+    /// longer heals enemy mobs (rarityBuffs).
+    bool healsOwnPets = false;
     /// The share a disc takes off every body collision its flower suffers:
     /// florr's 1 - 0.91^(tier+1), 9% at common. Zero for every other petal.
     double collisionResist = 0;
@@ -1518,6 +1554,10 @@ inline bool petalSpentOnHit(const PetalConfig& config) { return config.id == "pr
 inline bool petalBurrows(const PetalConfig& config) { return config.burrowMillis > 0.0; }
 inline constexpr double kShovelReloadMillis = 15000.0;
 inline constexpr double kShovelReloadStepMillis = 1625.0;
+/// The least a shovel below apex keeps its flower above ground between two
+/// burrows, whatever its Reload talent: its reload never drops under its
+/// burrow time plus this. Apex has no floor, so it alone can chain burrows.
+inline constexpr double kShovelSurfaceMillis = 1000.0;
 /// florr's Petal/Attribute/Charges, flat at every tier.
 inline constexpr std::uint8_t kNazarCharges = 3;
 /// What a warded hit still costs: florr's 98% off.
@@ -1969,6 +2009,25 @@ double barReloadCut(const ContentRegistry& registry, EquippedAt&& equippedAt) {
     // ceiling so stacking them cannot erase the remaining cooldown.
     return adminLeaf ? std::min(cut, 0.5) : cut;
 }
+
+/// What a flower's reloads are sized by: the Reload talent's multiplier and
+/// the share its bar's golden leaves take off (barReloadCut). Kept apart
+/// rather than multiplied into one number because a petal may ignore the
+/// leaves (PetalStats::reloadIgnoresBarCut -- the shovel), and the server's
+/// slots, the client's wedge and the tooltip must all agree on it.
+struct ReloadScale {
+    double talent = 1.0;
+    double barCut = 0.0;
+
+    ReloadScale(double talentScale = 1.0, double cut = 0.0) : talent(talentScale), barCut(cut) {}
+
+    /// What `millis` of `stats`'s reload comes to, floored at the petal's
+    /// own minReloadMillis.
+    double apply(const PetalStats& stats, double millis) const {
+        const double leaves = stats.reloadIgnoresBarCut ? 1.0 : 1.0 - barCut;
+        return std::max(millis * talent * leaves, stats.minReloadMillis);
+    }
+};
 
 /// The slot holding the best copy of petal `configIndex` on the active row, or
 /// -1 for a row with none. `equippedAt(i)` is active slot i as equipped
