@@ -742,10 +742,11 @@ constexpr ChangelogEntry kChangelog[] = {
         "Added Luck and Poison talents",
         "Rebalanced many petals above Eternal rarity",
         "Buffed Prism Mirror",
-        "Buffed Glass",
         "Bossbars now show the percent of damage you dealt to a mob",
         "The profile page looks a bit better now",
         "Sandstorm pets now stack on top of each other instead of spreading out",
+        "Suggested balance changes",
+        "Glass now hits multiple mobs, and now instead of each glass being able to hit once per second, each mob can get hit by each piece of glass once per second.",
       }
     }
 };
