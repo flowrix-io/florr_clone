@@ -6,6 +6,7 @@
 // timer, because blocking the Node event loop is exactly what would stop every
 // message from ever being delivered.
 
+#include <algorithm>
 #include <cmath>
 #include <csignal>
 #include <cstdio>
@@ -41,7 +42,9 @@ bool g_tickArmed = false;
 /// millisecond of timer noise: ticks measured 12 to 60 ms apart.
 void armTickTimer() {
     if (g_tickArmed || !g_wasmServer) return;
-    const double wait = g_wasmServer->millisUntilTick();
+    // Never a zero timer: a server with nothing due (one draining, say) would
+    // be stepped again at once, over and over. kMinPassMillis, as natively.
+    const double wait = std::max(flix::kMinPassMillis, g_wasmServer->millisUntilTick());
     g_tickArmed = true;
     emscripten_async_call(
         [](void*) {

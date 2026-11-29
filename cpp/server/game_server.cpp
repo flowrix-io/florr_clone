@@ -40,9 +40,11 @@
 #include "server/game_server.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 #include "shared/core/process_stats.h"
@@ -87,6 +89,18 @@ constexpr double kDeltaSmoothing = 0.1;
 /// A tick this long gets its phase split logged. Three nominal ticks: a
 /// healthy tick is a few milliseconds, and one this long is a visible hitch.
 constexpr double kSlowTickLogMillis = net::kTickMillis * 3.0;
+
+/// The rest every tick is followed by before the next may start, however late
+/// that one is: at least kMinTickRestMillis, and a third of what the tick
+/// itself took. An on-time tick never notices -- the next is due a whole
+/// kTickMillis after this one began -- but a world too heavy to tick in
+/// kTickMillis used to tick back to back, one core at 100% for as long as it
+/// stayed that heavy, starving everything else on a one-vCPU host (the
+/// shell, the proxy, pm2, the save). With the rest a tick has the core three
+/// quarters of the time at most; the game runs slower instead, which it
+/// already does once a tick overruns.
+constexpr double kMinTickRestMillis = 2.0;
+constexpr double kTickRestShare = 1.0 / 3.0;
 /// The most a connection may still be holding -- queued here plus what the
 /// socket has not taken -- and be sent another snapshot. A couple of busy
 /// snapshots: past it the player is already behind, and more only queue.
@@ -140,6 +154,15 @@ double monotonicMillis() {
     using clock = std::chrono::steady_clock;
     static const clock::time_point start = clock::now();
     return std::chrono::duration<double, std::milli>(clock::now() - start).count();
+}
+
+void restAfterPass(double passStartedMillis) {
+#ifdef __EMSCRIPTEN__
+    (void)passStartedMillis;
+#else
+    const double left = kMinPassMillis - (monotonicMillis() - passStartedMillis);
+    if (left > 0) std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(left));
+#endif
 }
 
 GameServer::GameServer() = default;
@@ -393,7 +416,10 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
 void GameServer::run() {
     nextTickMillis_ = monotonicMillis();
     clockMillis_ = nextTickMillis_;
-    while (step()) {
+    for (;;) {
+        const double passStarted = monotonicMillis();
+        if (!step()) break;
+        restAfterPass(passStarted);
     }
     shutdown();
 }
@@ -628,11 +654,14 @@ bool GameServer::step() {
 
         nextTickMillis_ += net::kTickMillis;
         // A timer never queues up the fires it missed: a tick that overran
-        // simply makes the next one land immediately, it does not run twice
-        // to catch up. Replaying would advance the fixed-step mob half once
-        // per replay while the dt-scaled half, which has just had its delta
-        // reset to almost nothing, stood still.
-        if (nextTickMillis_ < monotonicMillis()) nextTickMillis_ = monotonicMillis();
+        // makes the next one land as soon as it may, it does not run twice to
+        // catch up. Replaying would advance the fixed-step mob half once per
+        // replay while the dt-scaled half, which has just had its delta reset
+        // to almost nothing, stood still. "As soon as it may" is after the
+        // rest (kMinTickRestMillis), spent waiting in the sockets.
+        const double rested =
+            monotonicMillis() + std::max(kMinTickRestMillis, tookMillis * kTickRestShare);
+        if (nextTickMillis_ < rested) nextTickMillis_ = rested;
 
         if (tickNow >= nextDebugStatsMillis_) {
             broadcastDebugStats();

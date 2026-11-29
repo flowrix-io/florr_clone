@@ -89,6 +89,22 @@ net::NotificationKind notificationKind(const std::string& type);
 /// clock of its own.
 double monotonicMillis();
 
+/// The least one pass of a native server loop may take, waiting included.
+///
+/// A pass normally waits in its sockets' poll until the next tick is due, but
+/// several have nothing to wait in -- a shard handing its rows back polls with
+/// no timeout, a host between two servers has no socket at all, a gateway and
+/// its own simulation wait a millisecond between them, and a poll with no
+/// descriptor returns at once -- and a loop over those is a core at 100%
+/// doing nothing. One millisecond caps it at a thousand passes a second, and
+/// is the most a packet that lands in the rest waits for it.
+inline constexpr double kMinPassMillis = 1.0;
+
+/// Sleeps out what is left of kMinPassMillis since `passStartedMillis` (a
+/// monotonicMillis() reading). Native only: under Node the loop is a timer
+/// and blocking it is what would stop every message from arriving.
+void restAfterPass(double passStartedMillis);
+
 /// Hard ceiling on the bot population, whatever the target arithmetic or an
 /// admin override says. Named here rather than in game_server.cpp because the
 /// console quotes it back in `/admin set_bot_count`'s usage line.

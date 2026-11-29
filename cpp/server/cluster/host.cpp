@@ -188,7 +188,10 @@ bool ServerHost::step() {
 }
 
 void ServerHost::run() {
-    while (step()) {
+    for (;;) {
+        const double passStarted = monotonicMillis();
+        if (!step()) return;
+        restAfterPass(passStarted);
     }
 }
 
