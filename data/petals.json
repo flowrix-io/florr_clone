@@ -303,7 +303,7 @@
         "size": 1,
         "cooldown": 1000,
         "price": 20,
-        "knockback": 15,
+        "knockback": 10,
         "description": "No one likes touching this.",
         "color": "#000000",
         "count": 1,
@@ -2202,7 +2202,7 @@
     },
     "glitch_light": {
         "name": "Glitch Light",
-        "damage": 5,
+        "damage": 6.5,
         "health": 5,
         "size": 1,
         "cooldown": 800,
