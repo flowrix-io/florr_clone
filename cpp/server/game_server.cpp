@@ -105,6 +105,10 @@ constexpr double kTickRestShare = 1.0 / 3.0;
 /// socket has not taken -- and be sent another snapshot. A couple of busy
 /// snapshots: past it the player is already behind, and more only queue.
 constexpr std::size_t kSnapshotBacklogBytes = 48u * 1024u;
+/// The most pickup cues kept for one backed-up client (heldPickupCues_). Far
+/// more than any burst of loot. It is only a bound on a connection that never
+/// catches up, and the hard backlog cap ends one of those first.
+constexpr std::size_t kMaxHeldPickupCues = 4096;
 
 /// "Legendary Soldier Ant": the killer's tier and its display name.
 ///
@@ -376,6 +380,10 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // walls it is not standing among, so pads simply do not take bots.
     movement_->takesTeleporters = [this](Entity entity) { return botForEntity(entity) == nullptr; };
     loot_->terrain = terrain_.get();
+    // A flower is paid for a kill it could not see: poison or a pet finished
+    // the mob after it walked away, or the boss fell at the far end of the
+    // fight. Left on the ground there, that loot would only expire.
+    loot_->creditOffScreen = true;
     combat_->terrain = terrain_.get();
 
     // A revived flower has to be un-announced to its own client, and only the
@@ -1297,6 +1305,23 @@ void GameServer::replicate(double nowMillis) {
         if (shard_) backlog += shDoorBacklogBytes(session);
         if (backlog > kSnapshotBacklogBytes) {
             ++skippedSnapshots_;
+            // Not the pickups, though. The rest of this tick's events are
+            // cosmetic and are cleared after this pass. But a pickup cue is how
+            // the client learns an item went into its bag: lose it and the item
+            // never shows in "Collected this run", and the drop just vanishes
+            // from the next snapshot as if it had expired. So the client's own
+            // cues wait for the next snapshot it is sent. That is when a busy
+            // fight (an apex, ten copies of every drop) backs a connection up.
+            if (const NetId* self = world_.tryGet<NetId>(viewpointOf(session))) {
+                std::vector<WireEvent>* held = nullptr;
+                for (const WireEvent& event : events_.events()) {
+                    if (event.kind != net::EventKind::PickedUp || event.otherNetId != self->value) {
+                        continue;
+                    }
+                    if (held == nullptr) held = &heldPickupCues_[session.connection];
+                    if (held->size() < kMaxHeldPickupCues) held->push_back(event);
+                }
+            }
             continue;
         }
 
@@ -1333,9 +1358,15 @@ void GameServer::replicate(double nowMillis) {
             }
         }
 
+        const auto held = heldPickupCues_.find(session.connection);
+        frame.heldEvents = held != heldPickupCues_.end() ? &held->second : nullptr;
         scratch_.clear();
         replicator_.build(world_, viewpoint, views_[session.connection], frame, scratch_);
-        if (!scratch_.empty()) connection->send(scratch_);
+        frame.heldEvents = nullptr;
+        if (!scratch_.empty()) {
+            connection->send(scratch_);
+            if (held != heldPickupCues_.end()) heldPickupCues_.erase(held);
+        }
         sendMobDamageBoard(session, *connection, nowMillis);
     }
     replicator_.endPass();

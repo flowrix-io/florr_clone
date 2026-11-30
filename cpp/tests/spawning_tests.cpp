@@ -4898,6 +4898,84 @@ TEST(each_flower_paid_for_an_apex_rolls_the_universal_crown_on_its_own) {
     }
 }
 
+TEST(a_flower_that_cannot_see_the_corpse_is_paid_straight_into_its_bag) {
+    // A poison tick or a pet finishing a mob after its flower walked off, or a
+    // boss falling at the far end of the fight: the flower has no reason to
+    // ever walk to where the loot lies, so a drop there would only expire.
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    loot.creditOffScreen = true;
+    EventQueue events;
+    Rng rng(11);
+    NetIdAllocator ids;
+    loot.netIds = &ids;
+
+    const std::uint16_t starfish = shipped().mobIndex("starfish");
+    const std::size_t rows = shippedTables().guaranteedForMob(starfish).size();
+    const Vec2 far = kCentre + Vec2{5000, 0};
+    const Entity player = makePlayer(world, far, 0.0, 77);
+    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, player, {player});
+    loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
+    commands.flush();
+
+    // Nothing on the ground, and every row paid to it.
+    CHECK(liveDrops(world).empty());
+    CHECK_EQ(loot.pickups().size(), rows);
+    for (const LootSystem::Pickup& pickup : loot.pickups()) CHECK_EQ(pickup.player, player);
+    // Each with the cue its client counts and animates, played at the flower.
+    std::size_t cues = 0;
+    for (const WireEvent& event : events.events()) {
+        if (event.kind != net::EventKind::PickedUp) continue;
+        ++cues;
+        CHECK_EQ(event.otherNetId, 77u);
+        CHECK(event.netId != 0u);
+        CHECK_NEAR(event.position.x, far.x, 1e-9);
+        CHECK_NEAR(event.position.y, far.y, 1e-9);
+    }
+    CHECK_EQ(cues, rows);
+}
+
+TEST(only_the_flowers_that_can_see_the_corpse_find_its_loot_on_the_ground) {
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    loot.creditOffScreen = true;
+    EventQueue events;
+    Rng rng(11);
+
+    const std::uint16_t starfish = shipped().mobIndex("starfish");
+    const std::size_t rows = shippedTables().guaranteedForMob(starfish).size();
+    // On its screen, but well out of its reach.
+    const Entity watching = makePlayer(world, kCentre + Vec2{400, 0});
+    const Entity away = makePlayer(world, kCentre + Vec2{5000, 0});
+    // The same spot on another map is not the corpse's spot.
+    const Entity elsewhere = makePlayer(world, kCentre + Vec2{400, 0});
+    world.get<Transform>(elsewhere).realm = Realm::Maze;
+    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, watching, {watching, away, elsewhere});
+    loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
+    commands.flush();
+
+    // Every drop is the watcher's alone; the other two were paid in full.
+    CHECK(!liveDrops(world).empty());
+    for (const Entity drop : liveDrops(world)) {
+        const DropItem& item = world.get<DropItem>(drop);
+        CHECK_EQ(item.eligible.size(), std::size_t(1));
+        CHECK_EQ(item.eligible.front().body, watching);
+    }
+    std::size_t toAway = 0;
+    std::size_t toElsewhere = 0;
+    for (const LootSystem::Pickup& pickup : loot.pickups()) {
+        CHECK(pickup.player != watching);
+        toAway += pickup.player == away ? 1 : 0;
+        toElsewhere += pickup.player == elsewhere ? 1 : 0;
+    }
+    CHECK_EQ(toAway, rows);
+    CHECK_EQ(toElsewhere, rows);
+}
+
 TEST(a_killed_mob_drops_from_its_own_table) {
     World world;
     CommandBuffer commands{world};

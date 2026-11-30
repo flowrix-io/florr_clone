@@ -2289,6 +2289,9 @@ private:
 
     std::unordered_map<net::ConnectionId, Session> sessions_;
     std::unordered_map<net::ConnectionId, ClientView> views_;
+    /// Each backed-up client's own pickup cues from the snapshots it was not
+    /// sent, carried to the next one that goes (Replicator::Frame::heldEvents).
+    std::unordered_map<net::ConnectionId, std::vector<WireEvent>> heldPickupCues_;
 
     /// catalogSkinLook's memo, by skin id. Memory only: a look is cheap to
     /// sample once and a catalog's worth of them is too slow to sample on
