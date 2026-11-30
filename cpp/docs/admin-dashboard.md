@@ -204,7 +204,7 @@ bomber's off:
 | command | |
 |---|---|
 | `/admin skin_votes <skin id\|skin name>` | the skin's counts, how many of the dislikes come from accounts under a week old, then every liker and disliker with their level, account age, and how many of their votes are dislikes, newest accounts first |
-| `/admin clear_skin_votes <username> [username...]` | take every skin vote off those accounts |
+| `/admin clear_skin_votes <accounts>` | take every skin vote off those accounts: usernames, or a search (see [Account commands take a search](#account-commands-take-a-search)) |
 
 Alts made together show up together at the top of the list, with similar
 levels and votes that are nearly all dislikes. Clearing updates the counts on
@@ -352,11 +352,36 @@ sent to it. Announcing is done from the dashboard or with `/admin announce`.
 | `/admin promote_admin <username> [tier]` | raise a lower-tier admin, up to your own tier; one tier up by default (full admins only) |
 | `/admin demote_admin <username> [tier]` | lower a lower-tier admin, down to tier 4; one tier down by default (full admins only) |
 | `/admin rename <username> <new username>` | change any account's username (tier 1 and the owner; another admin's only from a higher tier) |
-| `/admin grant_mod <username>` | make an account a chat moderator (full admins only; see [Chat moderators](#chat-moderators)) |
-| `/admin revoke_mod <username>` | take it back (full admins only) |
+| `/admin grant_mod <accounts>` | make accounts chat moderators (full admins only; see [Chat moderators](#chat-moderators)) |
+| `/admin revoke_mod <accounts>` | take it back (full admins only) |
 | `/admin list_mods` | the chat moderators and who made each |
 
 A `<username>` is an account name, or a bot's name; there is no lookup by id.
+
+### Account commands take a search
+
+`mute`, `unmute`, `grant_mod`, `revoke_mod`, `block_guests`, `unblock_guests`
+and `clear_skin_votes` act on `<accounts>`: one or more usernames, each an
+account exactly, or a search in the database editor's grammar (below). The
+line is a search once any word holds `:`, `<`, `>` or `=`, which no username
+can; plain words stay exact names, so a mistyped name is refused rather than
+read as "every name holding it" (`username:alt` asks for that).
+
+A search is shown before it acts: how many accounts it finds, the first 20 of
+them, and what it would do (`clear_skin_votes` counts their votes,
+`block_guests` their ip hashes). Nothing changes until the same line is sent
+again with `--confirm`:
+
+```
+/admin clear_skin_votes created<1d level>=10
+/admin clear_skin_votes created<1d level>=10 --confirm
+/admin unmute is:muted mutedby=oldmod --confirm
+/admin block_guests is:guest created<1h --confirm
+```
+
+Each account goes through the command's own rules (an active full admin is
+still never muted); with several, the first ten answers are listed, then a
+count. `block_guests` and `unblock_guests` still take a bare ip hash.
 
 ## Searching the database editor
 

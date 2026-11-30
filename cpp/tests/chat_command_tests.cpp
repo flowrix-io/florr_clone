@@ -1172,6 +1172,43 @@ TEST(mute_stops_chat_but_not_commands) {
     CHECK(sawText(boss, "and now"));
 }
 
+TEST(mute_takes_several_names_or_a_search_confirmed) {
+    Harness h("cmd-mute-search", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "spam1", "password7");
+        seedUser(path, "spam2", "password7");
+        seedUser(path, "spam3", "password7");
+        seedUser(path, "quiet", "password7");
+    });
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient boss;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    const Database& db = h.server.database();
+
+    // Names, every one exact: a missing one stops the lot.
+    CHECK(say(h, boss, "/admin mute spam1 spam"));
+    CHECK(sawText(boss, "No account named \"spam\" exists. Nothing was changed."));
+    CHECK(!db.findUser("spam1")->muted);
+    CHECK(say(h, boss, "/admin mute spam1 SPAM2"));
+    CHECK(sawText(boss, "Muted 2 of 2 accounts."));
+    CHECK(db.findUser("spam1")->muted && db.findUser("spam2")->muted);
+
+    // A search is shown first, and acts when confirmed.
+    CHECK(say(h, boss, "/admin mute username:spam"));
+    CHECK(sawText(boss, "\"username:spam\" finds 3 accounts: spam1, spam2, spam3."));
+    CHECK(!db.findUser("spam3")->muted);
+    CHECK(say(h, boss, "/admin mute username:spam --confirm"));
+    CHECK(sawText(boss, "spam1 is already muted."));
+    CHECK(sawText(boss, "Muted spam3 (offline)."));
+    CHECK(sawText(boss, "Muted 1 of 3 accounts."));
+    CHECK(db.findUser("spam3")->muted && !db.findUser("quiet")->muted);
+
+    CHECK(say(h, boss, "/admin unmute is:muted --confirm"));
+    CHECK(sawText(boss, "Unmuted 3 of 3 accounts."));
+    CHECK(!db.findUser("spam1")->muted && !db.findUser("spam3")->muted);
+}
+
 TEST(unmute_all_lifts_every_mute_online_or_not) {
     Harness h("cmd-unmute-all", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);

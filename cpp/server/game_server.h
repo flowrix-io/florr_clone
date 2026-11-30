@@ -51,6 +51,10 @@ class LootSystem;
 class NpcSystem;
 class DungeonSystem;
 
+namespace account_search {
+struct Query;
+} // namespace account_search
+
 namespace testsupport {
 /// The test suite's friend of GameServer; tests/server_harness.h defines it
 /// and says what it is for.
@@ -899,6 +903,18 @@ private:
     bool sendAdminDbTable(net::Connection&, const std::string& table, const net::AdminDbPath&);
     std::uint8_t adminDbAccountFlags(const Account&) const;
     void adminDbList(net::Connection&, const std::string& search, std::uint32_t offset);
+    struct AccountSearchHit {
+        const Account* account;
+        /// The query is one name word that is this account's username or id.
+        bool exact;
+        /// What each of the query's terms read, in its order.
+        std::vector<double> values;
+    };
+    /// Every account `query` (server/account_search.h) finds, in the file's
+    /// order: the database editor's list, and the console's account commands
+    /// given a search. Read through the const database; the pointers last
+    /// until the next change to it.
+    std::vector<AccountSearchHit> searchAccounts(const account_search::Query& query);
     /// Set, Remove and Patch: one edit of an account or a table.
     void adminDbEdit(Session&, net::Connection&, ByteReader&, net::AdminDbOp);
     void adminDbAccountAction(Session&, net::Connection&, net::AdminDbOp, ByteReader&);
@@ -1443,8 +1459,26 @@ private:
     /// console's `mute` and `/mod mute`: never yourself, never an active full
     /// admin, and a moderator who holds no admin console reaches neither
     /// another moderator nor one of them.
-    void setMuted(const Session& session, const std::string& username, bool muting,
+    /// True when the account's flag changed.
+    bool setMuted(const Session& session, const std::string& username, bool muting,
                   std::string& said);
+    /// The accounts a console account command (clear_skin_votes, mute,
+    /// grant_mod, block_guests, ...) was given in `words[from...]`: usernames,
+    /// each an account exactly, or -- once any word holds a search's `:`, `<`,
+    /// `>` or `=` -- the database editor's search over all of them
+    /// (server/account_search.h). `--confirm` is taken out wherever it is.
+    struct CommandAccounts {
+        /// In the order named, or the file's order for a search; no repeats.
+        std::vector<std::string> ids;
+        std::vector<std::string> names;
+        /// The search as typed, without `--confirm`; empty when named.
+        std::string search;
+        bool confirmed = false;
+    };
+    /// False, with a sentence in `error`, for a name no account has, a search
+    /// that does not parse, or a search that finds nobody.
+    bool commandAccounts(const std::vector<std::string>& words, std::size_t from,
+                         CommandAccounts& out, std::string& error);
     /// What `session` mutes and unmutes as, for the server log and the
     /// account's mute history: "the server owner", "tier 2", "tier 3, lent by
     /// X" for a temporary grant, or "chat moderator".

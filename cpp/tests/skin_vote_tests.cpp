@@ -367,7 +367,9 @@ TEST(an_admin_sees_who_voted_on_a_skin_and_clears_a_bombers_votes) {
     CHECK(sawText(boss, "an old account, 1 of 2 vote(s) are dislikes"));
 
     CHECK(say(h, boss, "/admin clear_skin_votes alt1 alt2 nobody"));
-    CHECK(h.stepUntil({&boss}, [&] { return sawText(boss, "No account \"nobody\""); }));
+    CHECK(h.stepUntil({&boss}, [&] {
+        return sawText(boss, "No account named \"nobody\" exists. Nothing was changed.");
+    }));
     CHECK(rowOf(h, "alt1")->skinVotes.size() == 2);
 
     CHECK(say(h, boss, "/admin clear_skin_votes alt1 alt2 alt3"));
@@ -379,6 +381,57 @@ TEST(an_admin_sees_who_voted_on_a_skin_and_clears_a_bombers_votes) {
     CHECK(sawText(boss, "Took 6 skin vote(s) off 3 account(s)."));
     CHECK(rowOf(h, "alt2")->skinVotes.empty() && rowOf(h, "alt3")->skinVotes.empty());
     CHECK(rowOf(h, "critic")->skinVotes.size() == 2);
+}
+
+TEST(clear_skin_votes_takes_a_search_and_shows_who_it_finds_before_it_clears) {
+    Harness h("skin-votes-clear-search", [&](const std::string& path) {
+        Database db;
+        std::string error;
+        db.load(path, error);
+        seedCatalog(db);
+        for (const char* name : {"alt1", "alt2", "alt3"}) {
+            CreateResult made = db.createUser(name, "hunter2!");
+            PlayerRecord& row = db.progress(made.account->id);
+            row.totalXp = 400;
+            row.skinVotes["sk_red"] = SkinVote::Dislike;
+            row.skinVotes["sk_blue"] = SkinVote::Dislike;
+        }
+        PlayerRecord& critic = db.progress(seedVoter(db, "critic"));
+        critic.skinVotes["sk_red"] = SkinVote::Dislike;
+        CreateResult boss = db.createUser("boss", "hunter2!");
+        boss.account->admin = true;
+        db.markDirty();
+        db.save();
+    }, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient boss;
+    CHECK(loginAs(h, boss, "boss", "hunter2!"));
+    CHECK(browseAll(h, boss));
+
+    // The database editor's grammar: made today and levelled, which is the
+    // alts and not the old critic, nor the level-1 artist and boss.
+    CHECK(say(h, boss, "/admin clear_skin_votes created<1d level>=10"));
+    CHECK(h.stepUntil({&boss}, [&] { return sawText(boss, "--confirm"); }));
+    // The console escapes its output, so the search's brackets arrive as entities.
+    CHECK(sawText(boss, "\"created&lt;1d level&gt;=10\" finds 3 accounts: alt1, alt2, alt3."));
+    CHECK(sawText(boss, "They hold 6 skin votes."));
+    CHECK(sawText(boss, "send: /admin clear_skin_votes created&lt;1d level&gt;=10 --confirm"));
+    CHECK(rowOf(h, "alt1")->skinVotes.size() == 2);
+
+    CHECK(say(h, boss, "/admin clear_skin_votes created<1d level>=10 --confirm"));
+    CHECK(h.stepUntil({&boss}, [&] { return sawText(boss, "Took 6 skin vote(s) off 3 account(s)."); }));
+    CHECK(rowOf(h, "alt1")->skinVotes.empty() && rowOf(h, "alt3")->skinVotes.empty());
+    CHECK(rowOf(h, "critic")->skinVotes.size() == 1);
+
+    // A search that does not read, or finds nobody, says so and clears nothing.
+    CHECK(say(h, boss, "/admin clear_skin_votes level>=ten --confirm"));
+    CHECK(h.stepUntil({&boss}, [&] { return sawText(boss, "needs a number"); }));
+    CHECK(say(h, boss, "/admin clear_skin_votes username:zzz --confirm"));
+    CHECK(h.stepUntil({&boss}, [&] {
+        return sawText(boss, "No account matches \"username:zzz\". Nothing was changed.");
+    }));
+    CHECK(rowOf(h, "critic")->skinVotes.size() == 1);
 }
 
 TEST(a_stored_vote_is_a_like_or_a_dislike_and_nothing_else) {

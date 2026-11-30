@@ -7468,7 +7468,7 @@ TEST(an_eternal_glitch_heals_its_own_pets_and_swings_at_nothing) {
     CHECK(rig.world.get<Health>(pet).current <= rig.world.get<Health>(pet).max);
 }
 
-TEST(golden_leaves_cut_a_shovel_but_only_an_apex_one_can_chain_burrows) {
+TEST(golden_leaves_cut_a_shovel_even_below_its_talent_floor) {
     if (!contentLoaded()) return;
     const std::uint16_t spade = petalId("spade");
     const ReloadScale fastest(0.25, 0.9);
@@ -7476,12 +7476,15 @@ TEST(golden_leaves_cut_a_shovel_but_only_an_apex_one_can_chain_burrows) {
         const Rarity r = static_cast<Rarity>(t);
         const PetalStats s = fixture().registry.petalStats(spade, r);
         const double reload = fastest.apply(s, s.reloadMillis);
-        // The leaves cut a shovel as they cut any petal, down to its floor.
-        CHECK_NEAR(reload, std::max(s.reloadMillis * 0.25 * 0.1, s.minReloadMillis), 1e-9);
+        // The talent stops at the floor; the leaves cut a shovel as they cut
+        // any petal, below the floor too.
+        CHECK_NEAR(reload, std::max(s.reloadMillis * 0.25, s.minReloadMillis) * 0.1, 1e-9);
         if (t < rarityIndex(Rarity::Apex)) {
-            CHECK(reload >= s.burrowMillis + kShovelSurfaceMillis - 1e-9);
-        } else {
-            CHECK(reload <= s.burrowMillis);
+            CHECK_NEAR(ReloadScale(0.25).apply(s, s.reloadMillis),
+                       std::max(s.reloadMillis * 0.25, s.burrowMillis + kShovelSurfaceMillis),
+                       1e-9);
+            CHECK(ReloadScale(0.25, 0.5).apply(s, s.reloadMillis) <
+                  ReloadScale(0.25).apply(s, s.reloadMillis));
         }
     }
     // An apex shovel has no floor: half its reload with half off for leaves.
