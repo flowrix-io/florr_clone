@@ -762,7 +762,7 @@
         "cooldown": 1000,
         "price": 15,
         "poison": 0.01625,
-        "poisonDuration": 500,
+        "poisonDuration": 1500,
         "description": "It goes poof. Now with a secret ingredient: poison.",
         "color": "#000000",
         "count": 4,
