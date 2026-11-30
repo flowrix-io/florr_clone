@@ -1240,12 +1240,6 @@
              "x":0,
              "y":0
             },
-         "properties":[
-                {
-                 "name":"water",
-                 "type":"bool",
-                 "value":true
-                }],
          "type":"tile"
         }, 
         {
@@ -1320,12 +1314,6 @@
              "x":0,
              "y":0
             },
-         "properties":[
-                {
-                 "name":"water",
-                 "type":"bool",
-                 "value":true
-                }],
          "type":"tile"
         }, 
         {
@@ -1404,12 +1392,6 @@
              "x":0,
              "y":0
             },
-         "properties":[
-                {
-                 "name":"water",
-                 "type":"bool",
-                 "value":true
-                }],
          "type":"tile"
         }, 
         {
@@ -1417,14 +1399,31 @@
          "image":"tiles\/sewage_c_0.svg",
          "imageheight":256,
          "imagewidth":256,
+         "objectgroup":
+            {
+             "draworder":"index",
+             "name":"",
+             "objects":[
+                    {
+                     "height":256,
+                     "id":1,
+                     "name":"",
+                     "rotation":0,
+                     "type":"",
+                     "visible":true,
+                     "width":256,
+                     "x":0,
+                     "y":0
+                    }],
+             "opacity":1,
+             "type":"objectgroup",
+             "visible":true,
+             "x":0,
+             "y":0
+            },
          "properties":[
                 {
                  "name":"covers_everything",
-                 "type":"bool",
-                 "value":true
-                }, 
-                {
-                 "name":"water",
                  "type":"bool",
                  "value":true
                 }],

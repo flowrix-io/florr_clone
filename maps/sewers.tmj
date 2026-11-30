@@ -139,7 +139,7 @@
                 {
                  "name":"has_collision",
                  "type":"bool",
-                 "value":false
+                 "value":true
                 }],
          "type":"tilelayer",
          "visible":true,
@@ -282,9 +282,9 @@
          "opacity":1,
          "properties":[
                 {
-                 "name":"has_collision",
+                 "name":"negate_collision",
                  "type":"bool",
-                 "value":false
+                 "value":true
                 }],
          "type":"tilelayer",
          "visible":true,
