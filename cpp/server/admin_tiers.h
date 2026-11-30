@@ -7,7 +7,8 @@
 //   owner   everything, and reaches tier 1 admins (below)
 //   tier 1  everything
 //   tier 2  cannot update the server, manage wave rooms, block addresses
-//           from making guests or read who muted and unmuted a player
+//           from making guests, read who muted and unmuted a player or
+//           rename accounts
 //   tier 3  cannot update the server, manage wave rooms or give petals to
 //           anyone but themselves
 //   tier 4  cannot update the server, manage wave rooms, give petals to anyone
@@ -66,6 +67,7 @@ enum class AdminPower {
     MuteHistory,    ///< `mute_history`: who muted and unmuted an account, when
     SkinVotes,      ///< `skin_votes` and `clear_skin_votes`: who voted on a
                     ///< skin, and taking a dislike-bomber's votes back off
+    RenameAccounts, ///< `rename`: changing another account's username
 };
 
 /// The lowest tier (the largest number) that still holds `power`.
@@ -78,6 +80,7 @@ constexpr int lowestTierWith(AdminPower power) {
         case AdminPower::BlockGuests: return 1;
         case AdminPower::MuteHistory: return 1;
         case AdminPower::SkinVotes: return 1;
+        case AdminPower::RenameAccounts: return 1;
     }
     return kTopAdminTier;
 }
@@ -111,6 +114,7 @@ inline const char* adminPowerVerb(AdminPower power) {
         case AdminPower::BlockGuests: return "block guest accounts";
         case AdminPower::MuteHistory: return "see who muted or unmuted a player";
         case AdminPower::SkinVotes: return "see or clear skin votes";
+        case AdminPower::RenameAccounts: return "rename accounts";
     }
     return "do that";
 }

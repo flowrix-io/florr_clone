@@ -303,9 +303,13 @@ std::string lockedFieldReason(const std::string& field) {
     if (field == "password") {
         return "Use Set password: a password is stored hashed, never as typed.";
     }
-    if (field == "id" || field == "username") {
-        return "\"" + field + "\" is what the database files the account under; it cannot be "
-               "changed here.";
+    if (field == "id") {
+        return "\"id\" is what the database files the account under; it cannot be changed "
+               "here.";
+    }
+    if (field == "username") {
+        return "The username is what the database files the account under; it cannot be "
+               "changed here. Use /admin rename, which moves everything filed under it.";
     }
     if (field == "admin" || field == "adminTier" || field == "owner" ||
         field.rfind("adminBanned", 0) == 0) {

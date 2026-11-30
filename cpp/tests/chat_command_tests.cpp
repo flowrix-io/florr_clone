@@ -1954,6 +1954,80 @@ TEST(a_higher_tier_demotes_a_lower_one) {
     CHECK(h.server.database().findUser("away")->admin);
 }
 
+TEST(a_tier_one_admin_renames_any_account) {
+    Harness h("cmd-rename", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true, 1);
+        seedUser(path, "peer", "password7", true, 1);
+        seedUser(path, "two", "password7", true, 2);
+        seedUser(path, "victim", "password7");
+        seedUser(path, "leader", "password7");
+        seedUser(path, "sleeper", "password7");
+    });
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient boss, two, victim, leader;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(loginAs(h, two, "two", "password7"));
+    CHECK(loginAs(h, victim, "victim", "password7"));
+    CHECK(loginAs(h, leader, "leader", "password7"));
+    std::vector<NetClient*> all{&boss, &two, &victim, &leader};
+    const std::string victimId = h.server.database().findUser("victim")->id;
+
+    // In a guild, so the rename has a record beyond the account to move.
+    CHECK(say(h, leader, "/guild-create ABC12"));
+    CHECK(say(h, leader, "/guild-invite victim"));
+    CHECK(say(h, victim, "/guild-accept"));
+
+    // Tier 1 and the owner only.
+    CHECK(say(h, two, "/admin rename victim Fresh"));
+    CHECK(sawText(two, "Tier 2 admins cannot rename accounts (tier 1 only)."));
+    CHECK(h.server.database().findUser("victim") != nullptr);
+
+    CHECK(say(h, boss, "/admin rename victim"));
+    CHECK(sawText(boss, "Usage: rename"));
+    CHECK(say(h, boss, "/admin rename nobody Fresh"));
+    CHECK(sawText(boss, "No account named \"nobody\" exists."));
+    // A player's own rules: taken in any case, and the guest names.
+    CHECK(say(h, boss, "/admin rename victim LEADER"));
+    CHECK(sawText(boss, "That username is taken."));
+    CHECK(say(h, boss, "/admin rename victim User12345678"));
+    CHECK(sawText(boss, "kept for guest accounts"));
+    // Another admin only from above.
+    CHECK(say(h, boss, "/admin rename peer Peerless"));
+    CHECK(sawText(boss, "lower tier than your own"));
+    CHECK(h.server.database().findUser("peer") != nullptr);
+
+    CHECK(say(h, boss, "/admin rename victim Fresh"));
+    CHECK(sawText(boss, "Renamed victim to Fresh."));
+    CHECK(h.server.database().findUser("victim") == nullptr);
+    const Account* renamed = h.server.database().findUser("Fresh");
+    CHECK(renamed != nullptr && renamed->id == victimId);
+    // Told, and signed in under the new name without logging in again.
+    CHECK(h.stepUntil(all, [&] { return sawText(victim, "An admin changed your username to Fresh."); }));
+    CHECK(awaitProfile(h, victim, [](const Profile& p) { return p.username == "Fresh"; }));
+    CHECK(victim.status() == NetClient::Status::LoggedIn);
+    // The guild knows the member by the new name.
+    bool inGuild = false;
+    const Json& guilds = h.server.database().storedTable("guilds");
+    for (const std::string& key : guilds.keys()) {
+        for (const Json& member : guilds[key]["memberUsernames"].items()) {
+            if (member.asString() == "Fresh") inGuild = true;
+            CHECK(member.asString() != "victim");
+        }
+    }
+    CHECK(inGuild);
+
+    // A lower-tier admin, and an account nobody is signed in to.
+    CHECK(say(h, boss, "/admin rename two Second"));
+    CHECK(sawText(boss, "Renamed two to Second."));
+    CHECK(say(h, boss, "/admin rename sleeper Dreamer"));
+    CHECK(sawText(boss, "Renamed sleeper to Dreamer (offline)."));
+    CHECK(h.server.database().findUser("Dreamer") != nullptr);
+    // And the old name is free for the taking.
+    CHECK(say(h, boss, "/admin rename Dreamer sleeper"));
+    CHECK(sawText(boss, "Renamed Dreamer to sleeper (offline)."));
+}
+
 TEST(the_server_owner_is_tier_one_that_manages_tier_one) {
     Harness h("cmd-owner", [](const std::string& path) {
         seedUser(path, "owner", "password7", true, kOwnerAdminTier);

@@ -1221,6 +1221,8 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
                     "your own tier (default one tier up)");
             command("demote_admin &lt;username&gt; [tier] - Lower a lower-tier admin (default "
                     "one tier down)");
+            command("rename &lt;username&gt; &lt;new username&gt; - Change any account's "
+                    "username; another admin's only from a higher tier (tier 1 only)");
             command("mute &lt;username&gt; - Bar an account from chat, persists across sessions");
             command("unmute &lt;username&gt;");
             command("unmute_all - Lift every mute");
@@ -3354,6 +3356,75 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
         out(std::string(raising ? "Promoted " : "Demoted ") + account->username + " from tier " +
             std::to_string(from) + " to tier " + std::to_string(to) +
             (online ? "." : " (offline)."));
+        return;
+    }
+
+    if (verb == "rename" || verb == "change_username" || verb == "set_username") {
+        // Tier 1 and the owner (server/admin_tiers.h). By account name, online
+        // or not, as mute is: the name is the account's, not the session's.
+        if (lacks(AdminPower::RenameAccounts)) return;
+        if (words.size() != 3) {
+            out("Usage: " + verb + " <username> <new username>");
+            return;
+        }
+        const Account* account = std::as_const(database_).findUser(words[1]);
+        if (account == nullptr) {
+            out("No account named \"" + words[1] + "\" exists.");
+            return;
+        }
+        const std::string userId = account->id;
+        const std::string oldName = account->username;
+        const std::string& requested = words[2];
+        if (requested == oldName) {
+            out(oldName + " is already named that.");
+            return;
+        }
+        // Another admin only from above, as ban_admin and kill reach them:
+        // a rename is a way to make one admin read as somebody else. The
+        // tier is the account's for a database admin, or a temporary grant's
+        // on the session holding it. Renaming yourself is always yours.
+        if (userId != session.userId) {
+            int theirTier = kNotAnAdmin;
+            if (account->admin) {
+                theirTier = account->adminTier;
+            } else if (const Session* holder = sessionForUser(oldName)) {
+                theirTier = adminTier(*holder);
+            }
+            if (account->admin && !session.admin) {
+                out(oldName + " is a full admin. Only a full admin can rename one.");
+                return;
+            }
+            const int ownTier = adminTier(session);
+            if (theirTier != kNotAnAdmin && theirTier <= ownTier) {
+                out("You can only rename admins of a lower tier than your own (" +
+                    adminTierLabel(ownTier) + "). " + oldName + " is " +
+                    adminTierLabel(theirTier) + ".");
+                return;
+            }
+        }
+        // Every rule a player's own pick is held to -- shape, the chat filter,
+        // the guest names, a name another account holds in any case -- and a
+        // guest stays a guest, free to pick its own name once still.
+        std::string reason;
+        if (!database_.renameUser(userId, requested, reason, /*keepGuest=*/true)) {
+            out("Could not rename " + oldName + ": " + reason);
+            return;
+        }
+        const std::string newName = std::as_const(database_).findUserById(userId)->username;
+        audit("renamed the account " + oldName + " to " + newName + " (" + userId + ")");
+        // Before carryAccountRename moves the session onto the new name.
+        const bool online = sessionForUser(oldName) != nullptr;
+        carryAccountRename(userId, oldName, newName);
+        if (userId != session.userId) {
+            for (auto& [id, peerSession] : sessions_) {
+                if (!peerSession.authenticated() || peerSession.userId != userId) continue;
+                if (net::Connection* peer = listener_.find(peerSession.connection)) {
+                    sendSystem(*peer, "<span style=\"color: #ffcc66;\">An admin changed your "
+                                      "username to " + escapedMarkup(newName) + ".</span>");
+                }
+            }
+        }
+        out("Renamed " + oldName + " to " + newName + (online ? "." : " (offline)."));
         return;
     }
 

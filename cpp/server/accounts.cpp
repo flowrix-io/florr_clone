@@ -5,10 +5,12 @@
 
 #include <cstdio>
 #include <utility>
+#include <vector>
 
 #include "server/game_server_internal.h"
 #include "server/guilds.h"
 #include "server/text.h"
+#include "shared/game/skin_format.h"
 
 namespace flix {
 
@@ -393,9 +395,13 @@ void GameServer::handleSetUsername(Session& session, net::Connection& connection
         return;
     }
     const std::string newName = database_.findUserById(session.userId)->username;
-    session.username = newName;
     std::printf("[ACCOUNT] guest %s is now %s\n", oldName.c_str(), newName.c_str());
+    sendSetUsernameResult(connection, true, newName, "");
+    carryAccountRename(session.userId, oldName, newName);
+}
 
+void GameServer::carryAccountRename(const std::string& userId, const std::string& oldName,
+                                    const std::string& newName) {
     // The guild records name their members, and their leader, by account.
     const std::string oldKey = lowerCase(oldName);
     const std::string guildName = guildNameForUser(oldName);
@@ -417,17 +423,58 @@ void GameServer::handleSetUsername(Session& session, net::Connection& connection
         guildInvites_[lowerCase(newName)] = invite->second;
         guildInvites_.erase(oldKey);
     }
+    // A skin's author is a name, and authorship is what lets its author edit
+    // and delete it -- so a skin left on the old name would belong to whoever
+    // registers that name next. Read through storedTable first, so a player
+    // who authored nothing costs the catalogue no rewrite.
+    std::vector<std::string> authored;
+    {
+        const Json& catalog = database_.storedTable("customSkins");
+        for (const std::string& id : catalog.keys()) {
+            if (lowerCase(catalog[id]["author"].asString()) == oldKey) authored.push_back(id);
+        }
+    }
+    if (!authored.empty()) {
+        Json& catalog = database_.rawTable("customSkins");
+        for (const std::string& id : authored) catalog[id]["author"] = newName;
+        database_.markDirty();
+        const Json& stored = database_.storedTable("customSkins");
+        for (const std::string& id : authored) {
+            CustomSkin skin = skinFromJson(stored[id]);
+            fillTally(skin);
+            broadcastSkin(skin);
+        }
+    }
     // The titan's memo of who holds what is a list of names; one of them may
     // be this one. Forgotten whole -- it is a cache, refilled on the next ask.
     universalHolders_.clear();
+
+    // Every connection signed in to the account, and the body it plays: the
+    // handle over the flower is the account's name, and so is the nameplate
+    // when no flower name was typed. Viewers that already hold the flower
+    // keep the name they were sent until it next enters their view.
+    for (auto& [id, session] : sessions_) {
+        if (!session.authenticated() || session.userId != userId) continue;
+        session.username = newName;
+        if (session.playing() && world_.isAlive(session.entity)) {
+            if (PlayerAccount* body = world_.tryGet<PlayerAccount>(session.entity)) {
+                body->handle = newName;
+                body->username = session.nameplate();
+            }
+        }
+        if (net::Connection* peer = listener_.find(session.connection)) {
+            sendProfile(session, *peer);
+        }
+        if (const Squad* squad = squads_.forMember(squadIdOf(session))) {
+            broadcastSquadUpdate(*squad);
+        }
+    }
+
     // Soon, not at the next periodic persist: the old name is free from this
     // moment, and a crash that brought it back would hand the player a name
     // somebody else may have taken in the meantime.
     database_.maybeSave(monotonicMillis());
 
-    sendSetUsernameResult(connection, true, newName, "");
-    sendProfile(session, connection);
-    if (const Squad* squad = squads_.forMember(squadIdOf(session))) broadcastSquadUpdate(*squad);
     if (!guildName.empty()) {
         broadcastGuildRoster(std::as_const(database_).storedTable("guilds")[guildName]);
     }

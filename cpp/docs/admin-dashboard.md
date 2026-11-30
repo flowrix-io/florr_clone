@@ -34,13 +34,13 @@ Every admin has a tier from 1 to 4, or is the server owner. Tier 1 can do
 everything; each tier below it loses one more power and keeps the losses of the
 tiers above it. The server owner ranks above tier 1:
 
-| tier | update the server | read mute history | give petals | spawn mobs |
-|---|---|---|---|---|
-| owner | yes | yes | yes | yes |
-| 1 | yes | yes | yes | yes |
-| 2 | no | no | yes | yes |
-| 3 | no | no | to themselves | yes |
-| 4 | no | no | to themselves | no |
+| tier | update the server | read mute history | rename accounts | give petals | spawn mobs |
+|---|---|---|---|---|---|
+| owner | yes | yes | yes | yes | yes |
+| 1 | yes | yes | yes | yes | yes |
+| 2 | no | no | no | yes | yes |
+| 3 | no | no | no | to themselves | yes |
+| 4 | no | no | no | to themselves | no |
 
 - **Update** is `/admin update`, every form of it, `status` included.
 - **Give** is `/admin give` and the database editor (`/admin db`), which can
@@ -50,6 +50,15 @@ tiers above it. The server owner ranks above tier 1:
   anyone by lending the console.
 - **Spawn** is `/admin spawn` and `/admin spawn_npc`.
 - **Mute history** is `/admin mute_history` (see [Chat moderators](#chat-moderators)).
+- **Rename** is `/admin rename <username> <new username>`: any account, online
+  or not, held to the same rules as a player's own pick (shape, the chat
+  filter, no guest-shaped names, no name another account holds in any case).
+  Another admin is renamed only from a higher tier, as with `ban_admin`; your
+  own account always. The account's guild membership, skins it authored,
+  pending guild invite and saved sessions move with it, so the player stays
+  signed in. A guest renamed this way is still a guest and can still pick its
+  own name once. Players who already see the flower keep its old `@name` until
+  it next comes into view.
 
 A refused command says which tiers may run it, for example "Tier 3 admins
 cannot give petals (tiers 1-2 only)." The dashboard's Spawn and Give tabs stay
@@ -342,6 +351,7 @@ sent to it. Announcing is done from the dashboard or with `/admin announce`.
 | `/admin unban_admin <username>` | lift it (full admins only, from a higher tier) |
 | `/admin promote_admin <username> [tier]` | raise a lower-tier admin, up to your own tier; one tier up by default (full admins only) |
 | `/admin demote_admin <username> [tier]` | lower a lower-tier admin, down to tier 4; one tier down by default (full admins only) |
+| `/admin rename <username> <new username>` | change any account's username (tier 1 and the owner; another admin's only from a higher tier) |
 | `/admin grant_mod <username>` | make an account a chat moderator (full admins only; see [Chat moderators](#chat-moderators)) |
 | `/admin revoke_mod <username>` | take it back (full admins only) |
 | `/admin list_mods` | the chat moderators and who made each |

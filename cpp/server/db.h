@@ -850,8 +850,10 @@ public:
     /// still resume -- and nothing else: the guild table and the like are the
     /// caller's. Refuses, with a sentence in `reasonOut`, a name validUsername
     /// refuses, a guest-shaped name, or one another account holds in any case.
+    /// `keepGuest` leaves a guest's standing as it was: an admin's rename
+    /// (`/admin rename`) is not the guest's own once-only choice.
     bool renameUser(const std::string& userId, const std::string& username,
-                    std::string& reasonOut);
+                    std::string& reasonOut, bool keepGuest = false);
 
     /// A stable, non-reversible label for an address, for the per-address
     /// registration cap.

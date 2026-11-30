@@ -705,6 +705,14 @@ private:
     void handleSetUsername(Session&, net::Connection&, ByteReader&);
     void sendSetUsernameResult(net::Connection&, bool ok, const std::string& username,
                                const std::string& reason);
+    /// After Database::renameUser has moved the account `userId` from
+    /// `oldName` to `newName`: everything else the server files by name -- the
+    /// guild records, a pending guild invitation, the skins it authored --
+    /// and every signed-in session of the account and the body it plays,
+    /// which are each sent a fresh Profile; the squad and the guild are told.
+    /// Shared by a guest naming itself and `/admin rename`.
+    void carryAccountRename(const std::string& userId, const std::string& oldName,
+                            const std::string& newName);
     /// The Account card's privacy switch: stores whether other players'
     /// `/profile` may read this session's account, and answers with a
     /// Profile, whose account flags say what was stored.
