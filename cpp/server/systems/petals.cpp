@@ -2590,8 +2590,17 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             // beside the health test), so the petal stays in orbit and is
             // still there when the lockout lapses rather than being spent on
             // a heal that lands nothing.
+            //
+            // A full bar is still worth a dive to a flower wearing an amulet:
+            // the whole burst spills and part of it lands as shield
+            // (CombatSystem::landHeal), so the rose is useful for as long as
+            // that shield is below the cap landHeal tops it up to.
+            const PlayerModifiers* ownerModifiers = world.tryGet<PlayerModifiers>(player);
+            const bool overhealUseful = ownerHealth && ownerModifiers &&
+                                        ownerModifiers->overhealShield > 0.0 &&
+                                        shield.amount < ownerHealth->max;
             const bool wantsHeal = stats.heal > 0.0 && ownerHealth && ownerHealth->alive() &&
-                                   ownerHealth->current < ownerHealth->max &&
+                                   (ownerHealth->current < ownerHealth->max || overhealUseful) &&
                                    !CombatSystem::healingBlocked(world, player, nowMillis);
             // Absorbed as a rose is: a shell flies home whenever the shield is
             // below the flower's max health, and ADDS its figure on delivery,

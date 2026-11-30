@@ -3421,6 +3421,36 @@ TEST(a_dandelions_lockout_stops_the_ring_healing_at_all) {
     CHECK(rig.tickUntil([&] { return rig.world.get<Health>(rig.player).current > 55.0; }, 200));
 }
 
+TEST(a_rose_stays_in_orbit_at_full_health_unless_an_amulet_can_use_the_overheal) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "healer");
+    rig.settleEquips();
+    rig.world.get<ShieldState>(rig.player).amount = 0.0;
+    rig.tick(60);
+    // Nothing to mend and nothing to keep the spill: the burst is not spent.
+    CHECK(!rig.slot(0).broken);
+    CHECK_EQ(rig.petals(0).size(), std::size_t(1));
+    CHECK_NEAR(rig.world.get<ShieldState>(rig.player).amount, 0.0, 1e-12);
+
+    // With an amulet the whole burst is overheal, and the amulet's share of it
+    // is worth the dive.
+    rig.equip(1, "amulet", Rarity::Epic);
+    rig.settleEquips();
+    // Watched as the biggest one-tick rise until the slot reads broken: the
+    // flower's own regeneration spills too and trickles into the same shield.
+    double before = rig.world.get<ShieldState>(rig.player).amount;
+    double jump = 0.0;
+    CHECK(rig.tickUntil([&] {
+        const double now = rig.world.get<ShieldState>(rig.player).amount;
+        jump = std::max(jump, now - before);
+        before = now;
+        return rig.slot(0).broken;
+    }, 120));
+    // Ten spilled, a fifth kept (give or take a tick's regen and decay).
+    CHECK(jump > 1.9 && jump < 2.1);
+}
+
 TEST(a_shell_homes_grants_one_temporary_shield_and_is_consumed) {
     if (!contentLoaded()) return;
     Rig rig;
