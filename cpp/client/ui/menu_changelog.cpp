@@ -748,6 +748,21 @@ constexpr ChangelogEntry kChangelog[] = {
         "Suggested balance changes",
         "Glass now hits multiple mobs, and now instead of each glass being able to hit once per second, each mob can get hit by each piece of glass once per second.",
       }
+    },
+    {"November 29, 2026",
+      {
+        "Removed any votes that review bombers created from skins menus",
+        "Fixed shovel bug and reverted stats to original",
+        "Buffed Blue Iris",
+        "Buffed Grapes",
+        "Fixed damage numbers showing on non-boss Super mobs",
+        "Rebuffed Magic Stick a bit",
+        "Fixed Amulet not working with Rose",
+        "Fixed players getting stuck outside of sewers map",
+        "Fixed a bug where you lose loot",
+        "If a mob that you looted goes outside your view, the drops pick up immediately instead of disappearing",
+        "Changed Apex loot requirement to 0.75%"
+      }
     }
 };
 
