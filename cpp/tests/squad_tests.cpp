@@ -360,15 +360,15 @@ TEST(a_contender_under_five_percent_of_the_mobs_health_is_paid_nothing) {
     CHECK(lootDamageFloor(1000.0, Rarity::Eternal) == 50.0);
 }
 
-TEST(an_apex_pays_anyone_who_did_one_percent_of_its_health) {
+TEST(an_apex_pays_anyone_who_did_three_quarters_of_a_percent_of_its_health) {
     const double floor = lootDamageFloor(100000.0, Rarity::Apex);
-    CHECK(floor == 1000.0);
+    CHECK(floor == 750.0);
     const std::vector<Bounty::Share> tally = {
-        {body(1), 90000}, {body(2), 1000}, {body(3), 999}};
+        {body(1), 90000}, {body(2), 750}, {body(3), 749}};
     std::vector<Entity> paidOut;
     selectLootRecipients(tally, lootSlotsForRarity(Rarity::Apex), nullptr, paidOut, floor);
     CHECK(paid(paidOut, body(1)));
-    CHECK(paid(paidOut, body(2)));   // exactly 1% is enough
+    CHECK(paid(paidOut, body(2)));   // exactly 0.75% is enough
     CHECK(!paid(paidOut, body(3)));
 }
 

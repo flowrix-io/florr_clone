@@ -24,7 +24,7 @@
 // numerous, and cannot pad its average by leaving the passengers out of it.
 //
 // A CONTENDER MUST HAVE EARNED IT. Nobody is paid for a mob they did less than
-// 5% of its health to (1% on an apex) -- a solo player on their own damage, a
+// 5% of its health to (0.75% on an apex) -- a solo player on their own damage, a
 // squad on that same average over its full membership. Without the floor a
 // single stray petal on a boss twenty other flowers are killing is a full
 // share of its drops and XP.
@@ -55,16 +55,17 @@ inline int lootSlotsForRarity(Rarity rarity) {
 }
 
 /// The least damage a contender must have dealt to a mob of `mobMaxHealth` to
-/// be paid for it: 5% of the mob's health, or 1% on an apex -- they have so
+/// be paid for it: 5% of the mob's health, or 0.75% on an apex -- they have so
 /// much health, and draw such a crowd, that 5% would shut most of it out.
 /// Measured against the ledger, which holds the damage SWUNG rather than what
 /// fitted in the health left.
 ///
-/// Multiplied by a whole number and divided by 100 rather than multiplied by
-/// 0.05, so a round health lands on an exact floor and a contender who did
-/// exactly the percentage is not refused by a rounding ulp.
+/// Multiplied by the percentage (5 and 0.75 are both exact in binary) and
+/// divided by 100 rather than multiplied by 0.05, so a round health lands on an
+/// exact floor and a contender who did exactly the percentage is not refused by
+/// a rounding ulp.
 inline constexpr double kLootDamageFloorPercent = 5.0;
-inline constexpr double kApexLootDamageFloorPercent = 1.0;
+inline constexpr double kApexLootDamageFloorPercent = 0.75;
 inline double lootDamageFloorPercent(Rarity rarity) {
     return rarity == Rarity::Apex ? kApexLootDamageFloorPercent : kLootDamageFloorPercent;
 }
