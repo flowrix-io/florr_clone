@@ -1225,7 +1225,7 @@
         "size": 0.7,
         "cooldown": 1500,
         "price": 10,
-        "poison": 0.046,
+        "poison": 0.056,
         "poisonDuration": 2000,
         "description": "Deals its effects quicker than traditional irises",
         "color": "#000000",
