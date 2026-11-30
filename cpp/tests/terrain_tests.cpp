@@ -2422,19 +2422,28 @@ TEST(the_shipped_bridge_is_a_walkable_channel_and_the_river_still_blocks) {
     CHECK_EQ(solidsOnTheDeck, 0);
 }
 
-TEST(hosted_arena_grid_transmits_theme_and_rejects_invalid_theme_bytes) {
+TEST(hosted_arena_grid_transmits_its_layout_and_rejects_invalid_theme_bytes) {
     Terrain source;
     std::vector<std::uint8_t> cells(64,std::uint8_t(Tile::Open));
     CHECK(source.setTiles(cells,8,8,kAdminArenaRealm));
-    source.adminArenaFloor=2; source.adminArenaWall=1;
+    source.adminArena.base="hel"; source.adminArena.cols=8; source.adminArena.rows=8;
+    source.adminArena.floor=2; source.adminArena.wall=1;
+    source.adminArena.edits.assign(64,0);
+    source.adminArena.edits[3*8+4]=std::uint8_t(AdminArenaEdit::Wall);
+    source.adminArena.edits[5*8+2]=std::uint8_t(AdminArenaEdit::Open);
     ByteWriter out; writeMapGrid(out,source,kAdminArenaRealm);
     ByteReader reader(out.data(),out.size());
     Terrain received; Realm realm; std::string error;
     CHECK(readMapGrid(reader,received,realm,error));
     CHECK(realm==kAdminArenaRealm);
-    CHECK_EQ(received.adminArenaFloor,std::uint8_t(2));
-    CHECK_EQ(received.adminArenaWall,std::uint8_t(1));
-    auto broken=out.buffer(); broken.back()=std::byte{255};
+    CHECK_EQ(received.tileCols(kAdminArenaRealm),8);
+    CHECK_EQ(received.adminArena.floor,std::uint8_t(2));
+    CHECK_EQ(received.adminArena.wall,std::uint8_t(1));
+    CHECK_EQ(received.adminArena.base,std::string("hel"));
+    CHECK(received.adminArena.edits==source.adminArena.edits);
+    source.adminArena.wall=200;
+    ByteWriter broken; writeMapGrid(broken,source,kAdminArenaRealm);
     ByteReader bad(broken.data(),broken.size());
-    CHECK(!readMapGrid(bad,received,realm,error));
+    Terrain refused;
+    CHECK(!readMapGrid(bad,refused,realm,error));
 }

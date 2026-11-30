@@ -4637,12 +4637,17 @@ TEST(hosted_arena_admin_entry_invitation_return_and_inventory_preservation) {
     CHECK(host->realm==kAdminArenaRealm);
     CHECK(guest->realm!=kAdminArenaRealm);
     CHECK_EQ(h.server.terrain().tileCols(kAdminArenaRealm),64);
-    CHECK_EQ(h.server.terrain().adminArenaFloor,std::uint8_t(1));
-    CHECK_EQ(h.server.terrain().adminArenaWall,std::uint8_t(0));
+    CHECK_EQ(h.server.terrain().adminArena.floor,std::uint8_t(1));
+    CHECK_EQ(h.server.terrain().adminArena.wall,std::uint8_t(0));
     const Realm oldRealm=guest->realm;
     const auto oldBag=h.server.database().findProgress(guest->userId)->inventory.dump();
     CHECK(say(h,boss,"/admin arena bring all"));
     CHECK(h.stepUntil(all,[&]{return visitor.view().realm()==kAdminArenaRealm;}));
+    // The arena is Hel's map, and the guest's client built the same one.
+    CHECK_EQ(h.server.terrain().adminArena.base,std::string("hel"));
+    CHECK_EQ(visitor.terrain().tileCols(kAdminArenaRealm),64);
+    CHECK_EQ(visitor.terrain().adminArena.base,std::string("hel"));
+    CHECK(h.server.terrain().collisionShapeCellCount(kAdminArenaRealm)>0);
     CHECK(guest->adminArenaAdmitted);
     CHECK(guest->realm==kAdminArenaRealm);
     int ambient = 0;
@@ -4701,8 +4706,8 @@ TEST(hosted_arena_build_validation_themes_and_restart_persistence) {
     CHECK_EQ(h.server.terrain().tileCols(kAdminArenaRealm),12);
     CHECK(say(h,boss,"/admin arena wall desert"));
     CHECK(say(h,boss,"/admin arena floor garden"));
-    CHECK_EQ(h.server.terrain().adminArenaWall,std::uint8_t(2));
-    CHECK_EQ(h.server.terrain().adminArenaFloor,std::uint8_t(0));
+    CHECK_EQ(h.server.terrain().adminArena.wall,std::uint8_t(2));
+    CHECK_EQ(h.server.terrain().adminArena.floor,std::uint8_t(0));
     h.server.persistAll();
     Database db;
     std::string error;
@@ -4717,8 +4722,8 @@ TEST(hosted_arena_build_validation_themes_and_restart_persistence) {
     if(restarted.ready){
         CHECK_EQ(restarted.server.terrain().tileCols(kAdminArenaRealm),12);
         CHECK(restarted.server.terrain().atTile(2,2,kAdminArenaRealm)==Tile::Solid);
-        CHECK_EQ(restarted.server.terrain().adminArenaWall,std::uint8_t(2));
-        CHECK_EQ(restarted.server.terrain().adminArenaFloor,std::uint8_t(0));
+        CHECK_EQ(restarted.server.terrain().adminArena.wall,std::uint8_t(2));
+        CHECK_EQ(restarted.server.terrain().adminArena.floor,std::uint8_t(0));
     }
 }
 

@@ -104,6 +104,15 @@ inline constexpr int worldMapSlot(Realm realm) {
 /// annotation layer of its own.
 inline constexpr bool isWorldRealm(Realm realm) { return worldMapSlot(realm) >= 0; }
 
+/// True when a realm's ground is a TILE MAP -- a grid with Tiled layers and
+/// authored collision shapes behind it: every world map, and the admin arena,
+/// whose map is built at run time rather than staged (shared/game/admin_arena.h).
+/// What terrain and movement ask; isWorldRealm() stays the question of which
+/// realms are manifest slots, with bands, doors and NPCs of their own.
+inline constexpr bool hasTileMap(Realm realm) {
+    return isWorldRealm(realm) || realm == kAdminArenaRealm;
+}
+
 /// Which realms this process simulates.
 ///
 /// Every one of them, unless the game is sharded (cpp/docs/ARCHITECTURE.md,

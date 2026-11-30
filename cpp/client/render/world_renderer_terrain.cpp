@@ -636,9 +636,12 @@ void WorldRenderer::drawWaves(Canvas& canvas, const Camera& camera, double timeS
 }
 
 void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm realm) const {
-    if (realm == kAdminArenaRealm && terrain_) {
-        const auto& floor = kAdminArenaThemes[std::min<std::size_t>(terrain_->adminArenaFloor, kAdminArenaThemes.size()-1)];
-        const auto& wall = kAdminArenaThemes[std::min<std::size_t>(terrain_->adminArenaWall, kAdminArenaThemes.size()-1)];
+    // The admin arena is a Tiled map like any other (shared/game/admin_arena.h)
+    // and is drawn below like one. Only until this client has built it -- or
+    // if it could not -- is its bare grid painted in the theme's two tiles.
+    if (realm == kAdminArenaRealm && terrain_ && mapFor(realm) == nullptr) {
+        const auto& floor = kAdminArenaThemes[std::min<std::size_t>(terrain_->adminArena.floor, kAdminArenaThemes.size()-1)];
+        const auto& wall = kAdminArenaThemes[std::min<std::size_t>(terrain_->adminArena.wall, kAdminArenaThemes.size()-1)];
         ui::setFill(canvas, floor.color);
         canvas.fillRect(0, 0, camera.viewportWidth(), camera.viewportHeight());
         const Rect visible = camera.visibleWorld(0);

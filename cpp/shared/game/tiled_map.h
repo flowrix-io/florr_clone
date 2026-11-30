@@ -380,6 +380,11 @@ public:
     /// Reads a `.tmj`. External tilesets are resolved relative to the map file,
     /// as Tiled itself resolves them.
     bool load(const std::string& path, std::string& errorOut);
+    /// The same, from a `.tmj` document already in memory -- a map built at
+    /// run time, such as the admin arena (shared/game/admin_arena.h). `path`
+    /// is where the document would live: its external tilesets resolve
+    /// relative to it, and it names the map in errors.
+    bool load(const Json& map, const std::string& path, std::string& errorOut);
 
     int width() const { return width_; }
     int height() const { return height_; }
@@ -472,5 +477,14 @@ private:
     int unshapedBlockingCells_ = 0;
     int negatedCells_ = 0;
 };
+
+/// One tile layer's cells as Tiled's raw gids (flip bits included), from a
+/// plain array or uncompressed base64 -- the reader TiledMap::load uses, for a
+/// caller that edits a map document before loading it (shared/game/admin_arena.h).
+bool decodeTiledLayerData(const Json& layer, const std::string& path,
+                          std::vector<std::uint32_t>& out, std::string& errorOut);
+
+/// A node's Tiled `properties` array as one object, name -> value.
+Json tiledPropertiesOf(const Json& node);
 
 } // namespace flix

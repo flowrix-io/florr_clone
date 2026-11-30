@@ -364,8 +364,7 @@ std::vector<std::uint8_t> encodeTileRle(const std::vector<std::uint8_t>& tiles) 
 }
 
 bool decodeTileRle(const std::uint8_t* data, std::size_t size, std::size_t expected,
-                   std::vector<std::uint8_t>& out, std::string& errorOut) {
-    constexpr std::uint8_t maxValue = static_cast<std::uint8_t>(Tile::Solid);
+                   std::vector<std::uint8_t>& out, std::string& errorOut, std::uint8_t maxValue) {
     out.clear();
     out.reserve(expected);
     std::size_t at = 0;
@@ -410,7 +409,17 @@ void writeMapGrid(ByteWriter& out, const Terrain& terrain, Realm realm) {
     out.u16(static_cast<std::uint16_t>(terrain.tileRows(realm)));
     out.u32(static_cast<std::uint32_t>(packed.size()));
     out.raw(packed.data(), packed.size());
-    if (realm == kAdminArenaRealm) { out.u8(terrain.adminArenaFloor); out.u8(terrain.adminArenaWall); }
+    if (realm == kAdminArenaRealm) {
+        // The arena's map is built, not staged: what it is built from follows
+        // its grid (shared/game/admin_arena.h).
+        const AdminArenaLayout& arena = terrain.adminArena;
+        out.u8(arena.floor);
+        out.u8(arena.wall);
+        out.str(arena.base);
+        const std::vector<std::uint8_t> edits = encodeTileRle(arena.edits);
+        out.u32(static_cast<std::uint32_t>(edits.size()));
+        out.raw(edits.data(), edits.size());
+    }
 }
 
 bool readMapGrid(ByteReader& in, Terrain& terrain, Realm& realmOut, std::string& errorOut) {
@@ -425,7 +434,7 @@ bool readMapGrid(ByteReader& in, Terrain& terrain, Realm& realmOut, std::string&
     // The arena and the maze have no grid: they are generated, and the client
     // builds them from the same constants and day number the server did. The
     // payload for one is an empty grid, and there is nothing to install.
-    if (!isWorldRealm(realm)) {
+    if (!hasTileMap(realm)) {
         if (cols != 0 || rows != 0 || byteCount != 0) {
             errorOut = "a generated realm arrived with a tile grid";
             return false;
@@ -463,13 +472,30 @@ bool readMapGrid(ByteReader& in, Terrain& terrain, Realm& realmOut, std::string&
         return false;
     }
     if (realm == kAdminArenaRealm) {
-        const auto floor = in.u8(), wall = in.u8();
-        if (!in.ok() || floor >= kAdminArenaThemes.size() || wall >= kAdminArenaThemes.size()) {
-            errorOut = "invalid hosted arena theme";
+        AdminArenaLayout arena;
+        arena.cols = cols;
+        arena.rows = rows;
+        arena.floor = in.u8();
+        arena.wall = in.u8();
+        arena.base = in.str();
+        const std::uint32_t editBytes = in.u32();
+        if (!in.ok() || editBytes > expected * 4 + 16) {
+            errorOut = "the hosted arena's layout is truncated";
             return false;
         }
-        terrain.adminArenaFloor = floor;
-        terrain.adminArenaWall = wall;
+        std::vector<std::uint8_t> edits;
+        edits.reserve(editBytes);
+        for (std::uint32_t i = 0; i < editBytes; ++i) edits.push_back(in.u8());
+        if (!in.ok() || !decodeTileRle(edits.data(), edits.size(), expected, arena.edits, errorOut,
+                                       kAdminArenaEditMax)) {
+            if (errorOut.empty()) errorOut = "the hosted arena's edit grid is truncated";
+            return false;
+        }
+        if (!arena.valid()) {
+            errorOut = "invalid hosted arena layout";
+            return false;
+        }
+        terrain.adminArena = std::move(arena);
     }
     realmOut = realm;
     return true;
@@ -696,7 +722,7 @@ void Terrain::clearCollisionShapes(Realm realm) {
 }
 
 bool Terrain::setCollisionShapes(const TiledMap& map, Realm realm) {
-    if (!isWorldRealm(realm)) return false;
+    if (!hasTileMap(realm)) return false;
     const Grid& g = grid(realm);
     // The store is indexed by the grid's dimensions, so it has to BE the same
     // map. A mismatch leaves whole-cell collision in place rather than
@@ -1325,7 +1351,7 @@ Vec2 Terrain::resolveCircle(Vec2 position, double radius, Realm realm) const {
     // The maze and the arena answer for themselves, rescue and closure
     // included; everything below is tile arithmetic.
     if (realm == Realm::Maze && wall.unresolved) return activeMaze().nearestFloor(position);
-    if (!isWorldRealm(realm)) return position;
+    if (!hasTileMap(realm)) return position;
 
     // Spawners and admin teleports can place a centre deep inside several
     // blocking shapes. TypeScript's per-movement caller refuses an unresolved
@@ -1368,7 +1394,7 @@ bool Terrain::blocked(Vec2 p, Realm realm) const {
 }
 
 bool Terrain::inWater(Vec2 p, Realm realm) const {
-    if (!isWorldRealm(realm)) return false;
+    if (!hasTileMap(realm)) return false;
     bool water = false;
     // The TOPMOST shape containing the point names the kind, so a bridge drawn
     // over a pond is a bridge. Off the grid is wall, and wall is not water.

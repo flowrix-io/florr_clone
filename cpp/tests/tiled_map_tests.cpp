@@ -1114,7 +1114,7 @@ TEST(outside_the_admin_arena_repeats_walls_and_its_floor_stops_at_the_edge) {
     if (pixels.size() != 256u * 256u * 4u) return;
     CHECK(pixels[0] > 60 && pixels[1] > 60 && pixels[2] > 60);
     // No sprites here, so the map shows its floor colour.
-    const std::uint32_t floor = kAdminArenaThemes[terrain.adminArenaFloor].color;
+    const std::uint32_t floor = kAdminArenaThemes[terrain.adminArena.floor].color;
     const std::size_t last = pixels.size() - 4;
     CHECK_EQ(pixels[last], static_cast<std::uint8_t>(floor >> 16));
     CHECK_EQ(pixels[last + 1], static_cast<std::uint8_t>(floor >> 8));
@@ -1142,7 +1142,7 @@ TEST(hosted_arena_renderer_uses_live_grid_and_floor_theme) {
         CHECK_EQ(floor[0],std::uint8_t(0x8F));
         CHECK_EQ(floor[1],std::uint8_t(0x06));
     }
-    terrain.adminArenaFloor=0;
+    terrain.adminArena.floor=0;
     const auto garden=sample({2.5*kTileSize,2.5*kTileSize});
     CHECK(garden.size()==4);
     if(garden.size()==4) CHECK_EQ(garden[1],std::uint8_t(0xA7));
@@ -1161,4 +1161,158 @@ TEST(arena_editor_drag_is_direction_independent_and_protects_border) {
     const auto tap = ui::arenaPaintRect({3,4},{3,4},12,10);
     CHECK_EQ(tap->width,1); CHECK_EQ(tap->height,1);
     CHECK(!ui::arenaPaintRect({1,1},{2,2},0,0));
+}
+
+// ---------------------------------------------------------------------------
+// The admin arena is a Tiled map (shared/game/admin_arena.h)
+// ---------------------------------------------------------------------------
+
+namespace {
+AdminArenaLayout arenaLayout(const std::string& base, int cols, int rows) {
+    AdminArenaLayout layout;
+    layout.base = base;
+    layout.cols = cols;
+    layout.rows = rows;
+    layout.edits.assign(std::size_t(cols) * rows, std::uint8_t(AdminArenaEdit::Keep));
+    return layout;
+}
+} // namespace
+
+TEST(admin_arena_wall_themes_are_solid_tiles) {
+    WorldMaps maps;
+    Terrain terrain;
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    CHECK(maps.load(testsupport::dataDir(), &terrain, error));
+    for (std::size_t theme = 0; theme < kAdminArenaThemes.size(); ++theme) {
+        AdminArenaLayout layout = arenaLayout("", 8, 8);
+        layout.floor = layout.wall = static_cast<std::uint8_t>(theme);
+        layout.edits[3 * 8 + 3] = std::uint8_t(AdminArenaEdit::Wall);
+        TiledMap map;
+        std::string path;
+        CHECK(buildAdminArenaMap(layout, maps, map, path, error));
+        if (map.tiles().size() != 64u) continue;
+        // The painted wall and the whole boundary block; the rest is floor.
+        CHECK_EQ(map.tiles()[3 * 8 + 3], std::uint8_t(Tile::Solid));
+        CHECK_EQ(map.tiles()[0], std::uint8_t(Tile::Solid));
+        CHECK_EQ(map.tiles()[2 * 8 + 2], std::uint8_t(Tile::Open));
+        CHECK_EQ(map.unshapedBlockingCells(), 0);
+        CHECK(terrain.setTiles(map.tiles(), 8, 8, kAdminArenaRealm));
+        CHECK(terrain.setCollisionShapes(map, kAdminArenaRealm));
+        CHECK(terrain.blocked({3.5 * kTileSize, 3.5 * kTileSize}, kAdminArenaRealm));
+        CHECK(!terrain.blocked({2.5 * kTileSize, 2.5 * kTileSize}, kAdminArenaRealm));
+    }
+}
+
+TEST(admin_arena_copies_a_staged_map_layers_art_and_shapes) {
+    WorldMaps maps;
+    Terrain terrain;
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    CHECK(maps.load(testsupport::dataDir(), &terrain, error));
+    bool found = false;
+    const Realm hel = maps.realmOfId("hel", found);
+    CHECK(found);
+    if (!found) return;
+    const MapData& source = *maps.forRealm(hel);
+    TiledMap map;
+    std::string path;
+    CHECK(buildAdminArenaMap(arenaLayout("hel", source.width(), source.height()), maps, map, path, error));
+    CHECK_EQ(map.width(), source.width());
+    // Hel's own layers between the arena's floor and wall layers, drawn with
+    // Hel's own art, and colliding exactly as Hel does -- curved dirt edges
+    // and all, not a whole wall per cell.
+    CHECK_EQ(map.layers().size(), source.layers().size() + 2);
+    const std::vector<std::uint8_t> helTiles(terrain.tiles(hel), terrain.tiles(hel) + terrain.tileCount(hel));
+    CHECK(map.tiles() == helTiles);
+    CHECK(terrain.loadTiledMap(map, path, error, kAdminArenaRealm));
+    CHECK_EQ(terrain.collisionShapeCellCount(kAdminArenaRealm), terrain.collisionShapeCellCount(hel));
+    CHECK_EQ(terrain.collisionShapeSetCount(kAdminArenaRealm), terrain.collisionShapeSetCount(hel));
+    for (int i = 0; i < 400; ++i) {
+        const Vec2 p{(i % 20 + 0.37) * kTileSize * 3.1, (i / 20 + 0.61) * kTileSize * 3.1};
+        CHECK_EQ(terrain.blocked(p, kAdminArenaRealm), terrain.blocked(p, hel));
+    }
+
+    // An opened cell loses Hel's collision there; a walled cell gains a wall.
+    int solid = -1, open = -1;
+    for (int i = 0; i < source.width() * source.height() && (solid < 0 || open < 0); ++i) {
+        const int x = i % source.width(), y = i / source.width();
+        if (x < 2 || y < 2 || x >= source.width() - 2 || y >= source.height() - 2) continue;
+        if (helTiles[i] == std::uint8_t(Tile::Solid) && solid < 0) solid = i;
+        if (helTiles[i] == std::uint8_t(Tile::Open) && open < 0) open = i;
+    }
+    CHECK(solid >= 0 && open >= 0);
+    if (solid < 0 || open < 0) return;
+    AdminArenaLayout edited = arenaLayout("hel", source.width(), source.height());
+    edited.edits[solid] = std::uint8_t(AdminArenaEdit::Open);
+    edited.edits[open] = std::uint8_t(AdminArenaEdit::Wall);
+    TiledMap changed;
+    CHECK(buildAdminArenaMap(edited, maps, changed, path, error));
+    if (changed.tiles().size() != helTiles.size()) return;
+    CHECK_EQ(changed.tiles()[solid], std::uint8_t(Tile::Open));
+    CHECK_EQ(changed.tiles()[open], std::uint8_t(Tile::Solid));
+}
+
+TEST(admin_arena_refuses_a_base_of_another_size_or_unstaged) {
+    WorldMaps maps;
+    Terrain terrain;
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    CHECK(maps.load(testsupport::dataDir(), &terrain, error));
+    TiledMap map;
+    std::string path;
+    CHECK(!buildAdminArenaMap(arenaLayout("hel", 12, 12), maps, map, path, error));
+    CHECK(!buildAdminArenaMap(arenaLayout("no_such_map", 12, 12), maps, map, path, error));
+    std::vector<std::uint8_t> edits;
+    CHECK(adminArenaEditsFromText("0120", 4, edits));
+    CHECK_EQ(adminArenaEditsToText(edits), std::string("0120"));
+    CHECK(!adminArenaEditsFromText("0130", 4, edits));
+    CHECK(!adminArenaEditsFromText("012", 4, edits));
+}
+
+TEST(admin_arena_on_a_staged_layout_draws_exactly_like_that_map) {
+    WorldMaps maps;
+    Terrain terrain;
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    CHECK(maps.load(testsupport::dataDir(), &terrain, error));
+    bool found = false;
+    const Realm hel = maps.realmOfId("hel", found);
+    CHECK(found);
+    if (!found) return;
+    TiledMap built;
+    std::string path;
+    CHECK(buildAdminArenaMap(arenaLayout("hel", 64, 64), maps, built, path, error));
+    CHECK(terrain.loadTiledMap(built, path, error, kAdminArenaRealm));
+    MapData arena;
+    arena.setId(kAdminArenaMapId);
+    CHECK(arena.loadTiled(built, path, error, kAdminArenaRealm));
+    const std::uint32_t revision = 1;
+    SpriteCache sprites;
+    sprites.build(content(), testsupport::dataDir());
+    WorldRenderer renderer;
+    renderer.setSprites(&sprites);
+    renderer.setTerrain(&terrain);
+    renderer.setWorldMaps(&maps);
+    renderer.setAdminArenaMap(&arena, &revision);
+    const auto frame = [&](Realm realm, Vec2 at) {
+        WorldView view;
+        view.setRealm(realm);
+        const Camera camera = testsupport::frameCamera(256, at);
+        Canvas canvas = Canvas::createVirtual(256, 256);
+        renderer.draw(canvas, view, camera, at, 0);
+        return canvas.getImageData(0, 0, 256, 256);
+    };
+    // A curved wall edge, open floor and the corner: the arena is Hel.
+    for (const Vec2 at : {Vec2{3.5 * kTileSize, 2.5 * kTileSize}, Vec2{32 * kTileSize, 32 * kTileSize},
+                          Vec2{1.5 * kTileSize, 1.5 * kTileSize}}) {
+        const auto want = frame(hel, at);
+        const auto got = frame(kAdminArenaRealm, at);
+        CHECK(want.size() == got.size());
+        CHECK(want == got);
+        // And not two empty frames agreeing: Hel's art is on screen.
+        int lit = 0;
+        for (std::size_t i = 0; i + 3 < got.size(); i += 4) lit += (got[i] > 40 || got[i + 1] > 40 || got[i + 2] > 40);
+        CHECK(lit > 256 * 256 / 4);
+    }
 }

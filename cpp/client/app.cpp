@@ -179,6 +179,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     // A pointer to a member that is filled a few lines down: the renderer
     // reads it per frame, never now.
     renderer_.setWorldMaps(&worldMaps_);
+    renderer_.setAdminArenaMap(&net_.adminArenaMap(), &net_.adminArenaRevision());
     // The same maps the renderer draws from, for their collision shapes: the
     // wire's grid is the coarse view, the file is the exact geometry. A realm
     // with no map here falls back to whole-cell collision, which is

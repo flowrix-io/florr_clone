@@ -62,7 +62,7 @@ TEST(advanced_admin_map_rules_and_event_presets_survive_a_database_reopen) {
     CHECK(request(h,boss,"arena","stroke",q));CHECK(boss.adminTools("arena")["ok"].asBool());CHECK(h.server.terrain().atTile(3,4,kAdminArenaRealm)==Tile::Solid);
     Json r=rules();r["noProjectiles"]=true;r["bannedRarities"].push(2);q["rules"]=r;CHECK(request(h,boss,"event","rules",q));
     q["name"]="maze_night";CHECK(request(h,boss,"event","save",q));CHECK(request(h,boss,"event","save_current"));
-    Database reopened;std::string error;CHECK(reopened.load(h.dbPath,error));const auto& saved=reopened.storedTable("adminArena");CHECK_EQ(saved["cols"].asInt(),12);CHECK_EQ(saved["rows"].asInt(),10);CHECK_EQ(saved["tiles"][4*12+3].asInt(),1);CHECK(saved["rules"]["noProjectiles"].asBool());CHECK(reopened.storedTable("adminEvents")["maze_night"].isObject());
+    Database reopened;std::string error;CHECK(reopened.load(h.dbPath,error));const auto& saved=reopened.storedTable("adminArena");CHECK_EQ(saved["cols"].asInt(),12);CHECK_EQ(saved["rows"].asInt(),10);CHECK(saved["edits"].asString().size()==120 && saved["edits"].asString()[4*12+3]=='1');CHECK(!saved.contains("tiles"));CHECK(saved["rules"]["noProjectiles"].asBool());CHECK(reopened.storedTable("adminEvents")["maze_night"].isObject());
     // Malformed strokes must be atomic: the valid point cannot be painted first.
     point=Json::array();point.push(0);point.push(0);points.push(point);q["points"]=points;q["erase"]=true;
     CHECK(request(h,boss,"arena","stroke",q));CHECK(!boss.adminTools("arena")["ok"].asBool());CHECK(h.server.terrain().atTile(3,4,kAdminArenaRealm)==Tile::Solid);
@@ -77,7 +77,15 @@ TEST(advanced_admin_panels_and_repeating_arena_walls_render_locally) {
         for(int frame=0;frame<2;++frame){if(panel==0)renderStarCodes(ctx,{12,100,736,420});else if(panel==1)renderEventSetup(ctx,{12,100,736,420});else renderEventRules(ctx,{12,100,736,420});h.step(8,{&client});}
         canvas.savePPM("/tmp/flowrix-admin-panel-"+std::to_string(panel)+".ppm");
     }
-    CHECK(say(h,client,"/admin arena empty 8"));h.step(4,{&client});Camera camera;camera.setViewport(760,560);camera.snapTo({128,128});
+    CHECK(say(h,client,"/admin arena empty 8"));h.step(4,{&client});
+    // The client built the arena's Tiled map itself, the same one the server collides with.
+    CHECK_EQ(client.adminArenaMap().layers().size(),std::size_t(2));CHECK_EQ(client.adminArenaMap().width(),8);
+    CHECK_EQ(client.terrain().collisionShapeCellCount(kAdminArenaRealm),h.server.terrain().collisionShapeCellCount(kAdminArenaRealm));
+    CHECK(say(h,client,"/admin arena map hel"));h.step(4,{&client});
+    CHECK_EQ(client.adminArenaMap().width(),64);
+    CHECK_EQ(client.terrain().collisionShapeCellCount(kAdminArenaRealm),h.server.terrain().collisionShapeCellCount(kAdminArenaRealm));
+    CHECK(say(h,client,"/admin arena empty 8"));h.step(4,{&client});
+    renderer.setAdminArenaMap(&client.adminArenaMap(),&client.adminArenaRevision());Camera camera;camera.setViewport(760,560);camera.snapTo({128,128});
     Canvas world=Canvas::createVirtual(760,560);renderer.draw(world,client.view(),camera,{128,128},0);world.savePPM("/tmp/flowrix-arena-wall-review.ppm");
     const auto pixels=world.getImageData(0,0,760,560);const auto at=(50*760+50)*4;CHECK(pixels[at]>70 && pixels[at+1]>70 && pixels[at+2]>70);
 }

@@ -220,7 +220,7 @@ StepOutcome stepCollide(const Terrain& terrain, Realm realm, Vec2& position, Vec
         const Vec2 from = position;
         const Vec2 want = from + stepDelta;
         Vec2 got = want;
-        if (collideTerrain && isWorldRealm(realm)) {
+        if (collideTerrain && hasTileMap(realm)) {
             // resolveWall, not resolveCircle: a movement step needs the truth.
             // In a notch narrower than a right angle -- a straight wall meeting
             // a rising jagged edge -- every push out of one face is a push
@@ -264,7 +264,7 @@ StepOutcome stepCollide(const Terrain& terrain, Realm realm, Vec2& position, Vec
         // nothing else: the maze's resolver slides along its own geometry and
         // the arena has nothing to cross. Same geometry, same physics,
         // whichever realm id the map was loaded into.
-        if (refuseWallCrossing && collideTerrain && isWorldRealm(realm)
+        if (refuseWallCrossing && collideTerrain && hasTileMap(realm)
             && distanceSq(got, want) > kContactEpsilon * kContactEpsilon
             // A centre already inside a blocking tile is exempt: the
             // resolver's output is its only way out, arbitrary as the

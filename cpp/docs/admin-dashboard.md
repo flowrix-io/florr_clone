@@ -634,14 +634,24 @@ Guests retain their normal inventory and XP; this is separate from the public
 PvP arena and its scratch inventory. Invited guests can respawn inside the game,
 but leaving removes their invitation. Hosts can spawn game mobs normally.
 
-The default is Hel's layout and floor with garden walls, without ambient mobs
-or copied map NPCs. Configuration and custom tiles survive server restarts:
+The arena is a Tiled map like every other realm (`shared/game/admin_arena.h`),
+built at run time by the server and by each client from the same inputs: a staged
+base map (or none), the size, the two themes and the host's edit grid. Only those
+are saved and sent; the base map and its tileset are the staged files. So a copied
+layout draws with that map's own art and collides with its authored shapes, curved
+edges and all. The default is Hel's layout, without ambient mobs or copied map
+NPCs (a base map's object layers are not copied). Configuration and edits survive
+server restarts:
 
-- `/admin arena map <map-id>` copies a staged layout such as hel or garden.
-- `/admin arena empty <width> [height]` creates an empty grid with boundary walls.
-- `/admin arena wall <theme>` and `/admin arena floor <theme>` change appearance.
-- Themes: garden, hel, desert, computer, jungle.
-- `/admin arena build <x> <y> <width> <height> wall|open` paints an interior rectangle.
+- `/admin arena map <map-id>` copies a staged map, such as hel or garden.
+- `/admin arena empty <width> [height]` creates a plain floor walled all round.
+- `/admin arena wall <theme>` and `/admin arena floor <theme>` pick the tiles
+  edits are painted with: walls on the `arena_walls` layer, and the floor under
+  everything (it shows wherever a copied map leaves a cell bare).
+- Themes: garden, hel, desert, computer, jungle. Every wall tile carries a
+  whole-cell collision shape.
+- `/admin arena build <x> <y> <width> <height> wall|open` edits an interior
+  rectangle: `wall` paints wall tiles, `open` clears every colliding layer there.
 - Sizes and coordinates are in 256-unit tiles; dimensions are bounded to 4–128.
 - `/admin arena pvp on|off` controls player fighting; default is off.
 - `/admin arena status` or `help` lists settings and commands.

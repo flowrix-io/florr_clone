@@ -325,6 +325,15 @@ public:
     /// there is nothing to paint and the realm draws as void.
     void setWorldMaps(const WorldMaps* maps) { worldMaps_ = maps; }
 
+    /// The admin arena's map (NetClient::adminArenaMap), and the count that
+    /// moves each time it is rebuilt. The one map that changes while it is
+    /// drawn, so every per-map cache is dropped when the count moves. Without
+    /// it -- or while it has no layers -- the arena draws its bare grid.
+    void setAdminArenaMap(const MapData* map, const std::uint32_t* revision) {
+        adminArenaMap_ = map;
+        adminArenaRevision_ = revision;
+    }
+
     /// What the settings menu switches off. Presentation only: nothing here
     /// changes what the client sends or is told.
     struct Options {
@@ -715,6 +724,10 @@ private:
     const SelfState* selfState_ = nullptr;
     const Terrain* terrain_ = nullptr;
     const WorldMaps* worldMaps_ = nullptr;
+    const MapData* adminArenaMap_ = nullptr;
+    const std::uint32_t* adminArenaRevision_ = nullptr;
+    /// The arena revision the caches were filled at. See setAdminArenaMap().
+    mutable std::uint32_t adminArenaSeen_ = 0;
     /// The last map artFor() resolved, and its art in artFiles() order. One
     /// entry is enough: a frame draws one realm, and a realm change is rare.
     /// Null entries are files the data directory does not hold, which draw

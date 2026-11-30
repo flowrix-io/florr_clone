@@ -3,6 +3,7 @@
 #include "shared/game/admin_arena.h"
 #include "shared/game/config.h"
 #include "shared/game/hosted_teams.h"
+#include "shared/game/tiled_map.h"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -32,44 +33,84 @@ void syncKitPvp(World& world, Entity player, bool enabled) {
         }
     });
 }
-void border(std::vector<std::uint8_t>& cells, int cols, int rows) {
-    for (int y = 0; y < rows; ++y) for (int x = 0; x < cols; ++x)
-        if (!x || !y || x == cols-1 || y == rows-1) cells[y*cols+x] = static_cast<std::uint8_t>(Tile::Solid);
+/// The default layout: Hel's, if it is staged and fits, else the first staged
+/// map that fits, else a plain 16-tile floor.
+AdminArenaLayout defaultLayout(const WorldMaps& maps) {
+    AdminArenaLayout layout;
+    const MapData* source = nullptr;
+    const auto fits = [](const MapData& m) {
+        return m.width() >= kAdminArenaMinSize && m.height() >= kAdminArenaMinSize &&
+               m.width() <= kAdminArenaMaxSize && m.height() <= kAdminArenaMaxSize;
+    };
+    for (const auto& map : maps.maps()) if (map.id() == "hel" && fits(map)) source = &map;
+    for (const auto& map : maps.maps()) if (!source && fits(map) && !map.prestige()) source = &map;
+    layout.floor = 1;
+    layout.wall = 0;
+    if (source) {
+        layout.base = source->id();
+        layout.cols = source->width();
+        layout.rows = source->height();
+        const int theme = adminArenaTheme(source->biome());
+        if (theme >= 0) layout.floor = static_cast<std::uint8_t>(theme);
+    } else {
+        layout.cols = layout.rows = 16;
+    }
+    layout.edits.assign(std::size_t(layout.cols) * layout.rows, std::uint8_t(AdminArenaEdit::Keep));
+    return layout;
 }
+}
+bool GameServer::installHostedArena(AdminArenaLayout layout, std::string& errorOut) {
+    if (!layout.valid()) { errorOut = "Invalid arena layout."; return false; }
+    // The boundary is the arena's own; an edit never reaches it.
+    for (int y = 0; y < layout.rows; ++y) for (int x = 0; x < layout.cols; ++x)
+        if (!x || !y || x == layout.cols-1 || y == layout.rows-1) layout.edits[std::size_t(y)*layout.cols+x] = 0;
+    TiledMap map;
+    std::string path;
+    if (!buildAdminArenaMap(layout, worldMaps_, map, path, errorOut)) return false;
+    if (std::find(map.tiles().begin(), map.tiles().end(), std::uint8_t(Tile::Open)) == map.tiles().end()) {
+        errorOut = "At least one open tile must remain."; return false;
+    }
+    if (!terrain_->loadTiledMap(map, path, errorOut, kAdminArenaRealm)) return false;
+    terrain_->adminArena = std::move(layout);
+    return true;
 }
 void GameServer::initHostedArena() {
     const Json& saved = database_.storedTable("adminArena");
+    AdminArenaLayout layout;
     const auto size = [&](const char* key) {
         const double value = saved[key].asDouble(0);
-        return value >= 4 && value <= kAdminArenaMaxSize && std::floor(value) == value
+        return value >= kAdminArenaMinSize && value <= kAdminArenaMaxSize && std::floor(value) == value
             ? static_cast<int>(value) : 0;
     };
-    int cols = size("cols"), rows = size("rows");
-    std::vector<std::uint8_t> cells;
-    if (cols >= 4 && rows >= 4 && cols <= kAdminArenaMaxSize && rows <= kAdminArenaMaxSize &&
-        saved["tiles"].isArray() && saved["tiles"].size() == std::size_t(cols*rows)) {
-        for (const auto& tile : saved["tiles"].items()) {
-            if (!tile.isNumber() || (tile.asDouble(-1) != 0 && tile.asDouble(-1) != 1)) { cells.clear(); break; }
-            cells.push_back(static_cast<std::uint8_t>(tile.asInt()));
-        }
-    }
-    if (cells.empty() || std::find(cells.begin(), cells.end(), std::uint8_t(Tile::Open)) == cells.end()) {
-        const MapData* source = nullptr;
-        for (const auto& map : worldMaps_.maps()) if (map.id() == "hel") source = &map;
-        if (!source && !worldMaps_.maps().empty()) source = &worldMaps_.maps().front();
-        if (source && source->width() >= 4 && source->height() >= 4 &&
-            source->width() <= kAdminArenaMaxSize && source->height() <= kAdminArenaMaxSize) {
-            cols = source->width(); rows = source->height(); cells.assign(terrain_->tiles(source->realm()), terrain_->tiles(source->realm()) + terrain_->tileCount(source->realm()));
-        } else { cols = rows = 16; cells.assign(cols*rows, std::uint8_t(Tile::Open)); }
-    }
-    border(cells, cols, rows);
-    if (std::find(cells.begin(), cells.end(), std::uint8_t(Tile::Open)) == cells.end())
-        cells[(rows/2)*cols+cols/2] = std::uint8_t(Tile::Open);
-    terrain_->setTiles(cells, cols, rows, kAdminArenaRealm);
+    layout.cols = size("cols");
+    layout.rows = size("rows");
+    layout.base = saved["base"].asString();
     const int floor = adminArenaTheme(saved["floor"].asString("hel"));
     const int wall = adminArenaTheme(saved["wall"].asString("garden"));
-    terrain_->adminArenaFloor = floor < 0 ? 1 : floor;
-    terrain_->adminArenaWall = wall < 0 ? 0 : wall;
+    layout.floor = static_cast<std::uint8_t>(floor < 0 ? 1 : floor);
+    layout.wall = static_cast<std::uint8_t>(wall < 0 ? 0 : wall);
+    const std::size_t cells = std::size_t(layout.cols) * std::size_t(layout.rows);
+    if (saved["edits"].isString()) {
+        adminArenaEditsFromText(saved["edits"].asString(), cells, layout.edits);
+    } else if (saved["tiles"].isArray() && saved["tiles"].size() == cells) {
+        // A record from before the arena was a Tiled map: a bare wall/open
+        // grid. Its walls become wall tiles on a plain floor.
+        layout.base.clear();
+        for (const auto& tile : saved["tiles"].items())
+            layout.edits.push_back(std::uint8_t(tile.asInt() == 1 ? AdminArenaEdit::Wall : AdminArenaEdit::Keep));
+    }
+    std::string error;
+    if (!installHostedArena(layout, error)) {
+        if (saved.isObject() && saved.size() > 0)
+            std::fprintf(stderr, "[admin-arena] saved layout not used (%s); using the default\n", error.c_str());
+        AdminArenaLayout fallback = defaultLayout(worldMaps_);
+        if (!installHostedArena(fallback, error)) {
+            std::fprintf(stderr, "[admin-arena] default layout failed (%s); using a plain floor\n", error.c_str());
+            fallback.base.clear(); fallback.cols = fallback.rows = 16;
+            fallback.edits.assign(16*16, 0);
+            installHostedArena(fallback, error);
+        }
+    }
     hostedArenaPvp_ = saved["pvp"].asBool(false);
     hostedArenaTeams_=saved["teams"].isObject()?saved["teams"]:Json::object();
     hostedArenaKit_ = saved["kit"];
@@ -78,18 +119,17 @@ void GameServer::initHostedArena() {
 }
 void GameServer::saveHostedArena() {
     Json record = Json::object();
-    record["cols"] = terrain_->tileCols(kAdminArenaRealm);
-    record["rows"] = terrain_->tileRows(kAdminArenaRealm);
-    record["floor"] = kAdminArenaThemes[terrain_->adminArenaFloor].name;
-    record["wall"] = kAdminArenaThemes[terrain_->adminArenaWall].name;
+    const AdminArenaLayout& layout = terrain_->adminArena;
+    record["base"] = layout.base;
+    record["cols"] = layout.cols;
+    record["rows"] = layout.rows;
+    record["floor"] = kAdminArenaThemes[layout.floor].name;
+    record["wall"] = kAdminArenaThemes[layout.wall].name;
+    record["edits"] = adminArenaEditsToText(layout.edits);
     record["pvp"] = hostedArenaPvp_;
     record["teams"]=hostedArenaTeams_;
     record["kit"] = hostedArenaKit_;
     record["rules"] = hostedArenaRules_;
-    Json cells = Json::array();
-    for (std::size_t i = 0; i < terrain_->tileCount(kAdminArenaRealm); ++i)
-        cells.push(int(terrain_->tiles(kAdminArenaRealm)[i]));
-    record["tiles"] = std::move(cells);
     database_.rawTable("adminArena") = std::move(record);
     database_.markDirty();
 }
@@ -174,10 +214,11 @@ void GameServer::runHostedArenaCommand(Session& admin, net::Connection& connecti
     std::vector<std::string> w;
     for (std::string part; input >> part;) w.push_back(lowerCase(part));
     if (w.empty() || w[0] == "help" || w[0] == "status") {
-        out("Admin Arena: " + std::to_string(terrain_->tileCols(kAdminArenaRealm)) + "x" +
-            std::to_string(terrain_->tileRows(kAdminArenaRealm)) + ", floor " +
-            kAdminArenaThemes[terrain_->adminArenaFloor].name + ", walls " +
-            kAdminArenaThemes[terrain_->adminArenaWall].name + (hostedArenaPvp_ ? ", PvP on." : ", PvP off."));
+        const AdminArenaLayout& layout = terrain_->adminArena;
+        out("Admin Arena: " + std::to_string(layout.cols) + "x" + std::to_string(layout.rows) +
+            (layout.base.empty() ? std::string(" plain floor") : " " + layout.base + " layout") + ", floor " +
+            kAdminArenaThemes[layout.floor].name + ", walls " +
+            kAdminArenaThemes[layout.wall].name + (hostedArenaPvp_ ? ", PvP on." : ", PvP off."));
         out("arena bring|return <all|username>; arena map <map-id>; arena empty <width> [height] (tiles, 4-128)");
         out("arena wall|floor <garden|hel|desert|computer|jungle>; arena build <x> <y> <width> <height> <wall|open>; arena pvp <on|off>");
         return;
@@ -200,12 +241,14 @@ void GameServer::runHostedArenaCommand(Session& admin, net::Connection& connecti
             source->width() > kAdminArenaMaxSize || source->height() > kAdminArenaMaxSize) {
             out("Unknown or oversized map. Use a staged map ID such as hel, garden or desert (max 128 tiles per axis)."); return;
         }
-        std::vector<std::uint8_t> cells(terrain_->tiles(source->realm()), terrain_->tiles(source->realm()) + terrain_->tileCount(source->realm())); border(cells, source->width(), source->height());
-        if (std::find(cells.begin(), cells.end(), std::uint8_t(Tile::Open)) == cells.end()) { out("Map has no open tiles."); return; }
-        terrain_->clearCollisionShapes(kAdminArenaRealm);
-        terrain_->setTiles(cells, source->width(), source->height(), kAdminArenaRealm);
+        AdminArenaLayout layout = terrain_->adminArena;
+        layout.base = source->id();
+        layout.cols = source->width(); layout.rows = source->height();
+        layout.edits.assign(std::size_t(layout.cols) * layout.rows, std::uint8_t(AdminArenaEdit::Keep));
         const int theme = adminArenaTheme(source->biome());
-        if (theme >= 0) terrain_->adminArenaFloor = theme;
+        if (theme >= 0) layout.floor = static_cast<std::uint8_t>(theme);
+        std::string error;
+        if (!installHostedArena(std::move(layout), error)) { out("Could not use " + w[1] + ": " + error); return; }
         refreshHostedArena(true); out("Hosted arena now uses " + w[1] + " layout. No ambient mobs or map NPCs are copied."); return;
     }
     if (w[0] == "empty" && (w.size() == 2 || w.size() == 3)) {
@@ -213,15 +256,20 @@ void GameServer::runHostedArenaCommand(Session& admin, net::Connection& connecti
         if (!boundedInt(w[1], cols, 4, kAdminArenaMaxSize) ||
             (w.size() == 3 && !boundedInt(w[2], rows, 4, kAdminArenaMaxSize))) { out("Size must be 4-128 tiles per axis."); return; }
         if (w.size() == 2) rows = cols;
-        std::vector<std::uint8_t> cells(cols*rows, std::uint8_t(Tile::Open)); border(cells, cols, rows);
-        terrain_->clearCollisionShapes(kAdminArenaRealm);
-        terrain_->setTiles(cells, cols, rows, kAdminArenaRealm);
+        AdminArenaLayout layout = terrain_->adminArena;
+        layout.base.clear(); layout.cols = cols; layout.rows = rows;
+        layout.edits.assign(std::size_t(cols) * rows, std::uint8_t(AdminArenaEdit::Keep));
+        std::string error;
+        if (!installHostedArena(std::move(layout), error)) { out("Could not create the arena: " + error); return; }
         refreshHostedArena(true); out("Created an empty hosted arena with boundary walls."); return;
     }
     if ((w[0] == "wall" || w[0] == "floor") && w.size() == 2) {
         const int theme = adminArenaTheme(w[1]);
         if (theme < 0) { out("Theme: garden, hel, desert, computer or jungle."); return; }
-        if (w[0] == "wall") terrain_->adminArenaWall = theme; else terrain_->adminArenaFloor = theme;
+        AdminArenaLayout layout = terrain_->adminArena;
+        (w[0] == "wall" ? layout.wall : layout.floor) = static_cast<std::uint8_t>(theme);
+        std::string error;
+        if (!installHostedArena(std::move(layout), error)) { out("Could not change the theme: " + error); return; }
         refreshHostedArena(false); out("Hosted arena theme updated."); return;
     }
     if (w[0] == "pvp" && w.size() == 2 && (w[1] == "on" || w[1] == "off")) {
@@ -238,11 +286,11 @@ void GameServer::runHostedArenaCommand(Session& admin, net::Connection& connecti
             x+width>cols-1 || y+height>rows-1 || (w[5]!="wall" && w[5]!="open")) {
             out("Use interior tile coordinates: arena build x y width height wall|open. Boundary walls are protected."); return;
         }
-        std::vector<std::uint8_t> cells(terrain_->tiles(kAdminArenaRealm), terrain_->tiles(kAdminArenaRealm)+terrain_->tileCount(kAdminArenaRealm));
+        AdminArenaLayout layout = terrain_->adminArena;
         for(int row=y;row<y+height;++row) for(int col=x;col<x+width;++col)
-            cells[row*cols+col]=std::uint8_t(w[5]=="wall"?Tile::Solid:Tile::Open);
-        if (std::find(cells.begin(),cells.end(),std::uint8_t(Tile::Open))==cells.end()) { out("At least one open tile must remain."); return; }
-        terrain_->clearCollisionShapes(kAdminArenaRealm); terrain_->setTiles(cells,cols,rows,kAdminArenaRealm);
+            layout.edits[std::size_t(row)*cols+col]=std::uint8_t(w[5]=="wall"?AdminArenaEdit::Wall:AdminArenaEdit::Open);
+        std::string error;
+        if (!installHostedArena(std::move(layout), error)) { out(error); return; }
         refreshHostedArena(false); out("Hosted arena tiles updated."); return;
     }
     out("Invalid arena command. Use /admin arena help.");
@@ -469,15 +517,17 @@ void GameServer::runEventSetup(Session& host,net::Connection& peer,const Json& q
         const auto& points=q["points"];const double size=q["size"].asDouble();
         if(!points.isArray()||points.size()>512||!std::isfinite(size)||size<1||size>16||std::floor(size)!=size){fail("Invalid brush stroke.");return;}
         const int cols=terrain_->tileCols(kAdminArenaRealm),rows=terrain_->tileRows(kAdminArenaRealm);
-        std::vector<std::uint8_t> cells(terrain_->tiles(kAdminArenaRealm),terrain_->tiles(kAdminArenaRealm)+terrain_->tileCount(kAdminArenaRealm));
+        AdminArenaLayout layout=terrain_->adminArena;
+        const std::uint8_t paint=std::uint8_t(q["erase"].asBool()?AdminArenaEdit::Open:AdminArenaEdit::Wall);
         for(const auto& point:points.items()) {
             if(!point.isArray()||point.size()!=2){fail("Invalid brush point.");return;}
             const double x=point[0].asDouble(-1),y=point[1].asDouble(-1);
             if(!std::isfinite(x)||!std::isfinite(y)||x<1||y<1||x>=cols-1||y>=rows-1||std::floor(x)!=x||std::floor(y)!=y){fail("Brush point outside map.");return;}
-            for(int row=int(y);row<std::min(rows-1,int(y+size));++row)for(int col=int(x);col<std::min(cols-1,int(x+size));++col)cells[row*cols+col]=std::uint8_t(q["erase"].asBool()?Tile::Open:Tile::Solid);
+            for(int row=int(y);row<std::min(rows-1,int(y+size));++row)for(int col=int(x);col<std::min(cols-1,int(x+size));++col)layout.edits[std::size_t(row)*cols+col]=paint;
         }
-        if(std::find(cells.begin(),cells.end(),std::uint8_t(Tile::Open))==cells.end()){fail("At least one open tile must remain.");return;}
-        terrain_->setTiles(cells,cols,rows,kAdminArenaRealm);refreshHostedArena(false);sendAdminTools(host,peer,kind,true,"Brush applied.");return;
+        std::string error;
+        if(!installHostedArena(std::move(layout),error)){fail(error);return;}
+        refreshHostedArena(false);sendAdminTools(host,peer,kind,true,"Brush applied.");return;
     }
     if(kind=="arena"){fail("Unknown arena action.");return;}
     const auto name=q["name"].asString();

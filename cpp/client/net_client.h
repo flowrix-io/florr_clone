@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -28,6 +29,7 @@
 namespace flix {
 
 class WorldMaps;
+class MapData;
 
 /// The account state the server sends after login, and keeps up to date.
 struct Profile {
@@ -901,6 +903,14 @@ public:
     void setWorldMaps(const WorldMaps* maps) { worldMaps_ = maps; }
     const WorldMaps* worldMaps() const { return worldMaps_; }
 
+    /// The admin arena's Tiled map, rebuilt here from the layout the server
+    /// sent with its grid (shared/game/admin_arena.h) -- the same build the
+    /// server collides with. An object at a fixed address, so the renderer can
+    /// hold it; it has no layers until an arena grid has arrived and built.
+    const MapData& adminArenaMap() const { return *adminArenaMap_; }
+    /// Moves every time adminArenaMap() is rebuilt.
+    const std::uint32_t& adminArenaRevision() const { return adminArenaRevision_; }
+
     /// True once after the body was moved to another realm -- through a
     /// teleporter, which leads to another map. Consumed by the App, which
     /// snaps the camera onto the arrival this hands back (the same point
@@ -1410,6 +1420,9 @@ private:
     /// Borrowed; see setWorldMaps(). Null is a client that collides against
     /// whole cells.
     const WorldMaps* worldMaps_ = nullptr;
+    /// See adminArenaMap(). Boxed so this header need not define MapData.
+    std::unique_ptr<MapData> adminArenaMap_;
+    std::uint32_t adminArenaRevision_ = 0;
     Vec2 realmArrival_;
     bool realmChanged_ = false;
     bool teleported_ = false;

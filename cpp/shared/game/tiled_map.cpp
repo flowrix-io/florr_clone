@@ -521,6 +521,12 @@ Vec2 orientInTile(Vec2 local, std::uint8_t flags, double side) {
 }
 
 bool TiledMap::load(const std::string& path, std::string& errorOut) {
+    Json map;
+    if (!parseJsonFile(path, map, errorOut)) return false;
+    return load(map, path, errorOut);
+}
+
+bool TiledMap::load(const Json& map, const std::string& path, std::string& errorOut) {
     artFiles_.clear();
     layers_.clear();
     tiles_.clear();
@@ -534,8 +540,6 @@ bool TiledMap::load(const std::string& path, std::string& errorOut) {
     width_ = height_ = 0;
     solidCells_ = openCells_ = 0;
 
-    Json map;
-    if (!parseJsonFile(path, map, errorOut)) return false;
     if (map["type"].asString() != "map") {
         errorOut = path + " is not a Tiled map";
         return false;
@@ -965,5 +969,17 @@ std::vector<std::string> TiledMap::strandedWaterTiles() const {
     }
     return out;
 }
+
+} // namespace flix
+
+namespace flix {
+
+bool decodeTiledLayerData(const Json& layer, const std::string& path,
+                          std::vector<std::uint32_t>& out, std::string& errorOut) {
+    out.clear();
+    return decodeLayer(layer, path, out, errorOut);
+}
+
+Json tiledPropertiesOf(const Json& node) { return propertiesOf(node); }
 
 } // namespace flix

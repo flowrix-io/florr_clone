@@ -15,6 +15,7 @@
 #include "shared/game/absorb.h"
 #include "shared/core/text.h"
 #include "shared/game/map_elements.h"
+#include "shared/game/tiled_map.h"
 #include "shared/game/markup.h"
 
 namespace flix {
@@ -160,7 +161,7 @@ const char* serverMessageName(std::uint8_t id) {
 
 } // namespace
 
-NetClient::NetClient() = default;
+NetClient::NetClient() : adminArenaMap_(std::make_unique<MapData>()) {}
 NetClient::~NetClient() = default;
 
 bool NetClient::connect(const std::string& host, std::uint16_t port) {
@@ -2232,6 +2233,25 @@ void NetClient::installLocalCollision(Realm realm) {
     // loadCollisionShapes). There is one place that turns a map into collision
     // and this is not a second one.
     terrain_.clearCollisionShapes(realm);
+
+    if (realm == kAdminArenaRealm) {
+        // Not a staged file: built from the layout that came with the grid,
+        // over the staged base map and tileset, by the server's own builder.
+        *adminArenaMap_ = MapData{};
+        ++adminArenaRevision_;
+        if (worldMaps_ == nullptr) return;
+        TiledMap built;
+        std::string path, error;
+        if (!buildAdminArenaMap(terrain_.adminArena, *worldMaps_, built, path, error) ||
+            !terrain_.setCollisionShapes(built, realm)) {
+            std::fprintf(stderr, "[map] could not build the admin arena (%s); drawing its grid\n",
+                         error.empty() ? "its size does not match the grid" : error.c_str());
+            return;
+        }
+        adminArenaMap_->setId(kAdminArenaMapId);
+        adminArenaMap_->loadTiled(built, path, error, realm);
+        return;
+    }
 
     const MapData* map = worldMaps_ != nullptr ? worldMaps_->forRealm(realm) : nullptr;
     const std::string path = map != nullptr ? map->sourcePath() : std::string();

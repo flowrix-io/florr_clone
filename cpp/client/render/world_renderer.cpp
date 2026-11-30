@@ -147,6 +147,17 @@ bool WorldRenderer::hiddenByOptions(const RemoteEntity& entity) const {
 }
 
 const MapData* WorldRenderer::mapFor(Realm realm) const {
+    if (realm == kAdminArenaRealm) {
+        if (adminArenaMap_ == nullptr || adminArenaMap_->layers().empty()) return nullptr;
+        const std::uint32_t revision = adminArenaRevision_ != nullptr ? *adminArenaRevision_ : 0;
+        if (revision != adminArenaSeen_) {
+            // Rebuilt in place, at the same address every cache keys on.
+            adminArenaSeen_ = revision;
+            if (artMap_ == adminArenaMap_) artMap_ = nullptr;
+            dropTerrainChunks();
+        }
+        return adminArenaMap_;
+    }
     return worldMaps_ != nullptr ? worldMaps_->forRealm(realm) : nullptr;
 }
 

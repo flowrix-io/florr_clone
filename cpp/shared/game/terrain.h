@@ -54,6 +54,7 @@
 
 #include "shared/core/types.h"
 #include "shared/net/bytebuffer.h"
+#include "shared/game/admin_arena.h"
 #include "shared/game/constants.h"
 #include "shared/game/realm.h"
 #include "shared/game/trials.h"
@@ -288,8 +289,9 @@ struct CollisionShapeSet {
 
 class Terrain {
 public:
-    std::uint8_t adminArenaFloor = 1;
-    std::uint8_t adminArenaWall = 0;
+    /// What the admin arena's map is built from (shared/game/admin_arena.h):
+    /// set by the server, carried by writeMapGrid, rebuilt by the client.
+    AdminArenaLayout adminArena;
     /// How far the waves disc reaches now: it grows with each wave. Set by the
     /// server's game of waves, and by the client from its WaveState.
     double wavesRadius = kWavesStartRadius;
@@ -883,9 +885,11 @@ private:
 std::vector<std::uint8_t> encodeTileRle(const std::vector<std::uint8_t>& tiles);
 
 /// Decodes one, refusing a stream that does not yield exactly `expected`
-/// values or that carries a value the engine has no Tile for.
+/// values or that carries a value past `maxValue` -- by default, one the
+/// engine has no Tile for.
 bool decodeTileRle(const std::uint8_t* data, std::size_t size, std::size_t expected,
-                   std::vector<std::uint8_t>& out, std::string& errorOut);
+                   std::vector<std::uint8_t>& out, std::string& errorOut,
+                   std::uint8_t maxValue = static_cast<std::uint8_t>(Tile::Solid));
 
 /// Writes one realm's grid in the wire's MapGrid shape (net/protocol.h).
 void writeMapGrid(ByteWriter& out, const Terrain& terrain, Realm realm);

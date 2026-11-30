@@ -935,7 +935,7 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
         y+=50;
         for(int i=0;i<2;++i) {
             const bool wall=i==0;
-            const auto index=std::min<std::size_t>(wall ? terrain.adminArenaWall : terrain.adminArenaFloor,kAdminArenaThemes.size()-1);
+            const auto index=std::min<std::size_t>(wall ? terrain.adminArena.wall : terrain.adminArena.floor,kAdminArenaThemes.size()-1);
             text(canvas,wall ? "Walls" : "Floor",controlsX,y+16,label(kTextSize));
             if(button({controlsX+62,y,32,32},"<") && active) order(std::string(wall ? "wall " : "floor ")+kAdminArenaThemes[(index+kAdminArenaThemes.size()-1)%kAdminArenaThemes.size()].name);
             text(canvas,active ? kAdminArenaThemes[index].name : "Join to preview",controlsX+104,y+16,label(kTextSize));

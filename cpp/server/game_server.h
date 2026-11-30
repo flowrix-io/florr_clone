@@ -978,6 +978,10 @@ private:
     std::vector<std::uint32_t> hostedArenaAllowed_;
     void runEventSetup(Session&, net::Connection&, const Json&);
     void initHostedArena();
+    /// Builds the arena's Tiled map from `layout` (shared/game/admin_arena.h)
+    /// and installs it. False, with nothing changed, when the result would
+    /// leave nowhere to stand.
+    bool installHostedArena(AdminArenaLayout layout, std::string& errorOut);
     void saveHostedArena();
     void refreshHostedArena(bool reset);
     /// Fits every broadphase the tick builds -- grid_, separation's and the
