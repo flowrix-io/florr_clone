@@ -7512,9 +7512,11 @@ TEST(the_shipped_eternal_and_apex_buffs_land_on_the_figures_asked_for) {
     CHECK(near(stats("starfish", Rarity::Eternal).passiveHealPerSecond, 8.2e3));
     CHECK(near(stats("wax", Rarity::Eternal).health, 13.5e6));
     CHECK_NEAR(stats("wax", Rarity::Eternal).reloadMillis, 22000.0, 1e-9);
-    CHECK(near(stats("coin", Rarity::Eternal).health, 92.2e3));
+    CHECK(near(stats("coin", Rarity::Eternal).health, 65.6e3));
     CHECK(near(stats("coin", Rarity::Eternal).damage, 103.5e3));
-    CHECK(near(stats("fang", Rarity::Apex).health, 44.3e3));
+    CHECK(near(stats("fang", Rarity::Apex).health, 19.68e3));
+    CHECK(near(stats("c++", Rarity::Eternal).health, stats("c--", Rarity::Eternal).health));
+    CHECK(near(stats("c++", Rarity::Eternal).damage, stats("c--", Rarity::Eternal).damage));
     CHECK(near(stats("lotus", Rarity::Eternal).modifiers.poisonArmor, 103.4e3));
     CHECK_NEAR(stats("magic_stinger", Rarity::Eternal).reloadMillis, 1000.0, 1e-9);
     CHECK_EQ(stats("egg", Rarity::Apex).extraPets, 2);
