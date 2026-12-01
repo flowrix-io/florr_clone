@@ -45,12 +45,13 @@ namespace flix {
 ///
 /// Everything up to and including mythic shares the base count; the boss tiers
 /// open up because they take a crowd to kill. Apex was not in the table these
-/// numbers came from -- it sits above eternal, so it inherits eternal's count
-/// rather than falling back to the base four.
+/// numbers came from -- it sits above eternal and draws the biggest crowd of
+/// all, so it pays the most players.
 inline int lootSlotsForRarity(Rarity rarity) {
     if (rarity == Rarity::Ultra) return 15;
     if (rarity == Rarity::Super) return 20;
-    if (rarity == Rarity::Eternal || rarity == Rarity::Apex) return 25;
+    if (rarity == Rarity::Eternal) return 25;
+    if (rarity == Rarity::Apex) return 35;
     return 4;
 }
 

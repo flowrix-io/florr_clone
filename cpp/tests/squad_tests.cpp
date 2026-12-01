@@ -372,6 +372,21 @@ TEST(an_apex_pays_anyone_who_did_three_quarters_of_a_percent_of_its_health) {
     CHECK(!paid(paidOut, body(3)));
 }
 
+TEST(an_apex_pays_thirty_five_players) {
+    CHECK_EQ(lootSlotsForRarity(Rarity::Eternal), 25);
+    CHECK_EQ(lootSlotsForRarity(Rarity::Apex), 35);
+
+    // Forty contributors, every one over the floor: the top thirty-five are paid.
+    const double floor = lootDamageFloor(100000.0, Rarity::Apex);
+    std::vector<Bounty::Share> tally;
+    for (std::uint32_t i = 1; i <= 40; ++i) tally.push_back({body(i), 2000.0 - i});
+    std::vector<Entity> paidOut;
+    selectLootRecipients(tally, lootSlotsForRarity(Rarity::Apex), nullptr, paidOut, floor);
+    CHECK_EQ(paidOut.size(), std::size_t{35});
+    CHECK(paid(paidOut, body(35)));
+    CHECK(!paid(paidOut, body(36)));
+}
+
 TEST(a_squad_clears_the_floor_on_its_average_over_the_whole_membership) {
     const double floor = lootDamageFloor(1000.0, Rarity::Common);
 
