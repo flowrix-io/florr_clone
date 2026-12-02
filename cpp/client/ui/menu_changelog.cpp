@@ -763,6 +763,16 @@ constexpr ChangelogEntry kChangelog[] = {
         "If a mob that you looted goes outside your view, the drops pick up immediately instead of disappearing",
         "Changed Apex loot requirement to 0.75%"
       }
+    },
+    {"December 1, 2026",
+      {
+        "Rebuffed glitch light a bit",
+        "Reverted coin and fang buff",
+        "Sawblade can now be lentiled",
+        "New petal: Glitch Bubble (does nothing yet)",
+        "New petal: Glitch Compass",
+        "Reworked compass logic"
+      }
     }
 };
 
