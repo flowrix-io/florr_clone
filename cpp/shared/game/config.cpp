@@ -429,6 +429,9 @@ ProjectileSpec parseProjectile(Ctx& ctx, const Json& owner,
     // {+0.51, -2.89, 0, +2.89, -0.51} rad off the bearing. Reading it as
     // degrees produces a tidy five-way star that hits different mobs.
     spec.spreadAngle = ctx.range(node, "spreadAngle", 0.2, -1e4, 1e4);
+    if (node.contains("fanAngle")) {
+        spec.fanAngle = ctx.range(node, "fanAngle", 0.0, 0.0, kTau);
+    }
 
     // Sequential shots off one cooldown; see ProjectileSpec. The interval is
     // only read when there is a burst to space out, and an omitted one is the

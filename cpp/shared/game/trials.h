@@ -13,17 +13,29 @@ namespace flix {
 
 inline constexpr int kTrialFloorsPerRarity = 2;
 inline constexpr int kTrialChambersPerFloor = 3;
+inline constexpr int kTrialStarsToUnlockNextFloor = 6;
 inline constexpr int kTrialRarityCount = 10; // Common through Apex.
 inline constexpr int kTrialFloorCount = kTrialRarityCount * kTrialFloorsPerRarity;
 inline constexpr int kTrialPermanentFloorCount = 16; // Common through Super.
+// Preserve the permanent roster and rewards from the edition before the split
+// between fixed and rotating content.
+inline constexpr int kPermanentTrialEdition = 692;
+inline constexpr std::int64_t kTrialSeasonMillis = 30ll * 24 * 60 * 60 * 1000;
+// The December 1, 2026 refresh began at midnight Pacific. Keep season IDs
+// increasing so no saved score or reward flag from the old schedule can match.
+inline constexpr std::int64_t kTrialRefreshEpochMillis = 1796112000000ll;
+inline constexpr int kFirstAnchoredTrialSeason = 693;
+
+inline int trialSeasonAt(std::int64_t nowMillis) {
+    constexpr auto offset = kFirstAnchoredTrialSeason * kTrialSeasonMillis -
+                            kTrialRefreshEpochMillis;
+    return static_cast<int>((nowMillis + offset) / kTrialSeasonMillis);
+}
+inline std::int64_t trialNextRefreshAt(int season) {
+    return kTrialRefreshEpochMillis + (season + 1ll - kFirstAnchoredTrialSeason) *
+                                         kTrialSeasonMillis;
+}
 inline constexpr double kTrialReviveMillis = 5000.0;
-inline constexpr double kTrialIntermissionMillis = 2500.0;
-/// How long before the next chamber spawns the server tells the client it is
-/// being teleported. The client's iris takes 0.8 s to shut over a snapshot of
-/// the old room; cueing a little less than that ahead means the room swap lands
-/// while the snapshot still covers the screen, and the iris opens on the new
-/// chamber.
-inline constexpr double kTrialTeleportLeadMillis = 650.0;
 /// The waiting room's disc, before a floor starts and after it ends. A running
 /// chamber is sized from its wave (trialChamberRadius) instead.
 inline constexpr double kTrialArenaRadius = 1200.0;
@@ -45,8 +57,11 @@ enum class TrialBuffKind : std::uint8_t {
     ProjectileDamage = 0,
     LightningDamage,
     ProjectileCritical,
+    AllDamage,
     Count,
 };
+inline constexpr TrialBuffKind kTrialActiveBuff = TrialBuffKind::AllDamage;
+inline constexpr double kTrialAllDamageMultiplier = 1.10;
 
 inline int trialRarityIndex(int floor) {
     return std::clamp((floor - 1) / kTrialFloorsPerRarity, 0, kTrialRarityCount - 1);
@@ -86,7 +101,7 @@ inline int trialBaseRewardStars(int floor) {
 inline double trialBaseRewardXp(int floor) {
     // XP requirements span many orders of magnitude. Four times per rarity
     // keeps Eternal and Apex trials meaningful to endgame accounts.
-    return 500.0 * trialRewardPower(4.0, floor) * trialRewardFloorMultiplier(floor);
+    return 1500.0 * trialRewardPower(4.0, floor) * trialRewardFloorMultiplier(floor);
 }
 inline int trialFullRewardStars(int floor) { return trialBaseRewardStars(floor) / 2; }
 inline double trialFullRewardXp(int floor) { return trialBaseRewardXp(floor) * 0.5; }
@@ -106,11 +121,13 @@ inline constexpr std::array<std::string_view, 10> kTrialRewardPetals{
     "basic", "rose", "stinger", "light", "rock",
     "cactus", "lightning", "missile", "jelly", "cutter",
 };
-inline std::string_view trialRewardPetal(int floor, int season) {
+inline std::string_view trialRewardPetal(int floor) {
+    if (floor >= 19) return "rock";
+    if (floor >= 17) return "bone";
     // An allowlist is intentional: admin, debug, bespoke-source and extreme
     // petals (including C++ and C--) can never enter Trial rewards merely by
     // being added to the general catalogue.
-    const int offset = trialRarityIndex(floor) + std::max(0, season);
+    const int offset = trialRarityIndex(floor) + kPermanentTrialEdition;
     return kTrialRewardPetals[static_cast<std::size_t>(offset) % kTrialRewardPetals.size()];
 }
 inline bool trialIsWaveFloor(int floor) { return floor % 2 == 0; }
@@ -183,6 +200,7 @@ inline const char* trialBuffLabel(TrialBuffKind buff) {
         case TrialBuffKind::LightningDamage: return "Lightning damage is increased by 20%";
         case TrialBuffKind::ProjectileCritical:
             return "Projectile hits crit for 1.5x damage once every 4 seconds";
+        case TrialBuffKind::AllDamage: return "All damage dealt is increased by 10%";
         case TrialBuffKind::Count: break;
     }
     return "No active blessing";

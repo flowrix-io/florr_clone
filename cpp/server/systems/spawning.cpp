@@ -585,13 +585,14 @@ void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
 
 Entity SpawnSystem::spawnMob(World& world, const Terrain& terrain, const ContentRegistry& content,
                              std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
-                             double nowMillis, Rng& rng, bool clockGated) {
+                             double nowMillis, Rng& rng, bool clockGated,
+                             std::optional<double> facing) {
     // No band owns a mob somebody else asked for -- the arena, the maze, a
     // script, an operator's console -- so it is counted against no band's
     // target and is recycled the old way rather than going back to a record
     // there is no band to hold.
     return spawnMobAt(world, terrain, content, mobIndex, rarity, position, realm, nowMillis, rng, 0,
-                      kInvalidIndex, std::nullopt, clockGated);
+                      kInvalidIndex, facing, clockGated);
 }
 
 Entity SpawnSystem::convertMob(World& world, const Terrain& terrain, const ContentRegistry& content,

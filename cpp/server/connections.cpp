@@ -329,7 +329,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
             handleClaimTrialReward(*session, connection, reader);
             break;
         case net::ClientMessage::StartTrialChamber:
-            handleStartTrialChamber(*session);
+            handleStartTrialChamber(*session, reader);
             break;
         case net::ClientMessage::Logout:        handleLogout(*session); break;
         case net::ClientMessage::AdminDb:       handleAdminDb(*session, connection, reader); break;

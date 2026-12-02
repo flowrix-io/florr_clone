@@ -2345,7 +2345,7 @@
             "count": 3000,
             "distance": 2000,
             "speed": 5000,
-            "spreadAngle": 0.2618
+            "fanAngle": 0.2617993877991494
         }
     },
     "compressed_light": {

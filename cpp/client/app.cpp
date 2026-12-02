@@ -1342,8 +1342,9 @@ void App::onReconnected() {
 }
 
 void App::leaveToTitle() {
+    const bool inTrial = isTrialRealm(net_.view().realm());
     net_.leaveGame();
-    returnToTitle();
+    if (!inTrial) returnToTitle();
 }
 
 void App::returnToTitle() {

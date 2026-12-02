@@ -41,6 +41,7 @@ const char* const kPetalsJson = R"JSON({
   "sponge":   {"name":"Sponge","damage":0,"size":1,"cooldown":2000,"count":1,"spongeDamageDuration":3000,"color":"#FF96E0"},
   "root":     {"name":"Root","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"armorPerStack":12,"defendOnly":true,"color":"#B86C32"},
   "peas":     {"name":"Peas","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":3,"spreadAngle":0.5,"speed":800,"distance":1000},"color":"#00FF00"},
+  "fan":      {"name":"Fan","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":64,"fanAngle":0.2617993877991494,"speed":800,"distance":1000},"color":"#00FF00"},
   "pod":      {"name":"Pod","damage":2.5,"health":10,"size":1,"cooldown":1000,"count":4,"clumped":true,"defendOnly":true,"projectile":{"count":1,"spreadAngle":1.5708,"speed":800,"distance":1000},"color":"#8AC255"},
   "peaclump": {"name":"Peaclump","damage":6,"health":5,"size":1,"cooldown":1000,"count":4,"clumped":true,"projectile":{"count":1,"spreadAngle":0,"speed":800,"distance":1000},"color":"#00FF00"},
   "emitter":  {"name":"Emitter","damage":2,"health":null,"size":1,"cooldown":1000,"count":1,"projectile":{"count":2,"spreadAngle":0.3,"speed":400,"distance":400},"color":"#00FF00"},
@@ -4246,6 +4247,33 @@ TEST(a_projectile_petal_fires_its_fan_and_respects_its_cooldown) {
     CHECK_EQ(rig.countOf(net::EntityKind::Projectile), std::size_t(3));
     CHECK(rig.tickUntil([&] { return rig.countOf(net::EntityKind::Projectile) > 3; }));
     CHECK_EQ(rig.countOf(net::EntityKind::Projectile), std::size_t(6));
+}
+
+TEST(a_projectile_petal_keeps_its_full_fan_width_when_shot_count_changes) {
+    if (!contentLoaded()) return;
+    for (Rarity rarity : {Rarity::Common, Rarity::Admin}) {
+        Rig rig;
+        rig.equip(0, "fan", rarity);
+        rig.freezeRing();
+        rig.settleEquips();
+        rig.settleRing();
+        rig.setFlags(net::InputAttack);
+        rig.tick();
+        const auto petals = rig.petals(0);
+        CHECK_EQ(petals.size(), std::size_t(1));
+        if (petals.empty()) return;
+        const double heading = rig.angleOf(petals.front());
+        std::vector<double> offsets;
+        Query<ProjectileTag, Motion> shots{rig.world};
+        shots.each([&](Entity, ProjectileTag&, Motion& motion) {
+            offsets.push_back(wrapAngle(motion.velocity.angle() - heading));
+        });
+        CHECK_EQ(offsets.size(), rarity == Rarity::Admin ? std::size_t(32) : std::size_t(64));
+        if (offsets.empty()) return;
+        const auto [first, last] = std::minmax_element(offsets.begin(), offsets.end());
+        CHECK_NEAR(*first, -kPi / 24.0, 1e-6);
+        CHECK_NEAR(*last, kPi / 24.0, 1e-6);
+    }
 }
 
 TEST(a_defend_only_projectile_petal_fires_on_attack_and_on_defend) {
