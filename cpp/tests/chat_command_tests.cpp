@@ -4968,7 +4968,7 @@ TEST(players_online_counts_signed_in_people) {
     }));
 }
 
-TEST(a_worn_compass_spins_and_then_points_its_clients_needle_at_an_apex) {
+TEST(a_worn_compass_holds_still_and_then_points_its_clients_needle_at_an_apex) {
     // The whole path a compass's needle takes: the server aims it, the
     // snapshot carries it, and the client's own view is what gets drawn.
     Harness h("cmd-compass-needle", [](const std::string& path) {
@@ -5002,7 +5002,8 @@ TEST(a_worn_compass_spins_and_then_points_its_clients_needle_at_an_apex) {
     if (needle() == nullptr) return;
 
     // Whatever else the realm holds, an apex is something only this test puts
-    // there -- so for now the needle has nothing to find, and spins.
+    // there -- so for now the needle has nothing to find, and holds still
+    // (user's rule, 2026-12-02; it used to spin).
     h.step(20, {&client});
     double turned = 0.0;
     double last = needle()->targetAngle;
@@ -5012,7 +5013,7 @@ TEST(a_worn_compass_spins_and_then_points_its_clients_needle_at_an_apex) {
         turned += std::abs(wrapAngle(needle()->targetAngle - last));
         last = needle()->targetAngle;
     }
-    CHECK(turned > 0.3);
+    CHECK(turned < 0.05);
 
     // An admin's apex is refused while the biome's clock is cooling, and every
     // clock is dealt within one apex cooldown of the first pass.

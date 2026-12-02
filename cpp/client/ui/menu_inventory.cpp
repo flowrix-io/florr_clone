@@ -327,13 +327,15 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             title.badges.push_back({" +"});
         }
         std::string reload = reloadSeconds(reloadScale.apply(stats, stats.reloadMillis));
-        // An egg or a stick waits out its reload a SECOND time once it is on
-        // the ring before the pet comes out (PetalSystem's actionIntervalMillis,
-        // which is the petal's own unscaled reload), so it reads "4s + 4s".
-        const double charge = stats.mana > 0.0                         ? stats.manaChargeMillis
-                              : (stats.heal > 0.0 || stats.shield > 0.0) ? stats.healChargeMillis
-                              : config.hatchesPets()                     ? stats.reloadMillis
-                                                                         : 0.0;
+        // An egg or a stick waits out a SECOND timer once it is on the ring
+        // before the pet comes out (PetalSystem's actionIntervalMillis: the
+        // petal's own unscaled reload times petSummonIntervalScale), so an
+        // egg reads "5s + 0.5s".
+        const double charge =
+            stats.mana > 0.0                         ? stats.manaChargeMillis
+            : (stats.heal > 0.0 || stats.shield > 0.0) ? stats.healChargeMillis
+            : config.hatchesPets() ? stats.reloadMillis * config.petSummonIntervalScale
+                                   : 0.0;
         if (charge > 0.0) reload += " + " + reloadSeconds(charge);
         title.badges.push_back({reload, kPaper, TooltipIcon::Reload});
     }
@@ -406,6 +408,14 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         const double grown = std::round(damage * kTomatoMaxGrowth);
         hit.text = damageLabel + abbreviate(damage) + " ~ " + abbreviate(grown);
         hit.altText = damageLabel + exactNumber(damage) + " ~ " + exactNumber(grown);
+    }
+    // A bean hits harder with no other flower in view (CombatSystem's
+    // standsAlone), so the card gives both figures.
+    if (petalHitsHarderAlone(config)) {
+        const double alone = damage * kBeanAloneDamageScale;
+        hit.text = damageLabel + abbreviate(damage) + " (" + abbreviate(alone) + " when alone)";
+        hit.altText =
+            damageLabel + exactNumber(damage) + " (" + exactNumber(alone) + " when alone)";
     }
     // Blueberries land every hit as lightning: florr's
     // Petal/Attribute/Damage/Lightning, "Damage: X (lightning)" with the
@@ -499,6 +509,11 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         poison.labelColor = kStatPoison;
         poison.altText = "Poison: " + fineExact(total) + " (" + fineExact(perSecond) + "/s)";
         lines.push_back(poison);
+        // Every hit on a mob lays its own dose, and they all tick together.
+        TooltipLine stacks{"Poison stacks with every hit", 12.0};
+        stacks.alpha = 0.56;
+        stacks.labelColor = kStatPoison;
+        lines.push_back(stacks);
     }
 
     // Privet, florr's Petal/Attribute/ExtraPoison, "Extra Poison: 0.2s": how
@@ -657,6 +672,14 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // Bur alone. Its description says the petal debuffs armour and cannot say
     // by how much, and how much is the entire question a player has about it:
     // whether this one out-strips the tier standing in front of them.
+    // A compass's needle: what it finds (PetalSystem::compassBearing).
+    if (petalIsCompass(config)) {
+        TooltipLine aim{"Points to: nearest Apex in your biome", 12.0};
+        aim.alpha = 0.56;
+        aim.labelColor = kStatGeneric;
+        lines.push_back(aim);
+    }
+
     if (stats.armorReduction > 0.0) {
         TooltipLine strip{"Armor Debuff: -" + abbreviate(stats.armorReduction), 12.0};
         strip.alpha = 0.56;
@@ -756,7 +779,10 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         summon.altText = label + exactNumber(stats.petManaCost) + unit;
         lines.push_back(summon);
     }
-    if (config.hatchesPets() && config.petSummonIntervalScale != 1.0) {
+    // The badge already shows an egg's hatch time; a timed summoner (the magic
+    // stick) also gets it spelled out beside its lifetime.
+    if (config.hatchesPets() && config.petSummonIntervalScale != 1.0 &&
+        config.petLifetimeMillis > 0.0) {
         TooltipLine every{"Spawn Time: " +
                               exactNumber(std::round(stats.reloadMillis *
                                                      config.petSummonIntervalScale / 100.0) /
@@ -960,8 +986,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             }
         }
         if (config.id == "blood_leaf") {
-            const double blast =
-                kBloodLeafBlastDamage * (rarity == Rarity::Admin ? strength : 1.0);
+            const double blast = std::round(kBloodLeafBlastDamage * strength * talentDamage);
             effectLine("Explosion: " + abbreviate(blast) + ", radius " +
                            abbreviate(stats.size * reach * kExplosionRadiusPerSize),
                        kStatDamage);

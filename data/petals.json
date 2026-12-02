@@ -29,7 +29,7 @@
     },
     "stinger": {
         "name": "Stinger",
-        "damage": 100,
+        "damage": 150,
         "health": 2,
         "size": 1,
         "cooldown": 10000,
@@ -39,16 +39,11 @@
         "count": 1,
         "clumped": true,
         "clumpFacesInward": true,
-        "rarityBuffs": {
-            "eternal": {
-                "damage": 1.3
-            }
-        },
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-5 -7.75 13.5 15.5\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M 7 0 L -3.5 6.062 L -3.5 -6.062 Z\"\n        fill=\"#333333\"\n        stroke=\"#292929\"\n        stroke-width=\"3\"\n        stroke-linecap=\"round\"\n        stroke-linejoin=\"round\" />\n</svg>"
     },
     "blood_stinger": {
         "name": "Blood Stinger",
-        "damage": 100,
+        "damage": 250,
         "health": 2,
         "size": 1,
         "cooldown": 7500,
@@ -62,7 +57,7 @@
     },
     "light": {
         "name": "Light",
-        "damage": 5,
+        "damage": 4.5,
         "health": 5,
         "size": 1,
         "cooldown": 800,
@@ -83,12 +78,6 @@
         "description": "Extremely durable, but takes a bit longer to recharge.",
         "color": "#8B0000",
         "count": 1,
-        "rarityBuffs": {
-            "eternal": {
-                "damage": 1.25,
-                "health": 1.25
-            }
-        },
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" xmlns=\"http://www.w3.org/2000/svg\">\n  <polygon\n    points=\"16,1.4 30.6,12.3 25,29.6 7,29.6 1.4,12.3\"\n    fill=\"#777777\"\n    stroke=\"#606060\"\n    stroke-width=\"2\"\n    stroke-linecap=\"round\"\n  />\n</svg>"
     },
     "sand": {
@@ -148,9 +137,9 @@
     },
     "bone": {
         "name": "Bone",
-        "health": 200,
-        "damage": 36,
-        "petalArmor": 10,
+        "health": 100,
+        "damage": 10,
+        "petalArmor": 5,
         "size": 1,
         "cooldown": 1500,
         "price": 23,
@@ -182,7 +171,7 @@
         "size": 1,
         "cooldown": 600,
         "price": 22,
-        "poison": 0.025,
+        "poison": 0.008,
         "poisonDuration": 3000,
         "description": "Not very strong, but poisons enemies and gives extra health",
         "color": "#000000",
@@ -200,7 +189,7 @@
         "size": 0.7,
         "cooldown": 1000,
         "price": 18,
-        "poison": 0.03,
+        "poison": 0.012,
         "poisonDuration": 3000,
         "description": "Very poisonous, but takes a little while to do its work.\n-50% damage vs other flowers.",
         "color": "#000000",
@@ -225,7 +214,7 @@
     },
     "dice": {
         "name": "Dice",
-        "damage": 10,
+        "damage": 20,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -238,7 +227,7 @@
     },
     "bean": {
         "name": "Bean",
-        "damage": 10,
+        "damage": 18,
         "health": 12,
         "size": 0.7,
         "cooldown": 2000,
@@ -351,7 +340,7 @@
         "speed": 2,
         "count": 0,
         "range": 0,
-        "bodyDamage": 10,
+        "bodyDamage": 100,
         "equipFlags": "Cutter",
         "noPhysics": true,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-40 -40 80 80\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path fill=\"#111111\" fill-rule=\"evenodd\" d=\"\n    M 25 0 A 25 25 0 1 0 -25 0 A 25 25 0 1 0 25 0\n    M 24.749 24.749\n    Q 9.899 23.899 0 35\n    Q -9.899 23.899 -24.749 24.749\n    Q -23.899 9.899 -35 0\n    Q -23.899 -9.899 -24.749 -24.749\n    Q -9.899 -23.899 0 -35\n    Q 9.899 -23.899 24.749 -24.749\n    Q 23.899 -9.899 35 0\n    Q 23.899 9.899 24.749 24.749\n    Z\" \n  />\n</svg>",
@@ -386,11 +375,6 @@
         "description": "It comes and goes.",
         "color": "#000000",
         "count": 1,
-        "rarityBuffs": {
-            "apex": {
-                "damage": 1.15
-            }
-        },
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"-16.5 -16.5 33 33\"><path d=\"M0 -15A15 15 0 0 1 0 15Q10 0 0 -15\" fill=\"#ffffff\" stroke=\"#cfcfcf\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
         "isAdminPetal": false
     },
@@ -480,7 +464,7 @@
         "name": "Gas",
         "damage": 0,
         "health": null,
-        "poison": 0.03,
+        "poison": 0.022,
         "poisonDuration": 5000,
         "size": 1,
         "cooldown": 10000,
@@ -509,11 +493,6 @@
         "count": 1,
         "passiveHeal": 2.25,
         "passiveHealBelow": 0.75,
-        "rarityBuffs": {
-            "eternal": {
-                "heal": 2.886
-            }
-        },
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\"><g transform=\"matrix(.8 0 0 .8 4 16)\"><path d=\"M0-5Q60 0 0 5Z\" fill=\"#a9403e\" stroke=\"#a9403e\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0-5Q60 0 0 5Z\" fill=\"#d14f4d\" stroke=\"#d14f4d\" stroke-width=\"5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"25\" r=\"2\" fill=\"#d4766c\"/><circle cx=\"18\" r=\"3\" fill=\"#d4766c\"/><circle cx=\"9\" r=\"4\" fill=\"#d4766c\"/></g></svg>",
         "isAdminPetal": false
     },
@@ -555,12 +534,6 @@
         "description": "Compiled",
         "color": "#000000",
         "count": 1,
-        "rarityBuffs": {
-            "eternal": {
-                "damage": 1.15,
-                "health": 1.15
-            }
-        },
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\"><path fill=\"#00599c\" d=\"M29.813 23.926c.223-.385.36-.819.36-1.209V9.185c0-.39-.137-.824-.36-1.209L16 15.951z\"/><path fill=\"#004482\" d=\"m17.227 31.61 11.72-6.767c.337-.195.644-.531.866-.917L16 15.951 2.187 23.926c.222.386.529.722.866.917l11.72 6.766c.675.39 1.78.39 2.454 0\"/><path fill=\"#659ad2\" d=\"M29.813 7.976c-.222-.385-.53-.722-.867-.917L17.227.293c-.675-.39-1.78-.39-2.455 0L3.053 7.06c-.675.39-1.227 1.347-1.227 2.126v13.532c0 .39.138.824.36 1.21L16 15.95z\"/><g fill=\"#fff\"><path d=\"M16 25.4c-5.21 0-9.45-4.238-9.45-9.449S10.79 6.502 16 6.502a9.48 9.48 0 0 1 8.183 4.722l-4.09 2.366A4.75 4.75 0 0 0 16 11.227a4.73 4.73 0 0 0-4.725 4.724A4.73 4.73 0 0 0 16 20.676c1.682 0 3.25-.906 4.094-2.364l4.09 2.367A9.48 9.48 0 0 1 16 25.4\"/><path d=\"M25.45 15.426H24.4v-1.05h-1.05v1.05H22.3v1.05h1.05v1.05h1.05v-1.05h1.05zm3.936 0h-1.05v-1.05h-1.05v1.05h-1.05v1.05h1.05v1.05h1.05v-1.05h1.05z\"/></g></svg>",
         "isAdminPetal": false
     },
@@ -586,19 +559,14 @@
     },
     "corn": {
         "name": "Corn",
-        "damage": 8,
-        "health": 200,
+        "damage": 16,
+        "health": 400,
         "size": 1,
         "cooldown": 7000,
         "price": 10,
         "description": "Takes a long time to spawn, but has a lot of health.",
         "color": "#000000",
         "count": 1,
-        "rarityBuffs": {
-            "eternal": {
-                "damage": 1.787
-            }
-        },
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M 8 29 \n           Q -8 3 16 3 \n           Q 40 3 24 29 \n           Q 16 19 8 29 Z\" \n        fill=\"#ffe419\" \n        stroke=\"#cfb914\" \n        stroke-width=\"2\" \n        stroke-linejoin=\"round\"\n        stroke-linecap=\"round\"/>\n</svg>",
         "isAdminPetal": false
     },
@@ -740,12 +708,6 @@
         "count": 4,
         "clumped": true,
         "defendOnly": true,
-        "rarityBuffs": {
-            "apex": {
-                "damage": 1.3,
-                "health": 1.3
-            }
-        },
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n<circle cx=\"16\" cy=\"16\" r=\"14\" fill=\"#8ac255\" stroke-width=\"4\" stroke=\"#709d45\"/>\n</svg>",
         "isAdminPetal": false,
         "projectile": {
@@ -876,11 +838,6 @@
         "description": "Increases petal attraction to enemies.",
         "color": "#000000",
         "count": 1,
-        "rarityBuffs": {
-            "eternal": {
-                "attractionRange": 1.253
-            }
-        },
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\"><ellipse cx=\"16\" cy=\"16\" rx=\"10\" ry=\"11\" fill=\"#ebb134\" stroke=\"#c4942d\" stroke-width=\"3\" transform=\"rotate(45 16 16)\"/></svg>",
         "isAdminPetal": false,
         "attractionForce": 2000,
@@ -893,7 +850,7 @@
         "damage": 0,
         "health": 1,
         "size": 1,
-        "cooldown": 2000,
+        "cooldown": 1000,
         "price": 10,
         "secondaryCooldown": 700,
         "cooldownScale": "2000-250r",
@@ -973,7 +930,7 @@
         "description": "A small amount of heal but fairly consistent.",
         "color": "#FF00FF",
         "count": 3,
-        "burstHeal": 1.25,
+        "burstHeal": 2.5,
         "burstHealChargeMs": 1000,
         "clumped": true,
         "defendOnly": true,
@@ -989,7 +946,7 @@
         "description": "Much more powerful than rose",
         "color": "#FF00FF",
         "count": 1,
-        "burstHeal": 9,
+        "burstHeal": 18,
         "burstHealChargeMs": 1000,
         "defendOnly": true,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\"\n     width=\"32\"\n     height=\"32\"\n     viewBox=\"0 0 32 32\">\n  <path\n    d=\"\n      M 24 16\n      Q 24 2.1436 12 9.0718\n      Q 0 16 12 22.9282\n      Q 24 29.8564 24 16\n      Z\"\n    fill=\"#ff94c9\"\n    stroke=\"#cf78a3\"\n    stroke-width=\"3\"\n    stroke-linejoin=\"round\"/>\n</svg>"
@@ -1136,7 +1093,8 @@
         },
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n<ellipse cx=\"16\" cy=\"16\" rx=\"12\" ry=\"14\" fill=\"#FFD700\" stroke=\"#FFA500\" stroke-width=\"2\"/>\n<ellipse cx=\"16\" cy=\"14\" rx=\"8\" ry=\"10\" fill=\"#FFF8DC\"/>\n</svg>",
         "isAdminPetal": true,
-        "size": 1
+        "size": 1,
+        "petSummonIntervalScale": 0.5
     },
     "glass": {
         "name": "Glass",
@@ -1226,7 +1184,7 @@
         "size": 0.7,
         "cooldown": 1500,
         "price": 10,
-        "poison": 0.056,
+        "poison": 0.03,
         "poisonDuration": 2000,
         "description": "Deals its effects quicker than traditional irises",
         "color": "#000000",
@@ -1293,11 +1251,6 @@
         "playerModifiers": {
             "poisonArmor": 14
         },
-        "rarityBuffs": {
-            "eternal": {
-                "poisonArmor": 3.152
-            }
-        },
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-11 -11 22 22\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M 0 -10\n           C 1.44 -7.11 2.05 -5.89 1.83 -4.41\n           C 2.72 -5.62 4.01 -6.05 7.07 -7.07\n           C 6.05 -4.01 5.62 -2.72 4.41 -1.83\n           C 5.89 -2.05 7.11 -1.44 10 0\n           C 7.11 1.44 5.89 2.05 4.41 1.83\n           C 5.62 2.72 6.05 4.01 7.07 7.07\n           C 4.01 6.05 2.72 5.62 1.83 4.41\n           C 2.05 5.89 1.44 7.11 0 10\n           C -1.44 7.11 -2.05 5.89 -1.83 4.41\n           C -2.72 5.62 -4.01 6.05 -7.07 7.07\n           C -6.05 4.01 -5.62 2.72 -4.41 1.83\n           C -5.89 2.05 -7.11 1.44 -10 0\n           C -7.11 -1.44 -5.89 -2.05 -4.41 -1.83\n           C -5.62 -2.72 -6.05 -4.01 -7.07 -7.07\n           C -4.01 -6.05 -2.72 -5.62 -1.83 -4.41\n           C -2.05 -5.89 -1.44 -7.11 0 -10 Z\"\n        fill=\"#ce76db\"\n        stroke=\"#a760b1\"\n        stroke-width=\"2\"\n        stroke-linecap=\"round\"\n        stroke-linejoin=\"round\" />\n  <circle cx=\"0\" cy=\"0\" r=\"1.74\" fill=\"#a760b1\" />\n</svg>",
         "isAdminPetal": false
     },
@@ -1330,7 +1283,7 @@
     },
     "uranium": {
         "name": "Uranium",
-        "damage": 4,
+        "damage": 12,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -1342,16 +1295,10 @@
             "radius": 1000,
             "intervalMs": 1000,
             "poisonDurationMs": 2000,
-            "selfPoisonScale": 1
+            "selfPoisonScale": 0.3333
         },
         "emissive": true,
         "lightColor": "#63bf2e",
-        "rarityBuffs": {
-            "super": {
-                "damage": 1.8,
-                "health": 1.8
-            }
-        },
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-10.5 -10.5 21 21\" xmlns=\"http://www.w3.org/2000/svg\">\n  <polygon points=\"-7,-5 -1,-9 7,-6 9,3 2,9 -5,6 -8,2\"\n           fill=\"#63bf2e\"\n           stroke=\"#509b25\"\n           stroke-width=\"3\"\n           stroke-linejoin=\"round\">\n    <animateTransform attributeName=\"transform\"\n                      type=\"scale\"\n                      values=\"1; 1.1; 1\"\n                      keyTimes=\"0; 0.5; 1\"\n                      dur=\"1.2s\"\n                      repeatCount=\"indefinite\" />\n  </polygon>\n</svg>",
         "isAdminPetal": false
     },
@@ -1392,7 +1339,7 @@
         "health": null,
         "size": 1.0,
         "cooldown": 2500,
-        "price": 10,
+        "price": 60,
         "description": "Discharges electricity whenever the flower gets hit.",
         "color": "#fcdd86",
         "count": 1,
@@ -1407,8 +1354,8 @@
         "size": 1,
         "cooldown": 2000,
         "price": 10,
-        "armorReduction": 1.5,
-        "description": "Decreases armor of affected unit. Does not stack with itself.",
+        "armorReduction": 30,
+        "description": "Decreases armor of affected unit. Does not stack with itself.\nArmor removed past zero is added to every hit as extra damage.",
         "color": "#8B4513",
         "count": 1,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">  <g><path d=\"M 32 16 L 32 16 A 4.14 4.14 0 0 1 29.856 24 L 29.856 24 A 4.14 4.14 0 0 1 24 29.856 L 24 29.856 A 4.14 4.14 0 0 1 16 32 L 16 32 A 4.14 4.14 0 0 1 8 29.856 L 8 29.856 A 4.14 4.14 0 0 1 2.144 24 L 2.144 24 A 4.14 4.14 0 0 1 0 16 L 0 16 A 4.14 4.14 0 0 1 2.144 8 L 2.144 8 A 4.14 4.14 0 0 1 8 2.144 L 8 2.144 A 4.14 4.14 0 0 1 16 0 L 16 0 A 4.14 4.14 0 0 1 24 2.144 L 24 2.144 A 4.14 4.14 0 0 1 29.856 8 L 29.856 8 A 4.14 4.14 0 0 1 32 16 Z\" fill=\"#7E0D0D\"/><path d=\"M 5.333 16 a 10.667 10.667 0 1 0 21.334 0 a 10.667 10.667 0 1 0 -21.334 0 Z\" fill=\"#9C1010\"/>  </g></svg>",
@@ -1527,11 +1474,6 @@
         "description": "It really hurts, but it's very fragile.",
         "color": "#222222",
         "count": 1,
-        "rarityBuffs": {
-            "eternal": {
-                "reloadMs": 1000
-            }
-        },
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-5 -7.75 13.5 15.5\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M7 0-3.5 6.062V-6.062Z\" fill=\"#42E3F5\" stroke=\"#35B8C6\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
         "isAdminPetal": false,
         "requiredMana": 10
@@ -1541,7 +1483,7 @@
         "damage": 0,
         "health": 1,
         "size": 1,
-        "cooldown": 2000,
+        "cooldown": 1000,
         "price": 10,
         "secondaryCooldown": 700,
         "cooldownScale": "2000-250r",
@@ -1607,17 +1549,12 @@
         "name": "Claw",
         "damage": 5,
         "health": 10,
-        "clawCritDamage": 100,
+        "clawCritDamage": 200,
         "size": 1,
-        "cooldown": 3500,
+        "cooldown": 1750,
         "price": 18,
         "visual_scale": 1.5,
         "description": "Deals extra damage if the victim is above 80% health.\n-50% damage vs other flowers.",
-        "rarityBuffs": {
-            "eternal": {
-                "critDamage": 1.768
-            }
-        },
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\"><g transform=\"translate(16, 16) scale(0.8888) translate(-2, 3)\"><path d=\"M-14-4Q8-16 18 6L8 0 12 10Q-2-2-14 4-12 0-14-4Z\"   fill=\"#4D2621\"   stroke=\"#3E1F1B\"   stroke-width=\"4\"   stroke-linecap=\"round\"   stroke-linejoin=\"round\" /></g></svg>",
         "color": "#000000",
         "count": 1
@@ -1639,17 +1576,12 @@
     "cotton": {
         "name": "Cotton",
         "damage": 0,
-        "health": 2,
+        "health": 12,
         "size": 1,
         "cooldown": 1500,
         "price": 12,
         "visual_scale": 1.5,
         "description": "Absorbs damage taken by the flower.",
-        "rarityBuffs": {
-            "eternal": {
-                "health": 1.684
-            }
-        },
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\"><path d=\"M18.04 3.08Q26.2-1 26.2 7.84q5.44 2.72 2.72 8.16 2.72 7.48-4.76 7.48 1.36 6.12-6.8 4.08-6.8 5.44-9.52-2.04-7.48-1.36-4.08-8.16-4.76-3.4 0-7.48-.68-7.48 6.12-6.12 2.72-5.44 8.16-.68\" fill=\"#eee\" stroke=\"#c1c1c1\" stroke-width=\"2.04\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
         "color": "#000000",
         "defendOnly": true,
@@ -1670,7 +1602,7 @@
     },
     "coral": {
         "name": "Coral",
-        "damage": 35,
+        "damage": 70,
         "health": 10,
         "size": 1.25,
         "cooldown": 2499,
@@ -1720,14 +1652,6 @@
         "description": "The power of capitalism compels you!",
         "color": "#90EE90",
         "count": 1,
-        "rarityBuffs": {
-            "eternal": {
-                "damage": 1.052
-            },
-            "apex": {
-                "damage": 1.2
-            }
-        },
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\"><g transform=\"translate(16 16)scale(1.10345)\"><circle r=\"14.5\" fill=\"#f5bf39\"/><circle r=\"11.5\" fill=\"#c69b2e\"/><path d=\"M-1.055-7.723v2.094q-1.58.359-2.65 1.358-1.667 1.56-1.667 4.277 0 2.687 1.637 4.257Q-2.65 5.3-1.055 5.652v2.135h2.112v-1.96c.71-.02 1.396-.106 2.07-.26.775-.176 1.857-.436 2.58-.79L5.179-.628h-3.66L.331 1.312h2.297l.264 2.185c-.535.205-1.198.234-1.802.234q-1.658.001-2.564-.973-.905-.97-.904-2.752-.001-1.801.934-2.766.941-.97 2.67-.97.934.001 1.86.264c.624.175 1.116.442 1.743.799L4.565-5.06c-.607-.275-.858-.418-1.548-.559q-.935-.195-1.96-.21v-1.894z\" fill=\"#ffe783\"/></g></svg>",
         "tradable": false
     },
@@ -1742,12 +1666,6 @@
         "color": "#ffff00",
         "count": 1,
         "visual_scale": 1,
-        "rarityBuffs": {
-            "eternal": {
-                "health": 2.058,
-                "reloadMs": 22000
-            }
-        },
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\"><path d=\"m30.546 16-7.273 12.597H8.727L1.454 16 8.728 3.403h14.546Z\" fill=\"#f7cf2f\" stroke=\"#c8a826\" stroke-width=\"2.909\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
     },
     "triangle": {
@@ -1821,7 +1739,7 @@
         "count": 1,
         "projectile": {
             "count": 1,
-            "distance": 500,
+            "distance": 1000,
             "speed": 1200,
             "spreadAngle": 0
         },
@@ -1919,8 +1837,8 @@
     },
     "ram": {
         "name": "RAM",
-        "damage": 20,
-        "health": 9,
+        "damage": 50,
+        "health": 25,
         "size": 1,
         "cooldown": 3000,
         "price": 100,
@@ -1938,7 +1856,7 @@
         "cooldown": 1,
         "price": 1000,
         "visual_scale": 1.0,
-        "description": "A cursor that can be used to control pets of rarities lower than its own.",
+        "description": "A cursor that can be used to control pets of the same rarity or lower.",
         "color": "#EEEEEE",
         "count": 1,
         "tradable": false,
@@ -1960,8 +1878,8 @@
     },
     "sawblade": {
         "name": "Sawblade",
-        "damage": 30,
-        "health": 10,
+        "damage": 90,
+        "health": 30,
         "size": 1,
         "cooldown": 2500,
         "price": 100,
@@ -2038,7 +1956,7 @@
     },
     "cube": {
         "name": "Cube",
-        "damage": 10,
+        "damage": 30,
         "health": 10,
         "size": 1,
         "cooldown": 1500,
@@ -2095,12 +2013,6 @@
         "description": "Compiled",
         "color": "#000000",
         "count": 1,
-        "rarityBuffs": {
-            "eternal": {
-                "damage": 1.15,
-                "health": 1.15
-            }
-        },
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\"><path fill=\"#309c00\" d=\"m16 15.953 13.813-7.975c.222.385.36.82.36 1.21v13.531c0 .39-.138.824-.36 1.21z\"/><path fill=\"#228200\" d=\"M14.772 31.611 3.053 24.845c-.337-.195-.644-.531-.867-.917L16 15.953l13.813 7.975c-.223.386-.53.722-.867.917l-11.719 6.766c-.675.39-1.78.39-2.455 0\"/><path fill=\"#7dd164\" d=\"M16 15.953 2.186 23.928c-.222-.385-.36-.82-.36-1.209V9.187c0-.78.552-1.736 1.227-2.126L14.773.295c.674-.39 1.779-.39 2.454 0l11.719 6.766c.338.195.644.532.867.917z\"/><g fill=\"#fff\"><path d=\"M16 25.402c-5.21 0-9.45-4.238-9.45-9.449s4.24-9.45 9.45-9.45a9.48 9.48 0 0 1 8.183 4.723l-4.09 2.366A4.75 4.75 0 0 0 16 11.229a4.73 4.73 0 0 0-4.725 4.724A4.73 4.73 0 0 0 16 20.678c1.681 0 3.25-.906 4.093-2.364l4.09 2.366A9.48 9.48 0 0 1 16 25.402\"/><path d=\"M22.3 15.428h3.149v1.05h-3.15zm3.936 0h3.15v1.05h-3.15z\"/></g></svg>",
         "isAdminPetal": false
     },
@@ -2359,7 +2271,7 @@
     },
     "file": {
         "name": "File",
-        "damage": 20,
+        "damage": 30,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -2424,7 +2336,7 @@
         "damage": 0,
         "health": 1,
         "size": 1,
-        "cooldown": 2000,
+        "cooldown": 1000,
         "price": 10,
         "secondaryCooldown": 700,
         "cooldownScale": "2000-250r",

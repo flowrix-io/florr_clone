@@ -1154,7 +1154,7 @@ TEST(a_poison_kill_still_credits_its_source) {
     CHECK_NEAR(a.world.get<PlayerProgress>(player).totalXp, 100.0, 1e-9);
 }
 
-TEST(a_fresh_bite_takes_over_a_mobs_stack_only_when_it_would_outlast_it) {
+TEST(every_bite_on_a_mob_is_its_own_stack_and_they_all_tick) {
     Arena a;
     const Entity player = a.player({1000, 1000});
     const Entity other = a.player({2000, 1000});
@@ -1162,33 +1162,45 @@ TEST(a_fresh_bite_takes_over_a_mobs_stack_only_when_it_would_outlast_it) {
 
     a.combat.applyPoison(a.world, mob, player, 5.0, 1000.0, 0.0);
     CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 5.0, 1e-9);
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonUntilMillis, 1000.0, 1e-9);
 
-    // Stronger but SHORTER changes nothing at all. gardn's outlast rule
-    // (Damage.cc) is what the reference ports: a fresh bite takes over its
-    // stack only when it would run longer, rate and all. Without the guard a
-    // pincer landing after an iris wipes the iris poison.
+    // Poison on a mob STACKS (user's rule, 2026-12-02): a second bite from the
+    // same flower adds to the first instead of replacing it, stronger or
+    // weaker, shorter or longer.
     a.combat.applyPoison(a.world, mob, player, 20.0, 200.0, 0.0);
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 5.0, 1e-9);
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonUntilMillis, 1000.0, 1e-9);
-
-    // Weaker but longer DOES take over, and brings its own rate with it.
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 25.0, 1e-9);
     a.combat.applyPoison(a.world, mob, player, 1.0, 3000.0, 0.0);
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 1.0, 1e-9);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 26.0, 1e-9);
     CHECK_NEAR(a.world.get<Afflictions>(mob).poisonUntilMillis, 3000.0, 1e-9);
-
-    // The rule is per (victim, source) pair: a second flower's bite is its own
-    // stack and both tick, so two players poisoning one mob is twice the rate.
+    // Another flower's bites stack the same way, and the culprit named for
+    // the client is the strongest single bite.
     a.combat.applyPoison(a.world, mob, other, 4.0, 2000.0, 0.0);
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 5.0, 1e-9);
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonUntilMillis, 3000.0, 1e-9);
-    // The one culprit named for the client is the strongest of them.
-    CHECK_EQ(a.world.get<Afflictions>(mob).poisonSource, other);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 30.0, 1e-9);
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonSource, player);
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), std::size_t{4});
 
-    // Once every stack has lapsed, any strength takes hold again.
-    a.combat.applyPoison(a.world, mob, player, 1.0, 500.0, 4000.0);
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 1.0, 1e-9);
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonUntilMillis, 4500.0, 1e-9);
+    // Each bite lapses on its own clock: past the 200 ms one, the rest keep
+    // going.
+    a.step(0.0);
+    a.step(250.0);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 10.0, 1e-9);
+}
+
+TEST(a_mob_past_its_poison_cap_keeps_the_bites_with_the_most_damage_left) {
+    Arena a;
+    const Entity player = a.player({1000, 1000});
+    const Entity mob = a.mob({1000, 1000}, 1e9);
+    for (std::size_t i = 0; i < kMaxPoisonStacks; ++i) {
+        a.combat.applyPoison(a.world, mob, player, 1.0, 1000.0, 0.0);
+    }
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), kMaxPoisonStacks);
+    // A weaker bite than every live one is dropped; a stronger one displaces
+    // one of the weakest. The list never grows past the cap.
+    a.combat.applyPoison(a.world, mob, player, 0.5, 1000.0, 0.0);
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), kMaxPoisonStacks);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 64.0, 1e-9);
+    a.combat.applyPoison(a.world, mob, player, 10.0, 1000.0, 0.0);
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), kMaxPoisonStacks);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 73.0, 1e-9);
 }
 
 TEST(a_stronger_slow_replaces_a_weaker_one_but_not_the_other_way) {
