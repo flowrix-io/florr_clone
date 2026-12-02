@@ -4967,3 +4967,66 @@ TEST(players_online_counts_signed_in_people) {
                             "<b>1</b>)");
     }));
 }
+
+TEST(a_worn_compass_spins_and_then_points_its_clients_needle_at_an_apex) {
+    // The whole path a compass's needle takes: the server aims it, the
+    // snapshot carries it, and the client's own view is what gets drawn.
+    Harness h("cmd-compass-needle", [](const std::string& path) {
+        seedUser(path, "seeker", "password7", true);
+    });
+    if (!h.ready) { CHECK(false); return; }
+    NetClient client;
+    CHECK(loginAs(h, client, "seeker", "password7"));
+    client.joinGame(1920, 1080, {}, "Seeker");
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
+    CHECK(say(h, client, "/admin god on"));
+
+    const std::uint16_t compass = content().petalIndex("compass");
+    CHECK(compass != kInvalidIndex);
+    if (compass == kInvalidIndex) return;
+    CHECK(say(h, client, "/admin give seeker compass common 1"));
+    CHECK(h.stepUntil({&client}, [&] { return client.profile().stackCount(compass, Rarity::Common) > 0; }));
+    client.setLoadoutSlot(0, compass, Rarity::Common);
+
+    const auto needle = [&]() -> const RemoteEntity* {
+        const std::uint32_t self = client.view().self().netId;
+        for (const auto& entry : client.view().entities()) {
+            const RemoteEntity& e = entry.second;
+            if (e.kind == net::EntityKind::Petal && e.typeIndex == compass && e.ownerNetId == self) {
+                return &e;
+            }
+        }
+        return nullptr;
+    };
+    CHECK(h.stepUntil({&client}, [&] { return needle() != nullptr; }, 300));
+    if (needle() == nullptr) return;
+
+    // Whatever else the realm holds, an apex is something only this test puts
+    // there -- so for now the needle has nothing to find, and spins.
+    h.step(20, {&client});
+    double turned = 0.0;
+    double last = needle()->targetAngle;
+    for (int i = 0; i < 30; ++i) {
+        h.step(1, {&client});
+        if (needle() == nullptr) break;
+        turned += std::abs(wrapAngle(needle()->targetAngle - last));
+        last = needle()->targetAngle;
+    }
+    CHECK(turned > 0.3);
+
+    // An admin's apex is refused while the biome's clock is cooling, and every
+    // clock is dealt within one apex cooldown of the first pass.
+    h.clock += kApexSpawnCooldownMaxMillis;
+    h.step(1, {&client});
+    const Vec2 self = client.view().self().position;
+    const Vec2 apexAt = self + Vec2{1200.0, 0.0};
+    adminSpawnAt(client, "square", "apex", apexAt);
+    CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Spawned apex square"); }));
+    // The jump can cost the compass a hit; it is the needle once it is back.
+    CHECK(h.stepUntil({&client}, [&] { return needle() != nullptr; }, 300));
+    h.step(40, {&client});
+    if (needle() == nullptr) { CHECK(false); return; }
+    const RemoteEntity& n = *needle();
+    const double bearing = (apexAt - n.position).angle();
+    CHECK(std::abs(wrapAngle(n.targetAngle - bearing)) < 0.25);
+}

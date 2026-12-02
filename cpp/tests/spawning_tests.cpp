@@ -2582,6 +2582,98 @@ TEST(both_clocks_ready_gives_one_apex_and_one_eternal) {
     CHECK(after.eternalReadyMillis > world.sim.now + kEternalSpawnCooldownMillis - 20000.0);
 }
 
+namespace {
+
+/// A flower at `at` wearing a glitch compass of each of `worn` in its active
+/// row, and an apex one in storage that must not count.
+Entity wearGlitchCompasses(World& world, Vec2 at, const std::vector<Rarity>& worn) {
+    const Entity flower = makePlayer(world, at);
+    const std::uint16_t glitch = shipped().petalIndex("glitch_compass");
+    Loadout loadout;
+    for (std::size_t i = 0; i < worn.size() && i < kLoadoutActiveSlots; ++i) {
+        loadout.slots[i] = LoadoutSlot{glitch, worn[i]};
+    }
+    loadout.slots[kLoadoutActiveSlots] = LoadoutSlot{glitch, Rarity::Apex};
+    world.add<Loadout>(flower, loadout);
+    return flower;
+}
+
+} // namespace
+
+TEST(each_worn_glitch_compass_takes_a_second_per_tier_off_its_biomes_longest_apex_wait) {
+    // A second at common, a second more per tier above.
+    CHECK_EQ(glitchCompassApexCutMillis(Rarity::Common), 1000.0);
+    CHECK_EQ(glitchCompassApexCutMillis(Rarity::Uncommon), 2000.0);
+    CHECK_EQ(glitchCompassApexCutMillis(Rarity::Apex), 10000.0);
+    if (shipped().petalIndex("glitch_compass") == kInvalidIndex) return;
+    SuperBand world;
+    world.deal();
+    CHECK_EQ(world.sim.spawner.glitchCompassCutMillis(0), 0.0);
+    CHECK_EQ(world.sim.spawner.apexCooldownMaxMillis(0), kApexSpawnCooldownMaxMillis);
+
+    // 1 + 2 + 4 seconds.
+    wearGlitchCompasses(world.sim.world, world.players[0],
+                        {Rarity::Common, Rarity::Uncommon, Rarity::Epic});
+    world.sim.tick(world.players);
+    CHECK_EQ(world.sim.spawner.glitchCompassCutMillis(0), 7000.0);
+    CHECK_EQ(world.sim.spawner.apexCooldownMaxMillis(0), kApexSpawnCooldownMaxMillis - 7000.0);
+}
+
+TEST(glitch_compasses_never_cut_the_apex_wait_below_its_minimum) {
+    if (shipped().petalIndex("glitch_compass") == kInvalidIndex) return;
+    SuperBand world;
+    world.deal();
+    // Enough apex compasses to cut the whole hour between the bounds, and more.
+    const std::vector<Rarity> row(kLoadoutActiveSlots, Rarity::Apex);
+    const double perFlower = kLoadoutActiveSlots * glitchCompassApexCutMillis(Rarity::Apex);
+    for (double cut = 0.0; cut <= kApexSpawnCooldownMaxMillis - kApexSpawnCooldownMinMillis;
+         cut += perFlower) {
+        wearGlitchCompasses(world.sim.world, world.players[0], row);
+    }
+    world.sim.tick(world.players);
+    CHECK_EQ(world.sim.spawner.apexCooldownMaxMillis(0), kApexSpawnCooldownMinMillis);
+
+    // So the next apex's clock is drawn at exactly the minimum.
+    SpawnSystem::BiomeBossClock& clock = onlyClock(world.sim);
+    clock.eternalReadyMillis = world.sim.now + kEternalSpawnCooldownMillis;
+    clock.apexReadyMillis = 0.0;
+    world.fill();
+    CHECK_EQ(mobsOfRarity(world.sim.world, Rarity::Apex), 1);
+    const SpawnSystem::BiomeBossClock& after = onlyClock(world.sim);
+    CHECK(after.apexReadyMillis > world.sim.now + kApexSpawnCooldownMinMillis - 20000.0);
+    CHECK(after.apexReadyMillis <= world.sim.now + kApexSpawnCooldownMinMillis);
+}
+
+TEST(the_luckiest_band_is_the_hardest_one_until_a_lucky_flower_stands_by_another) {
+    const Rect gentle{kCentre.x - 6000.0, kCentre.y - 2000.0, 4000.0, 4000.0};
+    const Rect harder{kCentre.x + 2000.0, kCentre.y - 2000.0, 4000.0, 4000.0};
+    const Vec2 gentleCentre{gentle.x + gentle.w * 0.5, gentle.y + gentle.h * 0.5};
+    const Vec2 harderCentre{harder.x + harder.w * 0.5, harder.y + harder.h * 0.5};
+    WorldMaps maps;
+    makeTwoBandWorld(maps, gentle, 0.0, harder, 67.0);
+    Sim sim;
+    sim.spawner.worldMaps = &maps;
+    // A flower by each band, so each is charged its own flower's luck.
+    const std::vector<Vec2> players{gentleCentre, harderCentre};
+    const Entity flower = makePlayer(sim.world, gentleCentre);
+    makePlayer(sim.world, harderCentre);
+    sim.tick(players);
+
+    Vec2 found{};
+    CHECK(sim.spawner.luckiestBandCentre(Realm::Overworld, gentleCentre, found));
+    CHECK_NEAR(found.x, harderCentre.x, 1e-6);
+    CHECK_NEAR(found.y, harderCentre.y, 1e-6);
+    CHECK(!sim.spawner.luckiestBandCentre(Realm::Arena, gentleCentre, found));
+
+    // Luck enough to lift the gentle band's roll past the harder one's.
+    sim.world.get<PlayerModifiers>(flower).luck =
+        kNeutralSpawnLuck + (tierValueForDifficulty(67.0) + 0.5) / kTierValuePerLuckPoint;
+    sim.tick(players);
+    CHECK(sim.spawner.luckiestBandCentre(Realm::Overworld, harderCentre, found));
+    CHECK_NEAR(found.x, gentleCentre.x, 1e-6);
+    CHECK_NEAR(found.y, gentleCentre.y, 1e-6);
+}
+
 TEST(an_apex_nobody_rolled_is_placed_when_its_window_runs_out) {
     // Two bands too gentle for a super, so no clock could ever upgrade one.
     const Rect gentle{kCentre.x - 6000.0, kCentre.y - 2000.0, 4000.0, 4000.0};

@@ -391,6 +391,11 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     petals_->onPlayerRevived = [this](Entity revived, Entity reviver) {
         onPlayerRevived(revived, reviver);
     };
+    // A glitch compass with no Square to find points at the luckiest band,
+    // which only the spawner knows.
+    petals_->luckiestBand = [this](Realm realm, Vec2 from, Vec2& out) {
+        return spawning_->luckiestBandCentre(realm, from, out);
+    };
 
     // The maze is a daily-seeded region of the world with its own walls. Its
     // geometry is a pure function of the day number, so the server picks the
