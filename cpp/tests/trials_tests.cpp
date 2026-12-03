@@ -61,6 +61,17 @@ TEST(trial_chambers_split_their_enemies_into_deliberate_waves) {
     CHECK_EQ(trialMobsInWave(2, 3, 3), 2);
 }
 
+TEST(trial_apexes_keep_the_health_from_before_the_balance_buffs) {
+    // The Nov 23 and Nov 24 balance updates doubled wild apex health twice.
+    CHECK_NEAR(trialMobHealthScale(Rarity::Apex) *
+                   kMobHealthScale[static_cast<std::size_t>(rarityIndex(Rarity::Apex))],
+               2e8, 1e-3);
+    CHECK(trialMobHealthScale(Rarity::Apex) <= 1.0);
+    for (int i = 0; i < rarityIndex(Rarity::Apex); ++i) {
+        CHECK_EQ(trialMobHealthScale(static_cast<Rarity>(i)), 1.0);
+    }
+}
+
 TEST(apex_trial_layout_keeps_the_requested_concurrency) {
     for (int chamber = 1; chamber <= 3; ++chamber) {
         for (int wave = 1; wave <= trialWaveCount(19, chamber); ++wave) {
@@ -452,6 +463,11 @@ TEST(trial_apex_floor_twenty_spawns_ocean_pairs_and_counts_each_leech_once) {
             mobs.each([&](Entity entity, TrialMob&, MobType& type) {
                 if (world.has<Dead>(entity)) return;
                 CHECK_EQ(type.rarity, Rarity::Apex);
+                // Trial apexes stand at the pre-balance 2e8 scale, not the wild 8e8.
+                const double expected = content().mobStats(type.configIndex, Rarity::Apex).health *
+                                        trialMobHealthScale(Rarity::Apex);
+                CHECK_NEAR(world.get<Health>(entity).max, expected, expected * 1e-9);
+                CHECK_NEAR(world.get<Health>(entity).current, expected, expected * 1e-9);
                 const std::string_view id = content().mob(type.configIndex).id;
                 const auto* link = world.tryGet<BodySegment>(entity);
                 if (link != nullptr && !link->head) {

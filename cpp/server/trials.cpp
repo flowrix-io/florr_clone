@@ -435,15 +435,24 @@ void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis) {
                                                     trial.realm, nowMillis, rng_, true,
                                                     angle + kPi);
         if (spawned == NULL_ENTITY) continue;
-        world_.add<TrialMob>(spawned);
+        // A private Trial realm gets the mob's ordinary rarity-scaled health,
+        // less the apex balance buffs (trialMobHealthScale). The Waves-only
+        // boss multiplier is not applied by spawnMob here.
+        const double healthScale = trialMobHealthScale(rarity);
+        const auto enlist = [&](Entity body) {
+            world_.add<TrialMob>(body);
+            if (Health* health = world_.tryGet<Health>(body); health && healthScale != 1.0) {
+                health->max *= healthScale;
+                health->current *= healthScale;
+            }
+        };
+        enlist(spawned);
         Entity segment = spawned;
         while (const auto* link = world_.tryGet<BodySegment>(segment)) {
             segment = link->behind;
             if (segment == NULL_ENTITY) break;
-            world_.add<TrialMob>(segment);
+            enlist(segment);
         }
-        // A private Trial realm gets the mob's ordinary rarity-scaled health.
-        // The Waves-only boss multiplier is not applied by spawnMob here.
         if (MobAi* ai = world_.tryGet<MobAi>(spawned)) ai->aggroRange = kMobTargetRetainRadius;
     }
 }

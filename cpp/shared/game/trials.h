@@ -63,6 +63,18 @@ enum class TrialBuffKind : std::uint8_t {
 inline constexpr TrialBuffKind kTrialActiveBuff = TrialBuffKind::AllDamage;
 inline constexpr double kTrialAllDamageMultiplier = 1.10;
 
+/// A trial's Apex keeps the health scale apexes had before the Nov 23 and
+/// Nov 24 balance updates doubled it twice (2e8 -> 4e8 -> 8e8): the wild
+/// apex was buffed as a raid's fight, and a trial is one flower's. A figure
+/// rather than a ratio so a later change to the wild apex does not drag the
+/// trial's along, and never more than the wild one.
+inline constexpr double kTrialApexHealthScale = 2e8;
+inline double trialMobHealthScale(Rarity r) {
+    if (r != Rarity::Apex) return 1.0;
+    return std::min(1.0, kTrialApexHealthScale /
+                             kMobHealthScale[static_cast<std::size_t>(rarityIndex(Rarity::Apex))]);
+}
+
 inline int trialRarityIndex(int floor) {
     return std::clamp((floor - 1) / kTrialFloorsPerRarity, 0, kTrialRarityCount - 1);
 }
