@@ -377,7 +377,7 @@ holds what the client sends behind one that spends until the gateway says
 `Handled`.
 
 **Behind Cloudflare, every server needs a hostname of its own.** Players reach
-the game through the proxy, and the servers' own ports (3000, 3002, ...) are
+the game through the proxy, and the servers' own ports (2096, 2097, ...) are
 direct, untrusted connections that a player is never sent to from there. So
 each shard is given its own proxied hostname that reaches its port -- a DNS
 record with an origin rule for the port, or a tunnel. **A server does not know
@@ -507,7 +507,7 @@ npm run start_cluster -- --shards 2 --shard-hosts s1.example.com,s2.example.com 
 
 export FLIX_CLUSTER_SECRET=...           # the same on every one of them
 node dist/server.js --role gateway --shards 3 --db dist/inventory.json --web-root dist
-node dist/server.js --role shard --gateway 10.0.0.1:3000 --shard-name east --copy dist/copy.json
+node dist/server.js --role shard --gateway 10.0.0.1:2096 --shard-name east --copy dist/copy.json
 # then, as an admin in the game: /admin shards domain east east.example.com
 ```
 
@@ -1233,7 +1233,7 @@ One process and one origin for the page, the WebSocket, the QUIC listener and
 `/transport-info`. Nothing else has to be running, and the page is same-origin
 with its server — which is what a secure context needs before WebTransport is
 possible at all. `npm start` and `npm run start_nobuild` run the staged build
-from the repository root, as `node dist/server.js --port ${PORT:-3000}` with
+from the repository root, as `node dist/server.js --port ${PORT:-2096}` with
 `--db dist/inventory.json --web-root dist`.
 
 * **HTTPS when there is a certificate.** `--cert`/`--key` name a pair; with
@@ -1446,7 +1446,7 @@ the client, while it connects:
 The page dials the port it was served on: `location.port`, or the scheme's
 default when the URL names none. Behind nginx or Cloudflare that is 443,
 which the proxy forwards to the server's own port; only a page with no origin
-port at all falls back to 3000.
+port at all falls back to 2096.
 
 The server's QUIC listener is equally best-effort: `@fails-components/webtransport`
 is an optional native dependency and needs a certificate, and failing either

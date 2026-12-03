@@ -123,7 +123,7 @@ void restAfterPass(double passStartedMillis);
 inline constexpr int kMaxBots = 100;
 
 struct ServerConfig {
-    std::uint16_t port = 3000;
+    std::uint16_t port = 2096;
     /// Empty keeps the deployed server's existing all-interface bind. Local
     /// testing passes 127.0.0.1 so an admin-enabled test database is never
     /// exposed to another machine on the LAN.
@@ -176,7 +176,7 @@ struct ServerConfig {
     /// A shard: the gateway it dials -- its game port, `port` there, which
     /// takes its servers' links as well as its players -- and a name for logs.
     std::string gatewayHost = "127.0.0.1";
-    std::uint16_t gatewayPort = 3000;
+    std::uint16_t gatewayPort = 2096;
     std::string shardName;
     /// What proves either end to the other. Both refuse an empty one.
     std::string clusterSecret;

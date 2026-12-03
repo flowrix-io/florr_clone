@@ -74,7 +74,7 @@ TEST(address_keys_agree_across_every_spelling_of_an_address) {
 // ---------------------------------------------------------------------------
 
 TEST(a_client_that_connects_directly_cannot_name_itself) {
-    // Port 3000 is reachable from the internet. Whatever a client writes, a
+    // Port 2096 is reachable from the internet. Whatever a client writes, a
     // peer that is not a trusted proxy is the client.
     CHECK_EQ(clientAddress("203.0.113.9:51000", headers("1.1.1.1", "1.1.1.1", "1.1.1.1")),
              std::string("203.0.113.9"));
