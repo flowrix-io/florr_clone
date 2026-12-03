@@ -24,7 +24,6 @@
 #include "client/ui/draw.h"
 #include "client/ui/item_tile.h"
 #include "client/ui/menu_style.h"
-#include "client/ui/menu_theme.h"
 #include "shared/game/constants.h"
 #include "shared/game/waves.h"
 
@@ -385,8 +384,7 @@ void App::updatePlaying(double dt) {
 
     const NetClient::TrialView& trial = net_.trial();
     if (isTrialRealm(net_.view().realm()) && trial.known &&
-        (trial.phase == TrialPhase::Preparing || trial.phase == TrialPhase::Intermission ||
-         trial.phase == TrialPhase::Complete) && window_.mouseReleased(MouseButton::Left)) {
+        trial.phase == TrialPhase::Preparing && window_.mouseReleased(MouseButton::Left)) {
         const Vec2 mouse{window_.mouseX(), window_.mouseY()};
         if (trialStartButton_.w > 0.0 && hit(trialStartButton_, mouse) &&
             !menus_.capturesMouse(mouse) &&
@@ -646,7 +644,11 @@ void App::drawTrialHud(Canvas& canvas, double time) {
     // first second and the room fails when the red is full. A defeat room
     // fills the yellow one step per mob killed, across all its waves.
     double y = 30.0 * kWaveUi;
-    double fill = trial.total > 0 ? static_cast<double>(trial.killed) / trial.total : 0.0;
+    // Between rooms the server has already moved on to the next room's
+    // count, so a cleared room just shows full.
+    double fill = trial.phase != TrialPhase::Active ? 1.0
+                  : trial.total > 0 ? static_cast<double>(trial.killed) / trial.total
+                                    : 0.0;
     double red = 0.0;
     if (trial.challenge == TrialChallenge::Timed && trial.threeStar > 0.0 &&
         trial.failure > 0.0) {
@@ -715,34 +717,8 @@ void App::drawTrialHud(Canvas& canvas, double time) {
              "Reviving in " +
                  std::to_string(static_cast<int>(std::ceil(trial.reviveRemaining))) + "...",
              middle, y + line.size * 0.5, line);
-    } else if (trial.phase == TrialPhase::Intermission || trial.phase == TrialPhase::Complete) {
-        const bool finalRoom = trial.phase == TrialPhase::Complete;
-        const PanelSkin& skin = trialIsRefreshing(trial.floor) ? kRefreshingTrialsSkin
-                                                              : kTrialsSkin;
-        const double width = std::min(340.0, canvas.width() - 32.0);
-        const double height = 204.0;
-        const double top = std::max(y + 12.0, (canvas.height() - height) * 0.5);
-        const Rect panel{middle - width * 0.5, top, width, height};
-        panelCard(canvas, panel, skin);
-        const std::string subtitle = "Floor " + std::to_string(trial.floor) + "  |  Room " +
-                                     std::to_string(trial.chamber);
-        panelTitle(canvas, panel, finalRoom ? "Floor Cleared" : "Room Cleared", subtitle);
-        for (int i = 0; i < kTrialChambersPerFloor; ++i) {
-            fillStar(canvas, {middle + (i - 1) * 43.0, top + 90.0}, 16.0,
-                     i < trial.chamberStars ? 0xFFE763u : skin.border);
-        }
-        line.size = 15.0;
-        const int best = net_.trialProgress().bestStars[trial.floor - 1];
-        text(canvas, "Saved floor score  " + std::to_string(best) + "/9",
-             middle, top + 128.0, line);
-        trialStartButton_ = Rect{middle - 94.0, panel.bottom() - 54.0, 188.0, 38.0};
-        ButtonStyle style;
-        style.fill = 0x45B85Au;
-        style.textSize = 17.0;
-        const Vec2 mouse{window_.mouseX(), window_.mouseY()};
-        const bool hovered = hit(trialStartButton_, mouse);
-        button(canvas, trialStartButton_, finalRoom ? "Return to Trials" : "Next Room", hovered,
-               hovered && window_.mouseDown(MouseButton::Left), style);
+    } else if (trial.phase == TrialPhase::Intermission) {
+        text(canvas, "Room cleared - next room incoming", middle, y + line.size * 0.5, line);
     } else if (trial.phase == TrialPhase::Preparing) {
         // Nothing spawns until the player says so: time to fix the loadout.
         const double width = 110.0 * kWaveUi;

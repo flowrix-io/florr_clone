@@ -379,14 +379,7 @@ void GameServer::handleStartTrialChamber(Session& session, ByteReader& reader) {
     if (trial.owner != session.connection || trial.chamber != chamber || trial.phase != phase) {
         return;
     }
-    if (phase == TrialPhase::Preparing) {
-        spawnTrialChamber(trial, clockMillis_);
-    } else if (phase == TrialPhase::Intermission) {
-        ++trial.chamber;
-        prepareTrialChamber(trial, clockMillis_, true);
-    } else if (phase == TrialPhase::Complete) {
-        finishTrial(trial, true, "Floor cleared!");
-    }
+    if (phase == TrialPhase::Preparing) spawnTrialChamber(trial, clockMillis_);
 }
 
 void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis) {
@@ -546,12 +539,12 @@ void GameServer::stepTrial(TrialRun& trial, double nowMillis) {
         }
         saveTrialChamber(session, trial,
                          chamberStars(trial.floor, trial.chamber, trial.deaths, elapsed));
-        clearTrialMobs(trial);
-        if (dead) standUpWaveFlower(session, nowMillis);
-        trial.reviveAtMillis = 0.0;
-        trial.phase = trial.chamber == kTrialChambersPerFloor ? TrialPhase::Complete
-                                                            : TrialPhase::Intermission;
-        sendTrialState(session, trial);
+        if (trial.chamber >= kTrialChambersPerFloor) {
+            finishTrial(trial, true, "Floor cleared!");
+            return;
+        }
+        ++trial.chamber;
+        prepareTrialChamber(trial, nowMillis, true);
         return;
     }
     if (nowMillis >= trial.nextStateMillis) {
@@ -581,8 +574,7 @@ bool GameServer::leaveTrial(Session& session) {
     if (slot < 0) return false;
     TrialRun& trial = trials_[static_cast<std::size_t>(slot)];
     if (trial.phase == TrialPhase::Idle || trial.owner != session.connection) return false;
-    const bool complete = trial.phase == TrialPhase::Complete;
-    finishTrial(trial, complete, complete ? "Floor cleared!" : "Trial abandoned.");
+    finishTrial(trial, false, "Trial abandoned.");
     return true;
 }
 

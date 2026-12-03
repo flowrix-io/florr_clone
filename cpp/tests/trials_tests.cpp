@@ -233,7 +233,9 @@ TEST(trial_rollover_resets_only_refreshing_progress_while_the_picker_is_open) {
     std::vector<Entity> mobs;
     Query<TrialMob>{h.server.world()}.collect(mobs);
     for (Entity mob : mobs) h.server.world().add<Dead>(mob);
-    CHECK(h.stepUntil({&client}, [&] { return client.trial().phase == TrialPhase::Intermission; }));
+    CHECK(h.stepUntil({&client}, [&] {
+        return client.trial().phase == TrialPhase::Preparing && client.trial().chamber == 2;
+    }));
     CHECK(progress.claimable[16]);
     CHECK(!progress.claimable[15]);
     CHECK_EQ(progress.bestStars[15], 9);
@@ -279,7 +281,7 @@ TEST(trial_blessing_boosts_all_player_damage_kinds_only_inside_trials) {
     CHECK_NEAR(before - world.get<Health>(enemy).current, 10.0, 1e-6);
 }
 
-TEST(trial_chamber_results_save_before_failure_or_leaving_and_wait_for_continue) {
+TEST(trial_chamber_results_save_before_failure_or_leaving) {
     using namespace flix::testsupport;
     Harness h("trial-teleport",
               [](const std::string& path) {
@@ -331,17 +333,11 @@ TEST(trial_chamber_results_save_before_failure_or_leaving_and_wait_for_continue)
     run->deaths = 3;
     world.get<Transform>(session->entity).position = kWavesCentre + Vec2{400.0, 0.0};
     killWave();
-    CHECK(waitPhase(TrialPhase::Intermission, 1));
-    CHECK_EQ(client.trial().chamberStars, 0);
+    // A cleared room goes straight on to the next one, through the iris.
+    CHECK(waitPhase(TrialPhase::Preparing, 2));
+    CHECK_EQ(client.trial().stars, 0);
     CHECK(client.trialProgress().claimable[0]);
     CHECK_EQ(client.trialProgress().unlockedFloor, 1);
-    h.step(ticksFor(4.0), {&client});
-    CHECK_EQ(run->chamber, 1);
-    CHECK_EQ(run->phase, TrialPhase::Intermission);
-    CHECK(!client.takeTeleported());
-
-    client.startTrialChamber();
-    CHECK(waitPhase(TrialPhase::Preparing, 2));
     CHECK_EQ(run->chamber, 2);
     CHECK(client.takeTeleported());
     CHECK(distance(world.get<Transform>(session->entity).position, kWavesCentre) < 50.0);
@@ -352,11 +348,9 @@ TEST(trial_chamber_results_save_before_failure_or_leaving_and_wait_for_continue)
     run->chamberStartedMillis = GameServerPeer::clockMillis(h.server) -
                                 (trialThreeStarSeconds(1, 2) + 1.0) * 1000.0;
     killWave();
-    CHECK(waitPhase(TrialPhase::Intermission, 2));
-    CHECK_EQ(client.trial().chamberStars, 2);
-    CHECK_EQ(client.trialProgress().bestStars[0], 2);
-    client.startTrialChamber();
     CHECK(waitPhase(TrialPhase::Preparing, 3));
+    CHECK_EQ(client.trial().stars, 2);
+    CHECK_EQ(client.trialProgress().bestStars[0], 2);
     client.startTrialChamber();
     CHECK(waitPhase(TrialPhase::Active, 3));
     run->deaths = 3;
@@ -378,23 +372,19 @@ TEST(trial_chamber_results_save_before_failure_or_leaving_and_wait_for_continue)
     CHECK(waitPhase(TrialPhase::Active, 1));
     run->deaths = 1;
     killWave();
-    CHECK(waitPhase(TrialPhase::Intermission, 1));
     for (int chamber = 2; chamber <= 3; ++chamber) {
-        client.startTrialChamber();
         CHECK(waitPhase(TrialPhase::Preparing, chamber));
         client.startTrialChamber();
         CHECK(waitPhase(TrialPhase::Active, chamber));
         killWave();
         CHECK(h.stepUntil({&client}, [&] { return run->wave == 2; }, 200));
         killWave();
-        CHECK(waitPhase(chamber == 3 ? TrialPhase::Complete : TrialPhase::Intermission,
-                        chamber));
     }
+    // The last room ends the floor at once and goes back to the picker.
+    CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }, 200));
+    CHECK_EQ(client.trial().phase, TrialPhase::Complete);
     CHECK_EQ(client.trialProgress().bestStars[0], 8);
     CHECK_EQ(client.trialProgress().unlockedFloor, 2);
-    CHECK_EQ(client.status(), NetClient::Status::Playing);
-    client.startTrialChamber();
-    CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }, 200));
 
     client.leftWorld = false;
     client.joinGame(1920, 1080, std::string(kTrialsSpawnChoice) + ":1", "trialist", false);
@@ -402,8 +392,8 @@ TEST(trial_chamber_results_save_before_failure_or_leaving_and_wait_for_continue)
     client.startTrialChamber();
     CHECK(waitPhase(TrialPhase::Active, 1));
     killWave();
-    CHECK(waitPhase(TrialPhase::Intermission, 1));
-    CHECK_EQ(client.trial().chamberStars, 3);
+    CHECK(waitPhase(TrialPhase::Preparing, 2));
+    CHECK_EQ(client.trial().stars, 3);
     client.leaveGame();
     CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }, 200));
     CHECK_EQ(client.trial().phase, TrialPhase::Failed);
@@ -456,6 +446,7 @@ TEST(trial_apex_floor_twenty_spawns_ocean_pairs_and_counts_each_leech_once) {
             CHECK(h.stepUntil({&client}, [&] { return run.wave == wave; }, 200));
             int heads = 0;
             int segments = 0;
+            Entity lastHead = NULL_ENTITY;
             std::vector<Entity> defeated;
             Query<TrialMob, MobType> mobs{world};
             mobs.each([&](Entity entity, TrialMob&, MobType& type) {
@@ -467,23 +458,34 @@ TEST(trial_apex_floor_twenty_spawns_ocean_pairs_and_counts_each_leech_once) {
                     ++segments;
                 } else {
                     ++heads;
+                    lastHead = entity;
                     if (chamber == 1) CHECK(id == "sponge" || id == "bubble" || id == "shell");
                     if (chamber == 2) CHECK(id == "crab");
                     if (chamber == 3) CHECK(id == (wave == 1 ? "jellyfish" : "leech"));
                 }
                 defeated.push_back(entity);
             });
-            for (Entity entity : defeated) world.add<Dead>(entity);
+            // On the last wave one head stays up, so the count can be read
+            // before the cleared room moves on: a leech counts once, by its head.
+            const bool lastWave = wave == trialWaveCount(20, chamber);
+            for (Entity entity : defeated) {
+                if (lastWave && entity == lastHead) continue;
+                world.add<Dead>(entity);
+            }
             CHECK_EQ(heads, trialMobsInWave(20, chamber, wave));
             if (chamber == 3 && wave == 2) {
                 CHECK(segments > 0);
             }
+            if (lastWave) {
+                CHECK(h.stepUntil({&client}, [&] {
+                    return client.trial().killed == trialMobCount(20, chamber) - 1;
+                }, 200));
+                world.add<Dead>(lastHead);
+            }
         }
-        CHECK(waitPhase(chamber == 3 ? TrialPhase::Complete : TrialPhase::Intermission,
-                        chamber));
-        CHECK_EQ(client.trial().killed, trialMobCount(20, chamber));
-        client.startTrialChamber();
     }
+    CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }, 200));
+    CHECK_EQ(client.trial().phase, TrialPhase::Complete);
 }
 
 TEST(trial_progress_flags_are_stored_as_bitmasks) {

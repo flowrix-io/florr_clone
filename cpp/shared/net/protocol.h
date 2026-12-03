@@ -272,7 +272,8 @@ enum class ClientMessage : std::uint8_t {
                         ///< earned, its 9-star bonus. Answered with
                         ///< TrialRewardClaimed. (Version 92.)
     StartTrialChamber,  ///< u8 chamber, u8 phase -- starts the prepared chamber
-                        ///< or continues from its results. (Version 104.)
+                        ///< belonging to this session's private Trial Grounds
+                        ///< run. (Version 104.)
     GuildSetOfficer,    ///< str username, u8 officer -- 1 makes the member an
                         ///< officer, 0 takes it away. Leader only. (Version 95.)
     Attach,             ///< str ticket -- sent after Hello (whose trailing u8 is 1 on

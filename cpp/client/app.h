@@ -773,7 +773,7 @@ private:
     double squadInviteSlide_ = 0.0;
     double squadInviteShownAt_ = 0.0;
     std::int64_t squadInviteSeen_ = 0;
-    /// The trial HUD's start or continue button as last drawn, empty when the run
+    /// The trial HUD's "Start Room" button as last drawn, empty when the run
     /// is not waiting in Preparing. The click is tested against the same box.
     Rect trialStartButton_{};
     /// F10 in the game: draw the world alone -- no HUD, minimap, chat, strip,

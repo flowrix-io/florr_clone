@@ -196,11 +196,11 @@ inline double trialFailureSeconds(int floor, int chamber) {
 }
 inline const char* trialBuffLabel(TrialBuffKind buff) {
     switch (buff) {
-        case TrialBuffKind::ProjectileDamage: return "Projectile petals deal +20% damage";
-        case TrialBuffKind::LightningDamage: return "Lightning damage is increased by 20%";
+        case TrialBuffKind::ProjectileDamage: return "+20% projectile damage";
+        case TrialBuffKind::LightningDamage: return "+20% lightning damage";
         case TrialBuffKind::ProjectileCritical:
             return "Projectile hits crit for 1.5x damage once every 4 seconds";
-        case TrialBuffKind::AllDamage: return "All damage dealt is increased by 10%";
+        case TrialBuffKind::AllDamage: return "+10% petal damage";
         case TrialBuffKind::Count: break;
     }
     return "No active blessing";
