@@ -163,10 +163,15 @@ EM_JS(int, flix_ch_connect, (const char* hostPtr, int port, const char* pathPtr,
   // Cloudflare's) speaks TLS there whatever this page was served over: a page
   // from a gateway's own plain port is sent on to a proxied hostname, and
   // Cloudflare answers only TLS on those ports. A plain page may open wss.
+  // Cloudflare proxies names, never this machine or a bare address, so a
+  // local server on one of those ports (the default 2096) is dialled plainly.
   const httpsPorts = [443, 2053, 2083, 2087, 2096, 8443];
+  const bareHost = String(host).toLowerCase().replace(/^\[|\]$/g, "");
+  const proxiable = bareHost !== "localhost" && !/^[0-9.]+$/.test(bareHost) &&
+                    bareHost.indexOf(":") < 0;
   const secure = link ? !!wss
                       : (typeof location !== "undefined" && location.protocol === "https:") ||
-                        httpsPorts.indexOf(port) >= 0;
+                        (proxiable && httpsPorts.indexOf(port) >= 0);
   const origin = (secure ? "https://" : "http://") + host + ":" + port;
   const channel = net.channel();
   const id = net.alloc(channel);
