@@ -57,7 +57,7 @@
     },
     "light": {
         "name": "Light",
-        "damage": 4.5,
+        "damage": 5,
         "health": 5,
         "size": 1,
         "cooldown": 800,
@@ -137,9 +137,9 @@
     },
     "bone": {
         "name": "Bone",
-        "health": 100,
-        "damage": 10,
-        "petalArmor": 5,
+        "health": 10,
+        "damage": 14,
+        "petalArmor": 10,
         "size": 1,
         "cooldown": 1500,
         "price": 23,

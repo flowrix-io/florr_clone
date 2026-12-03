@@ -45,9 +45,7 @@ inline constexpr double kLightningCutterIntervalMillis = 500.0;
 /// Common figures. The strike goes up the same 3x petal ladder a lightning
 /// petal's does, so an apex capacitor charges at 3^n points a millisecond.
 inline constexpr double kCapacitorChargePerMillis = 1.0;
-/// 45, not 60 (user's call, 2026-12-02): held on a crowd by a lentil its
-/// strike, which lands on everything in reach, outdid nearly every petal.
-inline constexpr double kCapacitorMaxCharge = 45.0;
+inline constexpr double kCapacitorMaxCharge = 60.0;
 inline constexpr double kCapacitorWindowMillis = 1000.0;
 
 /// Blast reach per unit of the petal's `size` stat: 120, so a size-2 bomb

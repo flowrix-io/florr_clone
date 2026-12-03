@@ -777,6 +777,7 @@ constexpr ChangelogEntry kChangelog[] = {
     {"December 2, 2026",
       {
         "Big petal balance update (all numbers are Common stats)",
+        "Changed Battery price from 10 to 60",
         "Buffs:",
         "  Stinger Damage: 100 -> 150",
         "  Blood Stinger Damage: 100 -> 250",
@@ -810,21 +811,14 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Cursor: now also controls pets of its own rarity",
         "  Universal petals: x1.41 Apex stats -> x3 Apex stats",
         "  Bomb: fixed bombs doing nothing when several went off at once",
-        "Nerfs:",
-        "  Light Damage: 5 -> 4.5",
-        "  Bone Damage: 36 -> 10",
-        "  Bone Health: 200 -> 100",
-        "  Bone Armor: 10 -> 5",
-        "  Poison Cactus Poison: 25/s -> 8/s",
-        "  Iris Poison: 30/s -> 12/s",
-        "  Blue Iris Poison: 56/s -> 30/s",
-        "  Gas Poison: 30/s -> 22/s",
-        "  Capacitor Max Damage: 60 -> 45",
-        "  Battery Shop Price: 10 -> 60",
-        "  Removed high rarity bonuses",
-        "Other changes:",
-        "  Poison now stacks: every hit on a mob adds its own dose",
-        "  Compass no longer spins when there's no Apex in your biome"
+        "Other changes (resulting stacking DPS is higher than before):",
+        "  Poison Cactus Poison: 25/s not stackable-> 8/s stacking",
+        "  Iris Poison: 30/s not stackable-> 12/s stacking",
+        "  Blue Iris Poison: 56/s not stackable-> 30/s stacking",
+        "  Gas Poison: 30/s not stackable-> 22/s stacking",
+        "  Poison now stacks",
+        "  Compass no longer spins when there's no Apex in your biome",
+        "  Server default port changed from 3000 to 2096"
       }
     }
 };
