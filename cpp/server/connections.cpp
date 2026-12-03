@@ -105,6 +105,7 @@ void GameServer::endSession(net::ConnectionId id) {
     revokeTempAdmin(id);
     sessions_.erase(id);
     views_.erase(id);
+    heldPickupCues_.erase(id);
 }
 
 void GameServer::reapSessionsWithoutSockets() {

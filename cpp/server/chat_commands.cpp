@@ -34,11 +34,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <functional>
 #include <limits>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "server/account_search.h"
 #include "server/admin_db_key.h"
 #include "server/auto_update.h"
 #include "server/bot_identity.h"
@@ -404,7 +406,7 @@ void GameServer::noteMute(Account& account, const Session& session, bool muted, 
     account.noteMute(std::move(event));
 }
 
-void GameServer::setMuted(const Session& session, const std::string& username, bool muting,
+bool GameServer::setMuted(const Session& session, const std::string& username, bool muting,
                           std::string& said) {
     const bool admin = effectiveAdmin(session);
     // Straight to the account, so an offline player can be muted too: the
@@ -416,14 +418,14 @@ void GameServer::setMuted(const Session& session, const std::string& username, b
     if (seen == nullptr) {
         said = "No account named \"" + username + "\" exists." +
                (admin ? " Use list-players to see online players." : "");
-        return;
+        return false;
     }
     // Muting a full admin is refused, so a temporary grantee cannot silence
     // the admin who lent them the console, nor a moderator the admins. A
     // banned admin holds no admin standing, this immunity included.
     if (muting && seen->adminActive()) {
         said = seen->username + " is a full admin and cannot be muted.";
-        return;
+        return false;
     }
     if (!admin) {
         // A moderator acts on players. Their own mute is another moderator's
@@ -431,17 +433,17 @@ void GameServer::setMuted(const Session& session, const std::string& username, b
         // each other.
         if (seen->id == session.userId) {
             said = muting ? "You cannot mute yourself." : "You cannot unmute yourself.";
-            return;
+            return false;
         }
         if (seen->chatModerator) {
             said = seen->username + " is a chat moderator. Only an admin can " +
                    (muting ? "mute" : "unmute") + " a moderator.";
-            return;
+            return false;
         }
     }
     if (seen->muted == muting) {
         said = seen->username + " is already " + (muting ? "muted." : "not muted.");
-        return;
+        return false;
     }
     Account* account = database_.findUser(username);
     account->muted = muting;
@@ -466,6 +468,52 @@ void GameServer::setMuted(const Session& session, const std::string& username, b
     }
     said = std::string(muting ? "Muted " : "Unmuted ") + account->username +
            (holder != nullptr ? "." : " (offline).");
+    return true;
+}
+
+bool GameServer::commandAccounts(const std::vector<std::string>& words, std::size_t from,
+                                 CommandAccounts& out, std::string& error) {
+    out = CommandAccounts{};
+    std::vector<std::string> given;
+    for (std::size_t i = from; i < words.size(); ++i) {
+        if (lowerCase(words[i]) == "--confirm") {
+            out.confirmed = true;
+        } else {
+            given.push_back(words[i]);
+        }
+    }
+    // A username is letters, digits and underscores, so a word with any of
+    // these can only be a search's: the whole line is one, as the database
+    // editor's box would read it. Plain words stay exact names -- a typo in
+    // one must not become "every name holding it".
+    const bool search = std::any_of(given.begin(), given.end(), [](const std::string& word) {
+        return word.find_first_of(":<>=") != std::string::npos;
+    });
+    const auto add = [&](const Account& account) {
+        if (std::find(out.ids.begin(), out.ids.end(), account.id) != out.ids.end()) return;
+        out.ids.push_back(account.id);
+        out.names.push_back(account.username);
+    };
+    if (!search) {
+        for (const std::string& name : given) {
+            const Account* account = std::as_const(database_).findUser(name);
+            if (account == nullptr) {
+                error = "No account named \"" + name + "\" exists. Nothing was changed.";
+                return false;
+            }
+            add(*account);
+        }
+        return true;
+    }
+    for (const std::string& word : given) out.search += (out.search.empty() ? "" : " ") + word;
+    account_search::Query query;
+    if (!account_search::parse(out.search, content(), query, error)) return false;
+    for (const AccountSearchHit& hit : searchAccounts(query)) add(*hit.account);
+    if (out.ids.empty()) {
+        error = "No account matches \"" + out.search + "\". Nothing was changed.";
+        return false;
+    }
+    return true;
 }
 
 bool GameServer::grantAdmin(const std::string& sessionToken,
@@ -1159,6 +1207,10 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
             // There is no lookup by id: a player is named by account, and a
             // bot -- which has none -- by the name over its flower.
             help += "A &lt;username&gt; is an account name, or a bot's name.<br/>";
+            // The account commands' other way in (commandAccounts).
+            help += "An &lt;accounts&gt; is one or more usernames, or a database editor search "
+                    "(is:guest created&lt;1d, level&lt;5 active&gt;30d, username:alt): a search "
+                    "lists who it finds, and acts when sent again with --confirm.<br/>";
             // The tiers in one line (server/admin_tiers.h), so the "(tiers
             // 1-3)" marks in the listing below read without a key.
             help += (adminTier(session) == kOwnerAdminTier
@@ -1221,26 +1273,28 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
                     "your own tier (default one tier up)");
             command("demote_admin &lt;username&gt; [tier] - Lower a lower-tier admin (default "
                     "one tier down)");
-            command("mute &lt;username&gt; - Bar an account from chat, persists across sessions");
-            command("unmute &lt;username&gt;");
+            command("rename &lt;username&gt; &lt;new username&gt; - Change any account's "
+                    "username; another admin's only from a higher tier (tier 1 only)");
+            command("mute &lt;accounts&gt; - Bar accounts from chat, persists across sessions");
+            command("unmute &lt;accounts&gt;");
             command("unmute_all - Lift every mute");
             command("mute_history [username] - Who muted and unmuted an account, and when; "
                     "without a name, the newest on every account (tier 1 only)");
-            command("grant_mod &lt;username&gt; - Make a chat moderator: /mod mute, unmute and "
+            command("grant_mod &lt;accounts&gt; - Make chat moderators: /mod mute, unmute and "
                     "the filter's terms (full admins only)");
-            command("revoke_mod &lt;username&gt;");
+            command("revoke_mod &lt;accounts&gt;");
             command("list_mods");
             command("notification &lt;type&gt; &lt;message&gt;");
             command("clear_notifications");
             command("delete_guests");
-            command("block_guests &lt;ip hash|username&gt; - No new guest accounts from that "
-                    "address; a username means the hash it was made from (tier 1 only)");
-            command("unblock_guests &lt;ip hash|username&gt;");
+            command("block_guests &lt;ip hash|accounts&gt; - No new guest accounts from that "
+                    "address; an account means the hash it was made from (tier 1 only)");
+            command("unblock_guests &lt;ip hash|accounts&gt;");
             command("list_guest_blocks");
             command("skin_votes &lt;skin id|skin name&gt; - Who liked and disliked a skin, with "
                     "each account's level and age, newest first (tier 1 only)");
-            command("clear_skin_votes &lt;username&gt; [username...] - Take every skin vote "
-                    "off those accounts (tier 1 only)");
+            command("clear_skin_votes &lt;accounts&gt; - Take every skin vote off those "
+                    "accounts (tier 1 only)");
             command("list_today_logins");
             command("guild_list");
             command("guild_info &lt;guild name&gt;");
@@ -1755,6 +1809,46 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
                     what.c_str());
     };
 
+    // The accounts an account command acts on, from words[from] on: usernames,
+    // or a search as the database editor reads it (commandAccounts). A search
+    // can find thousands, so it is shown first -- who, and `detail` of them --
+    // and acts only when sent again with --confirm. False when the command is
+    // not to go on; it has said why.
+    const auto targets = [&](std::size_t from, const std::string& action, CommandAccounts& found,
+                             const std::function<std::string(const CommandAccounts&)>& detail) {
+        std::string error;
+        if (!commandAccounts(words, from, found, error)) {
+            out(error);
+            return false;
+        }
+        if (found.search.empty() || found.confirmed) return true;
+        constexpr std::size_t kShown = 20;
+        const std::size_t count = found.names.size();
+        std::string who;
+        for (std::size_t i = 0; i < count && i < kShown; ++i) {
+            who += (i == 0 ? "" : ", ") + found.names[i];
+        }
+        if (count > kShown) who += ", and " + std::to_string(count - kShown) + " more";
+        out("\"" + found.search + "\" finds " +
+            plural(static_cast<int>(count), "account", "accounts") + ": " + who + ".");
+        if (detail) {
+            if (const std::string line = detail(found); !line.empty()) out(line);
+        }
+        out("Nothing was changed. To " + action + (count == 1 ? "" : " (all " +
+            std::to_string(count) + ")") + ", send: /admin " + words[0] + " " + found.search +
+            " --confirm");
+        return false;
+    };
+    // How several accounts' answers are shown: each, up to a screenful, and
+    // then how many more there were.
+    const auto outEach = [&](const std::vector<std::string>& lines) {
+        constexpr std::size_t kShown = 10;
+        for (std::size_t i = 0; i < lines.size() && i < kShown; ++i) out(lines[i]);
+        if (lines.size() > kShown) {
+            out("... and " + std::to_string(lines.size() - kShown) + " more.");
+        }
+    };
+
     // -- flower control and announcements ----------------------------------
     //
     // The admin dashboard's other road (server/admin_dashboard.cpp). Its panel
@@ -1993,39 +2087,81 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
     if (verb == "block_guests" || verb == "unblock_guests") {
         if (lacks(AdminPower::BlockGuests)) return;
         const bool blocking = verb == "block_guests";
-        if (words.size() != 2) {
-            out("Usage: " + verb + " <ip hash|username>");
+        if (words.size() < 2) {
+            out("Usage: " + verb + " <ip hash|username> [username...] | <search>");
             return;
         }
+        const auto act = [&](const std::string& hash) {
+            return blocking ? database_.blockGuestCreation(hash, session.username)
+                            : database_.unblockGuestCreation(hash);
+        };
         // An address hash as accounts carry it (createdFromHash, 24 hex
-        // digits), or a username, which stands for the hash that account was
-        // made from: admins see names, not hashes.
-        std::string hash = words[1];
+        // digits) ...
+        const std::string& first = words[1];
         const bool looksLikeHash =
-            hash.size() == 24 && std::all_of(hash.begin(), hash.end(), [](char c) {
+            words.size() == 2 && first.size() == 24 &&
+            std::all_of(first.begin(), first.end(), [](char c) {
                 return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
             });
-        if (!looksLikeHash) {
-            const Account* account = std::as_const(database_).findUser(words[1]);
-            if (account == nullptr) {
-                out("No account or ip hash \"" + words[1] + "\".");
-                return;
+        if (looksLikeHash) {
+            if (blocking) {
+                out(act(first) ? "Guest accounts can no longer be made from ip hash " + first + "."
+                               : "Ip hash " + first + " is already blocked from making guests.");
+            } else {
+                out(act(first) ? "Ip hash " + first + " may make guest accounts again."
+                               : "Ip hash " + first + " was not blocked.");
             }
-            if (account->createdFromHash.empty()) {
-                out(account->username + " has no recorded ip hash.");
-                return;
+            return;
+        }
+        // ... or accounts, by name or by a search, each standing for the hash
+        // it was made from: admins see names, not hashes.
+        const auto hashesOf = [&](const CommandAccounts& f) {
+            std::vector<std::string> hashes;
+            for (const std::string& id : f.ids) {
+                const Account* account = std::as_const(database_).findUserById(id);
+                if (account == nullptr || account->createdFromHash.empty()) continue;
+                if (std::find(hashes.begin(), hashes.end(), account->createdFromHash) ==
+                    hashes.end()) {
+                    hashes.push_back(account->createdFromHash);
+                }
             }
-            hash = account->createdFromHash;
+            return hashes;
+        };
+        CommandAccounts found;
+        if (!targets(1, blocking ? "block their ip hashes" : "unblock their ip hashes", found,
+                     [&](const CommandAccounts& f) {
+                         return "They were made from " +
+                                plural(static_cast<int>(hashesOf(f).size()), "ip hash",
+                                       "ip hashes") + ".";
+                     })) {
+            return;
         }
-        if (blocking) {
-            out(database_.blockGuestCreation(hash, session.username)
-                    ? "Guest accounts can no longer be made from ip hash " + hash + "."
-                    : "Ip hash " + hash + " is already blocked from making guests.");
-        } else {
-            out(database_.unblockGuestCreation(hash)
-                    ? "Ip hash " + hash + " may make guest accounts again."
-                    : "Ip hash " + hash + " was not blocked.");
+        const std::vector<std::string> hashes = hashesOf(found);
+        if (hashes.empty()) {
+            out(found.names.size() == 1 ? found.names[0] + " has no recorded ip hash."
+                                        : "None of those accounts has a recorded ip hash.");
+            return;
         }
+        if (hashes.size() == 1) {
+            const std::string& hash = hashes[0];
+            if (blocking) {
+                out(act(hash) ? "Guest accounts can no longer be made from ip hash " + hash + "."
+                              : "Ip hash " + hash + " is already blocked from making guests.");
+            } else {
+                out(act(hash) ? "Ip hash " + hash + " may make guest accounts again."
+                              : "Ip hash " + hash + " was not blocked.");
+            }
+            return;
+        }
+        int changed = 0;
+        for (const std::string& hash : hashes) changed += act(hash) ? 1 : 0;
+        const int unchanged = static_cast<int>(hashes.size()) - changed;
+        out((blocking ? "Blocked " : "Unblocked ") +
+            plural(changed, "ip hash", "ip hashes") + " from " +
+            plural(static_cast<int>(found.ids.size()), "account", "accounts") +
+            (unchanged == 0 ? std::string(".")
+                            : "; " + std::to_string(unchanged) +
+                                  (blocking ? " already were." : " were not blocked.")));
         return;
     }
 
@@ -2042,29 +2178,31 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
     if (verb == "clear_skin_votes") {
         if (lacks(AdminPower::SkinVotes)) return;
         if (words.size() < 2) {
-            out("Usage: clear_skin_votes <username> [username...]");
+            out("Usage: clear_skin_votes <username> [username...] | <search>");
             return;
         }
-        // By account only, several at a time as skin_votes lists them --
-        // never by address, which a whole school shares and a VPN changes.
-        std::vector<std::string> ids;
-        std::vector<std::string> names;
-        for (std::size_t i = 1; i < words.size(); ++i) {
-            const Account* account = std::as_const(database_).findUser(words[i]);
-            if (account == nullptr) {
-                out("No account \"" + words[i] + "\"; nothing was cleared.");
-                return;
-            }
-            if (std::find(ids.begin(), ids.end(), account->id) != ids.end()) continue;
-            ids.push_back(account->id);
-            names.push_back(account->username);
+        // By account, several at a time as skin_votes lists them, or by a
+        // search (is:guest created<1d). Never by address on its own say: a
+        // whole school shares one and a VPN changes it, so a createdfromhash:
+        // search shows who it would take before it takes anything.
+        CommandAccounts found;
+        if (!targets(1, "clear their skin votes", found, [&](const CommandAccounts& f) {
+                int votes = 0;
+                for (const std::string& id : f.ids) {
+                    const PlayerRecord* row = std::as_const(database_).findProgress(id);
+                    if (row != nullptr) votes += static_cast<int>(row->skinVotes.size());
+                }
+                return "They hold " + plural(votes, "skin vote", "skin votes") + ".";
+            })) {
+            return;
         }
-        const int cleared = clearSkinVotes(ids);
+        const int cleared = clearSkinVotes(found.ids);
         std::string who;
-        for (const std::string& name : names) who += (who.empty() ? "" : ", ") + name;
-        audit("cleared " + std::to_string(cleared) + " skin vote(s) from " + who);
-        out("Took " + std::to_string(cleared) + " skin vote(s) off " + std::to_string(ids.size()) +
-            " account(s).");
+        for (const std::string& name : found.names) who += (who.empty() ? "" : ", ") + name;
+        audit("cleared " + std::to_string(cleared) + " skin vote(s) from " +
+              (found.search.empty() ? who : "\"" + found.search + "\" (" + who + ")"));
+        out("Took " + std::to_string(cleared) + " skin vote(s) off " +
+            std::to_string(found.ids.size()) + " account(s).");
         return;
     }
 
@@ -3357,6 +3495,75 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
         return;
     }
 
+    if (verb == "rename" || verb == "change_username" || verb == "set_username") {
+        // Tier 1 and the owner (server/admin_tiers.h). By account name, online
+        // or not, as mute is: the name is the account's, not the session's.
+        if (lacks(AdminPower::RenameAccounts)) return;
+        if (words.size() != 3) {
+            out("Usage: " + verb + " <username> <new username>");
+            return;
+        }
+        const Account* account = std::as_const(database_).findUser(words[1]);
+        if (account == nullptr) {
+            out("No account named \"" + words[1] + "\" exists.");
+            return;
+        }
+        const std::string userId = account->id;
+        const std::string oldName = account->username;
+        const std::string& requested = words[2];
+        if (requested == oldName) {
+            out(oldName + " is already named that.");
+            return;
+        }
+        // Another admin only from above, as ban_admin and kill reach them:
+        // a rename is a way to make one admin read as somebody else. The
+        // tier is the account's for a database admin, or a temporary grant's
+        // on the session holding it. Renaming yourself is always yours.
+        if (userId != session.userId) {
+            int theirTier = kNotAnAdmin;
+            if (account->admin) {
+                theirTier = account->adminTier;
+            } else if (const Session* holder = sessionForUser(oldName)) {
+                theirTier = adminTier(*holder);
+            }
+            if (account->admin && !session.admin) {
+                out(oldName + " is a full admin. Only a full admin can rename one.");
+                return;
+            }
+            const int ownTier = adminTier(session);
+            if (theirTier != kNotAnAdmin && theirTier <= ownTier) {
+                out("You can only rename admins of a lower tier than your own (" +
+                    adminTierLabel(ownTier) + "). " + oldName + " is " +
+                    adminTierLabel(theirTier) + ".");
+                return;
+            }
+        }
+        // Every rule a player's own pick is held to -- shape, the chat filter,
+        // the guest names, a name another account holds in any case -- and a
+        // guest stays a guest, free to pick its own name once still.
+        std::string reason;
+        if (!database_.renameUser(userId, requested, reason, /*keepGuest=*/true)) {
+            out("Could not rename " + oldName + ": " + reason);
+            return;
+        }
+        const std::string newName = std::as_const(database_).findUserById(userId)->username;
+        audit("renamed the account " + oldName + " to " + newName + " (" + userId + ")");
+        // Before carryAccountRename moves the session onto the new name.
+        const bool online = sessionForUser(oldName) != nullptr;
+        carryAccountRename(userId, oldName, newName);
+        if (userId != session.userId) {
+            for (auto& [id, peerSession] : sessions_) {
+                if (!peerSession.authenticated() || peerSession.userId != userId) continue;
+                if (net::Connection* peer = listener_.find(peerSession.connection)) {
+                    sendSystem(*peer, "<span style=\"color: #ffcc66;\">An admin changed your "
+                                      "username to " + escapedMarkup(newName) + ".</span>");
+                }
+            }
+        }
+        out("Renamed " + oldName + " to " + newName + (online ? "." : " (offline)."));
+        return;
+    }
+
     if (databaseEditor) {
         // The database flag, as grant_admin checks it: the editor resets
         // passwords and rewrites any record, which a console lent for one life
@@ -3458,14 +3665,28 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
     }
 
     if (verb == "mute" || verb == "unmute") {
-        if (words.size() != 2) {
-            out("Usage: " + verb + " <username>");
+        const bool muting = verb == "mute";
+        if (words.size() < 2) {
+            out("Usage: " + verb + " <username> [username...] | <search>");
             return;
         }
-        // /mod mute's rule and words, one copy of both (setMuted).
-        std::string said;
-        setMuted(session, words[1], verb == "mute", said);
-        out(said);
+        CommandAccounts found;
+        if (!targets(1, muting ? "mute them" : "unmute them", found, nullptr)) return;
+        // /mod mute's rule and words, one copy of both (setMuted), for each.
+        std::vector<std::string> lines;
+        int changed = 0;
+        for (const std::string& name : found.names) {
+            std::string said;
+            if (setMuted(session, name, muting, said)) ++changed;
+            lines.push_back(said);
+        }
+        if (lines.size() == 1) {
+            out(lines[0]);
+            return;
+        }
+        outEach(lines);
+        out((muting ? "Muted " : "Unmuted ") + std::to_string(changed) + " of " +
+            plural(static_cast<int>(lines.size()), "account", "accounts") + ".");
         return;
     }
 
@@ -3478,49 +3699,67 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
             out("Only a full admin can make or unmake chat moderators.");
             return;
         }
-        if (words.size() != 2) {
-            out("Usage: " + verb + " <username>");
+        if (words.size() < 2) {
+            out("Usage: " + verb + " <username> [username...] | <search>");
             return;
         }
-        // By account name, online or not, as mute is. Never by nameplate.
-        const Account* seen = std::as_const(database_).findUser(words[1]);
-        if (seen == nullptr) {
-            out("No account named \"" + words[1] + "\" exists.");
+        // By account name, online or not, as mute is, or by a search. Never
+        // by nameplate.
+        CommandAccounts found;
+        if (!targets(1, granting ? "make them chat moderators" : "take chat moderator from them",
+                     found, nullptr)) {
             return;
         }
-        if (seen->chatModerator == granting) {
-            out(seen->username + (granting ? " is already a chat moderator."
-                                           : " is not a chat moderator."));
+        std::vector<std::string> lines;
+        int changed = 0;
+        for (const std::string& userId : found.ids) {
+            const Account* seen = std::as_const(database_).findUserById(userId);
+            if (seen == nullptr) continue;
+            if (seen->chatModerator == granting) {
+                lines.push_back(seen->username + (granting ? " is already a chat moderator."
+                                                           : " is not a chat moderator."));
+                continue;
+            }
+            Account* account = database_.findUserById(userId);
+            account->chatModerator = granting;
+            account->chatModeratorBy = granting ? session.username : std::string();
+            database_.markDirty();
+            ++changed;
+            std::printf("[admin] %s %s %s\n", session.username.c_str(),
+                        granting ? "made a chat moderator of" : "took chat moderator from",
+                        account->username.c_str());
+            bool online = false;
+            for (auto& [id, other] : sessions_) {
+                if (!other.authenticated() || other.userId != account->id) continue;
+                online = true;
+                net::Connection* peer = listener_.find(id);
+                if (peer == nullptr) continue;
+                // The catalog's leading byte is where the client learns it, and
+                // what shows or hides the /mod rows in its autocomplete.
+                sendSkinCatalog(other, *peer);
+                sendSystem(*peer, granting
+                                      ? "<span style=\"color: #6eff6e;\">You are now a chat "
+                                        "moderator: you can mute and unmute players and edit the "
+                                        "chat filter's terms. Type /mod to see how.</span>"
+                                      : "<span style=\"color: #ff8866;\">You are no longer a chat "
+                                        "moderator.</span>");
+            }
+            const std::string standing =
+                account->adminActive() ? " (as an admin, they moderate chat already)" : "";
+            lines.push_back((granting ? "Made " + account->username + " a chat moderator"
+                                      : "Took chat moderator from " + account->username) +
+                            standing + (online ? "." : " (offline)."));
+        }
+        if (lines.size() == 1) {
+            out(lines[0]);
             return;
         }
-        Account* account = database_.findUser(words[1]);
-        account->chatModerator = granting;
-        account->chatModeratorBy = granting ? session.username : std::string();
-        database_.markDirty();
-        std::printf("[admin] %s %s %s\n", session.username.c_str(),
-                    granting ? "made a chat moderator of" : "took chat moderator from",
-                    account->username.c_str());
-        bool online = false;
-        for (auto& [id, other] : sessions_) {
-            if (!other.authenticated() || other.userId != account->id) continue;
-            online = true;
-            net::Connection* peer = listener_.find(id);
-            if (peer == nullptr) continue;
-            // The catalog's leading byte is where the client learns it, and
-            // what shows or hides the /mod rows in its autocomplete.
-            sendSkinCatalog(other, *peer);
-            sendSystem(*peer, granting
-                                  ? "<span style=\"color: #6eff6e;\">You are now a chat moderator: "
-                                    "you can mute and unmute players and edit the chat filter's "
-                                    "terms. Type /mod to see how.</span>"
-                                  : "<span style=\"color: #ff8866;\">You are no longer a chat "
-                                    "moderator.</span>");
-        }
-        const std::string standing =
-            account->adminActive() ? " (as an admin, they moderate chat already)" : "";
-        out((granting ? "Made " + account->username + " a chat moderator"
-                      : "Took chat moderator from " + account->username) +
-            standing + (online ? "." : " (offline)."));
+        outEach(lines);
+        out((granting ? "Made " + std::to_string(changed) + " of " +
+                            plural(static_cast<int>(lines.size()), "account", "accounts") +
+                            " chat moderators."
+                      : "Took chat moderator from " + std::to_string(changed) + " of " +
+                            plural(static_cast<int>(lines.size()), "account", "accounts") + "."));
         return;
     }
 

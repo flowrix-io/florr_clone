@@ -1426,6 +1426,18 @@ struct PetalInstance {
     /// petal.
     Entity compassTarget = NULL_ENTITY;
     double compassScanAtMillis = 0;
+    /// A glitch compass with no Square to find points at a place instead:
+    /// the centre of the luckiest band in its realm.
+    Vec2 compassPoint{};
+    bool compassAimsAtPoint = false;
+    /// The needle's free spin while there is nothing to point at: its angle,
+    /// its rate in rad/s, when the rate is next redrawn, and the last tick it
+    /// turned (so a spin picks up from wherever the needle last pointed).
+    double compassSpin = 0;
+    double compassSpinRate = 0;
+    double compassSpinTurnAtMillis = 0;
+    double compassSpinLastMillis = 0;
+    bool compassSpinning = false;
 
     /// Set once this petal has run a behaviour that waits for its first mob
     /// contact -- lightning's strike, a bomb's detonation, the flower petal

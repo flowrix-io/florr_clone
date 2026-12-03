@@ -357,6 +357,14 @@ public:
         /// were moved to rather than when that was: GameServer::motionLeadMillis_.
         double motionLeadMillis = 0;
         const EventQueue* events = nullptr;
+        /// This client's own pickup cues from snapshots it was not sent, because
+        /// its connection was backed up (GameServer::replicate). Each is an item
+        /// already in the viewer's bag. Without this cue the client never counts
+        /// it in "Collected this run" and never plays its flight, so the drop
+        /// just vanishes on the next snapshot that does go out. They are written
+        /// ahead of this tick's events and are not culled to the view. Null
+        /// when there are none.
+        const std::vector<WireEvent>* heldEvents = nullptr;
         /// Bodies streamed to this client however far away they are.
         ///
         /// The viewer's squadmates, and nothing else: the reference's own

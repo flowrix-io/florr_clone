@@ -303,9 +303,13 @@ std::string lockedFieldReason(const std::string& field) {
     if (field == "password") {
         return "Use Set password: a password is stored hashed, never as typed.";
     }
-    if (field == "id" || field == "username") {
-        return "\"" + field + "\" is what the database files the account under; it cannot be "
-               "changed here.";
+    if (field == "id") {
+        return "\"id\" is what the database files the account under; it cannot be changed "
+               "here.";
+    }
+    if (field == "username") {
+        return "The username is what the database files the account under; it cannot be "
+               "changed here. Use /admin rename, which moves everything filed under it.";
     }
     if (field == "admin" || field == "adminTier" || field == "owner" ||
         field.rfind("adminBanned", 0) == 0) {
@@ -459,6 +463,37 @@ void GameServer::handleAdminDb(Session& session, net::Connection& connection, By
     }
 }
 
+std::vector<GameServer::AccountSearchHit> GameServer::searchAccounts(
+    const account_search::Query& query) {
+    const bool readsLevel =
+        std::any_of(query.terms.begin(), query.terms.end(), [](const account_search::Term& t) {
+            return t.field == account_search::Field::Level;
+        });
+    if (readsLevel) {
+        // A player's XP lives on the body until a save, as opening the
+        // account knows; the inventory and loadout are written as they change.
+        for (const auto& entry : sessions_) {
+            if (entry.second.authenticated()) persistPlayer(entry.second);
+        }
+    }
+    std::vector<AccountSearchHit> hits;
+    // Read through the CONST database: the mutable lookups drop each row's
+    // cached save text (Database::Table), and a search across every account
+    // would otherwise make the next autosave re-serialise all of them.
+    const Database& db = database_;
+    // The clock lastActiveAt is stamped by, which "active<7d" counts back on.
+    const std::int64_t now = db.nowMillis();
+    for (const std::string& name : db.usernames()) {
+        const Account* account = db.findUser(name);
+        if (account == nullptr || !account_search::namesMatch(query, *account)) continue;
+        std::vector<double> values;
+        const account_search::Subject subject{account, db.findProgress(account->id), now};
+        if (!account_search::termsMatch(query, subject, values)) continue;
+        hits.push_back({account, account_search::exactMatch(query, *account), std::move(values)});
+    }
+    return hits;
+}
+
 void GameServer::adminDbList(net::Connection& connection, const std::string& search,
                              std::uint32_t offset) {
     // An unreadable search lists nobody and says why, rather than falling
@@ -466,18 +501,10 @@ void GameServer::adminDbList(net::Connection& connection, const std::string& sea
     account_search::Query query;
     std::string queryError;
     const bool parsed = account_search::parse(trimmed(search), content(), query, queryError);
-    const bool readsLevel =
-        std::any_of(query.terms.begin(), query.terms.end(), [](const account_search::Term& t) {
-            return t.field == account_search::Field::Level;
-        });
 
     std::unordered_set<std::string> online;
     for (const auto& entry : sessions_) {
-        if (!entry.second.authenticated()) continue;
-        online.insert(entry.second.userId);
-        // A player's XP lives on the body until a save, as opening the
-        // account knows; the inventory and loadout are written as they change.
-        if (readsLevel) persistPlayer(entry.second);
+        if (entry.second.authenticated()) online.insert(entry.second.userId);
     }
 
     struct Row {
@@ -488,22 +515,13 @@ void GameServer::adminDbList(net::Connection& connection, const std::string& sea
         std::vector<double> values;
     };
     std::vector<Row> rows;
-    // Read through the CONST database: the mutable lookups drop each row's
-    // cached save text (Database::Table), and a search across every account
-    // would otherwise make the next autosave re-serialise all of them.
-    const Database& db = database_;
-    const std::vector<std::string> nobody;
-    // The clock lastActiveAt is stamped by, which "active<7d" counts back on.
-    const std::int64_t now = db.nowMillis();
-    for (const std::string& name : parsed ? db.usernames() : nobody) {
-        const Account* account = db.findUser(name);
-        if (account == nullptr || !account_search::namesMatch(query, *account)) continue;
-        std::vector<double> values;
-        const account_search::Subject subject{account, db.findProgress(account->id), now};
-        if (!account_search::termsMatch(query, subject, values)) continue;
-        rows.push_back({account, account_search::exactMatch(query, *account),
-                        online.count(account->id) != 0, std::move(values)});
+    if (parsed) {
+        for (AccountSearchHit& hit : searchAccounts(query)) {
+            rows.push_back({hit.account, hit.exact, online.count(hit.account->id) != 0,
+                            std::move(hit.values)});
+        }
     }
+    const Database& db = database_;
     // The exact name first, then by the first count the search asked about --
     // most first, or fewest for a "<" -- then whoever is on now, then the most
     // recently active. The file is thousands of accounts deep and most are

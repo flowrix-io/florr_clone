@@ -967,6 +967,11 @@ struct GameServerPeer {
         }
     }
     static LootSystem& loot(GameServer& server) { return *server.loot_; }
+    /// Snapshots held back from backed-up connections (GameServer::replicate).
+    /// Only the live loop's log line resets it, and tick() never prints it.
+    static std::uint64_t skippedSnapshots(const GameServer& server) {
+        return server.skippedSnapshots_;
+    }
     /// Cuts a server of a sharded game off, as a crash does.
     static void cutLink(GameServer& server) { server.shLinkLost("cut by a test"); }
     /// Whether this account has found the secret Trial Grounds room.

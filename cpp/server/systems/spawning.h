@@ -418,10 +418,18 @@ struct QuietBoss {};
 /// and a player's pets are not wild at all.
 ///
 /// An eternal's cooldown is fixed. An apex's is drawn afresh each time its clock
-/// starts, uniformly between the two bounds below.
+/// starts, uniformly between the two bounds below -- the upper one shortened by
+/// glitchCompassApexCutMillis for every glitch compass worn in the biome at
+/// that moment (SpawnSystem::apexCooldownMaxMillis), and never below the lower.
 inline constexpr double kEternalSpawnCooldownMillis = 20.0 * 60.0 * 1000.0;
 inline constexpr double kApexSpawnCooldownMinMillis = 1.5 * 60.0 * 60.0 * 1000.0;
 inline constexpr double kApexSpawnCooldownMaxMillis = 2.5 * 60.0 * 60.0 * 1000.0;
+/// What one worn glitch compass takes off its biome's longest apex wait: a
+/// second at common, and a second more for each tier above (ten at apex).
+inline constexpr double kGlitchCompassApexCutStepMillis = 1000.0;
+inline constexpr double glitchCompassApexCutMillis(Rarity rarity) {
+    return kGlitchCompassApexCutStepMillis * static_cast<double>(rarityIndex(rarity) + 1);
+}
 inline constexpr double kBossUpgradeChance = 0.10;
 inline constexpr double kApexOverdueMinMillis = 3.0 * 60.0 * 60.0 * 1000.0;
 inline constexpr double kApexOverdueMaxMillis = 6.0 * 60.0 * 60.0 * 1000.0;
@@ -767,6 +775,25 @@ public:
     /// stand by any path (spawnMobAt refuses one outright).
     bool prestigeRealm(Realm realm) const;
 
+    /// The centre of the band in `realm` whose roll runs luckiest: its
+    /// difficulty's tier value plus the drift the luck it is charged to adds
+    /// (the flower nearest its centre, as a band's spawn is charged). The one
+    /// nearest `from` on a tie. False when `realm` has no band. What a glitch
+    /// compass with no Square to find points at.
+    bool luckiestBandCentre(Realm realm, Vec2 from, Vec2& out) const;
+
+    /// The longest apex wait `slot`'s biome draws right now: the plain
+    /// kApexSpawnCooldownMaxMillis, less glitchCompassCutMillis, never under
+    /// the minimum.
+    double apexCooldownMaxMillis(std::uint16_t slot) const;
+
+    /// What the glitch compasses worn (equipped in the active row) by flowers
+    /// standing in `slot`'s biome take off its longest apex wait, as of the
+    /// last pass: glitchCompassApexCutMillis of each one's rarity, summed.
+    double glitchCompassCutMillis(std::uint16_t slot) const {
+        return slot < glitchCompassCut_.size() ? glitchCompassCut_[slot] : 0.0;
+    }
+
     /// Starts `realm`'s biome clock for `rarity` over from `nowMillis`, exactly
     /// as the clock's own upgrade does once the boss it made is standing. For
     /// the console: an admin's eternal or apex spends the clock a wild one
@@ -870,6 +897,9 @@ private:
     /// kept awake for -- and this only fills in what a bare coordinate cannot
     /// say.
     void gatherViewers(World& world, const std::vector<RealmPoint>& players);
+    /// Fills glitchCompassCut_: what the glitch compasses each biome's flowers
+    /// wear this pass take off its longest apex wait.
+    void countGlitchCompasses(World& world, const ContentRegistry& content);
 
     /// Counts what is alive, refreshes every mob's "last seen by somebody"
     /// stamp, and puts the ones nobody has been near for the grace period back
@@ -1187,6 +1217,8 @@ private:
     /// mob for, so each is reported once rather than on every attempt.
     std::set<std::string> unknownZoneMobs_;
     std::vector<BiomeBossClock> bossClocks_;
+    /// Per bossClocks_ slot: the glitch compasses' cut, in milliseconds.
+    std::vector<double> glitchCompassCut_;
     /// restoreBossClock's entries still waiting for their biome's slot.
     std::vector<BiomeBossClock> restoredBossClocks_;
     Rng bossRng_{0xB0551E5C0CC1ull};

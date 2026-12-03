@@ -267,6 +267,7 @@ constexpr ChatCommand kChatCommands[] = {
     {"/admin unban_admin", "Give a banned admin their powers back: /admin unban_admin <player>", kForAdmins},
     {"/admin promote_admin", "Raise a lower-tier admin, up to your tier: /admin promote_admin <player> [tier]", kForAdmins},
     {"/admin demote_admin", "Lower a lower-tier admin's tier: /admin demote_admin <player> [tier]", kForAdmins},
+    {"/admin rename", "Change an account's username (tier 1): /admin rename <player> <new name>", kForAdmins},
     {"/admin mute", "Bar a player from chat until unmuted: /admin mute <player>", kForAdmins},
     {"/admin unmute", "Let a muted player chat again: /admin unmute <player>", kForAdmins},
     {"/admin unmute_all", "Lift every mute on every account", kForAdmins},

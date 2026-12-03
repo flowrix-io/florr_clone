@@ -557,7 +557,8 @@
         "count": 1,
         "rarityBuffs": {
             "eternal": {
-                "damage": 1.1
+                "damage": 1.15,
+                "health": 1.15
             }
         },
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\"><path fill=\"#00599c\" d=\"M29.813 23.926c.223-.385.36-.819.36-1.209V9.185c0-.39-.137-.824-.36-1.209L16 15.951z\"/><path fill=\"#004482\" d=\"m17.227 31.61 11.72-6.767c.337-.195.644-.531.866-.917L16 15.951 2.187 23.926c.222.386.529.722.866.917l11.72 6.766c.675.39 1.78.39 2.454 0\"/><path fill=\"#659ad2\" d=\"M29.813 7.976c-.222-.385-.53-.722-.867-.917L17.227.293c-.675-.39-1.78-.39-2.455 0L3.053 7.06c-.675.39-1.227 1.347-1.227 2.126v13.532c0 .39.138.824.36 1.21L16 15.95z\"/><g fill=\"#fff\"><path d=\"M16 25.4c-5.21 0-9.45-4.238-9.45-9.449S10.79 6.502 16 6.502a9.48 9.48 0 0 1 8.183 4.722l-4.09 2.366A4.75 4.75 0 0 0 16 11.227a4.73 4.73 0 0 0-4.725 4.724A4.73 4.73 0 0 0 16 20.676c1.682 0 3.25-.906 4.094-2.364l4.09 2.367A9.48 9.48 0 0 1 16 25.4\"/><path d=\"M25.45 15.426H24.4v-1.05h-1.05v1.05H22.3v1.05h1.05v1.05h1.05v-1.05h1.05zm3.936 0h-1.05v-1.05h-1.05v1.05h-1.05v1.05h1.05v1.05h1.05v-1.05h1.05z\"/></g></svg>",
@@ -1631,11 +1632,6 @@
         "price": 18,
         "visual_scale": 1.5,
         "description": "Heals based on damage dealt by this petal.",
-        "rarityBuffs": {
-            "apex": {
-                "health": 2.251
-            }
-        },
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\"><g transform=\"translate(16, 16) scale(1.1034)\"><path d=\"M 13 0 L 4.95 4.95 A 7 7 0 0 1 -4.95 4.95 L -13 0 L -4.95 -4.95 A 7 7 0 0 1 4.95 -4.95 Z\"   fill=\"#9C1010\"   stroke=\"#7E0D0D\"   stroke-width=\"3\"   stroke-linecap=\"round\"   stroke-linejoin=\"round\" /></g></svg>",
         "color": "#000000",
         "count": 1
@@ -1726,7 +1722,6 @@
         "count": 1,
         "rarityBuffs": {
             "eternal": {
-                "health": 1.405,
                 "damage": 1.052
             },
             "apex": {
@@ -1974,7 +1969,7 @@
         "description": "This looks like it'd hurt.",
         "color": "#AAAAAA",
         "count": 1,
-        "defendOnly": true,
+        "defendOnly": false,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\"><path d=\"M28.19 16h3.048l-3.644 3.767 2.898.942-4.63 2.457 2.466 1.79-5.162.906 1.79 2.466-5.19-.734.943 2.898L16 28.19v3.048l-3.767-3.644-.942 2.898-2.457-4.63-1.79 2.466-.906-5.162-2.466 1.79.734-5.19-2.898.943L3.81 16H.762l3.644-3.767-2.898-.942 4.63-2.457-2.466-1.79 5.162-.906-1.79-2.466 5.19.734-.943-2.898L16 3.81V.762l3.767 3.644.942-2.898 2.457 4.63 1.79-2.466.906 5.162 2.466-1.79-.734 5.19 2.898-.943Zm-16.38 0a4.19 4.19 0 1 0 8.38 0 4.19 4.19 0 1 0-8.38 0\" fill=\"#888\" fill-rule=\"evenodd\" stroke=\"#6e6e6e\" stroke-width=\"1.524\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
     },
     "champion_crown": {
@@ -2202,7 +2197,7 @@
     },
     "glitch_light": {
         "name": "Glitch Light",
-        "damage": 6.5,
+        "damage": 8,
         "health": 5,
         "size": 1,
         "cooldown": 800,
@@ -2423,5 +2418,34 @@
         },
         "damageCooldown": 1000,
         "damageFromMobBody": true
+    },
+    "glitch_bubble": {
+        "name": "Glitch Bubble",
+        "damage": 0,
+        "health": 1,
+        "size": 1,
+        "cooldown": 2000,
+        "price": 10,
+        "secondaryCooldown": 700,
+        "cooldownScale": "2000-250r",
+        "description": "Physics are for the weak.",
+        "color": "rgba(0, 255, 0, 0)",
+        "count": 1,
+        "defendOnly": true,
+        "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\"><circle cx=\"16\" cy=\"16\" r=\"16\" fill=\"rgba(0, 255, 0, 0.2)\"/><circle cx=\"16\" cy=\"16\" r=\"14.5\" fill=\"none\" stroke=\"rgba(0, 255, 0, 0.3)\" stroke-width=\"3\"/><circle cx=\"10\" cy=\"10\" r=\"1\" fill=\"none\" stroke=\"rgba(0, 255, 0, 0.3)\" stroke-width=\"3\"/></svg>",
+        "isAdminPetal": false
+    },
+    "glitch_compass": {
+        "name": "Glitch Compass",
+        "damage": 10,
+        "health": 40,
+        "size": 1.4,
+        "cooldown": 2500,
+        "price": 100,
+        "visual_scale": 1.018,
+        "description": "This crappy thing might be able to find something lucky or out of this world... Also reduces mob cooldown for Apex mobs by 10 seconds.",
+        "color": "#3498DB",
+        "count": 1,
+        "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"-14.25 -14.25 28.5 28.5\"><circle r=\"14\" fill=\"#bdc3c7\"/><circle r=\"11\" fill=\"#35156f\"/><path d=\"M11 0 0-4 0 4Z\" fill=\"#00ff00\"/><path d=\"M-11 0 0-4 0 4Z\" fill=\"#000000\"/><circle r=\"2.8\" fill=\"#bdc3c7\"/></svg>"
     }
 }

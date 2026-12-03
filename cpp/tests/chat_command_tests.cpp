@@ -539,11 +539,13 @@ TEST(a_magician_casts_its_wands_and_pays_only_for_itself_through_the_real_server
     CHECK(dropsOnGround().empty());
 
     // The magician itself pays out one of each, and takes the rest with it.
-    // The flower steps well away first: a drop that lands beside it is
-    // picked up within the five ticks below, and which of the two lands
-    // nearest is the luck of the scatter roll.
+    // The flower steps away first: a drop that lands beside it is picked up
+    // within the five ticks below, and which of the two lands nearest is the
+    // luck of the scatter roll. Not off its screen, though: a flower that
+    // cannot see the corpse is paid straight into its bag, and there would
+    // be nothing on the ground to count.
     world.get<Transform>(player).position = world.get<Transform>(magician).position +
-                                            Vec2{3000.0, 0.0};
+                                            Vec2{600.0, 0.0};
     Health& health = world.get<Health>(magician);
     world.get<Bounty>(magician).credit(player, health.max);
     health.current = 0.0;
@@ -1168,6 +1170,43 @@ TEST(mute_stops_chat_but_not_commands) {
     loud.sendChat("and now");
     CHECK(h.stepUntil({&boss, &loud}, [&] { return boss.chat().size() > after; }, 120));
     CHECK(sawText(boss, "and now"));
+}
+
+TEST(mute_takes_several_names_or_a_search_confirmed) {
+    Harness h("cmd-mute-search", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "spam1", "password7");
+        seedUser(path, "spam2", "password7");
+        seedUser(path, "spam3", "password7");
+        seedUser(path, "quiet", "password7");
+    });
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient boss;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    const Database& db = h.server.database();
+
+    // Names, every one exact: a missing one stops the lot.
+    CHECK(say(h, boss, "/admin mute spam1 spam"));
+    CHECK(sawText(boss, "No account named \"spam\" exists. Nothing was changed."));
+    CHECK(!db.findUser("spam1")->muted);
+    CHECK(say(h, boss, "/admin mute spam1 SPAM2"));
+    CHECK(sawText(boss, "Muted 2 of 2 accounts."));
+    CHECK(db.findUser("spam1")->muted && db.findUser("spam2")->muted);
+
+    // A search is shown first, and acts when confirmed.
+    CHECK(say(h, boss, "/admin mute username:spam"));
+    CHECK(sawText(boss, "\"username:spam\" finds 3 accounts: spam1, spam2, spam3."));
+    CHECK(!db.findUser("spam3")->muted);
+    CHECK(say(h, boss, "/admin mute username:spam --confirm"));
+    CHECK(sawText(boss, "spam1 is already muted."));
+    CHECK(sawText(boss, "Muted spam3 (offline)."));
+    CHECK(sawText(boss, "Muted 1 of 3 accounts."));
+    CHECK(db.findUser("spam3")->muted && !db.findUser("quiet")->muted);
+
+    CHECK(say(h, boss, "/admin unmute is:muted --confirm"));
+    CHECK(sawText(boss, "Unmuted 3 of 3 accounts."));
+    CHECK(!db.findUser("spam1")->muted && !db.findUser("spam3")->muted);
 }
 
 TEST(unmute_all_lifts_every_mute_online_or_not) {
@@ -1950,6 +1989,80 @@ TEST(a_higher_tier_demotes_a_lower_one) {
     CHECK(sawText(one, "Demoted away from tier 3 to tier 4 (offline)."));
     CHECK(h.server.database().findUser("away")->adminBanned);
     CHECK(h.server.database().findUser("away")->admin);
+}
+
+TEST(a_tier_one_admin_renames_any_account) {
+    Harness h("cmd-rename", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true, 1);
+        seedUser(path, "peer", "password7", true, 1);
+        seedUser(path, "two", "password7", true, 2);
+        seedUser(path, "victim", "password7");
+        seedUser(path, "leader", "password7");
+        seedUser(path, "sleeper", "password7");
+    });
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient boss, two, victim, leader;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(loginAs(h, two, "two", "password7"));
+    CHECK(loginAs(h, victim, "victim", "password7"));
+    CHECK(loginAs(h, leader, "leader", "password7"));
+    std::vector<NetClient*> all{&boss, &two, &victim, &leader};
+    const std::string victimId = h.server.database().findUser("victim")->id;
+
+    // In a guild, so the rename has a record beyond the account to move.
+    CHECK(say(h, leader, "/guild-create ABC12"));
+    CHECK(say(h, leader, "/guild-invite victim"));
+    CHECK(say(h, victim, "/guild-accept"));
+
+    // Tier 1 and the owner only.
+    CHECK(say(h, two, "/admin rename victim Fresh"));
+    CHECK(sawText(two, "Tier 2 admins cannot rename accounts (tier 1 only)."));
+    CHECK(h.server.database().findUser("victim") != nullptr);
+
+    CHECK(say(h, boss, "/admin rename victim"));
+    CHECK(sawText(boss, "Usage: rename"));
+    CHECK(say(h, boss, "/admin rename nobody Fresh"));
+    CHECK(sawText(boss, "No account named \"nobody\" exists."));
+    // A player's own rules: taken in any case, and the guest names.
+    CHECK(say(h, boss, "/admin rename victim LEADER"));
+    CHECK(sawText(boss, "That username is taken."));
+    CHECK(say(h, boss, "/admin rename victim User12345678"));
+    CHECK(sawText(boss, "kept for guest accounts"));
+    // Another admin only from above.
+    CHECK(say(h, boss, "/admin rename peer Peerless"));
+    CHECK(sawText(boss, "lower tier than your own"));
+    CHECK(h.server.database().findUser("peer") != nullptr);
+
+    CHECK(say(h, boss, "/admin rename victim Fresh"));
+    CHECK(sawText(boss, "Renamed victim to Fresh."));
+    CHECK(h.server.database().findUser("victim") == nullptr);
+    const Account* renamed = h.server.database().findUser("Fresh");
+    CHECK(renamed != nullptr && renamed->id == victimId);
+    // Told, and signed in under the new name without logging in again.
+    CHECK(h.stepUntil(all, [&] { return sawText(victim, "An admin changed your username to Fresh."); }));
+    CHECK(awaitProfile(h, victim, [](const Profile& p) { return p.username == "Fresh"; }));
+    CHECK(victim.status() == NetClient::Status::LoggedIn);
+    // The guild knows the member by the new name.
+    bool inGuild = false;
+    const Json& guilds = h.server.database().storedTable("guilds");
+    for (const std::string& key : guilds.keys()) {
+        for (const Json& member : guilds[key]["memberUsernames"].items()) {
+            if (member.asString() == "Fresh") inGuild = true;
+            CHECK(member.asString() != "victim");
+        }
+    }
+    CHECK(inGuild);
+
+    // A lower-tier admin, and an account nobody is signed in to.
+    CHECK(say(h, boss, "/admin rename two Second"));
+    CHECK(sawText(boss, "Renamed two to Second."));
+    CHECK(say(h, boss, "/admin rename sleeper Dreamer"));
+    CHECK(sawText(boss, "Renamed sleeper to Dreamer (offline)."));
+    CHECK(h.server.database().findUser("Dreamer") != nullptr);
+    // And the old name is free for the taking.
+    CHECK(say(h, boss, "/admin rename Dreamer sleeper"));
+    CHECK(sawText(boss, "Renamed Dreamer to sleeper (offline)."));
 }
 
 TEST(the_server_owner_is_tier_one_that_manages_tier_one) {
@@ -2773,12 +2886,13 @@ TEST(a_player_squadded_with_a_bot_is_paid_for_what_the_bot_kills) {
     CHECK(say(h, owner, "/admin squads"));
     CHECK(sawText(owner, "pooled: loot and XP are shared"));
 
-    // Near enough that the drop is inside the player's viewport -- a
-    // squadmate across the zone is eligible for an item the replicator never
-    // sends them -- but far enough that the player's own body cannot touch
-    // the mob. Everything the corpse is paid for has to be the BOT's doing.
+    // Near enough that the drop is on the player's screen -- a squadmate who
+    // cannot see the corpse is paid straight into its bag instead, and there
+    // would be no reservation on the ground to read -- but far enough that
+    // the player's own body cannot touch the mob. Everything the corpse is
+    // paid for has to be the BOT's doing.
     const Vec2 at = world.get<Transform>(botBody).position;
-    world.get<Transform>(ownerBody).position = at + Vec2{700, 0};
+    world.get<Transform>(ownerBody).position = at + Vec2{500, 0};
 
     // Dropped on the bot, which kills it on the spot -- bots fight what is
     // put in front of them, which is the whole reason this is the test.
@@ -3898,6 +4012,9 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     world.get<Bounty>(mound).credit(body, handedCredit);
     double ledgerCredit = 0.0;
 
+    std::uint64_t bagBefore = 0;
+    for (const Profile::Stack& stack : client.profile().inventory) bagBefore += stack.count;
+
     // Clear it: every termite at a sliver and brought to the flower, so its
     // own body finishes them the ordinary way. Armour off too: this flower
     // carries no petals, and its bare body hits for less than a rare
@@ -3919,16 +4036,24 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
     // The flower's swings in there reached the mound's ledger on top.
     CHECK(ledgerCredit > handedCredit);
 
-    // The mound fell in the overworld and left loot where it stood; the party
-    // is carried out beside it.
+    // The mound fell in the overworld while the flower was down in its
+    // dungeon, where it could not see it: its share went straight into its
+    // bag, and nothing of it is left lying by the mound. The party is carried
+    // out beside it.
+    CHECK(awaitProfile(h, client, [&](const Profile& profile) {
+        std::uint64_t bag = 0;
+        for (const Profile::Stack& stack : profile.inventory) bag += stack.count;
+        return bag > bagBefore;
+    }));
     bool dropped = false;
-    CHECK(h.stepUntil({&client}, [&] {
-        Query<DropItem, Transform> drops{world};
-        drops.each([&](Entity, DropItem&, Transform& transform) {
-            if (transform.realm == home && distance(transform.position, moundAt) < 300) dropped = true;
-        });
-        return dropped;
-    }, 30));
+    Query<DropItem, Transform> drops{world};
+    drops.each([&](Entity, DropItem& item, Transform& transform) {
+        if (transform.realm == home && distance(transform.position, moundAt) < 300 &&
+            claimed(item.eligible, body, 0)) {
+            dropped = true;
+        }
+    });
+    CHECK(!dropped);
     CHECK(h.stepUntil({&client}, [&] { return realmOf() == home; }, 300));
     CHECK(distance(world.get<Transform>(body).position, moundAt) < rim + 400);
     CHECK(dwellers(inside).empty());
@@ -4841,4 +4966,67 @@ TEST(players_online_counts_signed_in_people) {
         return sawText(one, "Players online: <b>2</b> (in game: <b>1</b>, on title screen: "
                             "<b>1</b>)");
     }));
+}
+
+TEST(a_worn_compass_spins_and_then_points_its_clients_needle_at_an_apex) {
+    // The whole path a compass's needle takes: the server aims it, the
+    // snapshot carries it, and the client's own view is what gets drawn.
+    Harness h("cmd-compass-needle", [](const std::string& path) {
+        seedUser(path, "seeker", "password7", true);
+    });
+    if (!h.ready) { CHECK(false); return; }
+    NetClient client;
+    CHECK(loginAs(h, client, "seeker", "password7"));
+    client.joinGame(1920, 1080, {}, "Seeker");
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
+    CHECK(say(h, client, "/admin god on"));
+
+    const std::uint16_t compass = content().petalIndex("compass");
+    CHECK(compass != kInvalidIndex);
+    if (compass == kInvalidIndex) return;
+    CHECK(say(h, client, "/admin give seeker compass common 1"));
+    CHECK(h.stepUntil({&client}, [&] { return client.profile().stackCount(compass, Rarity::Common) > 0; }));
+    client.setLoadoutSlot(0, compass, Rarity::Common);
+
+    const auto needle = [&]() -> const RemoteEntity* {
+        const std::uint32_t self = client.view().self().netId;
+        for (const auto& entry : client.view().entities()) {
+            const RemoteEntity& e = entry.second;
+            if (e.kind == net::EntityKind::Petal && e.typeIndex == compass && e.ownerNetId == self) {
+                return &e;
+            }
+        }
+        return nullptr;
+    };
+    CHECK(h.stepUntil({&client}, [&] { return needle() != nullptr; }, 300));
+    if (needle() == nullptr) return;
+
+    // Whatever else the realm holds, an apex is something only this test puts
+    // there -- so for now the needle has nothing to find, and spins.
+    h.step(20, {&client});
+    double turned = 0.0;
+    double last = needle()->targetAngle;
+    for (int i = 0; i < 30; ++i) {
+        h.step(1, {&client});
+        if (needle() == nullptr) break;
+        turned += std::abs(wrapAngle(needle()->targetAngle - last));
+        last = needle()->targetAngle;
+    }
+    CHECK(turned > 0.3);
+
+    // An admin's apex is refused while the biome's clock is cooling, and every
+    // clock is dealt within one apex cooldown of the first pass.
+    h.clock += kApexSpawnCooldownMaxMillis;
+    h.step(1, {&client});
+    const Vec2 self = client.view().self().position;
+    const Vec2 apexAt = self + Vec2{1200.0, 0.0};
+    adminSpawnAt(client, "square", "apex", apexAt);
+    CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Spawned apex square"); }));
+    // The jump can cost the compass a hit; it is the needle once it is back.
+    CHECK(h.stepUntil({&client}, [&] { return needle() != nullptr; }, 300));
+    h.step(40, {&client});
+    if (needle() == nullptr) { CHECK(false); return; }
+    const RemoteEntity& n = *needle();
+    const double bearing = (apexAt - n.position).angle();
+    CHECK(std::abs(wrapAngle(n.targetAngle - bearing)) < 0.25);
 }

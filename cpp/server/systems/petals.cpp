@@ -88,8 +88,14 @@ constexpr double kYggdrasilRevivalRange = 80.0;
 /// millisecond.
 constexpr double kCompassWobble = 0.1;
 constexpr double kCompassWobbleRate = 0.01;
-/// How often a compass looks again for the best mob in its realm.
+/// How often a compass looks again for its quarry.
 constexpr double kCompassScanIntervalMillis = 500.0;
+/// A needle with nothing to find spins: each spell at a rate drawn between
+/// these (rad/s, either way round), held for a spell drawn between these.
+constexpr double kCompassSpinMinRate = 1.5;
+constexpr double kCompassSpinMaxRate = 9.0;
+constexpr double kCompassSpinSpellMinMillis = 300.0;
+constexpr double kCompassSpinSpellMaxMillis = 1500.0;
 
 enum class PetalBehaviourKind : std::uint8_t {
     None,
@@ -2284,9 +2290,9 @@ void PetalSystem::placePetals(World& world, const ContentRegistry& registry, Ent
             facingAngle = wrapAngle(sub);
         }
         transform->angle = angle;
-        if (petalIsCompass(config)) {
-            facingAngle = compassBearing(world, registry, *instance, transform->position, player,
-                                         transform->realm, facingAngle, nowMillis);
+        if (petalAimsNeedle(config)) {
+            facingAngle = compassBearing(world, registry, *instance, transform->position,
+                                         transform->realm, nowMillis);
         }
         instance->facingAngle = facingAngle;
 
@@ -3748,64 +3754,88 @@ bool PetalSystem::touchesGridMob(World& world, Realm realm, Vec2 at, double radi
 }
 
 double PetalSystem::compassBearing(World& world, const ContentRegistry& registry,
-                                   PetalInstance& compass, Vec2 at, Entity player, Realm realm,
-                                   double fallback, double nowMillis) {
+                                   PetalInstance& compass, Vec2 at, Realm realm,
+                                   double nowMillis) {
     // florr's needle is never still: it swings 0.1 rad either side, once
     // every 2*pi/0.01 ms (the ultra branch of its render).
     const double wobble =
         kCompassWobble * std::sin((nowMillis - compass.spawnedAtMillis) * kCompassWobbleRate);
 
-    // "Affected by Magnets": a magnet on the same ring drags the needle round
-    // to itself, whatever the compass had found.
-    if (const Loadout* loadout = world.tryGet<Loadout>(player)) {
-        double nearest = std::numeric_limits<double>::infinity();
-        Vec2 pull{};
-        for (const Entity petal : loadout->spawned) {
-            const PetalInstance* other = world.tryGet<PetalInstance>(petal);
-            const Transform* where = world.tryGet<Transform>(petal);
-            if (other == nullptr || where == nullptr || world.has<Dead>(petal)) continue;
-            if (registry.petal(other->configIndex).id != "magnet") continue;
-            const double gap = distanceSq(where->position, at);
-            if (gap < nearest && gap > 1e-9) {
-                nearest = gap;
-                pull = where->position;
-            }
-        }
-        if (std::isfinite(nearest)) return wrapAngle((pull - at).angle() + wobble);
-    }
+    // Magnets do not turn it. florr's compass is "Affected by Magnets", and
+    // this one used to point at a magnet on its own ring -- which, worn
+    // across the ring from it, aimed the needle through the flower's centre
+    // whatever was out there to find.
 
     // The quarry is re-chosen on a clock rather than every tick: a sweep of
     // every mob in the realm per compass per tick is the cost of a whole
-    // system, and the best mob in sight does not change thirty times a second.
+    // system, and the nearest apex does not change thirty times a second. A
+    // quarry that died or left the realm is looked for again at once.
+    const bool glitch = petalIsGlitchCompass(registry.petal(compass.configIndex));
     const Entity held = compass.compassTarget;
     const Transform* heldAt = held != NULL_ENTITY && world.isAlive(held) && !world.has<Dead>(held)
                                   ? world.tryGet<Transform>(held)
                                   : nullptr;
-    if (heldAt == nullptr || heldAt->realm != realm || nowMillis >= compass.compassScanAtMillis) {
+    if (heldAt != nullptr && heldAt->realm != realm) heldAt = nullptr;
+    const bool lost = held != NULL_ENTITY && heldAt == nullptr;
+    if (lost || nowMillis >= compass.compassScanAtMillis) {
         compass.compassScanAtMillis = nowMillis + kCompassScanIntervalMillis;
+        compass.compassAimsAtPoint = false;
+        const std::uint16_t square = glitch ? registry.mobIndex("square") : kInvalidIndex;
         Entity best = NULL_ENTITY;
-        int bestTier = -1;
         double bestGap = 0.0;
         mobs_->each([&](Entity mob, MobTag&, Transform& transform, Body&) {
-            if (transform.realm != realm || world.has<NpcTag>(mob)) return;
+            if (transform.realm != realm || world.has<NpcTag>(mob) || world.has<Dead>(mob)) return;
             const MobType* type = world.tryGet<MobType>(mob);
             const Faction* side = world.tryGet<Faction>(mob);
             if (type == nullptr || (side != nullptr && side->team == Team::Players)) return;
-            const int tier = rarityIndex(type->rarity);
+            const bool quarry = glitch ? (square != kInvalidIndex && type->configIndex == square)
+                                       : type->rarity == Rarity::Apex;
+            if (!quarry) return;
             const double gap = distanceSq(transform.position, at);
-            if (tier > bestTier || (tier == bestTier && gap < bestGap)) {
+            if (best == NULL_ENTITY || gap < bestGap) {
                 best = mob;
-                bestTier = tier;
                 bestGap = gap;
             }
         });
         compass.compassTarget = best;
         heldAt = best != NULL_ENTITY ? world.tryGet<Transform>(best) : nullptr;
+        // No Square anywhere in the realm: a glitch compass settles for the
+        // ground that rolls luckiest instead.
+        if (best == NULL_ENTITY && glitch && luckiestBand) {
+            compass.compassAimsAtPoint = luckiestBand(realm, at, compass.compassPoint);
+        }
     }
-    if (heldAt == nullptr) return fallback;
-    const Vec2 toward = heldAt->position - at;
-    if (toward.lengthSq() < 1e-9) return fallback;
+
+    Vec2 toward{};
+    if (heldAt != nullptr) {
+        toward = heldAt->position - at;
+    } else if (compass.compassAimsAtPoint) {
+        toward = compass.compassPoint - at;
+    }
+    if (toward.lengthSq() < 1e-9) return spinNeedle(compass, nowMillis);
+    compass.compassSpinning = false;
     return wrapAngle(toward.angle() + wobble);
+}
+
+double PetalSystem::spinNeedle(PetalInstance& compass, double nowMillis) {
+    // A spin picks up from wherever the needle last pointed, so losing the
+    // quarry does not snap it round first.
+    if (!compass.compassSpinning) {
+        compass.compassSpinning = true;
+        compass.compassSpin = compass.facingAngle;
+        compass.compassSpinLastMillis = nowMillis;
+        compass.compassSpinTurnAtMillis = nowMillis;
+    }
+    if (nowMillis >= compass.compassSpinTurnAtMillis) {
+        const double rate = rng_.range(kCompassSpinMinRate, kCompassSpinMaxRate);
+        compass.compassSpinRate = rng_.chance(0.5) ? rate : -rate;
+        compass.compassSpinTurnAtMillis =
+            nowMillis + rng_.range(kCompassSpinSpellMinMillis, kCompassSpinSpellMaxMillis);
+    }
+    const double elapsed = std::clamp(nowMillis - compass.compassSpinLastMillis, 0.0, 250.0);
+    compass.compassSpinLastMillis = nowMillis;
+    compass.compassSpin = wrapAngle(compass.compassSpin + compass.compassSpinRate * elapsed / 1000.0);
+    return compass.compassSpin;
 }
 
 void PetalSystem::retireDistantPets(World& world, const ContentRegistry& registry, Entity player,

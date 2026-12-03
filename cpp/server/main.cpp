@@ -140,7 +140,7 @@ bool unlinkServer(const flix::ServerConfig& config) {
 void usage(const char* program) {
     std::printf(
         "usage: %s [options]\n"
-        "  --port <number>    listen port (default 3000)\n"
+        "  --port <number>    listen port (default 2096)\n"
         "  --host <address>   bind address (default: all interfaces)\n"
         "  --data <dir>       the staged content: mobs.json, petals.json,\n"
         "                     mob_drops.json and the maps (default data)\n"
@@ -163,7 +163,7 @@ void usage(const char* program) {
         "  --gateway <host:port>\n"
         "                     shard: the gateway to dial, at its game port, which\n"
         "                     takes servers as well as players (default\n"
-        "                     127.0.0.1:3000)\n"
+        "                     127.0.0.1:2096)\n"
         "  --shard-name <n>   shard: what logs and /admin shards call it\n"
         "  --copy <path>      shard: where to keep its copy of the database\n"
         "  --public-host <host[:port]>\n"

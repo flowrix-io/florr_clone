@@ -2359,9 +2359,8 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     if (c.id == "antennae" && rarityIndex(tier) >= rarityIndex(Rarity::Rare)) {
         s.cameraZoom = 1.0 / antennaeVisionRangeScale(tier);
     }
-    // Only an apex shovel may chain burrows: below apex no Reload talent can
-    // take its reload under the burrow plus kShovelSurfaceMillis, so the
-    // flower always surfaces for a while.
+    // Below apex no Reload talent can take a shovel's reload under the burrow
+    // plus kShovelSurfaceMillis. Golden leaves still cut it (ReloadScale).
     if (petalBurrows(c)) {
         if (rarityIndex(graded) < rarityIndex(Rarity::Apex)) {
             s.minReloadMillis = s.burrowMillis + kShovelSurfaceMillis;

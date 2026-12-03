@@ -2658,7 +2658,7 @@ CreateResult Database::createGuest(const std::string& createdFromHash) {
 }
 
 bool Database::renameUser(const std::string& userId, const std::string& username,
-                          std::string& reasonOut) {
+                          std::string& reasonOut, bool keepGuest) {
     auto stored = usersById_.find(userId);
     if (stored == usersById_.end()) {
         reasonOut = "That account no longer exists.";
@@ -2686,7 +2686,7 @@ bool Database::renameUser(const std::string& userId, const std::string& username
     }
     Account* account = users_.find(username);
     account->username = username;
-    account->guest = false;
+    if (!keepGuest) account->guest = false;
     // Only when the lower-case entry was this row's: a legacy file can hold
     // "Bob" and "bob" as two accounts, and the other one owns the lookup then.
     const auto lower = usersByLowerName_.find(lowerCase(oldKey));

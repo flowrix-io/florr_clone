@@ -2582,6 +2582,98 @@ TEST(both_clocks_ready_gives_one_apex_and_one_eternal) {
     CHECK(after.eternalReadyMillis > world.sim.now + kEternalSpawnCooldownMillis - 20000.0);
 }
 
+namespace {
+
+/// A flower at `at` wearing a glitch compass of each of `worn` in its active
+/// row, and an apex one in storage that must not count.
+Entity wearGlitchCompasses(World& world, Vec2 at, const std::vector<Rarity>& worn) {
+    const Entity flower = makePlayer(world, at);
+    const std::uint16_t glitch = shipped().petalIndex("glitch_compass");
+    Loadout loadout;
+    for (std::size_t i = 0; i < worn.size() && i < kLoadoutActiveSlots; ++i) {
+        loadout.slots[i] = LoadoutSlot{glitch, worn[i]};
+    }
+    loadout.slots[kLoadoutActiveSlots] = LoadoutSlot{glitch, Rarity::Apex};
+    world.add<Loadout>(flower, loadout);
+    return flower;
+}
+
+} // namespace
+
+TEST(each_worn_glitch_compass_takes_a_second_per_tier_off_its_biomes_longest_apex_wait) {
+    // A second at common, a second more per tier above.
+    CHECK_EQ(glitchCompassApexCutMillis(Rarity::Common), 1000.0);
+    CHECK_EQ(glitchCompassApexCutMillis(Rarity::Uncommon), 2000.0);
+    CHECK_EQ(glitchCompassApexCutMillis(Rarity::Apex), 10000.0);
+    if (shipped().petalIndex("glitch_compass") == kInvalidIndex) return;
+    SuperBand world;
+    world.deal();
+    CHECK_EQ(world.sim.spawner.glitchCompassCutMillis(0), 0.0);
+    CHECK_EQ(world.sim.spawner.apexCooldownMaxMillis(0), kApexSpawnCooldownMaxMillis);
+
+    // 1 + 2 + 4 seconds.
+    wearGlitchCompasses(world.sim.world, world.players[0],
+                        {Rarity::Common, Rarity::Uncommon, Rarity::Epic});
+    world.sim.tick(world.players);
+    CHECK_EQ(world.sim.spawner.glitchCompassCutMillis(0), 7000.0);
+    CHECK_EQ(world.sim.spawner.apexCooldownMaxMillis(0), kApexSpawnCooldownMaxMillis - 7000.0);
+}
+
+TEST(glitch_compasses_never_cut_the_apex_wait_below_its_minimum) {
+    if (shipped().petalIndex("glitch_compass") == kInvalidIndex) return;
+    SuperBand world;
+    world.deal();
+    // Enough apex compasses to cut the whole hour between the bounds, and more.
+    const std::vector<Rarity> row(kLoadoutActiveSlots, Rarity::Apex);
+    const double perFlower = kLoadoutActiveSlots * glitchCompassApexCutMillis(Rarity::Apex);
+    for (double cut = 0.0; cut <= kApexSpawnCooldownMaxMillis - kApexSpawnCooldownMinMillis;
+         cut += perFlower) {
+        wearGlitchCompasses(world.sim.world, world.players[0], row);
+    }
+    world.sim.tick(world.players);
+    CHECK_EQ(world.sim.spawner.apexCooldownMaxMillis(0), kApexSpawnCooldownMinMillis);
+
+    // So the next apex's clock is drawn at exactly the minimum.
+    SpawnSystem::BiomeBossClock& clock = onlyClock(world.sim);
+    clock.eternalReadyMillis = world.sim.now + kEternalSpawnCooldownMillis;
+    clock.apexReadyMillis = 0.0;
+    world.fill();
+    CHECK_EQ(mobsOfRarity(world.sim.world, Rarity::Apex), 1);
+    const SpawnSystem::BiomeBossClock& after = onlyClock(world.sim);
+    CHECK(after.apexReadyMillis > world.sim.now + kApexSpawnCooldownMinMillis - 20000.0);
+    CHECK(after.apexReadyMillis <= world.sim.now + kApexSpawnCooldownMinMillis);
+}
+
+TEST(the_luckiest_band_is_the_hardest_one_until_a_lucky_flower_stands_by_another) {
+    const Rect gentle{kCentre.x - 6000.0, kCentre.y - 2000.0, 4000.0, 4000.0};
+    const Rect harder{kCentre.x + 2000.0, kCentre.y - 2000.0, 4000.0, 4000.0};
+    const Vec2 gentleCentre{gentle.x + gentle.w * 0.5, gentle.y + gentle.h * 0.5};
+    const Vec2 harderCentre{harder.x + harder.w * 0.5, harder.y + harder.h * 0.5};
+    WorldMaps maps;
+    makeTwoBandWorld(maps, gentle, 0.0, harder, 67.0);
+    Sim sim;
+    sim.spawner.worldMaps = &maps;
+    // A flower by each band, so each is charged its own flower's luck.
+    const std::vector<Vec2> players{gentleCentre, harderCentre};
+    const Entity flower = makePlayer(sim.world, gentleCentre);
+    makePlayer(sim.world, harderCentre);
+    sim.tick(players);
+
+    Vec2 found{};
+    CHECK(sim.spawner.luckiestBandCentre(Realm::Overworld, gentleCentre, found));
+    CHECK_NEAR(found.x, harderCentre.x, 1e-6);
+    CHECK_NEAR(found.y, harderCentre.y, 1e-6);
+    CHECK(!sim.spawner.luckiestBandCentre(Realm::Arena, gentleCentre, found));
+
+    // Luck enough to lift the gentle band's roll past the harder one's.
+    sim.world.get<PlayerModifiers>(flower).luck =
+        kNeutralSpawnLuck + (tierValueForDifficulty(67.0) + 0.5) / kTierValuePerLuckPoint;
+    sim.tick(players);
+    CHECK(sim.spawner.luckiestBandCentre(Realm::Overworld, harderCentre, found));
+    CHECK_NEAR(found.x, gentleCentre.x, 1e-6);
+    CHECK_NEAR(found.y, gentleCentre.y, 1e-6);
+}
+
 TEST(an_apex_nobody_rolled_is_placed_when_its_window_runs_out) {
     // Two bands too gentle for a super, so no clock could ever upgrade one.
     const Rect gentle{kCentre.x - 6000.0, kCentre.y - 2000.0, 4000.0, 4000.0};
@@ -4896,6 +4988,84 @@ TEST(each_flower_paid_for_an_apex_rolls_the_universal_crown_on_its_own) {
     for (const Rarity tier : {Rarity::Eternal, Rarity::Super, Rarity::Common}) {
         CHECK(crownsAfter(tier, nullptr, paid).empty());
     }
+}
+
+TEST(a_flower_that_cannot_see_the_corpse_is_paid_straight_into_its_bag) {
+    // A poison tick or a pet finishing a mob after its flower walked off, or a
+    // boss falling at the far end of the fight: the flower has no reason to
+    // ever walk to where the loot lies, so a drop there would only expire.
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    loot.creditOffScreen = true;
+    EventQueue events;
+    Rng rng(11);
+    NetIdAllocator ids;
+    loot.netIds = &ids;
+
+    const std::uint16_t starfish = shipped().mobIndex("starfish");
+    const std::size_t rows = shippedTables().guaranteedForMob(starfish).size();
+    const Vec2 far = kCentre + Vec2{5000, 0};
+    const Entity player = makePlayer(world, far, 0.0, 77);
+    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, player, {player});
+    loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
+    commands.flush();
+
+    // Nothing on the ground, and every row paid to it.
+    CHECK(liveDrops(world).empty());
+    CHECK_EQ(loot.pickups().size(), rows);
+    for (const LootSystem::Pickup& pickup : loot.pickups()) CHECK_EQ(pickup.player, player);
+    // Each with the cue its client counts and animates, played at the flower.
+    std::size_t cues = 0;
+    for (const WireEvent& event : events.events()) {
+        if (event.kind != net::EventKind::PickedUp) continue;
+        ++cues;
+        CHECK_EQ(event.otherNetId, 77u);
+        CHECK(event.netId != 0u);
+        CHECK_NEAR(event.position.x, far.x, 1e-9);
+        CHECK_NEAR(event.position.y, far.y, 1e-9);
+    }
+    CHECK_EQ(cues, rows);
+}
+
+TEST(only_the_flowers_that_can_see_the_corpse_find_its_loot_on_the_ground) {
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    loot.creditOffScreen = true;
+    EventQueue events;
+    Rng rng(11);
+
+    const std::uint16_t starfish = shipped().mobIndex("starfish");
+    const std::size_t rows = shippedTables().guaranteedForMob(starfish).size();
+    // On its screen, but well out of its reach.
+    const Entity watching = makePlayer(world, kCentre + Vec2{400, 0});
+    const Entity away = makePlayer(world, kCentre + Vec2{5000, 0});
+    // The same spot on another map is not the corpse's spot.
+    const Entity elsewhere = makePlayer(world, kCentre + Vec2{400, 0});
+    world.get<Transform>(elsewhere).realm = Realm::Maze;
+    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, watching, {watching, away, elsewhere});
+    loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
+    commands.flush();
+
+    // Every drop is the watcher's alone; the other two were paid in full.
+    CHECK(!liveDrops(world).empty());
+    for (const Entity drop : liveDrops(world)) {
+        const DropItem& item = world.get<DropItem>(drop);
+        CHECK_EQ(item.eligible.size(), std::size_t(1));
+        CHECK_EQ(item.eligible.front().body, watching);
+    }
+    std::size_t toAway = 0;
+    std::size_t toElsewhere = 0;
+    for (const LootSystem::Pickup& pickup : loot.pickups()) {
+        CHECK(pickup.player != watching);
+        toAway += pickup.player == away ? 1 : 0;
+        toElsewhere += pickup.player == elsewhere ? 1 : 0;
+    }
+    CHECK_EQ(toAway, rows);
+    CHECK_EQ(toElsewhere, rows);
 }
 
 TEST(a_killed_mob_drops_from_its_own_table) {

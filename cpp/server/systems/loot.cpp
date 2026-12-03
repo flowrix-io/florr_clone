@@ -452,6 +452,25 @@ double pickupReach(const World& world, Entity player, const PlayerModifiers& mod
     return basePickupReach(world, player) + std::max(0.0, mods.magnetism);
 }
 
+/// Whether `claimant` had the corpse at `at` on its screen when the mob fell:
+/// same map, and inside the window its client reported (PlayerLocation). A
+/// flower that did not -- a poison tick or a pet finished the mob after it
+/// walked off, a boss went down at the far end of the fight -- has no reason
+/// to ever walk to where the loot lies, so a drop there just expires. A body
+/// no longer in the world is left to the ground drop and its reservation by
+/// connection (ownerOfGoneBody, creditsGoneBody).
+bool corpseOnScreen(const World& world, Entity claimant, Vec2 at, Realm realm) {
+    const Transform* transform = world.tryGet<Transform>(claimant);
+    if (transform == nullptr) return true;
+    if (transform->realm != realm) return false;
+    Vec2 viewport{kViewportWidth, kViewportHeight};
+    if (const PlayerLocation* location = world.tryGet<PlayerLocation>(claimant)) {
+        viewport = location->viewport;
+    }
+    return std::abs(at.x - transform->position.x) <= viewport.x * 0.5 &&
+           std::abs(at.y - transform->position.y) <= viewport.y * 0.5;
+}
+
 } // namespace
 
 void LootSystem::bind(World& world) {
@@ -476,7 +495,7 @@ void LootSystem::run(World& world, const SpatialGrid& grid, const ContentRegistr
 
     maintainDrops(dt, commands);
     collectPickups(world, grid, commands, events);
-    awardDeaths(world, content, rng);
+    awardDeaths(world, content, rng, events);
     // Deaths pay out after the broadphase pass, but their loot is still
     // collectable this tick by a flower standing on it -- its own reach, not
     // a magnet's, which waits half a second (kMagnetPickupDelayMillis). The
@@ -595,7 +614,23 @@ void LootSystem::tryCollect(World& world, Entity player, Vec2 playerPosition, Re
     if (finished) commands.destroy(candidate);
 }
 
-void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& rng) {
+void LootSystem::creditDirectly(World& world, Entity player, std::uint16_t petal, Rarity rarity,
+                                EventQueue& events) {
+    const Pickup pickup{player, petal, rarity};
+    pickups_.push_back(pickup);
+    if (onPickup) onPickup(pickup);
+    // Played at the flower itself, not at the corpse: the item pops out at
+    // its feet and flies in, instead of streaking in from off the screen.
+    const NetId* playerId = world.tryGet<NetId>(player);
+    const Transform* transform = world.tryGet<Transform>(player);
+    if (playerId != nullptr && transform != nullptr) {
+        events.pickedUp(netIds != nullptr ? netIds->next() : 0, playerId->value,
+                        transform->position, transform->realm, petal, rarity);
+    }
+}
+
+void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& rng,
+                             EventQueue& events) {
     fresh_.clear();
     // Once for the tick, not once per corpse: the conversion below asks for it
     // on every drop of every kill.
@@ -798,13 +833,40 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
                     i = run;
                 }
                 if (claimants_.empty()) break;
+                const std::uint16_t petal = outcomes_[begin].petal;
+                const Rarity rarity = outcomes_[begin].rarity;
+                // A flower that could not see the corpse is paid straight into
+                // its bag; only those that could find it on the ground. The
+                // universal crown is the exception: there is one of it, so it
+                // is only credited directly when nobody can race for it, and
+                // then to the first who rolled it.
+                onScreen_.clear();
+                for (const Entity claimant : claimants_) {
+                    if (!creditOffScreen || corpseOnScreen(world, claimant, at, realm)) {
+                        onScreen_.push_back(claimant);
+                    }
+                }
+                if (rarity == Rarity::Universal) {
+                    if (onScreen_.empty()) {
+                        creditDirectly(world, claimants_.front(), petal, rarity, events);
+                        continue;
+                    }
+                } else {
+                    for (const Entity claimant : claimants_) {
+                        if (std::find(onScreen_.begin(), onScreen_.end(), claimant) ==
+                            onScreen_.end()) {
+                            creditDirectly(world, claimant, petal, rarity, events);
+                        }
+                    }
+                    if (onScreen_.empty()) continue;
+                    claimants_.swap(onScreen_);
+                }
                 // Unresolved on purpose, as in the reference: the per-tick
                 // pass is what pushes a drop out of the geometry it landed in.
                 // Noted so the sweep tests the scattered position, as the
                 // reference's same-step pickup does.
                 const Vec2 scatter{rng.range(-50.0, 50.0), rng.range(-50.0, 50.0)};
-                const Entity dropped = spawnDrop(world, outcomes_[begin].petal,
-                                                 outcomes_[begin].rarity, at + scatter, realm,
+                const Entity dropped = spawnDrop(world, petal, rarity, at + scatter, realm,
                                                  claimants_);
                 // One of it exists: two flowers who both rolled a universal
                 // race for the one drop rather than each taking it from the

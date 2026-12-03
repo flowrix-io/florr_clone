@@ -93,6 +93,7 @@ const char* const kPetalsJson = R"JSON({
   "mimic":    {"name":"Mimic","damage":0,"health":0,"size":1,"cooldown":10000,"count":1,"color":"#FFA500"},
   "berries":  {"name":"Berries","damage":8,"health":10,"size":1,"cooldown":50,"count":4,"clumped":true,"defendOnly":true,"requiredMana":10,"lightningDamage":true,"projectile":{"count":1,"spreadAngle":1.5708,"speed":800,"distance":1000},"color":"#42E3F5"},
   "compass":  {"name":"Compass","damage":1,"health":40,"size":1.4,"cooldown":2500,"count":1,"color":"#3498DB"},
+  "glitch_compass":{"name":"Glitch Compass","damage":1,"health":40,"size":1.4,"cooldown":2500,"count":1,"color":"#3498DB"},
   "magnet":   {"name":"Magnet","damage":1,"health":5,"size":1,"cooldown":2000,"count":1,"color":"#000000"},
   "relic":    {"name":"Relic","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"fixedDirection":0,"noPhysics":true,"playerModifiers":{"maxHealth":1.1},"color":"#C7A138"},
   "champion_crown":{"name":"Champion's Crown","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"equipFlags":"Crown","noPhysics":true,"color":"#FFDC06"},
@@ -115,6 +116,7 @@ const char* const kPetalsJson = R"JSON({
 
 const char* const kMobsJson = R"JSON({
   "critter": {"name":"Critter","health":10,"damage":1,"size":1,"speed":0.2,"range":300,"cooldown":500,"color":"#FF0000","section":[0],"ai_type":"hostile"},
+  "square":  {"name":"Square","health":20,"damage":1,"size":1,"speed":0,"range":100,"cooldown":500,"color":"#FFE869","section":[0],"ai_type":"passive"},
   "brute":   {"name":"Brute","health":500,"damage":5,"size":6,"speed":0.2,"range":300,"cooldown":500,"color":"#AA3300","section":[0],"ai_type":"hostile"},
   "puffball": {"name":"Puffball","health":10,"damage":1,"size":1,"speed":0,"range":300,"cooldown":500,"color":"#FFFFFF","section":[0],"ai_type":"passive","petal_ring":{"petalType":"pearl","count":4,"spin":false,"shootOnHit":true}},
   "centipede": {"name":"Centipede","health":10,"damage":1,"size":1,"speed":0.2,"range":300,"cooldown":500,"color":"#88AA00","section":[0],"ai_type":"passive"},
@@ -6530,10 +6532,10 @@ TEST(a_mimic_never_reaches_back_into_the_row_above) {
 
 namespace {
 
-Entity wildMob(Rig& rig, Vec2 at, Rarity rarity) {
+Entity wildMob(Rig& rig, Vec2 at, Rarity rarity, const char* kind = "brute") {
     const Entity mob = rig.world.create();
     rig.world.add<MobTag>(mob);
-    rig.world.add<MobType>(mob, MobType{fixture().registry.mobIndex("brute"), rarity, 1.0});
+    rig.world.add<MobType>(mob, MobType{fixture().registry.mobIndex(kind), rarity, 1.0});
     rig.world.add<Transform>(mob, Transform{at, 0.0});
     rig.world.add<Body>(mob, Body{20.0, 1.0});
     rig.world.add<Health>(mob, Health{500.0, 500.0, 0.0, 0.0});
@@ -6548,19 +6550,22 @@ double offBearing(double angle, Vec2 from, Vec2 to) {
 
 } // namespace
 
-TEST(a_compass_points_at_the_best_mob_in_its_realm_until_a_magnet_turns_it) {
+TEST(a_compass_points_at_the_nearest_apex_in_its_realm_and_a_magnet_does_not_turn_it) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.freezeRing();
     rig.equip(0, "compass");
     rig.settleEquips();
-    // A common mob close by to the south, an epic one far to the east, and a
-    // mythic in another realm: the epic is the best the compass can reach.
-    wildMob(rig, {1000.0, 1300.0}, Rarity::Common);
-    const Entity epic = wildMob(rig, {4000.0, 1000.0}, Rarity::Epic);
-    const Entity elsewhere = wildMob(rig, {1000.0, -2000.0}, Rarity::Mythic);
+    // A super close by to the south, two apexes east -- one near, one far --
+    // and a nearer apex in another realm: the near eastern apex is the quarry.
+    wildMob(rig, {1000.0, 1300.0}, Rarity::Super);
+    const Entity nearApex = wildMob(rig, {3000.0, 1000.0}, Rarity::Apex);
+    wildMob(rig, {-6000.0, 1000.0}, Rarity::Apex);
+    const Entity elsewhere = wildMob(rig, {1000.0, 600.0}, Rarity::Apex);
     rig.world.get<Transform>(elsewhere).realm = Realm::Arena;
-    rig.tick(3);
+    // A needle with nothing to find only looks again every half second, so
+    // these are noticed on the next look rather than the next tick.
+    rig.tick(20);
 
     const auto compass = rig.petals(0);
     CHECK_EQ(compass.size(), std::size_t(1));
@@ -6568,9 +6573,10 @@ TEST(a_compass_points_at_the_best_mob_in_its_realm_until_a_magnet_turns_it) {
     const Vec2 at = rig.world.get<Transform>(compass[0]).position;
     const double facing = rig.world.get<PetalInstance>(compass[0]).facingAngle;
     // Within florr's 0.1 rad wobble, and the tick of travel since it aimed.
-    CHECK(offBearing(facing, at, rig.world.get<Transform>(epic).position) < 0.12);
+    CHECK(offBearing(facing, at, rig.world.get<Transform>(nearApex).position) < 0.12);
 
-    // A magnet on the same ring drags the needle round to itself.
+    // A magnet on the same ring leaves the needle where it was: on the apex,
+    // not across the ring through the flower's centre.
     rig.equip(1, "magnet");
     rig.settleEquips();
     rig.tick();
@@ -6578,8 +6584,68 @@ TEST(a_compass_points_at_the_best_mob_in_its_realm_until_a_magnet_turns_it) {
     CHECK_EQ(magnets.size(), std::size_t(1));
     if (magnets.empty()) return;
     const Vec2 needle = rig.world.get<Transform>(compass[0]).position;
-    CHECK(offBearing(rig.world.get<PetalInstance>(compass[0]).facingAngle, needle,
-                     rig.world.get<Transform>(magnets[0]).position) < 0.25);
+    const double facingNow = rig.world.get<PetalInstance>(compass[0]).facingAngle;
+    CHECK(offBearing(facingNow, needle, rig.world.get<Transform>(nearApex).position) < 0.12);
+    CHECK(offBearing(facingNow, needle, rig.world.get<Transform>(magnets[0]).position) > 0.5);
+}
+
+TEST(a_compass_with_no_apex_in_its_realm_spins) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.freezeRing();
+    rig.equip(0, "compass");
+    rig.settleEquips();
+    // Nothing below apex is worth pointing at.
+    wildMob(rig, {3000.0, 1000.0}, Rarity::Eternal);
+    rig.tick(2);
+    const auto compass = rig.petals(0);
+    CHECK_EQ(compass.size(), std::size_t(1));
+    if (compass.empty()) return;
+    const PetalInstance& needle = rig.world.get<PetalInstance>(compass[0]);
+    CHECK(needle.compassSpinning);
+    CHECK(needle.compassTarget == NULL_ENTITY);
+    // The ring is frozen, so any turn the needle makes is its own spin.
+    const double before = needle.facingAngle;
+    rig.tick(10);
+    CHECK(std::abs(wrapAngle(rig.world.get<PetalInstance>(compass[0]).facingAngle - before)) >
+          0.05);
+}
+
+TEST(a_glitch_compass_prefers_a_square_over_the_luckiest_band) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.freezeRing();
+    Vec2 band{1000.0, -5000.0};
+    int asked = 0;
+    rig.system.luckiestBand = [&](Realm realm, Vec2, Vec2& out) {
+        ++asked;
+        if (realm != Realm::Overworld) return false;
+        out = band;
+        return true;
+    };
+    rig.equip(0, "glitch_compass");
+    rig.settleEquips();
+    // An apex means nothing to it; with no Square about it heads for the band.
+    wildMob(rig, {3000.0, 1000.0}, Rarity::Apex);
+    rig.tick(3);
+    const auto compass = rig.petals(0);
+    CHECK_EQ(compass.size(), std::size_t(1));
+    if (compass.empty()) return;
+    CHECK(asked > 0);
+    {
+        const Vec2 at = rig.world.get<Transform>(compass[0]).position;
+        CHECK(offBearing(rig.world.get<PetalInstance>(compass[0]).facingAngle, at, band) < 0.12);
+    }
+
+    // A Square anywhere in the realm -- even a common one, farther off than
+    // the band -- wins on the next look.
+    const Entity square = wildMob(rig, {-9000.0, 1000.0}, Rarity::Common, "square");
+    rig.tick(20);  // past the half-second rescan
+    {
+        const Vec2 at = rig.world.get<Transform>(compass[0]).position;
+        CHECK(offBearing(rig.world.get<PetalInstance>(compass[0]).facingAngle, at,
+                         rig.world.get<Transform>(square).position) < 0.12);
+    }
 }
 
 TEST(a_relic_raises_max_health_by_a_tenth_a_tier_and_marks_the_flower_a_sharer) {
@@ -7496,7 +7562,7 @@ TEST(an_eternal_glitch_heals_its_own_pets_and_swings_at_nothing) {
     CHECK(rig.world.get<Health>(pet).current <= rig.world.get<Health>(pet).max);
 }
 
-TEST(golden_leaves_cut_a_shovel_but_only_an_apex_one_can_chain_burrows) {
+TEST(golden_leaves_cut_a_shovel_even_below_its_talent_floor) {
     if (!contentLoaded()) return;
     const std::uint16_t spade = petalId("spade");
     const ReloadScale fastest(0.25, 0.9);
@@ -7504,12 +7570,15 @@ TEST(golden_leaves_cut_a_shovel_but_only_an_apex_one_can_chain_burrows) {
         const Rarity r = static_cast<Rarity>(t);
         const PetalStats s = fixture().registry.petalStats(spade, r);
         const double reload = fastest.apply(s, s.reloadMillis);
-        // The leaves cut a shovel as they cut any petal, down to its floor.
-        CHECK_NEAR(reload, std::max(s.reloadMillis * 0.25 * 0.1, s.minReloadMillis), 1e-9);
+        // The talent stops at the floor; the leaves cut a shovel as they cut
+        // any petal, below the floor too.
+        CHECK_NEAR(reload, std::max(s.reloadMillis * 0.25, s.minReloadMillis) * 0.1, 1e-9);
         if (t < rarityIndex(Rarity::Apex)) {
-            CHECK(reload >= s.burrowMillis + kShovelSurfaceMillis - 1e-9);
-        } else {
-            CHECK(reload <= s.burrowMillis);
+            CHECK_NEAR(ReloadScale(0.25).apply(s, s.reloadMillis),
+                       std::max(s.reloadMillis * 0.25, s.burrowMillis + kShovelSurfaceMillis),
+                       1e-9);
+            CHECK(ReloadScale(0.25, 0.5).apply(s, s.reloadMillis) <
+                  ReloadScale(0.25).apply(s, s.reloadMillis));
         }
     }
     // An apex shovel has no floor: half its reload with half off for leaves.
@@ -7537,9 +7606,11 @@ TEST(the_shipped_eternal_and_apex_buffs_land_on_the_figures_asked_for) {
     CHECK(near(stats("starfish", Rarity::Eternal).passiveHealPerSecond, 8.2e3));
     CHECK(near(stats("wax", Rarity::Eternal).health, 13.5e6));
     CHECK_NEAR(stats("wax", Rarity::Eternal).reloadMillis, 22000.0, 1e-9);
-    CHECK(near(stats("coin", Rarity::Eternal).health, 92.2e3));
+    CHECK(near(stats("coin", Rarity::Eternal).health, 65.6e3));
     CHECK(near(stats("coin", Rarity::Eternal).damage, 103.5e3));
-    CHECK(near(stats("fang", Rarity::Apex).health, 44.3e3));
+    CHECK(near(stats("fang", Rarity::Apex).health, 19.68e3));
+    CHECK(near(stats("c++", Rarity::Eternal).health, stats("c--", Rarity::Eternal).health));
+    CHECK(near(stats("c++", Rarity::Eternal).damage, stats("c--", Rarity::Eternal).damage));
     CHECK(near(stats("lotus", Rarity::Eternal).modifiers.poisonArmor, 103.4e3));
     CHECK_NEAR(stats("magic_stinger", Rarity::Eternal).reloadMillis, 1000.0, 1e-9);
     CHECK_EQ(stats("egg", Rarity::Apex).extraPets, 2);

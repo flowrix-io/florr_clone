@@ -51,6 +51,10 @@ class LootSystem;
 class NpcSystem;
 class DungeonSystem;
 
+namespace account_search {
+struct Query;
+} // namespace account_search
+
 namespace testsupport {
 /// The test suite's friend of GameServer; tests/server_harness.h defines it
 /// and says what it is for.
@@ -119,7 +123,7 @@ void restAfterPass(double passStartedMillis);
 inline constexpr int kMaxBots = 100;
 
 struct ServerConfig {
-    std::uint16_t port = 3000;
+    std::uint16_t port = 2096;
     /// Empty keeps the deployed server's existing all-interface bind. Local
     /// testing passes 127.0.0.1 so an admin-enabled test database is never
     /// exposed to another machine on the LAN.
@@ -172,7 +176,7 @@ struct ServerConfig {
     /// A shard: the gateway it dials -- its game port, `port` there, which
     /// takes its servers' links as well as its players -- and a name for logs.
     std::string gatewayHost = "127.0.0.1";
-    std::uint16_t gatewayPort = 3000;
+    std::uint16_t gatewayPort = 2096;
     std::string shardName;
     /// What proves either end to the other. Both refuse an empty one.
     std::string clusterSecret;
@@ -705,6 +709,14 @@ private:
     void handleSetUsername(Session&, net::Connection&, ByteReader&);
     void sendSetUsernameResult(net::Connection&, bool ok, const std::string& username,
                                const std::string& reason);
+    /// After Database::renameUser has moved the account `userId` from
+    /// `oldName` to `newName`: everything else the server files by name -- the
+    /// guild records, a pending guild invitation, the skins it authored --
+    /// and every signed-in session of the account and the body it plays,
+    /// which are each sent a fresh Profile; the squad and the guild are told.
+    /// Shared by a guest naming itself and `/admin rename`.
+    void carryAccountRename(const std::string& userId, const std::string& oldName,
+                            const std::string& newName);
     /// The Account card's privacy switch: stores whether other players'
     /// `/profile` may read this session's account, and answers with a
     /// Profile, whose account flags say what was stored.
@@ -891,6 +903,18 @@ private:
     bool sendAdminDbTable(net::Connection&, const std::string& table, const net::AdminDbPath&);
     std::uint8_t adminDbAccountFlags(const Account&) const;
     void adminDbList(net::Connection&, const std::string& search, std::uint32_t offset);
+    struct AccountSearchHit {
+        const Account* account;
+        /// The query is one name word that is this account's username or id.
+        bool exact;
+        /// What each of the query's terms read, in its order.
+        std::vector<double> values;
+    };
+    /// Every account `query` (server/account_search.h) finds, in the file's
+    /// order: the database editor's list, and the console's account commands
+    /// given a search. Read through the const database; the pointers last
+    /// until the next change to it.
+    std::vector<AccountSearchHit> searchAccounts(const account_search::Query& query);
     /// Set, Remove and Patch: one edit of an account or a table.
     void adminDbEdit(Session&, net::Connection&, ByteReader&, net::AdminDbOp);
     void adminDbAccountAction(Session&, net::Connection&, net::AdminDbOp, ByteReader&);
@@ -1439,8 +1463,26 @@ private:
     /// console's `mute` and `/mod mute`: never yourself, never an active full
     /// admin, and a moderator who holds no admin console reaches neither
     /// another moderator nor one of them.
-    void setMuted(const Session& session, const std::string& username, bool muting,
+    /// True when the account's flag changed.
+    bool setMuted(const Session& session, const std::string& username, bool muting,
                   std::string& said);
+    /// The accounts a console account command (clear_skin_votes, mute,
+    /// grant_mod, block_guests, ...) was given in `words[from...]`: usernames,
+    /// each an account exactly, or -- once any word holds a search's `:`, `<`,
+    /// `>` or `=` -- the database editor's search over all of them
+    /// (server/account_search.h). `--confirm` is taken out wherever it is.
+    struct CommandAccounts {
+        /// In the order named, or the file's order for a search; no repeats.
+        std::vector<std::string> ids;
+        std::vector<std::string> names;
+        /// The search as typed, without `--confirm`; empty when named.
+        std::string search;
+        bool confirmed = false;
+    };
+    /// False, with a sentence in `error`, for a name no account has, a search
+    /// that does not parse, or a search that finds nobody.
+    bool commandAccounts(const std::vector<std::string>& words, std::size_t from,
+                         CommandAccounts& out, std::string& error);
     /// What `session` mutes and unmutes as, for the server log and the
     /// account's mute history: "the server owner", "tier 2", "tier 3, lent by
     /// X" for a temporary grant, or "chat moderator".
@@ -2293,6 +2335,9 @@ private:
 
     std::unordered_map<net::ConnectionId, Session> sessions_;
     std::unordered_map<net::ConnectionId, ClientView> views_;
+    /// Each backed-up client's own pickup cues from the snapshots it was not
+    /// sent, carried to the next one that goes (Replicator::Frame::heldEvents).
+    std::unordered_map<net::ConnectionId, std::vector<WireEvent>> heldPickupCues_;
 
     /// catalogSkinLook's memo, by skin id. Memory only: a look is cheap to
     /// sample once and a catalog's worth of them is too slow to sample on

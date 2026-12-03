@@ -1328,9 +1328,9 @@ struct PetalStats {
     /// bar, itself included: 2.5% a tier. Zero for every other petal. See
     /// barReloadCut.
     double reloadCut = 0;
-    /// The shortest this petal's reload may be after every reduction, 0 for
+    /// The shortest the Reload talent may take this petal's reload, 0 for
     /// none: a shovel below apex reloads slower than it keeps its flower
-    /// underground, so only an apex one can chain burrows.
+    /// underground. The bar's golden leaves still cut below it (ReloadScale).
     double minReloadMillis = 0;
     /// Pets added to the squad on top of the tier's multiple (rarityBuffs).
     int extraPets = 0;
@@ -1559,8 +1559,8 @@ inline bool petalBurrows(const PetalConfig& config) { return config.burrowMillis
 inline constexpr double kShovelReloadMillis = 15000.0;
 inline constexpr double kShovelReloadStepMillis = 1625.0;
 /// The least a shovel below apex keeps its flower above ground between two
-/// burrows, whatever its Reload talent: its reload never drops under its
-/// burrow time plus this. Apex has no floor, so it alone can chain burrows.
+/// burrows, whatever its Reload talent: the talent never takes its reload under
+/// its burrow time plus this (golden leaves still cut it). Apex has no floor.
 inline constexpr double kShovelSurfaceMillis = 1000.0;
 /// florr's Petal/Attribute/Charges, flat at every tier.
 inline constexpr std::uint8_t kNazarCharges = 3;
@@ -1596,8 +1596,21 @@ inline bool dividerReaches(Rarity petalTier, Rarity mobTier) {
     return rarityIndex(mobTier) <= rarityIndex(petalTier);
 }
 
-/// A compass's needle points at something interesting.
+/// A compass's needle points at the nearest apex mob in its realm, and spins
+/// at random while there is none (PetalSystem::compassBearing).
 inline bool petalIsCompass(const PetalConfig& config) { return config.id == "compass"; }
+
+/// A glitch compass's needle points at the nearest Square in its realm, or
+/// failing that at the band whose roll runs luckiest. Each one worn also takes
+/// glitchCompassApexCutMillis(rarity) off its biome's longest apex wait.
+inline bool petalIsGlitchCompass(const PetalConfig& config) {
+    return config.id == "glitch_compass";
+}
+
+/// Either needle: aimed by the server, drawn unspun by the client.
+inline bool petalAimsNeedle(const PetalConfig& config) {
+    return petalIsCompass(config) || petalIsGlitchCompass(config);
+}
 
 /// A cursor walks its flower's pets of a LOWER tier to the pointer instead of
 /// letting them fight on their own (MobAiSystem::steerPet).
@@ -2014,9 +2027,9 @@ double barReloadCut(const ContentRegistry& registry, EquippedAt&& equippedAt) {
     return adminLeaf ? std::min(cut, 0.5) : cut;
 }
 
-/// What a flower's reloads are sized by: the Reload talent's multiplier and
-/// the share its bar's golden leaves take off (barReloadCut), then floored at
-/// the petal's own minReloadMillis (the shovel) -- which the server's slots,
+/// What a flower's reloads are sized by: the Reload talent's multiplier,
+/// floored at the petal's own minReloadMillis (the shovel), then the share its
+/// bar's golden leaves take off (barReloadCut) -- which the server's slots,
 /// the client's wedge and the tooltip must all agree on.
 struct ReloadScale {
     double talent = 1.0;
@@ -2024,10 +2037,11 @@ struct ReloadScale {
 
     ReloadScale(double talentScale = 1.0, double cut = 0.0) : talent(talentScale), barCut(cut) {}
 
-    /// What `millis` of `stats`'s reload comes to, floored at the petal's
-    /// own minReloadMillis.
+    /// What `millis` of `stats`'s reload comes to. The floor bounds the
+    /// talent only: the leaves cut after it, so they always shorten a
+    /// shovel, even one whose reload already sits on its floor.
     double apply(const PetalStats& stats, double millis) const {
-        return std::max(millis * talent * (1.0 - barCut), stats.minReloadMillis);
+        return std::max(millis * talent, stats.minReloadMillis) * (1.0 - barCut);
     }
 };
 

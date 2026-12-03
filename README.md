@@ -2,13 +2,12 @@
 
 [florr.io](https://florr.io) clone
 
-[Public Server](https://florrclone.cryodome.com)
+[Public Server](https://flowrix.sussybite.dev)
 
 [Discord](https://discord.com/invite/SvAYCGsmAg)
 
-**If the game is blocked at your school, try using
-[https://florrclone.cryodome.com:3000](https://florrclone.cryodome.com:3000),
-click advanced options and continue to site.**
+If the game is blocked at your school, try using
+[https://flowrix.sussybite.dev:2096](https://flowrix.sussybite.dev:2096)
 
 ![Title Screen](img/title_screen.png)
 
@@ -16,8 +15,6 @@ click advanced options and continue to site.**
 > [GNU Affero General Public License v3.0 or later](LICENSE) (previously GPL v3
 > or later, and before that ISC), because it contains code adapted from gardn:
 > [trigonal-bacon/gardn](https://github.com/trigonal-bacon/gardn)
-
-[public server](https://florrclone.cryodome.com).
 
 ## Local server:
 

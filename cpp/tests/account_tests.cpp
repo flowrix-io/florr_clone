@@ -585,6 +585,16 @@ TEST(an_admin_blocks_an_address_from_making_guests_by_one_of_its_accounts) {
     CHECK(say(h, boss, "/admin unblock_guests " + first.profile().username));
     CHECK(sawText(boss, "may make guest accounts again."));
 
+    // By a search of the accounts, as the database editor reads one: shown
+    // first, then done. The one guest has the one address.
+    CHECK(say(h, boss, "/admin block_guests is:guest"));
+    CHECK(sawText(boss, "They were made from 1 ip hash."));
+    CHECK(h.server.database().guestBlocks().empty());
+    CHECK(say(h, boss, "/admin block_guests is:guest --confirm"));
+    CHECK_EQ(h.server.database().guestBlocks().size(), std::size_t(1));
+    CHECK(say(h, boss, "/admin unblock_guests is:guest --confirm"));
+    CHECK(h.server.database().guestBlocks().empty());
+
     NetClient third;
     CHECK(joinAsGuest(h, third));
 }

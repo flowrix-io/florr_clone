@@ -345,6 +345,12 @@ public:
     /// still stands up; its own client simply is not told.
     std::function<void(Entity revived, Entity reviver)> onPlayerRevived;
 
+    /// Where a glitch compass with no Square in its realm points: the centre
+    /// of the band in `realm` whose roll runs luckiest, the one nearest `from`
+    /// on a tie (SpawnSystem::luckiestBandCentre). Left unset, or answering
+    /// false, and the needle spins as a compass with nothing to find does.
+    std::function<bool(Realm realm, Vec2 from, Vec2& out)> luckiestBand;
+
     /// How `player`'s active row stands: which slots are broken and for how
     /// long, and the health of the rest. What a flower takes with it to
     /// another server of a sharded game, where its petals are built anew.
@@ -587,13 +593,15 @@ private:
     /// touchesMob asked of the attraction grid instead of the whole world, for
     /// a petal that asks every tick rather than until its first contact.
     bool touchesGridMob(World& world, Realm realm, Vec2 at, double radius);
-    /// Where a compass at `at` points: the nearest magnet its flower wears,
-    /// or else the highest-tier wild mob in its realm (the nearest of those),
-    /// with florr's needle wobble on top. `fallback`, its place on the ring,
-    /// when there is nothing to point at.
+    /// Where a compass at `at` points: at its quarry, with florr's needle
+    /// wobble on top. A magnet on the ring does not turn it. A compass's
+    /// quarry is the nearest wild apex in its realm; a glitch compass's is the
+    /// nearest Square, or failing that the luckiest band (luckiestBand). With
+    /// nothing to point at, the needle spins at a randomly changing rate.
     double compassBearing(World& world, const ContentRegistry& registry, PetalInstance& compass,
-                          Vec2 at, Entity player, Realm realm, double fallback,
-                          double nowMillis);
+                          Vec2 at, Realm realm, double nowMillis);
+    /// One tick of a needle's free spin (see compassBearing).
+    double spinNeedle(PetalInstance& compass, double nowMillis);
     /// Wild mobs in `realm` whose CENTRE is inside `radius`, which is the
     /// test both the strike and the explosion use.
     void collectMobsNear(World& world, Realm realm, Vec2 at, double radius,

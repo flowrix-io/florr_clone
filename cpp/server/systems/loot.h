@@ -248,6 +248,12 @@ public:
     /// does not hold it already. Null means every looter may, which is what
     /// a unit test wants.
     std::function<bool(Entity)> mayFindUniversalCrown;
+    /// Pays a flower that does not have the corpse on its screen when a mob
+    /// falls straight into its bag (see awardDeaths) instead of leaving its
+    /// share on the ground where it died. The server turns it on. Off, every
+    /// share is a ground drop, which is what a test of the drop pipeline
+    /// counts.
+    bool creditOffScreen = false;
     /// kApexUniversalCrownChance, as a field so a test can make it certain.
     double universalCrownChance = kApexUniversalCrownChance;
 
@@ -321,7 +327,12 @@ private:
     /// Per-tick item maintenance, in the reference's order: wall push, bounds,
     /// expiry. The push is not a nicety -- nothing resolves the spawn scatter.
     void maintainDrops(double dt, CommandBuffer& commands);
-    void awardDeaths(World& world, const ContentRegistry& content, Rng& rng);
+    void awardDeaths(World& world, const ContentRegistry& content, Rng& rng, EventQueue& events);
+    /// One copy of `petal` at `rarity` straight into `player`'s bag, with the
+    /// pickup cue its client counts and animates: the share of a flower that
+    /// could not see the corpse when it fell (see awardDeaths).
+    void creditDirectly(World& world, Entity player, std::uint16_t petal, Rarity rarity,
+                        EventQueue& events);
     /// One full pass of a mob's table into `selected_`. The caller picks
     /// which table: the authored rows for a common mob, the merged one for
     /// every mob above it, since those drop one of everything they have.
@@ -361,6 +372,9 @@ private:
     std::vector<RolledDrop> outcomes_;
     /// The flowers sharing one placed drop: those whose rolls agreed.
     std::vector<Entity> claimants_;
+    /// Those of claimants_ with the corpse on screen, who get the drop on
+    /// the ground.
+    std::vector<Entity> onScreen_;
     std::vector<const DropTables::Entry*> selected_;
 };
 

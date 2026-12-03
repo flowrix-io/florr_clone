@@ -458,6 +458,9 @@ TEST(an_admin_tier_is_read_strictly_and_kept_by_a_save) {
     CHECK(!adminTierAllows(4, AdminPower::SpawnMobs));
     CHECK(adminTierAllows(kOwnerAdminTier, AdminPower::UpdateServer));
     CHECK(!adminTierAllows(kNotAnAdmin, AdminPower::SpawnMobs));
+    CHECK(adminTierAllows(1, AdminPower::RenameAccounts));
+    CHECK(adminTierAllows(kOwnerAdminTier, AdminPower::RenameAccounts));
+    CHECK(!adminTierAllows(2, AdminPower::RenameAccounts));
     CHECK(!adminTierAllows(5, AdminPower::SpawnMobs));
     CHECK(adminTierAllows(kOwnerAdminTier, AdminPower::MuteHistory));
     CHECK(adminTierAllows(1, AdminPower::MuteHistory));

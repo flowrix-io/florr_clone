@@ -1295,6 +1295,7 @@ void SpawnSystem::run(World& world, const Terrain& terrain, const ContentRegistr
     rebuildZones(content);
     scatterBossClocks(nowMillis);
     gatherViewers(world, players);
+    countGlitchCompasses(world, content);
 
     expireEscorts(dt, commands);
     runNests(world, terrain, content, rng, nowMillis);
@@ -1405,6 +1406,54 @@ void SpawnSystem::gatherViewers(World& world, const std::vector<RealmPoint>& pla
         }
         viewers_.push_back(viewer);
     }
+}
+
+void SpawnSystem::countGlitchCompasses(World& world, const ContentRegistry& content) {
+    glitchCompassCut_.assign(bossClocks_.size(), 0.0);
+    const std::uint16_t glitch = content.petalIndex("glitch_compass");
+    if (glitch == kInvalidIndex) return;
+    playerBodies_->each([&](Entity e, PlayerTag&, Transform& transform) {
+        if (world.has<Dead>(e)) return;
+        const std::uint16_t slot = realmBiome_[realmIndex(transform.realm)];
+        if (slot >= glitchCompassCut_.size()) return;
+        const Loadout* loadout = world.tryGet<Loadout>(e);
+        if (loadout == nullptr) return;
+        // The active row only: a compass in storage is carried, not worn.
+        for (int i = 0; i < kLoadoutActiveSlots; ++i) {
+            const LoadoutSlot& worn = loadout->slots[static_cast<std::size_t>(i)];
+            if (worn.configIndex == glitch) {
+                glitchCompassCut_[slot] += glitchCompassApexCutMillis(worn.rarity);
+            }
+        }
+    });
+}
+
+bool SpawnSystem::luckiestBandCentre(Realm realm, Vec2 from, Vec2& out) const {
+    bool found = false;
+    double bestScore = 0.0;
+    double bestGap = 0.0;
+    for (const SpawnZone& zone : zones_) {
+        if (zone.realm != realm) continue;
+        // The bounding box's centre: the same point the band's luck is
+        // charged from (spawnInZone).
+        const Vec2 centre{zone.bounds.x + zone.bounds.w * 0.5, zone.bounds.y + zone.bounds.h * 0.5};
+        const double score = tierValueForDifficulty(zone.difficulty) +
+                             luckTierDrift(nearestViewerLuck(worldViewers_, realm, centre));
+        const double gap = distanceSq(centre, from);
+        const bool better = !found || score > bestScore + 1e-9 ||
+                            (score > bestScore - 1e-9 && gap < bestGap);
+        if (!better) continue;
+        found = true;
+        bestScore = score;
+        bestGap = gap;
+        out = centre;
+    }
+    return found;
+}
+
+double SpawnSystem::apexCooldownMaxMillis(std::uint16_t slot) const {
+    return std::max(kApexSpawnCooldownMinMillis,
+                    kApexSpawnCooldownMaxMillis - glitchCompassCutMillis(slot));
 }
 
 void SpawnSystem::expireEscorts(double dt, CommandBuffer& commands) {
@@ -2158,7 +2207,7 @@ void SpawnSystem::restartBossClock(std::uint16_t slot, Rarity rarity, double now
     BiomeBossClock& clock = bossClocks_[slot];
     if (rarity == Rarity::Apex) {
         clock.apexReadyMillis =
-            nowMillis + bossRng_.range(kApexSpawnCooldownMinMillis, kApexSpawnCooldownMaxMillis);
+            nowMillis + bossRng_.range(kApexSpawnCooldownMinMillis, apexCooldownMaxMillis(slot));
         clock.apexDueMillis = 0;
     } else if (rarity == Rarity::Eternal) {
         clock.eternalReadyMillis = nowMillis + kEternalSpawnCooldownMillis;

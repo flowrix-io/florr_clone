@@ -1073,17 +1073,24 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             return event.kind == net::EventKind::Damage && event.wornBy != NULL_ENTITY &&
                    event.wornBy == viewer;
         };
-        for (const WireEvent& event : frame.events->events()) {
-            const bool tile = ownTile(event);
-            if (event.wearerOnly && !tile) continue;
-            const bool offView = event.positional && outsideView(event.position);
-            if (event.positional && !tile &&
-                (event.realm != realm || (offView && !squadmateHit(event)))) {
-                continue;
-            }
+        // The viewer's own pickup goes out wherever the drop lay. A magnet's
+        // reach can be wider than the streamed box, and the cue is how the
+        // client learns an item entered its bag ("Collected this run"), not a
+        // number floating over the world.
+        const NetId* viewerId = world.tryGet<NetId>(viewer);
+        const std::uint32_t viewerNetId = viewerId != nullptr ? viewerId->value : 0;
+        const auto ownPickup = [&](const WireEvent& event) {
+            return event.kind == net::EventKind::PickedUp && viewerNetId != 0 &&
+                   event.otherNetId == viewerNetId;
+        };
+        const auto write = [&](const WireEvent& event, bool tile, bool offView) {
             std::uint8_t flag = event.flag;
-            if (dealtByViewer(event)) flag |= net::DamageByViewer;
-            if (offView) flag |= net::DamageOffView;
+            // Damage only: other kinds carry something else in the flag byte
+            // (a pickup's rarity, for one).
+            if (event.kind == net::EventKind::Damage) {
+                if (dealtByViewer(event)) flag |= net::DamageByViewer;
+                if (offView) flag |= net::DamageOffView;
+            }
             out.u8(static_cast<std::uint8_t>(event.kind));
             out.u32(event.netId);
             out.u32(tile ? event.wornSlot + 1u : event.otherNetId);
@@ -1101,6 +1108,24 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
                 for (std::size_t i = 0; i < count; ++i) out.position(event.points[i]);
             }
             ++eventCount;
+        };
+        // What the skipped snapshots owed it, first, in the order it happened.
+        if (frame.heldEvents != nullptr) {
+            for (const WireEvent& event : *frame.heldEvents) {
+                if (eventCount == 0xFFFF) break;
+                write(event, false, false);
+            }
+        }
+        for (const WireEvent& event : frame.events->events()) {
+            if (eventCount == 0xFFFF) break;
+            const bool tile = ownTile(event);
+            if (event.wearerOnly && !tile) continue;
+            const bool offView = event.positional && outsideView(event.position);
+            if (event.positional && !tile && !(ownPickup(event) && event.realm == realm) &&
+                (event.realm != realm || (offView && !squadmateHit(event)))) {
+                continue;
+            }
+            write(event, tile, offView);
         }
     }
     out.patchU16(eventCountAt, eventCount);
