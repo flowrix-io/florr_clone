@@ -59,9 +59,9 @@ constexpr int kMaxPetEntitiesPerPlayer = 30;
 /// writes it straight onto the mob rather than routing it through the
 /// mass-scaled push a petal's own knockback stat takes.
 constexpr double kExplosionKnockback = 20.0;
-/// One explosion per this window for the WHOLE server. At a 33 ms tick that is
-/// one detonation per tick however many petals went off together.
-constexpr double kExplosionThrottleMillis = 20.0;
+/// Explosions drawn (and shoving) per tick across the whole server; past it a
+/// blast still deals its damage, unseen.
+constexpr std::size_t kMaxDrawnExplosionsPerTick = 8;
 
 /// The shield petal grants a flat amount at spawn, on break and on its own
 /// interval. Not rarity-scaled.
@@ -3174,8 +3174,11 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
                                       !input->current.defending();
                 if (!extended) return;
             }
+            // On the strength ladder like a bomb's blast. It used to be a flat
+            // 100 at every tier below Admin, so a high tier's leaf paid ever
+            // more of its flower's health for a blast that scratched nothing.
             explodePetal(world, player, at, stats.size * adminReachScale(rarity),
-                         kBloodLeafBlastDamage * (rarity == Rarity::Admin ? petalStrengthScale(rarity) : 1.0), nowMillis);
+                         blastDamage(world, player, kBloodLeafBlastDamage, rarity), nowMillis);
             healFromBehaviour(world, player, -1.0, rarity, nowMillis);
             return;
         }
@@ -3380,11 +3383,24 @@ void PetalSystem::reportLightning(World& world, Entity player, Vec2 at, double r
 
 void PetalSystem::explodePetal(World& world, Entity player, Vec2 at, double petalSize,
                                double damage, double nowMillis) {
-    if (nowMillis - lastExplosionMillis_ < kExplosionThrottleMillis) return;
-    lastExplosionMillis_ = nowMillis;
-
+    // Every blast lands its damage. It used to be one explosion per tick for
+    // the whole server, so a bomb that went off beside another was spent on
+    // nothing -- a ring of bombs lost most of its blasts. What stays throttled
+    // is what costs: the drawn explosion and its shove, one per flower per
+    // tick and kMaxDrawnExplosionsPerTick in all.
     const double radius = petalSize * kExplosionRadiusPerSize;
     emitDamageBurst(world, player, at, radius, damage);
+
+    if (nowMillis != explodedTickMillis_) {
+        explodedTickMillis_ = nowMillis;
+        explodedThisTick_.clear();
+    }
+    if (explodedThisTick_.size() >= kMaxDrawnExplosionsPerTick ||
+        std::find(explodedThisTick_.begin(), explodedThisTick_.end(), player) !=
+            explodedThisTick_.end()) {
+        return;
+    }
+    explodedThisTick_.push_back(player);
 
     // The burst is an unreplicated field, so without this the blast lands its
     // numbers and nothing else: the event is the explosion the client draws.
@@ -3812,7 +3828,16 @@ double PetalSystem::compassBearing(World& world, const ContentRegistry& registry
     } else if (compass.compassAimsAtPoint) {
         toward = compass.compassPoint - at;
     }
-    if (toward.lengthSq() < 1e-9) return spinNeedle(compass, nowMillis);
+    if (toward.lengthSq() < 1e-9) {
+        // Nothing to find: a plain compass holds still where it last pointed
+        // (user's rule, 2026-12-02 -- it used to spin at random); a glitch
+        // compass keeps its spin.
+        if (!glitch) {
+            compass.compassSpinning = false;
+            return compass.facingAngle;
+        }
+        return spinNeedle(compass, nowMillis);
+    }
     compass.compassSpinning = false;
     return wrapAngle(toward.angle() + wobble);
 }
@@ -4437,7 +4462,7 @@ void PetalSystem::crackFlowerPetal(World& world, const ContentRegistry& registry
     if (state == nullptr) return;
     // Apex is clamped here rather than left to the summon's own apex rule,
     // which would turn the three this petal promises into nine. Universal
-    // with it, its sqrt(2) carried as strength.
+    // with it, its 3x carried as strength.
     const Rarity petRarity = ladderRarity(rarity) == Rarity::Apex ? Rarity::Eternal : rarity;
     recallPetsOfType(world, *state, slot, mobIndex);
     // At the PETAL, not at the flower: the squad lands on the mob that broke

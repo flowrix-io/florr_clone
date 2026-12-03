@@ -36,7 +36,8 @@ bool aggroRaised(const PlayerModifiers& mods) {
 }
 
 /// Where a worn cursor sends a pet of `petRarity`: true when the owner wears
-/// one of a HIGHER tier, with `pointer` the owner's pointer in the world.
+/// one of the SAME tier or higher (user's rule, 2026-12-02; it used to take a
+/// higher one), with `pointer` the owner's pointer in the world.
 ///
 /// Held to the screen the owner claims (PlayerLocation, which the server has
 /// already clamped), not to the pet's own view box: a zoomed-out player can
@@ -45,7 +46,7 @@ bool aggroRaised(const PlayerModifiers& mods) {
 bool petPointer(World& world, Entity owner, Rarity petRarity, Vec2 ownerPosition,
                 Vec2& pointer) {
     const PlayerModifiers* mods = world.tryGet<PlayerModifiers>(owner);
-    if (mods == nullptr || !mods->controlsPets || !(petRarity < mods->petControlRarity)) {
+    if (mods == nullptr || !mods->controlsPets || petRarity > mods->petControlRarity) {
         return false;
     }
     const PlayerInput* input = world.tryGet<PlayerInput>(owner);

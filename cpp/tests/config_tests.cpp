@@ -734,9 +734,10 @@ TEST(projectile_reflection_invalid_settings_are_sanitized) {
     }
 }
 
-TEST(a_universal_petal_is_an_apex_one_with_sqrt2_its_health_and_damage) {
+TEST(a_universal_petal_is_an_apex_one_with_three_times_its_health_and_damage) {
     const ContentRegistry& r = shipped().registry;
-    const double root2 = std::sqrt(2.0);
+    // One more 3x step of the ladder (user's rule, 2026-12-02; it was sqrt(2)).
+    const double boost = 3.0;
     const auto near = [](double universal, double expected) {
         return std::fabs(universal - expected) <= std::max(1e-9, std::fabs(expected) * 1e-12);
     };
@@ -747,21 +748,23 @@ TEST(a_universal_petal_is_an_apex_one_with_sqrt2_its_health_and_damage) {
         const PetalStats u = r.petalStats(i, Rarity::Universal);
         const PetalStats a = r.petalStats(i, Rarity::Apex);
 
-        // Health and damage, and the damage riders: sqrt(2) times apex. The
-        // petals that override the ladder with a flat figure keep it.
+        // Health and damage, and the damage riders: 3 times apex. The petals
+        // that override the ladder with a flat figure keep it -- the privet's
+        // pool is its one flat point at every tier.
         const bool flatBody = id == "yggdrasil";
-        const bool flatHealth = flatBody || id == "lightning" || id == "glitch_lightning";
-        if (!near(u.damage, flatBody ? a.damage : a.damage * root2)) {
+        const bool flatHealth = flatBody || id == "lightning" || id == "glitch_lightning" ||
+                                id == "privet";
+        if (!near(u.damage, flatBody ? a.damage : a.damage * boost)) {
             std::printf("    %s universal damage %g, apex %g\n", id.c_str(), u.damage, a.damage);
             CHECK(false);
         }
-        if (!near(u.health, flatHealth ? a.health : a.health * root2)) {
+        if (!near(u.health, flatHealth ? a.health : a.health * boost)) {
             std::printf("    %s universal health %g, apex %g\n", id.c_str(), u.health, a.health);
             CHECK(false);
         }
-        CHECK(near(u.bodyDamage, a.bodyDamage * root2));
-        CHECK(near(u.critDamage, a.critDamage * root2));
-        CHECK(near(u.poisonPerSecond, a.poisonPerSecond * root2));
+        CHECK(near(u.bodyDamage, a.bodyDamage * boost));
+        CHECK(near(u.critDamage, a.critDamage * boost));
+        CHECK(near(u.poisonPerSecond, a.poisonPerSecond * boost));
 
         // Ordinary utility is apex's. A mirror's curve uses its actual tier,
         // while a reload reduction applies only to the explicitly named tier.
@@ -819,8 +822,8 @@ TEST(a_universal_petal_is_an_apex_one_with_sqrt2_its_health_and_damage) {
       "plain": {"name": "Plain", "health": 10, "damage": 10, "size": 1, "cooldown": 2500, "count": 1}
     })JSON"));
     const PetalStats plain = fixture.petalStats(fixture.petalIndex("plain"), Rarity::Universal);
-    CHECK_NEAR(plain.damage, 196830.0 * root2, 1e-6);
-    CHECK_NEAR(plain.health, 196830.0 * root2, 1e-6);
+    CHECK_NEAR(plain.damage, 196830.0 * boost, 1e-6);
+    CHECK_NEAR(plain.health, 196830.0 * boost, 1e-6);
 }
 
 TEST(no_mob_is_universal) {
@@ -854,10 +857,12 @@ TEST(player_modifiers_scale_by_kind) {
     CHECK_NEAR(r.petalStats(clover, Rarity::Common).modifiers.luck, 0.08, 1e-12);
     CHECK_NEAR(r.petalStats(clover, Rarity::Eternal).modifiers.luck, 1.5, 1e-12);
 
-    // Multiplicative: only the bonus above 1.0 scales, so +10% becomes +40%.
+    // Multiplicative: only the bonus above 1.0 scales. A cactus has its own
+    // curve -- the bonus grows 1.5x a tier -- so +10% is +356% at eternal.
     const std::uint16_t cactus = r.petalIndex("cactus");
     CHECK_NEAR(r.petalStats(cactus, Rarity::Common).modifiers.maxHealth, 1.1, 1e-12);
-    CHECK_NEAR(r.petalStats(cactus, Rarity::Eternal).modifiers.maxHealth, 1.4, 1e-12);
+    CHECK_NEAR(r.petalStats(cactus, Rarity::Eternal).modifiers.maxHealth,
+               1.0 + 0.1 * std::pow(1.5, 8), 1e-12);
 
     // yin_yang is no multiplier at any tier: it turns the ring by how many
     // are worn, as gardn's does (petalCyclesRingSpin).
@@ -2287,6 +2292,43 @@ TEST(an_egg_is_priced_from_the_mob_it_hatches) {
     CHECK_NEAR(r.petal(r.petalIndex("queen_ant_egg")).price, 150.0, 1e-9);
 }
 
+TEST(an_egg_hatches_half_a_second_after_it_reaches_the_ring) {
+    const ContentRegistry& r = shipped().registry;
+    // The secondary reload of every egg -- generated or the bee's hand-written
+    // one -- is half a second (user's rule, 2026-12-02). The wand and the
+    // sticks are not eggs and keep their own timers.
+    int eggs = 0;
+    for (std::uint16_t i = 0; i < r.petalCount(); ++i) {
+        const PetalConfig& petal = r.petal(i);
+        const bool egg = petal.id == "egg" ||
+                         (petal.id.size() > 4 && petal.id.compare(petal.id.size() - 4, 4, "_egg") == 0);
+        if (!egg || !petal.hatchesPets()) continue;
+        ++eggs;
+        CHECK_NEAR(petal.cooldownMillis * petal.petSummonIntervalScale, 500.0, 1e-9);
+    }
+    CHECK(eggs > 10);
+    for (const char* other : {"magic_wand", "stick"}) {
+        const PetalConfig& petal = r.petal(r.petalIndex(other));
+        CHECK_NEAR(petal.petSummonIntervalScale, 1.0, 1e-12);
+    }
+}
+
+TEST(a_cactus_extra_health_grows_half_again_every_tier) {
+    const ContentRegistry& r = shipped().registry;
+    const std::uint16_t cactus = r.petalIndex("cactus");
+    CHECK(cactus != kInvalidIndex);
+    if (cactus == kInvalidIndex) return;
+    // The common bonus, times 1.5 per tier and never capped (user's rule,
+    // 2026-12-02): +30% at common is about +1153% at apex.
+    const double common = r.petalStats(cactus, Rarity::Common).modifiers.maxHealth - 1.0;
+    CHECK_NEAR(common, r.petal(cactus).modifiers.maxHealth - 1.0, 1e-12);
+    for (int t = 0; t < kLadderRarityCount; ++t) {
+        const Rarity tier = static_cast<Rarity>(t);
+        CHECK_NEAR(r.petalStats(cactus, tier).modifiers.maxHealth - 1.0,
+                   common * std::pow(1.5, t), 1e-9);
+    }
+}
+
 TEST(content_hash_follows_the_bytes) {
     ContentRegistry a;
     ContentRegistry b;
@@ -2517,9 +2559,17 @@ TEST(admin_petals_boost_universal_combat_and_utility_effects) {
         const PetalStats& a = r.petalStats(i, Rarity::Admin);
         // Sparkle is explicitly set to 2^64 rather than boosted.
         const bool sparkle = r.petal(i).id == "sparkle";
-        CHECK_NEAR(a.damage, sparkle ? 0x1p64 : u.damage * 25.0,
+        // Admin's strength is pinned (kAdminStrengthBoost over apex) while
+        // universal's is 3x apex, so the ratio is theirs, not a flat 25. A
+        // petal whose figure is flat -- universal no higher than apex, as a
+        // lightning's pool or a yggdrasil's hit -- still takes Admin's 25.
+        const PetalStats& apex = r.petalStats(i, Rarity::Apex);
+        const double over = kAdminStrengthBoost / kUniversalStrengthBoost;
+        const double damageOver = u.damage == apex.damage ? 25.0 : over;
+        const double healthOver = u.health == apex.health ? 25.0 : over;
+        CHECK_NEAR(a.damage, sparkle ? 0x1p64 : u.damage * damageOver,
                    std::max(1.0, u.damage) * 1e-9);
-        CHECK_NEAR(a.health, sparkle ? 0x1p64 : u.health * 25.0,
+        CHECK_NEAR(a.health, sparkle ? 0x1p64 : u.health * healthOver,
                    std::max(1.0, u.health) * 1e-9);
         CHECK_NEAR(a.heal, u.heal * 10.0, std::max(1.0, u.heal) * 1e-9);
         const ProjectileReflectionSpec& reflection = r.petal(i).projectileReflection;

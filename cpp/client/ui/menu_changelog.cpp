@@ -54,7 +54,7 @@ constexpr double kWheelStep = 100.0;
 constexpr std::uint32_t kBodyBorder = kChangelogSkin.border;
 constexpr std::uint32_t kLinkFill = 0xD8F7FFu;
 
-constexpr int kMaxChanges = 32;
+constexpr int kMaxChanges = 96;
 
 struct ChangelogEntry {
     const char* date;
@@ -773,6 +773,59 @@ constexpr ChangelogEntry kChangelog[] = {
         "New petal: Glitch Compass",
         "Reworked compass logic"
       }
+    },
+    {"December 2, 2026",
+      {
+        "Big petal balance update (all numbers are Common stats)",
+        "Buffs:",
+        "  Stinger Damage: 100 -> 150",
+        "  Blood Stinger Damage: 100 -> 250",
+        "  Dice Damage: 10 -> 20",
+        "  Bean Damage: 10 -> 18",
+        "  Cutter Body Damage: 10 -> 100",
+        "  Corn Damage: 8 -> 16",
+        "  Corn Health: 200 -> 400",
+        "  Uranium Damage: 4 -> 12",
+        "  Uranium Self Poison: 100% -> 33%",
+        "  Coral Damage: 35 -> 70",
+        "  RAM Damage: 20 -> 50",
+        "  RAM Health: 9 -> 25",
+        "  Sawblade Damage: 30 -> 90",
+        "  Sawblade Health: 10 -> 30",
+        "  Cube Damage: 10 -> 30",
+        "  File Damage: 20 -> 30",
+        "  Claw Crit Damage: 100 -> 200",
+        "  Claw Reload: 3.5s -> 1.75s",
+        "  Cotton Health: 2 -> 12",
+        "  Bubble Reload: 2s -> 1s",
+        "  Magic Bubble Reload: 2s -> 1s",
+        "  Glitch Bubble Reload: 2s -> 1s",
+        "  Dahlia Heal: 1.25 -> 2.5",
+        "  Azalea Heal: 9 -> 18",
+        "  Carrot Range: 500 -> 1000",
+        "  Bur Armor Reduction: 1.5 -> 30 (armor removed past zero is added as extra damage)",
+        "  Mob Egg Hatch Time: 5s -> 0.5s",
+        "  Cactus Extra Health: now grows x1.5 every rarity, no cap",
+        "  Blood Leaf Explosion Damage: 100 at every rarity -> 70, now grows with rarity",
+        "  Cursor: now also controls pets of its own rarity",
+        "  Universal petals: x1.41 Apex stats -> x3 Apex stats",
+        "  Bomb: fixed bombs doing nothing when several went off at once",
+        "Nerfs:",
+        "  Light Damage: 5 -> 4.5",
+        "  Bone Damage: 36 -> 10",
+        "  Bone Health: 200 -> 100",
+        "  Bone Armor: 10 -> 5",
+        "  Poison Cactus Poison: 25/s -> 8/s",
+        "  Iris Poison: 30/s -> 12/s",
+        "  Blue Iris Poison: 56/s -> 30/s",
+        "  Gas Poison: 30/s -> 22/s",
+        "  Capacitor Max Damage: 60 -> 45",
+        "  Battery Shop Price: 10 -> 60",
+        "  Removed high rarity bonuses",
+        "Other changes:",
+        "  Poison now stacks: every hit on a mob adds its own dose",
+        "  Compass no longer spins when there's no Apex in your biome"
+      }
     }
 };
 
@@ -815,9 +868,27 @@ std::vector<std::string> wrapChange(const std::string& change, double maxWidth) 
     return lines;
 }
 
-double changeHeight(const std::string& change, double maxWidth) {
+/// How far a change is nested: every two leading spaces push its bullet one
+/// bullet-indent further right, so a release can group changes under a
+/// heading ("Buffs:" with the buffs beneath it).
+int changeDepth(const char* change) {
+    int depth = 0;
+    while (change[depth * 2] == ' ' && change[depth * 2 + 1] == ' ') ++depth;
+    return depth;
+}
+
+/// A change without its nesting spaces.
+std::string changeText(const char* change) { return change + changeDepth(change) * 2; }
+
+/// The wrap width left to a change once its nesting is taken off.
+double nestedWidth(const char* change, double maxWidth) {
+    return maxWidth - kBulletIndent * static_cast<double>(changeDepth(change));
+}
+
+double changeHeight(const char* change, double maxWidth) {
     return kBulletPitch +
-           kWrapPitch * static_cast<double>(wrapChange(change, maxWidth).size() - 1);
+           kWrapPitch * static_cast<double>(
+                            wrapChange(changeText(change), nestedWidth(change, maxWidth)).size() - 1);
 }
 
 double entryHeight(const ChangelogEntry& entry, double maxWidth) {
@@ -1070,11 +1141,14 @@ bool ChangelogPanel::render(MenuContext& ctx) {
         double strokeWidth = 1.0;
         const int changes = changeCount(entry);
         for (int c = 0; c < changes; ++c) {
-            drawBullet(canvas, view.x, contentY, strokeWidth);
+            const double indent =
+                kBulletIndent * static_cast<double>(changeDepth(entry.changes[c]));
+            drawBullet(canvas, view.x + indent, contentY, strokeWidth);
             strokeWidth = 0.5;
-            const std::vector<std::string> lines = wrapChange(entry.changes[c], wrapWidth);
+            const std::vector<std::string> lines =
+                wrapChange(changeText(entry.changes[c]), nestedWidth(entry.changes[c], wrapWidth));
             for (std::size_t l = 0; l < lines.size(); ++l) {
-                drawChange(canvas, lines[l], view.x + kBulletIndent,
+                drawChange(canvas, lines[l], view.x + indent + kBulletIndent,
                            contentY + kWrapPitch * static_cast<double>(l), strokeWidth, links);
             }
             contentY += kBulletPitch + kWrapPitch * static_cast<double>(lines.size() - 1);

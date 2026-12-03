@@ -1688,23 +1688,28 @@ void wearCursor(Sim& sim, Entity owner, Rarity tier, double aimAngle, std::uint1
 
 } // namespace
 
-TEST(a_worn_cursor_walks_pets_below_its_tier_to_the_pointer) {
+TEST(a_worn_cursor_walks_pets_at_or_below_its_tier_to_the_pointer) {
     CHECK(contentReady());
     Sim sim;
     const Entity owner = sim.spawnPlayer(kOrigin);
     wearCursor(sim, owner, Rarity::Rare, 0.0, 500);
     const Entity below = sim.spawnMob("soldier_ant", kOrigin + Vec2{0, 200}, Rarity::Uncommon);
     const Entity level = sim.spawnMob("soldier_ant", kOrigin + Vec2{0, -200}, Rarity::Rare);
+    const Entity above = sim.spawnMob("soldier_ant", kOrigin + Vec2{-200, 200}, Rarity::Epic);
     sim.world.add<Pet>(below, Pet{owner, 0});
     sim.world.add<Pet>(level, Pet{owner, 0});
-    // A wild mob by the owner: the pet at the cursor's own tier goes for it,
-    // and the one below walks past it to the pointer.
+    sim.world.add<Pet>(above, Pet{owner, 0});
+    // A wild mob by the owner: the pet ABOVE the cursor's tier goes for it,
+    // and the ones at its tier or below walk past it to the pointer (user's
+    // rule, 2026-12-02 -- a pet at the cursor's own tier used to fight).
     const Entity prey = sim.spawnMob("rock", kOrigin + Vec2{-300, 0});
 
     sim.tick(300);
     CHECK(distance(sim.positionOf(below), kOrigin + Vec2{500, 0}) < 15.0);
+    CHECK(distance(sim.positionOf(level), kOrigin + Vec2{500, 0}) < 30.0);
     CHECK_EQ(sim.brainOf(below).target, NULL_ENTITY);
-    CHECK_EQ(sim.brainOf(level).target, prey);
+    CHECK_EQ(sim.brainOf(level).target, NULL_ENTITY);
+    CHECK_EQ(sim.brainOf(above).target, prey);
 
     // It follows the pointer when the pointer moves, and settles on it.
     wearCursor(sim, owner, Rarity::Rare, kPi * 0.5, 300);
