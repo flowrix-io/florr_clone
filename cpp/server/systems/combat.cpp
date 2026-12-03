@@ -1750,18 +1750,21 @@ void CombatSystem::applyPoison(World& world, Entity victim, Entity source, doubl
         return;
     }
 
+    // Every bite is its own stack (Afflictions::poisonStacks): poison on a mob
+    // adds up rather than refreshing. Past the cap the bite with the least
+    // damage left in it -- the new one included -- is the one that goes.
     afflictions.pruneStacks(nowMillis);
-    if (PoisonStack* existing = afflictions.stackFrom(attribution)) {
-        // gardn's outlast rule: a fresh bite takes over only when it would
-        // last longer, and then it carries its own rate in with it. Without
-        // the guard a short weak poison stomps a long strong one; without the
-        // rate coming along, a long weak one silently keeps the strong rate.
-        if (existing->untilMillis < untilMillis) {
-            existing->perSecond = perSecond;
-            existing->untilMillis = untilMillis;
-        }
+    const PoisonStack bite{attribution, perSecond, untilMillis};
+    if (afflictions.poisonStacks.size() < kMaxPoisonStacks) {
+        afflictions.poisonStacks.push_back(bite);
     } else {
-        afflictions.poisonStacks.push_back({attribution, perSecond, untilMillis});
+        const auto left = [nowMillis](const PoisonStack& stack) {
+            return stack.perSecond * (stack.untilMillis - nowMillis);
+        };
+        auto weakest = std::min_element(
+            afflictions.poisonStacks.begin(), afflictions.poisonStacks.end(),
+            [&](const PoisonStack& a, const PoisonStack& b) { return left(a) < left(b); });
+        if (left(*weakest) < left(bite)) *weakest = bite;
     }
     summarisePoison(afflictions, nowMillis);
 }
@@ -2179,17 +2182,24 @@ void CombatSystem::tickAfflictions(World& world, double nowMillis, double dt) {
             afflictions.armorShred = 0.0;
             afflictions.armorShredUntilMillis = 0;
         }
-        // A mob holds one stack per poisoning player and EVERY one of them
-        // ticks, so three flowers running blue_iris on the same boss deal
-        // three times the damage and each is credited its own share. A single
-        // slot would keep only the strongest, which loses the other two their
-        // XP and loot ranking as well as their damage.
+        // A mob holds one stack per bite and EVERY one of them ticks, each
+        // credited to whoever laid it. One tick entry per SOURCE, not per
+        // stack: a ring of irises lays dozens of stacks, and they all land on
+        // the same ledger line anyway.
         if (!afflictions.poisonStacks.empty()) {
             afflictions.pruneStacks(nowMillis);
+            const std::size_t first = poison_.size();
             for (const PoisonStack& stack : afflictions.poisonStacks) {
-                if (stack.perSecond > 0.0) {
-                    poison_.push_back({e, stack.source, stack.perSecond * dt});
+                if (stack.perSecond <= 0.0) continue;
+                bool merged = false;
+                for (std::size_t i = first; i < poison_.size(); ++i) {
+                    if (poison_[i].source == stack.source) {
+                        poison_[i].amount += stack.perSecond * dt;
+                        merged = true;
+                        break;
+                    }
                 }
+                if (!merged) poison_.push_back({e, stack.source, stack.perSecond * dt});
             }
             summarisePoison(afflictions, nowMillis);
             return;

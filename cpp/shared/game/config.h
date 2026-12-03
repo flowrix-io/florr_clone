@@ -1596,8 +1596,9 @@ inline bool dividerReaches(Rarity petalTier, Rarity mobTier) {
     return rarityIndex(mobTier) <= rarityIndex(petalTier);
 }
 
-/// A compass's needle points at the nearest apex mob in its realm, and spins
-/// at random while there is none (PetalSystem::compassBearing).
+/// A compass's needle points at the nearest apex mob in its realm (a map is
+/// one biome, so that is the apex of the biome you are in), and holds still
+/// while there is none (PetalSystem::compassBearing).
 inline bool petalIsCompass(const PetalConfig& config) { return config.id == "compass"; }
 
 /// A glitch compass's needle points at the nearest Square in its realm, or
@@ -1612,7 +1613,7 @@ inline bool petalAimsNeedle(const PetalConfig& config) {
     return petalIsCompass(config) || petalIsGlitchCompass(config);
 }
 
-/// A cursor walks its flower's pets of a LOWER tier to the pointer instead of
+/// A cursor walks its flower's pets of its own tier or lower to the pointer instead of
 /// letting them fight on their own (MobAiSystem::steerPet).
 inline bool petalControlsPets(const PetalConfig& config) { return config.id == "cursor"; }
 
