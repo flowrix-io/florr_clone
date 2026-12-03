@@ -976,17 +976,13 @@ void App::drawTrialPicker(Canvas& canvas) {
     ButtonStyle routeStyle;
     routeStyle.fill = skin.border;
     routeStyle.textSize = 14.0;
-    const auto refreshRemaining = std::max<std::int64_t>(
-        0, net_.trialProgress().refreshAtMillis - wallClockMillis());
-    const std::string routeLabel = trialRefreshingPicker_
-                                       ? "<  Permanent Trials"
-                                       : "Enter Refreshing Trials  >    Resets in " +
-                                             formatDuration(refreshRemaining);
+    const std::string routeLabel = trialRefreshingPicker_ ? "<  Permanent Trials"
+                                                          : "Enter Refreshing Trials  >";
     button(canvas, layout.route, routeLabel, hit(layout.route, mouse), false, routeStyle);
     if (trialRefreshingPicker_) {
         TextStyle reset = small;
         reset.align = Align::Right;
-        text(canvas, "Rotation resets in " + formatDuration(refreshRemaining),
+        text(canvas, "Resets with each trial update",
              panel.right() - 26.0, layout.route.y + 15.0, reset);
     }
 

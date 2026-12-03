@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 105; // Trial blessing gains AllDamage.
+inline constexpr std::uint16_t kProtocolVersion = 106; // TrialProgress drops refreshSeconds.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -550,9 +550,10 @@ enum class ServerMessage : std::uint8_t {
     SkinsFetched,   ///< u16 count, { CustomSkin }*, u16 missing, { str skinId }*
                     ///< -- the answer to FetchSkins: the skins asked for that
                     ///< exist, and the ids that do not. (Version 90.)
-    TrialProgress, ///< u32 season, u32 refreshSeconds, u8 discovered/unlocked/buff,
+    TrialProgress, ///< u32 season, u8 discovered/unlocked/buff,
                    ///< then 20 * { u8 cleared, u8 bestStars, u8 claimable }.
-                   ///< (Version 91; claimable, version 92.)
+                   ///< (Version 91; claimable, version 92; the u32
+                   ///< refreshSeconds after season removed, version 106.)
     TrialState,    ///< u8 phase/floor/chamber/challenge/stars/deaths/biome/buff,
                    ///< f32 elapsed/threeStar/failure/reviveRemaining. (Version 91.)
                    ///< f32 radius, u8 killed, u8 total (the chamber's mobs

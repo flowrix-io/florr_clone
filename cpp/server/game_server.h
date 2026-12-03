@@ -1074,7 +1074,6 @@ private:
     WaveRun waves_;
     struct TrialRun;
     void startTrial(Session&, int floor);
-    void serviceTrialRefresh();
     void stepTrials(double nowMillis);
     void stepTrial(TrialRun&, double nowMillis);
     void prepareTrialChamber(TrialRun&, double nowMillis, bool playTransition);
@@ -1097,7 +1096,6 @@ private:
         net::ConnectionId owner = 0;
         int floor = 0;
         int chamber = 1;
-        int season = 0;
         int stars = 0;
         int chamberStars = 0;
         int deaths = 0;
@@ -1117,7 +1115,6 @@ private:
         Realm realm = Realm::Overworld;
     };
     std::array<TrialRun, kTrialRealmCount> trials_{};
-    int observedTrialSeason_ = -1;
     /// The wall-clock hour (Unix milliseconds / one hour) the hourly rift last
     /// rolled for. -1 until the first tick, which records the hour the server
     /// came up in without rolling: a restart is not the top of an hour.

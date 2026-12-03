@@ -159,12 +159,9 @@ std::int64_t trialWallMillis = 0;
 std::int64_t trialTestClock() { return trialWallMillis; }
 }
 
-TEST(trial_rollover_resets_only_refreshing_progress_while_the_picker_is_open) {
+TEST(a_trial_update_resets_only_refreshing_progress_and_time_alone_resets_nothing) {
     using namespace flix::testsupport;
-    trialWallMillis = kTrialRefreshEpochMillis - 1;
-    const int oldSeason = trialSeasonAt(trialWallMillis);
-    CHECK_EQ(oldSeason, kFirstAnchoredTrialSeason - 1);
-    CHECK_EQ(trialNextRefreshAt(oldSeason), kTrialRefreshEpochMillis);
+    trialWallMillis = 1796112000000ll; // December 1, 2026.
     Harness h("trial-refresh",
               [=](const std::string& path) {
                   seedUser(path, "rotator", "password7");
@@ -175,7 +172,8 @@ TEST(trial_rollover_resets_only_refreshing_progress_while_the_picker_is_open) {
                   if (account == nullptr) return;
                   Json& saved = db.progress(account->id).extra["trialGrounds"];
                   saved["unlocked"] = true;
-                  saved["season"] = oldSeason;
+                  // Saved under the trial update before this build's.
+                  saved["season"] = kTrialSeason - 1;
                   saved["cleared"] = (1 << kTrialFloorCount) - 1;
                   saved["claimedReward"] = (1 << kTrialFloorCount) - 1;
                   saved["fullReward"] = (1 << kTrialFloorCount) - 1;
@@ -193,10 +191,21 @@ TEST(trial_rollover_resets_only_refreshing_progress_while_the_picker_is_open) {
     const_cast<Database&>(h.server.database()).setClock(&trialTestClock);
     NetClient client;
     CHECK(loginAs(h, client, "rotator", "password7"));
+    CHECK(h.stepUntil({&client}, [&] { return client.trialProgress().known; }));
     const auto& progress = client.trialProgress();
-    CHECK_EQ(progress.unlockedFloor, 20);
-    CHECK_EQ(progress.bestStars[19], 9);
+    CHECK_EQ(progress.season, static_cast<unsigned>(kTrialSeason));
+    CHECK_EQ(progress.unlockedFloor, 17);
+    CHECK(progress.discovered);
     CHECK_EQ(progress.buff, TrialBuffKind::AllDamage);
+    for (int floor = 1; floor <= kTrialFloorCount; ++floor) {
+        CHECK_EQ(progress.cleared[floor - 1], !trialIsRefreshing(floor));
+        CHECK_EQ(progress.bestStars[floor - 1], trialIsRefreshing(floor) ? 0 : 9);
+        CHECK(!progress.claimable[floor - 1]);
+    }
+    client.claimTrialReward(20);
+    CHECK(h.stepUntil({&client}, [&] { return client.trialReward().known; }));
+    CHECK(!client.trialReward().ok);
+
     const Session* session = GameServerPeer::sessionOf(h.server, "rotator");
     if (session == nullptr) { CHECK(false); return; }
     const auto play = [&](int floor) {
@@ -211,29 +220,9 @@ TEST(trial_rollover_resets_only_refreshing_progress_while_the_picker_is_open) {
         client.leaveGame();
         return h.stepUntil({&client}, [&] { return client.leftWorld; });
     };
-    if (!play(1)) { CHECK(false); return; }
     const auto& trials = GameServerPeer::trials(h.server);
+    if (!play(17)) { CHECK(false); return; }
     const auto before = trials[trialRealmIndex(session->trialRealm)];
-    if (!leave()) { CHECK(false); return; }
-
-    trialWallMillis = kTrialRefreshEpochMillis;
-    CHECK(h.stepUntil({&client}, [&] { return progress.season != static_cast<unsigned>(oldSeason); }));
-    CHECK_EQ(progress.season, static_cast<unsigned>(kFirstAnchoredTrialSeason));
-    CHECK_EQ(progress.unlockedFloor, 17);
-    CHECK(progress.discovered);
-    for (int floor = 1; floor <= kTrialFloorCount; ++floor) {
-        CHECK_EQ(progress.cleared[floor - 1], !trialIsRefreshing(floor));
-        CHECK_EQ(progress.bestStars[floor - 1], trialIsRefreshing(floor) ? 0 : 9);
-        CHECK(!progress.claimable[floor - 1]);
-    }
-    client.claimTrialReward(20);
-    CHECK(h.stepUntil({&client}, [&] { return client.trialReward().known; }));
-    CHECK(!client.trialReward().ok);
-
-    if (!play(1)) { CHECK(false); return; }
-    const auto& after = trials[trialRealmIndex(session->trialRealm)];
-    CHECK_EQ(after.biome, before.biome);
-    CHECK(after.roster == before.roster);
     if (!leave()) { CHECK(false); return; }
 
     // Saving a chamber on Floor 17 lets its reward be earned again, while
@@ -250,11 +239,27 @@ TEST(trial_rollover_resets_only_refreshing_progress_while_the_picker_is_open) {
     CHECK(progress.claimable[16]);
     CHECK(!progress.claimable[15]);
     CHECK_EQ(progress.bestStars[15], 9);
-    trialWallMillis += kTrialSeasonMillis;
-    CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }));
-    CHECK_EQ(progress.bestStars[16], 0);
-    CHECK(!progress.claimable[16]);
+    const int floor17Stars = progress.bestStars[16];
+    CHECK(floor17Stars > 0);
+
+    // A year goes by with no trial update: the run carries on, and neither
+    // the score nor the rotation changes.
+    trialWallMillis += 365ll * 24 * 60 * 60 * 1000;
+    h.step(40, {&client});
+    CHECK(!client.leftWorld);
+    CHECK_EQ(client.trial().phase, TrialPhase::Preparing);
+    CHECK_EQ(client.trial().chamber, 2);
+    if (!leave()) { CHECK(false); return; }
+    CHECK_EQ(progress.season, static_cast<unsigned>(kTrialSeason));
+    CHECK_EQ(progress.bestStars[16], floor17Stars);
+    CHECK(progress.claimable[16]);
     CHECK_EQ(progress.bestStars[15], 9);
+
+    if (!play(17)) { CHECK(false); return; }
+    const auto& after = trials[trialRealmIndex(session->trialRealm)];
+    CHECK_EQ(after.biome, before.biome);
+    CHECK(after.roster == before.roster);
+    if (!leave()) { CHECK(false); return; }
 }
 
 TEST(trial_blessing_boosts_all_player_damage_kinds_only_inside_trials) {
@@ -428,7 +433,7 @@ TEST(trial_apex_floor_twenty_spawns_ocean_pairs_and_counts_each_leech_once) {
                   const Account* account = db.findUser("diver");
                   if (account == nullptr) return;
                   Json& saved = db.progress(account->id).extra["trialGrounds"];
-                  saved["season"] = trialSeasonAt(db.nowMillis());
+                  saved["season"] = kTrialSeason;
                   saved["unlocked"] = true;
                   saved["cleared"] = (1 << 19) - 1;
                   db.save();
@@ -625,7 +630,7 @@ TEST(trial_progress_reads_legacy_arrays_and_ignores_scores_without_clears) {
                   if (account == nullptr) return;
                   Json& saved = db.progress(account->id).extra["trialGrounds"];
                   saved["unlocked"] = true;
-                  saved["season"] = trialSeasonAt(db.nowMillis()) - 1;
+                  saved["season"] = kTrialSeason - 1;
                   saved["cleared"] = Json::parseOrNull("[true,true,true,false]");
                   saved["claimedReward"] = Json::parseOrNull("[2,1,1,0]");
                   saved["fullReward"] = Json::parseOrNull("[false,true,false,false]");

@@ -1197,7 +1197,6 @@ public:
         bool known = false;
         bool discovered = false;
         std::uint32_t season = 0;
-        std::int64_t refreshAtMillis = 0;
         int unlockedFloor = 1;
         TrialBuffKind buff = kTrialActiveBuff;
         std::array<bool, kTrialFloorCount> cleared{};

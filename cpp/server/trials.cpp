@@ -204,8 +204,7 @@ int chamberStars(int floor, int chamber, int deaths, double elapsedSeconds) {
 
 int GameServer::unlockedTrialFloor(Session& session) {
     const PlayerRecord* record = database_.findProgress(session.userId);
-    const int season = trialSeasonAt(database_.nowMillis());
-    return record != nullptr ? unlockedFloor(readProgress(*record, season)) : 1;
+    return record != nullptr ? unlockedFloor(readProgress(*record, kTrialSeason)) : 1;
 }
 
 bool GameServer::trialGroundsUnlocked(Session& session) {
@@ -265,17 +264,12 @@ void GameServer::sendTrialProgress(Session& session, net::Connection* connection
     if (!session.authenticated()) return;
     if (connection == nullptr) connection = listener_.find(session.connection);
     if (connection == nullptr) return;
-    const std::int64_t now = database_.nowMillis();
-    const int season = trialSeasonAt(now);
     const PlayerRecord* record = database_.findProgress(session.userId);
-    const TrialProgressData progress = record != nullptr ? readProgress(*record, season)
+    const TrialProgressData progress = record != nullptr ? readProgress(*record, kTrialSeason)
                                                          : TrialProgressData{};
-    const auto remaining = static_cast<std::uint32_t>(
-        std::max<std::int64_t>(0, (trialNextRefreshAt(season) - now + 999) / 1000));
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::TrialProgress));
-    w.u32(static_cast<std::uint32_t>(season));
-    w.u32(remaining);
+    w.u32(static_cast<std::uint32_t>(kTrialSeason));
     w.u8(progress.unlocked ? 1 : 0);
     w.u8(static_cast<std::uint8_t>(unlockedFloor(progress)));
     w.u8(static_cast<std::uint8_t>(kTrialActiveBuff));
@@ -294,16 +288,14 @@ void GameServer::startTrial(Session& session, int floor) {
     }
     TrialRun& trial = trials_[static_cast<std::size_t>(slot)];
     if (trial.phase != TrialPhase::Idle) return;
-    const int season = trialSeasonAt(database_.nowMillis());
     trial = TrialRun{};
     trial.realm = session.trialRealm;
     trial.phase = TrialPhase::Preparing;
     trial.owner = session.connection;
     trial.floor = floor;
     trial.chamber = 1;
-    trial.season = season;
-    // Randomized per refresh, identical for everyone and stable across retries.
-    Rng roster(static_cast<std::uint64_t>(season) * kTrialFloorCount + floor);
+    // Randomized per trial update, identical for everyone and stable across retries.
+    Rng roster(static_cast<std::uint64_t>(kTrialSeason) * kTrialFloorCount + floor);
     if (floor == 19) {
         trial.biome = WaveBiome::Computer;
     } else if (floor == 20) {
@@ -457,17 +449,6 @@ void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis) {
     }
 }
 
-void GameServer::serviceTrialRefresh() {
-    const int season = trialSeasonAt(database_.nowMillis());
-    if (season == observedTrialSeason_) return;
-    observedTrialSeason_ = season;
-    // A connected player in the picker sees the new season immediately, even
-    // with no flowers in this world and no database row to write.
-    for (auto& [id, session] : sessions_) {
-        if (session.elsewhere.slot == 0) sendTrialProgress(session);
-    }
-}
-
 void GameServer::stepTrials(double nowMillis) {
     for (TrialRun& trial : trials_) {
         if (trial.phase != TrialPhase::Idle) stepTrial(trial, nowMillis);
@@ -484,10 +465,6 @@ void GameServer::stepTrial(TrialRun& trial, double nowMillis) {
         return;
     }
     Session& session = found->second;
-    if (trialIsRefreshing(trial.floor) && trialSeasonAt(database_.nowMillis()) != trial.season) {
-        finishTrial(trial, false, "The Trial Grounds have refreshed.");
-        return;
-    }
     if (trial.phase != TrialPhase::Active) return;
 
     const bool dead = world_.has<Dead>(session.entity);
@@ -563,11 +540,8 @@ void GameServer::stepTrial(TrialRun& trial, double nowMillis) {
 }
 
 void GameServer::saveTrialChamber(Session& session, TrialRun& trial, int stars) {
-    const int season = trialIsRefreshing(trial.floor)
-                           ? trial.season
-                           : trialSeasonAt(database_.nowMillis());
     PlayerRecord& record = database_.progress(session.userId);
-    TrialProgressData progress = readProgress(record, season);
+    TrialProgressData progress = readProgress(record, kTrialSeason);
     auto& floor = progress.floors[trial.floor - 1];
     int& best = floor.rooms[trial.chamber - 1];
     best = std::max(best, stars);
@@ -607,10 +581,9 @@ void GameServer::finishTrial(TrialRun& trial, bool success, const std::string& r
 
     session.spawnChoice.clear();
     if (net::Connection* connection = listener_.find(session.connection)) {
-        const int season = trialSeasonAt(database_.nowMillis());
         const PlayerRecord* record = database_.findProgress(session.userId);
         const int stars = record != nullptr
-                              ? readProgress(*record, season).floors[floor - 1].bestStars()
+                              ? readProgress(*record, kTrialSeason).floors[floor - 1].bestStars()
                               : 0;
         sendNotice(*connection, success ? net::NoticeSeverity::Good : net::NoticeSeverity::Bad,
                    reason + "  Saved floor score: " + std::to_string(stars) + "/9.");
@@ -637,8 +610,7 @@ void GameServer::handleClaimTrialReward(Session& session, net::Connection& conne
         reason = "That Trial Grounds floor is not available.";
     } else {
         PlayerRecord& record = database_.progress(session.userId);
-        const int season = trialSeasonAt(database_.nowMillis());
-        TrialProgressData progress = readProgress(record, season);
+        TrialProgressData progress = readProgress(record, kTrialSeason);
         auto& saved = progress.floors[floor - 1];
         const int cleared = saved.clearedRooms();
         if (!saved.claimable()) {
