@@ -43,7 +43,7 @@ void usage(const char* program) {
     std::printf(
         "usage: %s [options]\n"
         "  --host <address>   server to connect to (default 127.0.0.1)\n"
-        "  --port <number>    server port (default 3000)\n"
+        "  --port <number>    server port (default 2096)\n"
         "  --data <dir>       the staged content: mobs.json, petals.json,\n"
         "                     mob_drops.json, the maps and the font (default data)\n"
         "  --width <px>       window width (default 1280)\n"

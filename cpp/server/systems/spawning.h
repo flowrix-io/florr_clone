@@ -604,7 +604,8 @@ public:
     /// dungeon's queen (DungeonSystem::populate) is her nest's, not the biome's.
     Entity spawnMob(World& world, const Terrain& terrain, const ContentRegistry& content,
                     std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
-                    double nowMillis, Rng& rng, bool clockGated = true);
+                    double nowMillis, Rng& rng, bool clockGated = true,
+                    std::optional<double> facing = std::nullopt);
 
     /// Turns `mob` into an `into` where it stands: a C++ a yin yang landed on
     /// becomes a C-- (CombatSystem::conversions). The old body is destroyed,

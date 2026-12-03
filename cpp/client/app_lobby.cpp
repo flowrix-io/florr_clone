@@ -976,20 +976,17 @@ void App::drawTrialPicker(Canvas& canvas) {
     ButtonStyle routeStyle;
     routeStyle.fill = skin.border;
     routeStyle.textSize = 14.0;
+    const auto refreshRemaining = std::max<std::int64_t>(
+        0, net_.trialProgress().refreshAtMillis - wallClockMillis());
     const std::string routeLabel = trialRefreshingPicker_
                                        ? "<  Permanent Trials"
                                        : "Enter Refreshing Trials  >    Resets in " +
-                                             formatDuration(static_cast<std::int64_t>(
-                                                                net_.trialProgress().refreshSeconds) *
-                                                            1000);
+                                             formatDuration(refreshRemaining);
     button(canvas, layout.route, routeLabel, hit(layout.route, mouse), false, routeStyle);
     if (trialRefreshingPicker_) {
         TextStyle reset = small;
         reset.align = Align::Right;
-        text(canvas, "Rotation resets in " +
-                         formatDuration(static_cast<std::int64_t>(
-                                            net_.trialProgress().refreshSeconds) *
-                                        1000),
+        text(canvas, "Rotation resets in " + formatDuration(refreshRemaining),
              panel.right() - 26.0, layout.route.y + 15.0, reset);
     }
 
@@ -1029,8 +1026,8 @@ void App::drawTrialPicker(Canvas& canvas) {
     TextStyle section = small;
     section.align = Align::Left;
     section.size = 12.0;
-    text(canvas, trialRefreshingPicker_ ? "Eternal/Apex, changes every month"
-                                        : "Common to Super, permanent",
+    text(canvas, "Clear 3 rooms with " + std::to_string(kTrialStarsToUnlockNextFloor) +
+                     "+ stars to advance",
          panel.x + 30.0, panel.y + 198.0, section);
 
     const std::string description =
@@ -1052,7 +1049,7 @@ void App::drawTrialPicker(Canvas& canvas) {
                  std::to_string(petals) + " " +
                  std::string(rarityLabel(trialRewardRarity(floor))) + " " +
                  titleCaseId(std::string(
-                     trialRewardPetal(floor, net_.trialProgress().season))) + " petals";
+                     trialRewardPetal(floor))) + " petals";
     } else if (receipt.known) {
         if (receipt.ok) {
             footer = "Floor " + std::to_string(receipt.floor) + " claimed: " +

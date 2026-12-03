@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 103;
+inline constexpr std::uint16_t kProtocolVersion = 105; // Trial blessing gains AllDamage.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -268,11 +268,11 @@ enum class ClientMessage : std::uint8_t {
                         ///< skins by id: the ones on flowers this client sees
                         ///< and has not been sent. Answered with SkinsFetched.
                         ///< (Version 90.)
-    ClaimTrialReward,   ///< u8 floor -- claims its first-clear reward and, once
+    ClaimTrialReward,   ///< u8 floor -- claims unpaid chamber shares and, once
                         ///< earned, its 9-star bonus. Answered with
                         ///< TrialRewardClaimed. (Version 92.)
-    StartTrialChamber,  ///< (empty) -- starts the prepared chamber belonging to
-                        ///< this session's private Trial Grounds run.
+    StartTrialChamber,  ///< u8 chamber, u8 phase -- starts the prepared chamber
+                        ///< or continues from its results. (Version 104.)
     GuildSetOfficer,    ///< str username, u8 officer -- 1 makes the member an
                         ///< officer, 0 takes it away. Leader only. (Version 95.)
     Attach,             ///< str ticket -- sent after Hello (whose trailing u8 is 1 on
@@ -549,13 +549,13 @@ enum class ServerMessage : std::uint8_t {
     SkinsFetched,   ///< u16 count, { CustomSkin }*, u16 missing, { str skinId }*
                     ///< -- the answer to FetchSkins: the skins asked for that
                     ///< exist, and the ids that do not. (Version 90.)
-    TrialProgress, ///< u32 season, u32 refreshSeconds, u8 unlocked, u8 buff,
+    TrialProgress, ///< u32 season, u32 refreshSeconds, u8 discovered/unlocked/buff,
                    ///< then 20 * { u8 cleared, u8 bestStars, u8 claimable }.
                    ///< (Version 91; claimable, version 92.)
     TrialState,    ///< u8 phase/floor/chamber/challenge/stars/deaths/biome/buff,
                    ///< f32 elapsed/threeStar/failure/reviveRemaining. (Version 91.)
                    ///< f32 radius, u8 killed, u8 total (the chamber's mobs
-                   ///< down so far and in all). (killed/total, version 94.)
+                   ///< down so far and in all), u8 chamberStars (version 104).
     TrialRewardClaimed, ///< u8 ok/floor, u32 stars, f64 xp, str petalName,
                         ///< u32 petalCount, u8 includedFullBonus, str reason.
                         ///< (Version 92.)

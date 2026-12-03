@@ -2245,14 +2245,14 @@
         "price": 21,
         "description": "You can actually shoot this one... but its too destructive.",
         "color": "#222222",
-        "count": 10,
+        "count": 1,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-13.5 -8.5 27 17\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M 11 0 L -11 -6 L -11 6 Z\" fill=\"#222222\" stroke=\"#222222\" stroke-width=\"5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" />\n</svg>",
         "isAdminPetal": true,
         "projectile": {
-            "count": 300,
+            "count": 3000,
             "distance": 2000,
             "speed": 5000,
-            "spreadAngle": 25
+            "fanAngle": 0.2617993877991494
         }
     },
     "compressed_light": {

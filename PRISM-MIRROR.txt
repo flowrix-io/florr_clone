@@ -51,6 +51,6 @@ reloads affect actual uptime. No change to Hornet's upstream stats is made.
 Both client and server must be rebuilt and shipped together. Staged game
 JSON is minified by the existing build and included in the content hash.
 The committed dist includes matching compressed and plain client assets.
-Run the prepared game with npm run start_nobuild; open localhost:3000.
+Run the prepared game with npm run start_nobuild; open localhost:2096.
 Rebuild with npm run build after initializing the existing submodule.
 See PRISM-VALIDATION.txt for verification. License: AGPL-3.0-or-later.

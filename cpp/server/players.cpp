@@ -127,7 +127,10 @@ void GameServer::handleJoin(Session& session, net::Connection& connection, ByteR
             return;
         }
         if (requested > unlockedTrialFloor(session)) {
-            sendNotice(connection, net::NoticeSeverity::Bad, "Clear every previous floor to unlock that trial.");
+            sendNotice(connection, net::NoticeSeverity::Bad,
+                       "Clear the previous floors with " +
+                           std::to_string(kTrialStarsToUnlockNextFloor) +
+                           " or more stars each to unlock that trial.");
             return;
         }
         session.trialFloor = static_cast<int>(requested);
@@ -222,6 +225,7 @@ void GameServer::welcomeIntoWorld(Session& session, net::Connection& connection)
 
 void GameServer::handleLeave(Session& session, net::Connection& connection) {
     if (!session.playing()) return;
+    if (leaveTrial(session)) return;
     leaveWorld(session);
     sendProfile(session, connection);
 }

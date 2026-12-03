@@ -26,7 +26,7 @@ struct Membership {
     std::string id;
     /// A shard: whom it dials -- the gateway's game port.
     std::string gatewayHost;
-    std::uint16_t gatewayPort = 3000;
+    std::uint16_t gatewayPort = 2096;
     /// Read from a file written when servers linked on a port of their own:
     /// `gatewayPort` is that port, not the gateway's game port (ServerHost
     /// moves it).

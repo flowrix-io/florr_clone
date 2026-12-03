@@ -1197,9 +1197,9 @@ public:
         bool known = false;
         bool discovered = false;
         std::uint32_t season = 0;
-        std::uint32_t refreshSeconds = 0;
+        std::int64_t refreshAtMillis = 0;
         int unlockedFloor = 1;
-        TrialBuffKind buff = TrialBuffKind::ProjectileDamage;
+        TrialBuffKind buff = kTrialActiveBuff;
         std::array<bool, kTrialFloorCount> cleared{};
         std::array<int, kTrialFloorCount> bestStars{};
         std::array<bool, kTrialFloorCount> claimable{};
@@ -1226,9 +1226,10 @@ public:
         int chamber = 0;
         TrialChallenge challenge = TrialChallenge::Defeat;
         int stars = 0;
+        int chamberStars = 0;
         int deaths = 0;
         WaveBiome biome = WaveBiome::Garden;
-        TrialBuffKind buff = TrialBuffKind::ProjectileDamage;
+        TrialBuffKind buff = kTrialActiveBuff;
         double elapsed = 0.0;
         double threeStar = 0.0;
         double failure = 0.0;

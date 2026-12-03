@@ -53,7 +53,7 @@ enum class Screen : std::uint8_t {
 
 struct AppConfig {
     std::string host = "127.0.0.1";
-    std::uint16_t port = 3000;
+    std::uint16_t port = 2096;
     std::string dataDir = "data";
     /// Where the session token and the chosen flower name are remembered
     /// between runs, so a returning player is asked for neither again. Only
@@ -773,7 +773,7 @@ private:
     double squadInviteSlide_ = 0.0;
     double squadInviteShownAt_ = 0.0;
     std::int64_t squadInviteSeen_ = 0;
-    /// The trial HUD's "Start Room" button as last drawn, empty when the run
+    /// The trial HUD's start or continue button as last drawn, empty when the run
     /// is not waiting in Preparing. The click is tested against the same box.
     Rect trialStartButton_{};
     /// F10 in the game: draw the world alone -- no HUD, minimap, chat, strip,

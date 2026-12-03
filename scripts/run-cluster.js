@@ -33,7 +33,7 @@ const path = require("path");
 const root = path.resolve(__dirname, "..");
 const options = {
   shards: 2,
-  port: process.env.PORT || "3000",
+  port: process.env.PORT || "2096",
   "shard-hosts": "",
   server: path.join(root, "dist", "server.js"),
 };

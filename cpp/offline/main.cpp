@@ -64,7 +64,7 @@ namespace {
 /// The server's port. Only ever dialled from inside this page, so the number
 /// is a convention rather than a choice; the client's Advanced Settings field
 /// shows it, and retargeting that field at a real host still works.
-constexpr std::uint16_t kPort = 3000;
+constexpr std::uint16_t kPort = 2096;
 
 /// Storage keys, under a prefix the online client never uses: a page served
 /// from the same origin as the game must not present the other's session

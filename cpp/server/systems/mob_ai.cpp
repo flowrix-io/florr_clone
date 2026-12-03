@@ -954,12 +954,9 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     }
 
     const int count = std::max(1, spec.count);
+    const double spacing = spec.shotSpacing(count);
     for (int i = 0; i < count; ++i) {
-        // spreadAngle is the STEP between adjacent shots, so a volley is
-        // centred on the bearing and a single shot takes it untouched.
-        shot.angle = count > 1
-                         ? wrapAngle(aimAngle + (i - (count - 1) * 0.5) * spec.spreadAngle)
-                         : wrapAngle(aimAngle);
+        shot.angle = wrapAngle(aimAngle + (i - (count - 1) * 0.5) * spacing);
         shot.identified = static_cast<bool>(allocateNetId);
         shot.netId = shot.identified ? allocateNetId() : 0;
         commands.defer([shot](World& deferred) { spawnShot(deferred, shot); });
