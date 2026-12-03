@@ -891,6 +891,7 @@ void GameServer::tick(double nowMillis) {
     // Above the idle gate too: a member logging out of the title screen
     // changes every guildmate's roster whether or not anybody is playing.
     serviceGuildPresence(nowMillis);
+    serviceTrialRefresh();
     if (gateway_) gwTick(nowMillis);
     if (shard_) shTick(nowMillis);
     if (door_ || probe_) serviceLinking();

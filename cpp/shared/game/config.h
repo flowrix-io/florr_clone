@@ -141,6 +141,12 @@ struct ProjectileSpec {
     /// clean 72-degree star the number suggests, and the reference fires it
     /// that way. Reinterpreting it as degrees is a different weapon.
     double spreadAngle = 0.2;
+    /// Optional full angle from the first shot to the last, in radians.
+    std::optional<double> fanAngle;
+    double shotSpacing(int shotCount) const {
+        if (shotCount <= 1) return 0.0;
+        return fanAngle ? *fanAngle / (shotCount - 1) : spreadAngle;
+    }
     double seekRange = 0;     ///< 0 for a projectile that does not home
     /// Half-angle around the FIRING bearing that a seeking shot will re-aim
     /// within, radians. Applied once, at launch: the shot then flies straight,

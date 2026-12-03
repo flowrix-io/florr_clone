@@ -482,7 +482,9 @@ void NetClient::leaveGame() {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::LeaveGame);
     send(w);
-    forgetWorld();
+    // The trial server sends the failed/finished result and the saved
+    // progress before LeftWorld, which takes the player back to the picker.
+    if (!isTrialRealm(view_.realm())) forgetWorld();
 }
 
 void NetClient::claimTrialReward(int floor) {
@@ -495,6 +497,8 @@ void NetClient::claimTrialReward(int floor) {
 void NetClient::startTrialChamber() {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::StartTrialChamber);
+    w.u8(static_cast<std::uint8_t>(trial_.chamber));
+    w.u8(static_cast<std::uint8_t>(trial_.phase));
     send(w);
 }
 
@@ -2404,7 +2408,7 @@ void NetClient::handleTrialProgress(ByteReader& reader) {
     TrialProgressView progress;
     progress.known = true;
     progress.season = reader.u32();
-    progress.refreshSeconds = reader.u32();
+    progress.refreshAtMillis = wallClockMillis() + 1000ll * reader.u32();
     progress.discovered = reader.u8() != 0;
     progress.unlockedFloor = reader.u8();
     const std::uint8_t buff = reader.u8();
@@ -2415,7 +2419,12 @@ void NetClient::handleTrialProgress(ByteReader& reader) {
         progress.bestStars[i] = std::min<int>(reader.u8(), 9);
         progress.claimable[i] = reader.u8() != 0;
     }
-    if (reader.ok()) trialProgress_ = progress;
+    if (!reader.ok()) return;
+    if (trialProgress_.known && trialProgress_.season != progress.season &&
+        trialIsRefreshing(trialReward_.floor)) {
+        trialReward_ = TrialRewardReceipt{};
+    }
+    trialProgress_ = progress;
 }
 
 void NetClient::handleTrialRewardClaimed(ByteReader& reader) {
@@ -2450,12 +2459,14 @@ void NetClient::handleTrialState(ByteReader& reader) {
     trial.radius = reader.f32();
     trial.killed = reader.u8();
     trial.total = reader.u8();
+    trial.chamberStars = reader.u8();
     if (!reader.ok() || phase > static_cast<std::uint8_t>(TrialPhase::Failed) ||
         challenge > static_cast<std::uint8_t>(TrialChallenge::Timed) ||
         biome >= static_cast<std::uint8_t>(WaveBiome::Count) ||
         buff >= static_cast<std::uint8_t>(TrialBuffKind::Count) || trial.floor < 1 ||
         trial.floor > kTrialFloorCount || trial.chamber < 1 ||
-        trial.chamber > kTrialChambersPerFloor || !std::isfinite(trial.radius) ||
+        trial.chamber > kTrialChambersPerFloor || trial.chamberStars > 3 ||
+        !std::isfinite(trial.radius) ||
         trial.radius <= 0.0) {
         return;
     }

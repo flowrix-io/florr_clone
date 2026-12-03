@@ -704,7 +704,9 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
         TrialBuff* blessing = world.tryGet<TrialBuff>(player);
         if (blessing != nullptr) {
             const auto buff = static_cast<TrialBuffKind>(blessing->kind);
-            if (buff == TrialBuffKind::ProjectileDamage && world.has<Projectile>(source)) {
+            if (buff == TrialBuffKind::AllDamage) {
+                amount *= kTrialAllDamageMultiplier;
+            } else if (buff == TrialBuffKind::ProjectileDamage && world.has<Projectile>(source)) {
                 amount *= 1.2;
             } else if (buff == TrialBuffKind::LightningDamage &&
                        kind == DamageKind::Lightning) {

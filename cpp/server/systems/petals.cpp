@@ -2994,12 +2994,11 @@ bool PetalSystem::fireProjectiles(World& world, Entity player, Entity petal,
 
     const int count = rarity == Rarity::Admin ? std::min(32, std::max(1, spec.count) * 3)
                                              : std::max(1, spec.count);
-    // spreadAngle is the STEP between adjacent shots, not the width of the fan,
-    // so the volley is centred on the petal's outward heading.
-    const double first = heading - spec.spreadAngle * (count - 1) * 0.5;
+    const double spacing = spec.shotSpacing(count);
+    const double first = heading - spacing * (count - 1) * 0.5;
 
     for (int i = 0; i < count; ++i) {
-        const double angle = wrapAngle(first + spec.spreadAngle * i);
+        const double angle = wrapAngle(first + spacing * i);
         const Entity shot = world.create();
         world.add<ProjectileTag>(shot);
         world.add<Transform>(shot, Transform{from, angle, realm});

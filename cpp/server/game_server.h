@@ -1074,18 +1074,21 @@ private:
     WaveRun waves_;
     struct TrialRun;
     void startTrial(Session&, int floor);
+    void serviceTrialRefresh();
     void stepTrials(double nowMillis);
     void stepTrial(TrialRun&, double nowMillis);
     void prepareTrialChamber(TrialRun&, double nowMillis, bool playTransition);
     void spawnTrialChamber(TrialRun&, double nowMillis);
     void spawnTrialWave(TrialRun&, double nowMillis);
+    void saveTrialChamber(Session&, TrialRun&, int stars);
+    bool leaveTrial(Session&);
     void finishTrial(TrialRun&, bool success, const std::string& reason);
     void abandonTrial(Session&);
     void clearTrialMobs(TrialRun&);
     void sendTrialProgress(Session&, net::Connection* = nullptr);
     void sendTrialState(Session&, const TrialRun&);
     void handleClaimTrialReward(Session&, net::Connection&, ByteReader&);
-    void handleStartTrialChamber(Session&);
+    void handleStartTrialChamber(Session&, ByteReader&);
     int unlockedTrialFloor(Session&);
     bool trialGroundsUnlocked(Session&);
     void stepTrialSecretDiscovery();
@@ -1094,12 +1097,12 @@ private:
         net::ConnectionId owner = 0;
         int floor = 0;
         int chamber = 1;
+        int season = 0;
         int stars = 0;
+        int chamberStars = 0;
         int deaths = 0;
         bool deathCounted = false;
         bool awaitingWave = false;
-        /// The iris for the next chamber has been cued (sendTeleported).
-        bool teleportCued = false;
         int wave = 0;
         int waveCount = 1;
         /// The chamber's mobs down so far, every wave counted, for the gauge.
@@ -1107,13 +1110,14 @@ private:
         double chamberStartedMillis = 0.0;
         double reviveAtMillis = 0.0;
         double nextWaveAtMillis = 0.0;
-        double nextChamberAtMillis = 0.0;
         double nextStateMillis = 0.0;
+        std::array<std::vector<std::uint16_t>, kTrialChambersPerFloor> roster;
         WaveBiome biome = WaveBiome::Garden;
-        TrialBuffKind buff = TrialBuffKind::ProjectileDamage;
+        TrialBuffKind buff = kTrialActiveBuff;
         Realm realm = Realm::Overworld;
     };
     std::array<TrialRun, kTrialRealmCount> trials_{};
+    int observedTrialSeason_ = -1;
     /// The wall-clock hour (Unix milliseconds / one hour) the hourly rift last
     /// rolled for. -1 until the first tick, which records the hour the server
     /// came up in without rolling: a restart is not the top of an hour.
