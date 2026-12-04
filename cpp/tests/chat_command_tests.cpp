@@ -450,6 +450,67 @@ TEST(spawn_places_a_mob_and_killall_clears_only_non_trial_mobs) {
     CHECK(sawText(client, "pets left intact"));
 }
 
+TEST(admin_apex_lists_apex_mobs_alive_and_players_in_the_trial_grounds) {
+    Harness h("cmd-apex", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "trialist", "password7");
+        // The Trial Grounds open only once the secret room is found.
+        Database db;
+        std::string error;
+        db.load(path, error);
+        const Account* account = db.findUser("trialist");
+        if (account == nullptr) return;
+        db.progress(account->id).extra["trialGrounds"]["unlocked"] = true;
+        db.markDirty();
+        db.save();
+    });
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient boss;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    boss.joinGame(1920, 1080, {}, "Boss");
+    CHECK(h.stepUntil({&boss}, [&] { return boss.status() == NetClient::Status::Playing; }, 200));
+
+    // Nothing to report yet.
+    std::uint64_t mark = boss.chatSequence();
+    CHECK(say(h, boss, "/admin apex"));
+    h.step(2, {&boss});
+    CHECK(sawTextSince(boss, mark, "No apex mobs alive."));
+    CHECK(sawTextSince(boss, mark, "Nobody is in the Trial Grounds."));
+
+    NetClient trialist;
+    CHECK(loginAs(h, trialist, "trialist", "password7"));
+    trialist.joinGame(1920, 1080, std::string(kTrialsSpawnChoice) + ":1", "trialist", false);
+    CHECK(h.stepUntil({&boss, &trialist},
+                      [&] { return trialist.status() == NetClient::Status::Playing; }, 200));
+
+    // A fresh server's apex clocks are cooling down, so the console refuses
+    // an apex: two rare bees, and one of them made apex in place.
+    CHECK(say(h, boss, "/admin spawn bee rare 2"));
+    h.step(2, {&boss, &trialist});
+    const std::uint16_t bee = content().mobIndex("bee");
+    int promoted = 0;
+    Query<MobTag, MobType> bees{h.server.world()};
+    bees.each([&](Entity, MobTag&, MobType& type) {
+        if (promoted == 0 && type.configIndex == bee && type.rarity == Rarity::Rare) {
+            type.rarity = Rarity::Apex;
+            ++promoted;
+        }
+    });
+    CHECK_EQ(promoted, 1);
+
+    mark = boss.chatSequence();
+    CHECK(say(h, boss, "/admin trials"));
+    h.step(2, {&boss, &trialist});
+    // The apex bee, once; the rare one is not listed.
+    CHECK(sawTextSince(boss, mark, "Apex mobs alive (1):"));
+    CHECK(sawTextSince(boss, mark, "Apex Bee - "));
+    CHECK(sawTextSince(boss, mark, "% health"));
+    CHECK(!sawTextSince(boss, mark, "Rare Bee"));
+    CHECK(sawTextSince(boss, mark, "In the Trial Grounds (1):"));
+    CHECK(sawTextSince(boss, mark, "trialist - floor 1 (Common), chamber 1/3, waiting to start"));
+}
+
 TEST(a_magician_casts_its_wands_and_pays_only_for_itself_through_the_real_server_loop) {
     // The shipped mob, with its wand and drops as the test's own petals: the
     // ring is under test here, whatever the shipped wand's numbers come to.

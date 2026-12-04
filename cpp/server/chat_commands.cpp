@@ -1231,6 +1231,7 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
                     "|default&gt; - Set the bot population");
             command("bots - What the bot population is doing");
             command("squads - Who the loot rule pools");
+            command("apex (or trials) - Apex mobs alive, and who is in the Trial Grounds");
             command("spawn &lt;mobType&gt; &lt;rarity&gt; [x] [y] [amount] [stack|unstack] - "
                     "Spawn mobs (tiers 1-3)");
             command("spawn_npc &lt;mobType&gt; [rarity] [players|hostile|neutral] - Any mob, as "
@@ -2411,6 +2412,124 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
                       std::to_string(perBiome.back());
         }
         if (!spread.empty()) out("By biome: " + spread);
+        return;
+    }
+
+    if (verb == "apex" || verb == "trials") {
+        // Two questions an operator asks together: is a boss of the top tier
+        // loose somewhere, and who is in the Trial Grounds right now. Both
+        // walk only what this server simulates; reading changes nothing.
+        constexpr std::size_t kShown = 30;
+        const auto placeOf = [&](Realm realm) {
+            const std::string biome = biomeOfRealm(realm);
+            return biome.empty() ? "realm " + std::to_string(realmIndex(realm))
+                                 : biomeLabel(biome);
+        };
+
+        // -- apex mobs: wild, summoned by the console or laid by an event,
+        // but not a pet (a flower's apex summon), not a trial chamber's (those
+        // are counted under their run below) and one row for a whole chain.
+        std::vector<std::string> apexRows;
+        int inChambers = 0;
+        Query<MobTag, Transform, MobType> mobs{world_};
+        mobs.without<Pet>();
+        mobs.each([&](Entity entity, MobTag&, Transform& at, MobType& type) {
+            if (rarityIndex(type.rarity) < rarityIndex(Rarity::Apex)) return;
+            if (world_.has<Dead>(entity)) return;
+            if (const BodySegment* segment = world_.tryGet<BodySegment>(entity);
+                segment != nullptr && !segment->head) {
+                return;
+            }
+            if (world_.has<TrialMob>(entity)) {
+                ++inChambers;
+                return;
+            }
+            std::string row = std::string(rarityLabel(type.rarity)) + " " +
+                              content().mob(type.configIndex).name + " - " + placeOf(at.realm) +
+                              " (" + std::to_string(std::lround(at.position.x)) + ", " +
+                              std::to_string(std::lround(at.position.y)) + ")";
+            if (const Health* health = world_.tryGet<Health>(entity); health && health->max > 0) {
+                row += ", " +
+                       std::to_string(std::lround(100.0 * std::max(0.0, health->current) /
+                                                  health->max)) +
+                       "% health";
+            }
+            apexRows.push_back(std::move(row));
+        });
+        if (apexRows.empty()) {
+            out("No apex mobs alive.");
+        } else {
+            out("Apex mobs alive (" + std::to_string(apexRows.size()) + "):");
+            for (std::size_t i = 0; i < apexRows.size() && i < kShown; ++i) {
+                out("  " + apexRows[i]);
+            }
+            if (apexRows.size() > kShown) {
+                out("  ... and " + std::to_string(apexRows.size() - kShown) + " more");
+            }
+        }
+        if (inChambers > 0) {
+            out("  (plus " + std::to_string(inChambers) + " apex in Trial Grounds chambers)");
+        }
+
+        // -- the Trial Grounds: every account on a run, with where its run is
+        // when this server holds it.
+        const auto phaseName = [](TrialPhase phase) {
+            switch (phase) {
+                case TrialPhase::Idle: return "idle";
+                case TrialPhase::Active: return "fighting";
+                case TrialPhase::Intermission: return "between waves";
+                case TrialPhase::Preparing: return "waiting to start";
+                case TrialPhase::Complete: return "floor complete";
+                case TrialPhase::Failed: return "failed";
+            }
+            return "?";
+        };
+        std::vector<std::string> trialRows;
+        for (const auto& entry : sessions_) {
+            const Session& other = entry.second;
+            if (!other.inTrial()) continue;
+            const TrialRun* run = nullptr;
+            for (const TrialRun& trial : trials_) {
+                if (trial.phase != TrialPhase::Idle && trial.owner == entry.first) run = &trial;
+            }
+            std::string row = other.username;
+            if (other.nameplate() != other.username) row += " (" + other.nameplate() + ")";
+            if (run != nullptr) {
+                row += " - floor " + std::to_string(run->floor) + " (" +
+                       rarityLabel(trialRarity(run->floor)) + "), chamber " +
+                       std::to_string(run->chamber) + "/" +
+                       std::to_string(kTrialChambersPerFloor);
+                if (run->phase == TrialPhase::Active || run->phase == TrialPhase::Intermission) {
+                    row += ", wave " + std::to_string(run->wave) + "/" +
+                           std::to_string(run->waveCount);
+                }
+                row += ", " + std::string(phaseName(run->phase)) + ", " +
+                       plural(run->stars, "star", "stars");
+                if (run->deaths > 0) row += ", " + plural(run->deaths, "death", "deaths");
+                if (run->chamberStartedMillis > 0 && run->phase == TrialPhase::Active) {
+                    row += ", " +
+                           std::to_string(std::lround(
+                               (clockMillis_ - run->chamberStartedMillis) / 1000.0)) +
+                           "s in";
+                }
+            } else {
+                // Picked a floor and not yet in it here, or playing it on
+                // another server of a sharded game.
+                if (other.trialFloor > 0) row += " - floor " + std::to_string(other.trialFloor);
+                row += playingElsewhere(other) ? " (on a linked server)" : " (joining)";
+            }
+            trialRows.push_back(std::move(row));
+        }
+        if (trialRows.empty()) {
+            out("Nobody is in the Trial Grounds.");
+        } else {
+            out("In the Trial Grounds (" + std::to_string(trialRows.size()) + "):");
+            for (const std::string& row : trialRows) out("  " + row);
+        }
+        if (gateway_ || shard_) {
+            out("Apex mobs are this server's only: each linked server simulates its own "
+                "biomes.");
+        }
         return;
     }
 

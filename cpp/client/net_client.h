@@ -617,6 +617,11 @@ public:
     /// what the browser does about it.
     bool staleBuild = false;
 
+    /// After a refused handshake: this build is NEWER than the server's, which
+    /// has installed an update and not yet restarted onto it. Redials every
+    /// few seconds until it has, instead of leaving the refusal up for good.
+    void waitForServerRestart();
+
     /// Services the socket. Call once per frame with a small timeout so the
     /// render loop keeps its cadence even when nothing arrives.
     void poll(int timeoutMillis = 0);

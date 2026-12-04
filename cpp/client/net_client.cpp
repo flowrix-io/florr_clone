@@ -27,6 +27,9 @@ namespace {
 constexpr double kReconnectDelayMillis = 1000.0;
 constexpr double kMaxReconnectDelayMillis = 10000.0;
 constexpr double kReconnectBackoff = 1.5;
+/// How often a page newer than the server it reached tries again: the server
+/// is between installing an update and restarting onto it.
+constexpr double kServerRestartRetryMillis = 5000.0;
 
 /// What the bandwidth readout calls each opcode. The browser keys its
 /// per-event byte counters by the socket event name; these are the same names
@@ -220,6 +223,13 @@ void NetClient::armReconnect() {
                             ? kReconnectDelayMillis
                             : std::min(retryDelayMillis_ * kReconnectBackoff,
                                        kMaxReconnectDelayMillis);
+    retryAtMillis_ = renderClockMillis() + retryDelayMillis_;
+}
+
+void NetClient::waitForServerRestart() {
+    if (host_.empty() || status_ != Status::Failed) return;
+    lastError_ = "The server is restarting onto a newer version.";
+    retryDelayMillis_ = kServerRestartRetryMillis;
     retryAtMillis_ = renderClockMillis() + retryDelayMillis_;
 }
 
@@ -1506,6 +1516,17 @@ void NetClient::handleWelcome(ByteReader& reader) {
         return;
     }
 
+    if (!accepted && version < net::kProtocolVersion) {
+        // The server is the OLD one: this page was served the build it is
+        // about to restart onto (an update installs before it restarts). A
+        // reload would fetch this same page, so wait for the restart instead,
+        // redialling at the backoff's ceiling: one handshake every few
+        // seconds, and the session comes up the moment the new server does.
+        status_ = Status::Failed;
+        dialer_.disconnect();
+        waitForServerRestart();
+        return;
+    }
     if (!accepted) {
         status_ = Status::Failed;
         lastError_ = reason.empty()
