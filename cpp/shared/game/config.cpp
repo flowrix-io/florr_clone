@@ -1534,6 +1534,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.petLifetimeMillis = ctx.range(src, "petLifetimeMs", 0.0, 0.0, kMaxDurationMillis);
     p.petManaCost = ctx.range(src, "petManaCost", 0.0, 0.0, kMaxBaseStat);
     p.petSummonIntervalScale = ctx.range(src, "petSummonIntervalScale", 1.0, 0.01, 100.0);
+    p.maxHealthGrowth = ctx.range(src, "maxHealthGrowth", 0.0, 0.0, 10.0);
 
     p.slowFactor = ctx.range(src, "slowFactor", 1.0, 0.0, 1.0);
     p.slowDurationMillis = ctx.range(src, "slowDuration", 0.0, 0.0, kMaxDurationMillis);
@@ -1618,8 +1619,6 @@ inline constexpr double kEggStarsPerXp = 10.0;
 inline constexpr double kMinEggPrice = 10.0;
 /// A generated egg's secondary reload: how often it hatches once on the ring.
 inline constexpr double kEggHatchMillis = 500.0;
-/// Cactus extra health: the common figure grows this much a tier, uncapped.
-inline constexpr double kCactusHealthGrowth = 1.5;
 
 /// One synthesised `<mob>_egg`, exactly as src/petals.ts:784-820 builds it.
 ///
@@ -2299,6 +2298,12 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     // three, holds each at 8100, and mythic -> ultra, three to five, takes each
     // from 8100 to 14580.
     if (stingerCount && s.count > 1) s.damage /= s.count;
+    // Light and pollen split theirs the same way (user's rule, 2026-12-04: a
+    // petal one tier up is never weaker than any petal a tier down). Their
+    // extra copies used to multiply the slot, so a light went from one to five
+    // copies at full damage and outgrew the 3x ladder fivefold; now the copies
+    // are more coverage, not more power.
+    if ((lightCount || c.id == "pollen") && s.count > 1) s.damage /= s.count;
     s.breakable = c.breakable;
     // Geometric, not the passive-modifier curve the rest of this block takes:
     // see petalZoomScale.
@@ -2306,11 +2311,13 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
 
     s.modifiers = c.modifiers;
     s.modifiers.maxHealth = scaledMultiplier(c.modifiers.maxHealth, modifier);
-    // Cactus: its extra health grows 1.5x a tier from the common figure, with
-    // no cap -- +30% at common, ~+1150% at apex (user's rule, 2026-12-02).
-    if (c.id == "cactus" && c.modifiers.maxHealth > 1.0) {
-        s.modifiers.maxHealth =
-            1.0 + (c.modifiers.maxHealth - 1.0) * std::pow(kCactusHealthGrowth, rarityIndex(tier));
+    // A petal with `maxHealthGrowth` multiplies its common extra health by it
+    // once a tier, uncapped: soil, cactus and poison cactus double, so super
+    // soil is +513% and a cactus half the soil of its tier (user's rule,
+    // 2026-12-04).
+    if (c.maxHealthGrowth > 0.0 && c.modifiers.maxHealth > 1.0) {
+        s.modifiers.maxHealth = 1.0 + (c.modifiers.maxHealth - 1.0) *
+                                          std::pow(c.maxHealthGrowth, rarityIndex(tier));
     }
     // Relic: florr's Flower Health, +10% a tier on a flat step (+20% at
     // uncommon, florr's lowest, to +70% at ultra) rather than the passive
@@ -2346,16 +2353,14 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
         };
         s.modifiers.speed = values[ti];
     } else if (c.id == "soil") {
-        static constexpr std::array<double, kLadderRarityCount> health = {
-            1.1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9,
-        };
+        // Its health is the maxHealthGrowth rule above; the speed and size it
+        // costs stay a table.
         static constexpr std::array<double, kLadderRarityCount> speed = {
             0.95, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.6,
         };
         static constexpr std::array<double, kLadderRarityCount> radius = {
             1.05, 1.05, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8,
         };
-        s.modifiers.maxHealth = health[ti];
         s.modifiers.speed = speed[ti];
         s.modifiers.playerRadius = radius[ti];
     } else if (c.id == "air") {

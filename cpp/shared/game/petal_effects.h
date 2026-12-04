@@ -37,7 +37,7 @@ inline constexpr double kBatteryStrikeScale = 3.0;
 inline constexpr double kLightningCutterIntervalMillis = 500.0;
 
 /// The capacitor banks one point of shock per millisecond it spends against a
-/// mob, holds no more than 60, and throws all of it as one strike the moment
+/// mob, holds no more than kCapacitorMaxCharge, and throws all of it as one strike the moment
 /// the contact ends. A full second of unbroken contact discharges it too:
 /// without that, a capacitor that never LEAVES -- one latched onto a mob by
 /// attraction, one parked inside a boss -- would bank forever and never fire.
@@ -45,7 +45,7 @@ inline constexpr double kLightningCutterIntervalMillis = 500.0;
 /// Common figures. The strike goes up the same 3x petal ladder a lightning
 /// petal's does, so an apex capacitor charges at 3^n points a millisecond.
 inline constexpr double kCapacitorChargePerMillis = 1.0;
-inline constexpr double kCapacitorMaxCharge = 60.0;
+inline constexpr double kCapacitorMaxCharge = 15.0;
 inline constexpr double kCapacitorWindowMillis = 1000.0;
 
 /// Blast reach per unit of the petal's `size` stat: 120, so a size-2 bomb
@@ -59,11 +59,11 @@ inline constexpr double kExplosionRadiusPerSize = 120.0;
 
 /// What one blast deals at common. The bomb's `damage` stat is 0 -- its body
 /// hits nothing, the blast is all of it -- so the figure lives here.
-inline constexpr double kBombBlastDamage = 30.0;
+inline constexpr double kBombBlastDamage = 15.0;
 inline constexpr double kTestExplosiveBlastDamage = 50.0;
 
 /// A blood leaf's burst at common; it climbs the strength ladder like a bomb's.
-inline constexpr double kBloodLeafBlastDamage = 70.0;
+inline constexpr double kBloodLeafBlastDamage = 26.0;
 
 /// A scripted heal is a steeper curve than a burst petal's. `stats.heal`
 /// already carries its rarity; a script's literal does not, so the reference

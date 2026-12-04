@@ -139,6 +139,12 @@ struct Session {
     Entity lastBody = NULL_ENTITY;
     std::string lastBodyUserId;
 
+    /// Nonzero while this session's socket is GONE and its flower is being
+    /// held in the world for a reconnect (GameServer::parkSession): the
+    /// monotonicMillis() it is let go at. The same account signing in before
+    /// then takes the session over, body and all (adoptParkedSession).
+    double parkedUntilMillis = 0;
+
     /// The earliest the splitter may cut this flower in two again.
     ///
     /// Zero -- the ordinary case -- means "the moment it is equipped", which is

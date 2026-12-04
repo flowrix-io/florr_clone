@@ -1736,7 +1736,9 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
             // ONE contribution per SLOT. A four-grain clump of sand is one
             // equipped petal, not four; summing per instance would make `count`
             // the strongest stat in the game.
-            aggregate.modifiers.maxHealthScale *= mods.maxHealth;
+            // Flower health ADDS across slots: seven +500% cacti are +3500%,
+            // not 6^7 times the pool (which let a row of them reach trillions).
+            aggregate.modifiers.maxHealthScale += mods.maxHealth - 1.0;
             aggregate.modifiers.speedScale *= mods.speed;
             aggregate.modifiers.adminSpeed = aggregate.modifiers.adminSpeed ||
                 (equipped.rarity == Rarity::Admin && mods.speed > 1.0);
@@ -1962,7 +1964,7 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
         const bool arena = at != nullptr && at->realm == Realm::Arena;
         const double newMax = arena ? kArenaMaxHealth
                                     : std::round(maxHealthForLevel(level) *
-                                                 aggregate.modifiers.maxHealthScale);
+                                                 std::max(0.1, aggregate.modifiers.maxHealthScale));
         if (newMax > 0.0 && newMax != health->max) {
             const double fraction = health->max > 0.0 ? health->current / health->max : 1.0;
             health->max = newMax;

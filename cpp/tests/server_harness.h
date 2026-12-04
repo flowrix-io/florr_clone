@@ -152,6 +152,9 @@ struct Harness {
         // A rift that opened because the suite ran across the top of an hour
         // would be in every test's way; the tests of it turn it back on.
         config.hourlyRifts = false;
+        // A disconnect takes the flower out at once, as the suite was written
+        // for; the tests of the reconnect grace turn it back on.
+        config.reconnectGraceMillis = 0;
         if (configure) configure(config);
 
         std::string error;

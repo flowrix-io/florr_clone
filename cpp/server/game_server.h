@@ -124,6 +124,10 @@ inline constexpr int kMaxBots = 100;
 
 struct ServerConfig {
     std::uint16_t port = 2096;
+    /// How long a dropped player's flower waits in the world for them to come
+    /// back (GameServer::parkSession). 0 takes it out at once, as a disconnect
+    /// always used to; the test harness runs that way unless a test asks.
+    double reconnectGraceMillis = 10000.0;
     /// Empty keeps the deployed server's existing all-interface bind. Local
     /// testing passes 127.0.0.1 so an admin-enabled test database is never
     /// exposed to another machine on the LAN.
@@ -664,6 +668,19 @@ private:
     /// revoked, and the session and its view erased. onDisconnect's body, and
     /// the only place a session ends.
     void endSession(net::ConnectionId);
+    /// A dropped socket whose player is out in the world: instead of ending
+    /// the session, keeps it -- flower standing still where it was, its mob
+    /// damage and loot claims intact, able to take hits and die -- for
+    /// ServerConfig::reconnectGraceMillis. False when the session is not one to hold (not
+    /// playing, dead, split, in a trial, the ring or the waves, or a sharded
+    /// game), and endSession is the caller's to run.
+    bool parkSession(net::ConnectionId);
+    /// Ends every held session whose time is up or whose flower has died.
+    void reapParkedSessions();
+    /// Called once a socket has signed in: if the account has a held session
+    /// with a living flower, `session` becomes it and the client is put back
+    /// in the world exactly where it was. Ends a held session it cannot take.
+    void adoptParkedSession(Session&, net::Connection&);
     /// The second line of defence behind the transport's promise that every
     /// closed socket is reported: ends any session whose connection the
     /// listener no longer holds. Logged, because finding one means a path

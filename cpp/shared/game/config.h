@@ -1158,6 +1158,10 @@ struct PetalConfig {
     /// default) keeps the two the same; the magic stick hatches four times a
     /// reload.
     double petSummonIntervalScale = 1.0;
+    /// Flower extra health growth a tier (`maxHealthGrowth`). 0 keeps the usual
+    /// passive curve; above 0, the common bonus (playerModifiers.maxHealth - 1)
+    /// is multiplied by this once per tier: soil, cactus and poison cactus.
+    double maxHealthGrowth = 0.0;
     /// Whether this petal summons anything, by name or by roll.
     bool hatchesPets() const { return petMobRandom || petMobIndex != kInvalidIndex; }
     /// What a rolled petal's next summon comes to, before its tier's multiples.

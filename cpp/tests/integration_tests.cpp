@@ -788,6 +788,143 @@ TEST(a_disconnect_removes_the_player_from_everyone_else) {
     CHECK(h.stepUntil({&alice}, [&] { return playersVisibleTo(alice) == 1; }));
 }
 
+namespace {
+
+/// Registers `name`, joins the world and returns the session token, with the
+/// client Playing.
+std::string registerAndJoin(Harness& h, NetClient& client, const std::string& name) {
+    if (!connectClient(h, client)) return {};
+    client.requestRegister(name, "password9");
+    if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; })) {
+        return {};
+    }
+    client.joinGame(1280, 720, {}, name);
+    if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; })) {
+        return {};
+    }
+    return client.sessionToken();
+}
+
+/// How many flowers in the world carry this nameplate.
+int bodiesNamed(World& world, const std::string& name) {
+    int count = 0;
+    Query<PlayerTag, PlayerAccount> players{world};
+    players.each([&](Entity, PlayerTag&, PlayerAccount& account) {
+        if (account.username == name) ++count;
+    });
+    return count;
+}
+
+} // namespace
+
+TEST(a_player_who_reconnects_within_ten_seconds_is_back_in_the_same_flower) {
+    Harness h("reconnect-grace", {}, flix::testsupport::dataDir(), 0,
+              [](ServerConfig& c) { c.reconnectGraceMillis = 10000.0; });
+    if (!h.ready) { CHECK(false); return; }
+    World& world = h.server.world();
+
+    Entity body = NULL_ENTITY;
+    Vec2 where{};
+    std::string token;
+    {
+        NetClient first;
+        token = registerAndJoin(h, first, "grace");
+        CHECK(!token.empty());
+        body = flix::testsupport::bodyNamed(world, "grace");
+        CHECK(body != NULL_ENTITY);
+        if (body == NULL_ENTITY) return;
+        where = world.get<Transform>(body).position;
+        first.disconnect();
+    }
+
+    // Five seconds on, the flower is still standing where it was left.
+    h.step(static_cast<int>(5000.0 / net::kTickMillis), {});
+    CHECK(world.isAlive(body));
+    CHECK_EQ(bodiesNamed(world, "grace"), 1);
+
+    NetClient back;
+    CHECK(connectClient(h, back));
+    back.resumeSession(token);
+    // Straight into the world: no join, the same body.
+    CHECK(h.stepUntil({&back}, [&] { return back.status() == NetClient::Status::Playing; }));
+    CHECK(world.isAlive(body));
+    CHECK_EQ(bodiesNamed(world, "grace"), 1);
+    CHECK_EQ(flix::testsupport::bodyNamed(world, "grace"), body);
+    CHECK(distance(world.get<Transform>(body).position, where) < 200.0);
+
+    // And it is theirs to steer again, long after the grace would have run out.
+    h.step(static_cast<int>(12000.0 / net::kTickMillis), {&back});
+    CHECK(world.isAlive(body));
+    CHECK_EQ(back.status(), NetClient::Status::Playing);
+}
+
+TEST(a_dropped_players_flower_is_taken_out_once_ten_seconds_pass) {
+    Harness h("reconnect-expire", {}, flix::testsupport::dataDir(), 0,
+              [](ServerConfig& c) { c.reconnectGraceMillis = 10000.0; });
+    if (!h.ready) { CHECK(false); return; }
+    World& world = h.server.world();
+
+    // Somebody else stays on, as on a live server: with nobody at all the
+    // server idles and applies nothing, the removal included.
+    NetClient watcher;
+    CHECK(!registerAndJoin(h, watcher, "watcher").empty());
+    std::string token;
+    {
+        NetClient first;
+        token = registerAndJoin(h, first, "lapsed");
+        CHECK(!token.empty());
+        first.disconnect();
+    }
+    h.step(static_cast<int>(12000.0 / net::kTickMillis), {&watcher});
+    CHECK_EQ(bodiesNamed(world, "lapsed"), 0);
+
+    // Coming back late is an ordinary sign-in: the title screen, not the world.
+    NetClient back;
+    CHECK(connectClient(h, back));
+    back.authAnswered = false;
+    back.resumeSession(token);
+    CHECK(h.stepUntil({&back, &watcher}, [&] { return back.authAnswered; }));
+    h.step(20, {&back, &watcher});
+    CHECK(back.status() != NetClient::Status::Playing);
+    CHECK_EQ(bodiesNamed(world, "lapsed"), 0);
+}
+
+TEST(a_held_flower_can_still_die_and_then_is_not_waited_for) {
+    Harness h("reconnect-death", {}, flix::testsupport::dataDir(), 0,
+              [](ServerConfig& c) { c.reconnectGraceMillis = 10000.0; });
+    if (!h.ready) { CHECK(false); return; }
+    World& world = h.server.world();
+
+    NetClient watcher;
+    CHECK(!registerAndJoin(h, watcher, "watcher").empty());
+    std::string token;
+    Entity body = NULL_ENTITY;
+    {
+        NetClient first;
+        token = registerAndJoin(h, first, "fallen");
+        CHECK(!token.empty());
+        body = flix::testsupport::bodyNamed(world, "fallen");
+        first.disconnect();
+    }
+    h.step(5, {&watcher});
+    CHECK(world.isAlive(body));
+    if (!world.isAlive(body)) return;
+    // Killed where it stands, as anything in the world can kill it.
+    Health& health = world.get<Health>(body);
+    health.invulnerableUntilMillis = 0;
+    health.current = 0;
+    h.step(static_cast<int>(2000.0 / net::kTickMillis), {&watcher});
+    CHECK_EQ(bodiesNamed(world, "fallen"), 0);
+
+    NetClient back;
+    CHECK(connectClient(h, back));
+    back.authAnswered = false;
+    back.resumeSession(token);
+    CHECK(h.stepUntil({&back, &watcher}, [&] { return back.authAnswered; }));
+    h.step(20, {&back, &watcher});
+    CHECK(back.status() != NetClient::Status::Playing);
+}
+
 TEST(a_session_token_lets_a_returning_player_back_in) {
     Harness h("persist");
     if (!h.ready) { CHECK(false); return; }

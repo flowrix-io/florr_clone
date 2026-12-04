@@ -1678,7 +1678,7 @@ TEST(the_cards_show_what_scripted_petals_actually_do) {
     CHECK(shows("bomb", "Blast Radius: "));
     CHECK(shows("battery", "Charges: 3"));
     CHECK(shows("capacitor", "Lightning: up to "));
-    CHECK(shows("stick", "Pets: 2x"));
+    CHECK(shows("stick", "Pets: 1x"));
     CHECK(shows("stick", "Pet Damage: "));
     CHECK(shows("rainbow", "Shots: "));
     CHECK(shows("blood_stinger", "Self Damage: "));
@@ -1688,13 +1688,13 @@ TEST(the_cards_show_what_scripted_petals_actually_do) {
     CHECK(shows("gas", "Poison: "));
     CHECK(shows("gas", "Shots: 10"));
     // The triangle's description is its own numbers at the card's tier: a rare
-    // one hits for 45, so each other one adds 22.5.
+    // one shows 23 damage (22.5 rounded), so each other one adds 11.5.
     const std::uint16_t triangle = content().petalIndex("triangle");
     CHECK(triangle != kInvalidIndex);
     if (triangle != kInvalidIndex) {
         bool said = false;
         for (const auto& line : ui::petalTooltip(triangle, Rarity::Rare, SkillSet{}, 1.0, 100.0)) {
-            if (line.text.find("adds +22.5 damage to every Triangle") != std::string::npos) {
+            if (line.text.find("adds +11.5 damage to every Triangle") != std::string::npos) {
                 said = true;
             }
         }

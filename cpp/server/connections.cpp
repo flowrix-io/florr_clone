@@ -89,7 +89,153 @@ void GameServer::onDisconnect(net::Connection& connection, const std::string&) {
     // This server is done with the client: so is its socket, wherever it is.
     if (shard_) shClientClosed(connection.id());
     if (gateway_) gwClientClosed(connection.id());
+    // A player out in the world is held for a moment rather than taken out:
+    // a refresh or a blip should not cost them their place or their damage.
+    if (parkSession(connection.id())) return;
     endSession(connection.id());
+}
+
+bool GameServer::parkSession(net::ConnectionId id) {
+    Session* session = sessionFor(id);
+    if (session == nullptr || session->parkedUntilMillis > 0) return false;
+    if (!(config_.reconnectGraceMillis > 0)) return false;
+    // One server, one body, an ordinary map: everything else has state on
+    // other servers, a chamber or a ring that a held flower would tangle.
+    if (shard_ || gateway_ || door_) return false;
+    if (!session->playing() || session->split() || session->inTrial()) return false;
+    if (isDiscRealm(session->realm) || session->arena || session->eventKit ||
+        session->adminArenaAdmitted) {
+        return false;
+    }
+    if (session->controlling != 0 || session->controlledBy != 0) return false;
+    const Health* health = world_.tryGet<Health>(session->entity);
+    if (health == nullptr || !health->alive()) return false;
+
+    // What a disconnect would do now that does not touch the body: the squad
+    // is keyed by connection and the grant is for one connection's life.
+    departSquad(*session, nullptr, squadDisplayName(squadIdOf(*session)));
+    revokeTempAdmin(id);
+    // Standing still, petals at rest: nobody is steering it.
+    if (PlayerInput* input = world_.tryGet<PlayerInput>(session->entity)) {
+        input->current = net::InputFrame{};
+    }
+    views_.erase(id);
+    heldPickupCues_.erase(id);
+    // The tick clock, not the wall: a test runs the server on a synthetic one.
+    session->parkedUntilMillis = clockMillis_ + config_.reconnectGraceMillis;
+    if (shouldLogRoutineActivity(session->username)) {
+        std::printf("[SESSION] %s dropped; holding their flower %.0f s for a reconnect\n",
+                    session->username.c_str(), config_.reconnectGraceMillis / 1000.0);
+        std::fflush(stdout);
+    }
+    return true;
+}
+
+void GameServer::reapParkedSessions() {
+    const double now = clockMillis_;
+    std::vector<net::ConnectionId> done;
+    for (const auto& [id, session] : sessions_) {
+        if (session.parkedUntilMillis <= 0) continue;
+        const Health* health = world_.isAlive(session.entity)
+                                   ? world_.tryGet<Health>(session.entity)
+                                   : nullptr;
+        if (now >= session.parkedUntilMillis || health == nullptr || !health->alive()) {
+            done.push_back(id);
+        }
+    }
+    for (const net::ConnectionId id : done) endSession(id);
+}
+
+void GameServer::adoptParkedSession(Session& session, net::Connection& connection) {
+    if (session.userId.empty() || session.playing()) return;
+    auto held = sessions_.end();
+    for (auto it = sessions_.begin(); it != sessions_.end(); ++it) {
+        if (it->first != session.connection && it->second.parkedUntilMillis > 0 &&
+            it->second.userId == session.userId) {
+            held = it;
+            break;
+        }
+    }
+    if (held == sessions_.end()) return;
+    const net::ConnectionId oldId = held->first;
+    const Health* health = world_.isAlive(held->second.entity)
+                               ? world_.tryGet<Health>(held->second.entity)
+                               : nullptr;
+    if (health == nullptr || !health->alive()) {
+        endSession(oldId);
+        return;
+    }
+
+    // The held session is the game -- the body, where it spawned, its damage
+    // board, its kit -- and the fresh one is the CLIENT: the socket, the
+    // token it signed in with, what that client has been told and the
+    // budgets it is spending. Everything per-client is taken from the fresh
+    // session; everything else carries over.
+    Session fresh = std::move(session);
+    Session taken = std::move(held->second);
+    sessions_.erase(oldId);
+    taken.parkedUntilMillis = 0;
+    taken.connection = fresh.connection;
+    taken.connectedAtMillis = fresh.connectedAtMillis;
+    taken.clientAddress = fresh.clientAddress;
+    taken.username = fresh.username;
+    taken.token = fresh.token;
+    taken.admin = fresh.admin;
+    taken.adminTier = fresh.adminTier;
+    taken.adminDbUnlockedFor = fresh.adminDbUnlockedFor;
+    taken.controlling = 0;
+    taken.controlledBy = 0;
+    taken.boardNextSendMillis = 0;
+    taken.boardShown = false;
+    taken.boardWanted = fresh.boardWanted;
+    taken.boardSuper = fresh.boardSuper;
+    taken.profileRevision = fresh.profileRevision;
+    taken.nextProfileCheckMillis = fresh.nextProfileCheckMillis;
+    taken.stacksDue = std::move(fresh.stacksDue);
+    taken.killsDue = std::move(fresh.killsDue);
+    taken.profileDue = fresh.profileDue;
+    taken.profileShadow = std::move(fresh.profileShadow);
+    taken.adminToolsRevision = fresh.adminToolsRevision;
+    taken.lastInputSequence = 0;
+    taken.cursorDragged = NULL_ENTITY;
+    taken.cursorButtons = 0;
+    taken.deathReported = false;
+    taken.loginAttemptsAllowed = fresh.loginAttemptsAllowed;
+    taken.chatAllowance = fresh.chatAllowance;
+    taken.nextChatMillis = fresh.nextChatMillis;
+    taken.commandAllowance = fresh.commandAllowance;
+    taken.inputAllowance = fresh.inputAllowance;
+    taken.inventoryAllowance = fresh.inventoryAllowance;
+    taken.requestAllowance = fresh.requestAllowance;
+    taken.lastRefillMillis = fresh.lastRefillMillis;
+    taken.profileViewNextMillis = fresh.profileViewNextMillis;
+    taken.guildMapIds = std::move(fresh.guildMapIds);
+    taken.stage = SessionStage::Playing;
+    session = std::move(taken);
+
+    // The few things in the world that name the old socket rather than the
+    // body: the account tag the body wears and the claims on loot lying out.
+    const net::ConnectionId newId = session.connection;
+    if (PlayerAccount* account = world_.tryGet<PlayerAccount>(session.entity)) {
+        account->connection = newId;
+    }
+    Query<DropItem> drops{world_};
+    drops.each([&](Entity, DropItem& drop) {
+        for (LootClaim& claim : drop.eligible) {
+            if (claim.owner == oldId) claim.owner = newId;
+        }
+        for (LootClaim& claim : drop.pickedUpBy) {
+            if (claim.owner == oldId) claim.owner = newId;
+        }
+    });
+
+    if (shouldLogRoutineActivity(session.username)) {
+        std::printf("[SESSION] %s reconnected within the grace period; back in their flower\n",
+                    session.username.c_str());
+        std::fflush(stdout);
+    }
+    views_[newId].reset();
+    welcomeIntoWorld(session, connection);
 }
 
 void GameServer::endSession(net::ConnectionId id) {
@@ -113,6 +259,8 @@ void GameServer::reapSessionsWithoutSockets() {
     // squad, which reads other sessions, so nothing may be ended mid-walk.
     std::vector<net::ConnectionId> orphaned;
     for (const auto& entry : sessions_) {
+        // A held session has no socket on purpose; reapParkedSessions owns it.
+        if (entry.second.parkedUntilMillis > 0) continue;
         if (listener_.find(entry.first) == nullptr) orphaned.push_back(entry.first);
     }
     for (const net::ConnectionId id : orphaned) {
