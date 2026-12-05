@@ -708,6 +708,15 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         lines.push_back(bonus);
     }
 
+    // The element its hits leave, which is what decides the reactions it takes
+    // part in (shared/game/elements.h). Named in the element's own colour.
+    if (config.element != Element::None) {
+        TooltipLine element{std::string("Element: ") + elementDisplayName(config.element), 12.0};
+        element.alpha = 0.56;
+        element.labelColor = elementColor(config.element);
+        lines.push_back(element);
+    }
+
     // Fang. A fraction of what it deals, so it reads as a percentage.
     if (stats.lifesteal > 0.0) {
         TooltipLine steal{"Lifesteal: " + exactNumber(stats.lifesteal * 100.0) + "%", 12.0};

@@ -23,6 +23,7 @@
 #include "shared/core/types.h"
 #include "shared/core/world.h"
 #include "shared/game/constants.h"
+#include "shared/game/elements.h"
 #include "shared/game/npc.h"
 #include "shared/game/rarity.h"
 #include "shared/game/realm.h"
@@ -337,6 +338,10 @@ struct Afflictions {
     /// next dandelion hit and never stacked, carried by flowers and mobs
     /// alike. It is a lockout rather than a rate, so there is nothing to sum.
     double noHealUntilMillis = 0;
+
+    /// Petal elements on this body: its auras, the reaction running, and a
+    /// reaction's burn. See shared/game/elements.h.
+    ElementalState elements;
 
     bool poisoned(double nowMillis) const { return nowMillis < poisonUntilMillis && poisonPerSecond > 0; }
     bool slowed(double nowMillis) const { return nowMillis < slowUntilMillis && slowFactor < 1.0; }
@@ -1753,6 +1758,9 @@ struct GroundEffect {
     /// is gone once this runs out. Zero for a field nothing can break -- a
     /// web, a uranium cloud, a bumble bee's trail.
     double health = 0;
+    /// The petal that laid it, whose element its hits carry; kNoPetal for a
+    /// mob's field. Last, so the positional initialisers above are untouched.
+    std::uint16_t petalConfigIndex = kNoPetal;
 };
 
 /// The share of a uranium pulse that lands `gap` from the petal in a cloud of

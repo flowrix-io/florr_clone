@@ -540,7 +540,7 @@
     "c++": {
         "name": "C++",
         "damage": 96,
-        "health": 48,
+        "health": 128,
         "size": 1,
         "cooldown": 2000,
         "price": 10000,
@@ -2055,7 +2055,7 @@
     "c--": {
         "name": "C--",
         "damage": 96,
-        "health": 48,
+        "health": 128,
         "size": 1,
         "cooldown": 2000,
         "price": 1000000,

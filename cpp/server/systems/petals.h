@@ -551,9 +551,12 @@ private:
     /// (rollGlitchDamage) and green.
     /// `targets`, when not empty, is the only victims the burst may land on
     /// (LightningBurst::targets); it needs `lightning`.
+    /// `petalConfigIndex` is the petal whose element the burst's hits carry
+    /// (GroundEffect::petalConfigIndex); a strike's are Electro regardless.
     void emitDamageBurst(World& world, Entity player, Vec2 at, double radius, double damage,
                          bool lightning = false, bool glitch = false,
-                         std::vector<Entity> targets = {});
+                         std::vector<Entity> targets = {},
+                         std::uint16_t petalConfigIndex = kNoPetal);
     /// One strike. `damage` is the petal's own stat, already up the rarity
     /// ladder; `rarity` is the tier it came from, which is what puts the
     /// fallback on that same ladder for a petal whose `damage` is 0. `glitch`
@@ -577,7 +580,7 @@ private:
     void collectStrikeTargets(World& world, Realm realm, Vec2 at, double radius, int count,
                               std::vector<Entity>& out);
     void explodePetal(World& world, Entity player, Vec2 at, double petalSize, double damage,
-                      double nowMillis);
+                      double nowMillis, std::uint16_t petalConfigIndex = kNoPetal);
     /// The scripted heal, which is a different curve from a burst petal's:
     /// the reference multiplies the script's literal by sqrt(3) per rarity and
     /// by a flat 3 on top of the Healing talent.
@@ -614,7 +617,8 @@ private:
     Entity emitGroundEffect(World& world, Entity player, Vec2 at, GroundEffectKind kind,
                             double radius, double damagePerSecond, double slowFactor,
                             Rarity rarity, double lifetimeSeconds,
-                            double damagePerHit = 0.0, double damageIntervalMillis = 0.0);
+                            double damagePerHit = 0.0, double damageIntervalMillis = 0.0,
+                            std::uint16_t petalConfigIndex = kNoPetal);
     /// Retire the summons that got lost: way too far from their owner
     /// (kPetRecallDistance, or another realm) or flagged trapped by the AI
     /// (MobAi::petRecall). Each is let go and its loss charged to the petal

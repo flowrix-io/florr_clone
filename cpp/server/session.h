@@ -44,6 +44,11 @@ struct Session {
     /// Greeting kGreetingMillis after it is closed (GameServer::reapUngreeted):
     /// the client sends its Hello the moment it connects.
     double connectedAtMillis = 0;
+    /// When the client's last message arrived, on monotonicMillis(); 0 before
+    /// the first. Read only by the disconnect log, where a long silence before
+    /// the close says the client had stopped (a hidden or frozen tab, a dead
+    /// network) rather than that a live connection was cut.
+    double lastHeardMillis = 0;
     /// Where the connection really comes from, worked out once when it opened:
     /// the TCP peer, or the address a trusted proxy in front of the server
     /// named (clientAddress, server/account_limits.h). What every abuse limit

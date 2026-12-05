@@ -654,7 +654,8 @@ bool CombatSystem::canHit(const World& world, Entity victim, Entity source, doub
 // ---------------------------------------------------------------------------
 
 DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity source,
-                                       double amount, double nowMillis, DamageKind kind) {
+                                       double amount, double nowMillis, DamageKind kind,
+                                       ElementalHit elemental) {
     DamageResult result;
     // Non-finite damage reaches here from a config that multiplied a zero by
     // an infinity; it must cost a refused hit, not a NaN health bar that no
@@ -758,13 +759,16 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
                 result.dodged = true;
                 return result;
             }
+            // The element lands once too, on the termite struck, and every
+            // share is reported as whatever reaction the whole hit was.
+            amount = reactToElement(world, victim, source, amount, nowMillis, kind, elemental);
             if (armorBlunts(kind)) {
                 const double armor = effectiveArmor(world, victim, nowMillis);
                 if (armor != 0.0) amount = std::max(0.0, amount - armor);
             }
             if (amount <= 0.0) return result;
             return shareHit(world, colonyScratch_, victim, source, amount, nowMillis, kind,
-                            sharingColonyHit_);
+                            sharingColonyHit_, elemental);
         }
     }
 
@@ -797,7 +801,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
             }
             if (!relicScratch_.empty()) {
                 return shareHit(world, relicScratch_, victim, source, amount, nowMillis, kind,
-                                sharingRelicHit_);
+                                sharingRelicHit_, elemental);
             }
         }
     }
@@ -851,6 +855,13 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     if (isDirectHit(kind) && !sharingColonyHit_ && rollDodge(world, victim, nowMillis)) {
         result.dodged = true;
         return result;
+    }
+
+    // Elements: after the dodge, so a hit that went wide leaves nothing, and
+    // ahead of armour, so a reaction scales what the hit swung rather than
+    // what got through. A colony's share already reacted, as a whole, above.
+    if (!sharingColonyHit_) {
+        amount = reactToElement(world, victim, source, amount, nowMillis, kind, elemental);
     }
 
     // Armour: the victim's flat reduction on every DIRECT hit, less whatever a
@@ -1068,9 +1079,16 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
             const Entity dealer = creditedPlayer(world, source);
             const PlayerAccount* account =
                 dealer != NULL_ENTITY ? world.tryGet<PlayerAccount>(dealer) : nullptr;
-            events_->damage(id->value, applied, transform ? transform->position : Vec2{},
-                            transform ? transform->realm : Realm::Overworld, flags, dealer,
-                            account != nullptr ? account->connection : 0, share, shown);
+            WireEvent& event =
+                events_->damage(id->value, applied, transform ? transform->position : Vec2{},
+                                transform ? transform->realm : Realm::Overworld, flags, dealer,
+                                account != nullptr ? account->connection : 0, share, shown);
+            // The reaction this hit counts as, for its colour, and on the hit
+            // that started one the bit that pops its name.
+            event.reaction = static_cast<std::uint8_t>(elemental.reaction);
+            if (elemental.reaction != Reaction::None && elemental.triggered) {
+                event.reaction |= kReactionTriggeredBit;
+            }
         }
     }
 
@@ -1147,7 +1165,8 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
 
 DamageResult CombatSystem::shareHit(World& world, std::vector<Entity> group, Entity victim,
                                     Entity source, double amount, double nowMillis,
-                                    DamageKind kind, bool& guard) {
+                                    DamageKind kind, bool& guard,
+                                    const ElementalHit& elemental) {
     // `group` arrives as a copy: the shares re-enter applyDamage, which
     // reuses the scratch list it was gathered into.
     group.push_back(victim);
@@ -1156,7 +1175,11 @@ DamageResult CombatSystem::shareHit(World& world, std::vector<Entity> group, Ent
     DamageResult total;
     total.refused = true;
     for (const Entity member : group) {
-        const DamageResult part = applyDamage(world, member, source, share, nowMillis, kind);
+        // The label is popped once, over the body that was struck.
+        ElementalHit carried = elemental;
+        if (member != victim) carried.triggered = false;
+        const DamageResult part =
+            applyDamage(world, member, source, share, nowMillis, kind, carried);
         total.applied += part.applied;
         if (!part.refused) total.refused = false;
         if (member == victim) {
@@ -1166,6 +1189,77 @@ DamageResult CombatSystem::shareHit(World& world, std::vector<Entity> group, Ent
     }
     guard = false;
     return total;
+}
+
+Element CombatSystem::elementOf(const World& world, Entity source) const {
+    if (source == NULL_ENTITY || !world.isAlive(source)) return Element::None;
+    std::uint16_t petalIndex = kNoPetal;
+    if (const PetalInstance* petal = world.tryGet<PetalInstance>(source)) {
+        petalIndex = petal->configIndex;
+    } else if (const Projectile* shot = world.tryGet<Projectile>(source)) {
+        petalIndex = shot->petalConfigIndex;
+    } else if (const GroundEffect* field = world.tryGet<GroundEffect>(source)) {
+        // A strike is Electro whichever of its three triggers threw it --
+        // the lightning petal, the cutter, the battery -- and Glitch when a
+        // glitch form did.
+        if (const LightningBurst* strike = world.tryGet<LightningBurst>(source)) {
+            return strike->glitch ? Element::Glitch : Element::Lightning;
+        }
+        petalIndex = field->petalConfigIndex;
+    }
+    if (petalIndex == kNoPetal || content == nullptr) return Element::None;
+    if (petalIndex >= content->petalCount()) return Element::None;
+    if (content->isGlitchForm(petalIndex)) return Element::Glitch;
+    return content->petal(petalIndex).element;
+}
+
+double CombatSystem::reactToElement(World& world, Entity victim, Entity source, double amount,
+                                    double nowMillis, DamageKind kind, ElementalHit& hit) {
+    // Already a reaction's damage (a share, a burn), or nothing to react.
+    if (hit.reaction != Reaction::None || !(amount > 0.0)) return amount;
+    const Element element = hit.fromSource ? elementOf(world, source) : hit.element;
+    if (!elementReacts(element) && element != Element::Glitch) return amount;
+    // Only what is numbered carries elements: a mob, a flower, an NPC. A
+    // petal paying for its swing, a shot, a seed on a mob's ring do not.
+    const bool flower = world.has<PlayerTag>(victim);
+    if (!flower && !world.has<MobTag>(victim) && !world.has<NpcTag>(victim)) return amount;
+
+    // Only a landed hit leaves an aura or starts a reaction; a drip is only
+    // converted by one already running. A drip that finds none must not
+    // grow an Afflictions just to say so.
+    const bool landed = isDirectHit(kind);
+    if (!landed && world.tryGet<Afflictions>(victim) == nullptr) return amount;
+    const ElementOutcome outcome =
+        resolveElementHit(world.ensure<Afflictions>(victim).elements, element, landed, nowMillis);
+    if (outcome.reaction == Reaction::None) return amount;
+    hit.reaction = outcome.reaction;
+    hit.triggered = outcome.triggered;
+    if (!outcome.converts) return amount;
+
+    const ReactionSpec& spec = reactionSpec(outcome.reaction);
+    amount *= spec.damageScale;
+    if (spec.slowFactor < 1.0 && spec.slowMillis > 0.0) {
+        if (flower) {
+            slowFlower(world, victim, spec.slowFactor, spec.slowMillis, nowMillis);
+        } else {
+            applySlow(world, victim, spec.slowFactor, spec.slowMillis, hitRarity(world, source),
+                      nowMillis);
+        }
+    }
+    if (spec.armorShredShare > 0.0) {
+        applyArmorShred(world, victim, amount * spec.armorShredShare, nowMillis);
+    }
+    if (spec.dotShare > 0.0 && spec.dotMillis > 0.0) {
+        // Credited to the player behind it, as poison is: the petal is often
+        // gone before the burn finishes. Re-read: the slow may have moved it.
+        const Entity credited = creditedPlayer(world, source);
+        if (Afflictions* afflictions = world.tryGet<Afflictions>(victim)) {
+            afflictions->elements.addBurn(amount * spec.dotShare, spec.dotMillis,
+                                          credited != NULL_ENTITY ? credited : source,
+                                          outcome.reaction, nowMillis);
+        }
+    }
+    return amount;
 }
 
 void CombatSystem::flashStruck(World& world, Entity body, double amount, double share,
@@ -2090,6 +2184,8 @@ void CombatSystem::beginTick(World& world, double nowMillis, double dt, EventQue
 
 void CombatSystem::runContactPhase(World& world, const SpatialGrid& grid,
                                    const ContentRegistry& content, double nowMillis) {
+    // What elementOf reads a hit's petal off, for every hit until the next.
+    this->content = &content;
     melee_.clear();
     auras_.clear();
     mobContactedPlayers_.clear();
@@ -2117,6 +2213,7 @@ void CombatSystem::tickMobLightning(World& world, const SpatialGrid& grid,
 
 void CombatSystem::runWorldPhase(World& world, const SpatialGrid& grid,
                                  const ContentRegistry& content, double nowMillis, double dt) {
+    this->content = &content;
     // Refiled after movement for the reason the server rebuilds its main grid
     // there: the shots have flown, and the mobs' own shots were fired, since
     // the contact phase filed them.
@@ -2165,7 +2262,21 @@ void CombatSystem::runWorldPhase(World& world, const SpatialGrid& grid,
 
 void CombatSystem::tickAfflictions(World& world, double nowMillis, double dt) {
     poison_.clear();
+    reactionTicks_.clear();
     queries_->afflicted.each([&](Entity e, Afflictions& afflictions, Health&) {
+        // A reaction's burn. Ahead of the poison below, which returns early.
+        ElementalState& elements = afflictions.elements;
+        if (elements.dotPerSecond > 0.0) {
+            if (nowMillis < elements.dotUntilMillis) {
+                reactionTicks_.push_back({e, elements.dotSource, elements.dotPerSecond * dt,
+                                          elements.dotReaction});
+            } else {
+                elements.dotPerSecond = 0.0;
+                elements.dotUntilMillis = 0.0;
+                elements.dotSource = NULL_ENTITY;
+                elements.dotReaction = Reaction::None;
+            }
+        }
         if (afflictions.slowFactor < 1.0 && nowMillis >= afflictions.slowUntilMillis) {
             afflictions.slowFactor = 1.0;
             afflictions.slowUntilMillis = 0;
@@ -2233,7 +2344,16 @@ void CombatSystem::tickAfflictions(World& world, double nowMillis, double dt) {
         // for every cause, and the reference has never tinted one of them.
         const DamageKind kind = world.has<PlayerTag>(tick.victim) ? DamageKind::Periodic
                                                                   : DamageKind::Poison;
-        applyDamage(world, tick.victim, source, tick.amount, nowMillis, kind);
+        // Toxo, whoever is credited: a Venom running on the victim converts it.
+        applyDamage(world, tick.victim, source, tick.amount, nowMillis, kind,
+                    ElementalHit::of(Element::Poison));
+    }
+
+    // A reaction's burn, as its own reaction's damage: never reacted again.
+    for (const ReactionTick& tick : reactionTicks_) {
+        const Entity source = world.isAlive(tick.source) ? tick.source : NULL_ENTITY;
+        applyDamage(world, tick.victim, source, tick.amount, nowMillis, DamageKind::Periodic,
+                    ElementalHit::reacted(tick.reaction));
     }
 }
 
@@ -2554,7 +2674,7 @@ void CombatSystem::gatherAuras(World& world, const ContentRegistry& content) {
         const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(e);
         auras_.push_back({e, transform.position, bestRadius,
                           bestDamage * (modifiers != nullptr ? modifiers->petalDamageScale : 1.0),
-                          transform.realm});
+                          transform.realm, content.petal(raindrop).element});
     });
 }
 
@@ -2590,7 +2710,8 @@ void CombatSystem::resolveAuras(World& world, const SpatialGrid& grid, double no
             // 500 ms rather than one on every tick of contact.
             world.ensure<AuraCooldowns>(aura.player)
                 .hits.arm(victim, nowMillis + kRaindropAuraDamageIntervalMillis);
-            applyDamage(world, victim, aura.player, aura.damage, nowMillis);
+            applyDamage(world, victim, aura.player, aura.damage, nowMillis, DamageKind::Direct,
+                        ElementalHit::of(aura.element));
         }
     }
 }

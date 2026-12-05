@@ -205,6 +205,33 @@ inline constexpr double glitchDamageScale(double roll) {
     return 1.0;
 }
 
+/// What a hit carries elementally (shared/game/elements.h). By default its
+/// element is read off the source -- the petal, the shot or field it laid --
+/// in CombatSystem::reactToElement; a caller whose source does not say (a
+/// poison drip credited to a player, the raindrop field) names it instead.
+struct ElementalHit {
+    Element element = Element::None;
+    bool fromSource = true;
+    /// Already a reaction's damage, and not reacted again: a share of a
+    /// reacted hit, or a reaction's own burn. `triggered` is the hit that
+    /// started it, for the label the client pops.
+    Reaction reaction = Reaction::None;
+    bool triggered = false;
+
+    static ElementalHit of(Element element) {
+        ElementalHit hit;
+        hit.element = element;
+        hit.fromSource = false;
+        return hit;
+    }
+    static ElementalHit reacted(Reaction reaction) {
+        ElementalHit hit;
+        hit.fromSource = false;
+        hit.reaction = reaction;
+        return hit;
+    }
+};
+
 struct DamageResult {
     double applied = 0;      ///< health actually removed, after clamping to what was left
     bool killed = false;     ///< this application is the one that marked Dead
@@ -264,6 +291,11 @@ public:
     /// table so the two payouts cannot disagree about who earned the kill.
     const SquadEntityIndex* squads = nullptr;
 
+    /// The content, for the element a petal's hit carries. Null in a focused
+    /// simulation that never set it, where no hit carries an element unless
+    /// its caller names one (ElementalHit::of).
+    const ContentRegistry* content = nullptr;
+
     /// The walls a mob's bump shoves a flower against. Null in a focused
     /// simulation with no map, where the shove is a plain displacement; the
     /// runtime MUST point it at the server's terrain, or a big mob walking
@@ -311,7 +343,13 @@ public:
     ///
     /// Not const-safe against iteration: see the structural trap above.
     DamageResult applyDamage(World& world, Entity victim, Entity source, double amount,
-                             double nowMillis, DamageKind kind = DamageKind::Direct);
+                             double nowMillis, DamageKind kind = DamageKind::Direct,
+                             ElementalHit elemental = {});
+
+    /// The element a hit from `source` carries: a petal's, a shot's or a
+    /// field's petal's, Electro for a lightning strike, Glitch for anything
+    /// a glitch form made. None for everything else, and without `content`.
+    Element elementOf(const World& world, Entity source) const;
 
     /// One lightning strike thrown BY A MOB: every flower whose centre is
     /// inside `radius` of `at` takes `damage` as DamageKind::Lightning, and the
@@ -642,7 +680,18 @@ private:
         double radius = 0;
         double damage = 0;
         Realm realm = Realm::Overworld;
+        /// The raindrop's element: the source is the flower, which has none.
+        Element element = Element::None;
     };
+
+    /// One tick of a reaction's burn (ElementalState::dotPerSecond).
+    struct ReactionTick {
+        Entity victim = NULL_ENTITY;
+        Entity source = NULL_ENTITY;
+        double amount = 0;
+        Reaction reaction = Reaction::None;
+    };
+    std::vector<ReactionTick> reactionTicks_;
 
     /// A mob that shocks whatever comes near it, resolved once per tick.
     ///
@@ -931,7 +980,15 @@ private:
     /// landed, is refused only when every share was, and carries the struck
     /// victim's own death and dodge.
     DamageResult shareHit(World& world, std::vector<Entity> group, Entity victim, Entity source,
-                          double amount, double nowMillis, DamageKind kind, bool& guard);
+                          double amount, double nowMillis, DamageKind kind, bool& guard,
+                          const ElementalHit& elemental);
+
+    /// Lands the hit's element on `victim` (resolveElementHit) and, when the
+    /// hit is a reaction's, returns its damage scaled by the reaction and
+    /// lays its rider -- slow, armour strip, burn. `amount` untouched
+    /// otherwise. Records the reaction on `hit` for the damage event.
+    double reactToElement(World& world, Entity victim, Entity source, double amount,
+                          double nowMillis, DamageKind kind, ElementalHit& hit);
 
     /// Spends one charge off the first nazar on `flower`'s ring that has any.
     /// False when none does, and the hit lands whole.

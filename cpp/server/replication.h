@@ -179,6 +179,11 @@ struct WireEvent {
     /// nothing in the world to flash but the tile it leaves behind.
     bool wearerOnly = false;
 
+    /// Damage only: the Reaction the hit counts as (shared/game/elements.h),
+    /// with kReactionTriggeredBit on the hit that started it. The tail byte
+    /// every Damage event carries.
+    std::uint8_t reaction = 0;
+
     /// Lightning only: where each bolt ends, in world space. Empty for every
     /// other kind, and the only variable-length thing on the event wire.
     std::vector<Vec2> points;

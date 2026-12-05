@@ -681,6 +681,9 @@ private:
     /// with a living flower, `session` becomes it and the client is put back
     /// in the world exactly where it was. Ends a held session it cannot take.
     void adoptParkedSession(Session&, net::Connection&);
+    /// One `[disconnect]` line for a client connection that closed: who, at
+    /// what stage, how long it was up and silent, what was queued, and why.
+    void logDisconnect(const net::Connection& connection, const std::string& reason) const;
     /// The second line of defence behind the transport's promise that every
     /// closed socket is reported: ends any session whose connection the
     /// listener no longer holds. Logged, because finding one means a path

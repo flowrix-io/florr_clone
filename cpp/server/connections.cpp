@@ -84,8 +84,59 @@ void GameServer::onConnect(net::Connection& connection) {
     views_[connection.id()] = ClientView{};
 }
 
-void GameServer::onDisconnect(net::Connection& connection, const std::string&) {
+namespace {
+
+/// "8.3s", "4m 12s", "2h 03m": short enough for a log line, exact enough to
+/// tell a socket that never got going from one that ran for an hour.
+std::string spanText(double millis) {
+    const double seconds = std::max(0.0, millis / 1000.0);
+    char text[32];
+    if (seconds < 60.0) {
+        std::snprintf(text, sizeof text, "%.1fs", seconds);
+    } else if (seconds < 3600.0) {
+        const int whole = static_cast<int>(seconds);
+        std::snprintf(text, sizeof text, "%dm %02ds", whole / 60, whole % 60);
+    } else {
+        const int minutes = static_cast<int>(seconds / 60.0);
+        std::snprintf(text, sizeof text, "%dh %02dm", minutes / 60, minutes % 60);
+    }
+    return text;
+}
+
+const char* stageText(const Session& session) {
+    if (session.playing()) return "playing";
+    if (session.authenticated()) return "signed in";
+    return session.stage == SessionStage::Greeting ? "before its hello" : "not signed in";
+}
+
+} // namespace
+
+void GameServer::logDisconnect(const net::Connection& connection, const std::string& reason) const {
+    const auto found = sessions_.find(connection.id());
+    // The links between servers (/link, /reach) have no session and are
+    // reported by the cluster code that owns them.
+    if (found == sessions_.end()) return;
+    const Session& session = found->second;
+    if (!shouldLogRoutineActivity(session.username)) return;
+    const double now = monotonicMillis();
+    const std::string heard =
+        session.lastHeardMillis > 0 ? spanText(now - session.lastHeardMillis) + " ago" : "never";
+    // Why it closed, in the words of whichever layer saw it first: the
+    // transport's own caps ("outbound backlog exceeded", "close timed out",
+    // "closed by server"), or the socket's -- a close frame's code, a socket
+    // error code, or a connection that ended with no close frame at all.
+    std::printf("[disconnect] %s (connection %u, %s) after %s, last heard from %s, "
+                "%zu KB queued: %s\n",
+                session.username.empty() ? "-" : session.username.c_str(),
+                static_cast<unsigned>(connection.id()), stageText(session),
+                spanText(now - session.connectedAtMillis).c_str(), heard.c_str(),
+                connection.backlogBytes() / 1024, reason.empty() ? "no reason given" : reason.c_str());
+    std::fflush(stdout);
+}
+
+void GameServer::onDisconnect(net::Connection& connection, const std::string& reason) {
     if (door_ && door_->diallers.erase(connection.id()) != 0) return;
+    logDisconnect(connection, reason);
     // This server is done with the client: so is its socket, wherever it is.
     if (shard_) shClientClosed(connection.id());
     if (gateway_) gwClientClosed(connection.id());
@@ -177,6 +228,7 @@ void GameServer::adoptParkedSession(Session& session, net::Connection& connectio
     taken.parkedUntilMillis = 0;
     taken.connection = fresh.connection;
     taken.connectedAtMillis = fresh.connectedAtMillis;
+    taken.lastHeardMillis = fresh.lastHeardMillis;
     taken.clientAddress = fresh.clientAddress;
     taken.username = fresh.username;
     taken.token = fresh.token;
@@ -297,6 +349,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
     }
     Session* session = sessionFor(connection.id());
     if (!session) return;
+    session->lastHeardMillis = monotonicMillis();
 
     const auto id = static_cast<net::ClientMessage>(reader.u8());
 

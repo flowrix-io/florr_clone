@@ -1098,6 +1098,9 @@ struct PetalConfig {
     /// lightning damage (DamageKind::Lightning), with no strike attached: the
     /// one victim touched, nothing chained. Blueberries.
     bool lightningDamage = false;
+    /// `"element"`: what this petal's hits leave on a victim, and so which
+    /// reactions it takes part in (shared/game/elements.h). None by default.
+    Element element = Element::None;
 
     /// Held at a fixed angle instead of orbiting. `has` distinguishes the
     /// petals pinned to 0 radians from the ones that simply orbit.

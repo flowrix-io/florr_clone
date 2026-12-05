@@ -1495,6 +1495,13 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.passiveMana = ctx.range(src, "passiveMana", 0.0, 0.0, kMaxBaseStat);
     p.requiredMana = ctx.range(src, "requiredMana", 0.0, 0.0, kMaxBaseStat);
     p.lightningDamage = ctx.boolean(src, "lightningDamage");
+    {
+        const std::string element = ctx.text(src, "element");
+        if (!parseElement(element, p.element)) {
+            ctx.fail("element '" + element +
+                     "' is not one of fire, water, ice, lightning, poison, glitch, wind");
+        }
+    }
 
     if (src.contains("fixedDirection")) {
         p.hasFixedDirection = true;
