@@ -824,7 +824,6 @@ constexpr ChangelogEntry kChangelog[] = {
     {"December 5, 2026",
       {
         "Petal balance update #2 (all numbers are Common stats)",
-        "Goal: a petal one rarity higher is never weaker than any petal one rarity lower (C++, C-- and Sawblade are the exceptions)",
         "Buffs:",
         "  Sawblade Damage: 90 -> 171",
         "  Missile Damage: 10 -> 36.4",
