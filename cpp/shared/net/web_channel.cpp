@@ -198,8 +198,20 @@ EM_JS(int, flix_ch_connect, (const char* hostPtr, int port, const char* pathPtr,
       if (data instanceof ArrayBuffer) net.deliver(channel, new Uint8Array(data));
       else if (data && data.byteLength !== undefined) net.deliver(channel, new Uint8Array(data.buffer || data));
     };
-    socket.onerror = () => { if (!channel.error) channel.error = "websocket error"; };
-    socket.onclose = () => net.fail(channel, channel.error || "connection closed");
+    // A browser's error event says nothing (by design); the close event that
+    // always follows it carries the code, which is what the player's
+    // "Disconnected:" line shows and the only clue to which hop let go.
+    socket.onclose = (event) => {
+      const code = event && event.code ? event.code : 1005;
+      const meaning = {
+        1000: "closed normally", 1001: "server going away", 1002: "protocol error",
+        1005: "no status", 1006: "dropped without a close", 1008: "policy violation",
+        1009: "message too big", 1011: "server error", 1012: "service restart",
+        1013: "try again later", 1015: "TLS failure",
+      }[code];
+      const why = event && event.reason ? ": " + String(event.reason).slice(0, 80) : "";
+      net.fail(channel, "websocket closed (" + code + (meaning ? ", " + meaning : "") + why + ")");
+    };
   };
 
   const openWebTransport = async (info) => {
@@ -759,7 +771,14 @@ EM_JS(int, flix_ch_listen,
       try { socket.end(encode(0x8, payload)); } catch (e) { }
       setTimeout(() => { try { socket.destroy(); } catch (e) { } }, kCloseGraceMs).unref();
     };
-    channel.closer = () => end(Buffer.alloc(0));
+    // 1000, not an empty close: the browser reports an empty one as 1005 "no
+    // status", and a player's disconnect line should say the game server
+    // let go (1000) as plainly as it says a hop in between did (1006).
+    channel.closer = () => {
+      const payload = Buffer.allocUnsafe(2);
+      payload.writeUInt16BE(1000, 0);
+      end(payload);
+    };
 
     // A close this side starts over the peer`s own bytes: say why in the
     // frame, then stop reading, so a peer that keeps talking cannot keep this
@@ -842,7 +861,11 @@ EM_JS(int, flix_ch_listen,
 
         if (opcode === 0x8) {                  // close: echo the status back
           end(payload.subarray(0, 2));
-          net.fail(channel, "peer closed");
+          // The code the client closed with, for the disconnect log: 1001 is
+          // a tab closed or navigated away, 1000 the page's own close().
+          const code = payload.length >= 2 ? payload.readUInt16BE(0) : 1005;
+          const why = payload.length > 2 ? payload.subarray(2, 2 + 80).toString("utf8") : "";
+          net.fail(channel, "client closed (code " + code + (why ? ": " + why : "") + ")");
           return;
         }
         if (opcode === 0x9) {                  // ping: the pong carries it back
@@ -880,8 +903,26 @@ EM_JS(int, flix_ch_listen,
       // which takes the whole server down over one peer`s bytes.
       try { consume(chunk); } catch (e) { drop(e, 1011); }
     });
-    socket.on("error", () => net.fail(channel, "websocket error"));
-    socket.on("close", () => { open.delete(socket); net.fail(channel, "peer closed"); });
+    // The first of these to happen is the reason that sticks (net.fail keeps
+    // it), so the disconnect log can tell a reset or a timeout (the socket
+    // error's code) from a peer that hung up without a close frame -- a proxy
+    // in front, or a client whose network went -- from a clean close above.
+    socket.on("error", (e) => {
+      net.fail(channel, "socket error " + String((e && (e.code || e.message)) || "unknown"));
+    });
+    // An http.Server's sockets are half-open: a peer that hangs up (FIN) is
+    // an `end` here, and no `close` follows until this side ends as well. Left
+    // alone, the connection -- and the session, and a playing flower -- stayed
+    // until something happened to write to it and failed. A peer that has
+    // hung up is not coming back: end this side too.
+    socket.on("end", () => {
+      net.fail(channel, "connection ended without a close frame");
+      channel.closer();
+    });
+    socket.on("close", () => {
+      open.delete(socket);
+      net.fail(channel, "connection ended without a close frame");
+    });
 
     listener.pending.push(net.alloc(channel));
     // The HTTP parser may have read past the handshake into the first frame.
