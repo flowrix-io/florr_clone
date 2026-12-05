@@ -4165,8 +4165,7 @@ TEST(defending_drops_pollen_with_discrete_damage_and_consumes_it) {
     CHECK_EQ(fields.count(), std::size_t(2));
     fields.each([&](Entity, GroundEffect& field, Lifetime& lifetime) {
         CHECK_EQ(field.kind, GroundEffectKind::Poison);
-        // The slot's damage split between them, as a stinger clump's is.
-        CHECK_NEAR(field.damagePerHit, 10.0 * petalStatScale(Rarity::Rare) / 2.0, 1e-9);
+        CHECK_NEAR(field.damagePerHit, 10.0 * petalStatScale(Rarity::Rare), 1e-9);
         // Once per mob: the re-bite never comes round before the puff is gone.
         CHECK(field.damageIntervalMillis >= lifetime.remainingSeconds * 1000.0);
         CHECK_NEAR(lifetime.remainingSeconds, 5.0, 1e-12);

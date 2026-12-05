@@ -2298,12 +2298,6 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     // three, holds each at 8100, and mythic -> ultra, three to five, takes each
     // from 8100 to 14580.
     if (stingerCount && s.count > 1) s.damage /= s.count;
-    // Light and pollen split theirs the same way (user's rule, 2026-12-04: a
-    // petal one tier up is never weaker than any petal a tier down). Their
-    // extra copies used to multiply the slot, so a light went from one to five
-    // copies at full damage and outgrew the 3x ladder fivefold; now the copies
-    // are more coverage, not more power.
-    if ((lightCount || c.id == "pollen") && s.count > 1) s.damage /= s.count;
     s.breakable = c.breakable;
     // Geometric, not the passive-modifier curve the rest of this block takes:
     // see petalZoomScale.
