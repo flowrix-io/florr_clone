@@ -821,7 +821,7 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Server default port changed from 3000 to 2096"
       }
     },
-    {"December 4, 2026",
+    {"December 5, 2026",
       {
         "Petal balance update #2 (all numbers are Common stats)",
         "Goal: a petal one rarity higher is never weaker than any petal one rarity lower (C++, C-- and Sawblade are the exceptions)",
@@ -885,7 +885,8 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Cactus Extra Health: +30% (x1.5 every rarity) -> +2% (x2 every rarity, half of Soil)",
         "Other changes:",
         "  Flower health petals now add together instead of multiplying (7 Super Cactus no longer give billions of health)",
-        "  If you disconnect, your flower stays where it was for 10 seconds; come back in time and you're put straight back in it (it can still die while you're gone)"
+        "  If you disconnect, your flower stays where it was for 10 seconds; come back in time and you're put straight back in it (it can still die while you're gone)",
+        "  Bone and Sawblade now look 2x bigger on the field (looks only: hitbox and inventory icons unchanged)"
       }
     }
 };

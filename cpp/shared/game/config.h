@@ -934,6 +934,10 @@ struct PetalConfig {
     /// petal everywhere the world paints one, and never the `size` the
     /// simulation reaches, hits and orbits with.
     double visualScale = 1.0;
+    /// `world_scale`: a further multiplier on the artwork in the world only
+    /// (on a flower, a mob's ring, the ground, in flight). Item tiles and
+    /// icons ignore it, and like visualScale it never touches the hitbox.
+    double worldScale = 1.0;
     double cooldownMillis = kDefaultPetalReloadMillis;   ///< reload after breaking
     int count = 1;              ///< petals spawned per equipped slot
 
