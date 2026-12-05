@@ -2574,7 +2574,8 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 const Entity puff = emitGroundEffect(
                     world, player, transform->position, GroundEffectKind::Poison,
                     stats.size * kPollenRadiusPerSize * adminReachScale(instance->rarity), 0.0,
-                    1.0, instance->rarity, lifetimeSeconds, damage, lifetimeSeconds * 1000.0);
+                    1.0, instance->rarity, lifetimeSeconds, damage, lifetimeSeconds * 1000.0,
+                    instance->configIndex);
                 if (puff != NULL_ENTITY && health > 0.0) {
                     world.get<GroundEffect>(puff).health = health;
                 }
@@ -2837,7 +2838,7 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             }
             const Entity cloud = emitGroundEffect(world, player, at, GroundEffectKind::Radiation,
                                                   config.radiation.radius * adminReachScale(rarity), 0.0, 1.0, rarity,
-                                                  interval / 1000.0, pulse, interval);
+                                                  interval / 1000.0, pulse, interval, configIndex);
             if (GroundEffect* field = world.tryGet<GroundEffect>(cloud)) {
                 // The same boosted pulse is what the wearer is poisoned
                 // against: a stronger uranium is stronger both ways.
@@ -3057,16 +3058,18 @@ bool PetalSystem::fireProjectiles(World& world, Entity player, Entity petal,
 Entity PetalSystem::emitGroundEffect(World& world, Entity player, Vec2 at, GroundEffectKind kind,
                                      double radius, double damagePerSecond, double slowFactor,
                                      Rarity rarity, double lifetimeSeconds,
-                                     double damagePerHit, double damageIntervalMillis) {
+                                     double damagePerHit, double damageIntervalMillis,
+                                     std::uint16_t petalConfigIndex) {
     if (radius <= 0.0 || lifetimeSeconds <= 0.0) return NULL_ENTITY;
     const Transform* ownerAt = world.tryGet<Transform>(player);
     const Entity effect = world.create();
     world.add<GroundEffectTag>(effect);
     world.add<Transform>(effect,
                          Transform{at, 0.0, ownerAt != nullptr ? ownerAt->realm : Realm::Overworld});
-    world.add<GroundEffect>(effect, GroundEffect{kind, player, radius, damagePerSecond,
-                                                 slowFactor, rarity, damagePerHit,
-                                                 damageIntervalMillis});
+    GroundEffect field{kind, player, radius, damagePerSecond, slowFactor, rarity, damagePerHit,
+                       damageIntervalMillis};
+    field.petalConfigIndex = petalConfigIndex;
+    world.add<GroundEffect>(effect, field);
     world.add<Lifetime>(effect, Lifetime{lifetimeSeconds});
 
     Replicated replicated;
@@ -3178,7 +3181,7 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
             // 100 at every tier below Admin, so a high tier's leaf paid ever
             // more of its flower's health for a blast that scratched nothing.
             explodePetal(world, player, at, stats.size * adminReachScale(rarity),
-                         blastDamage(world, player, kBloodLeafBlastDamage, rarity), nowMillis);
+                         blastDamage(world, player, kBloodLeafBlastDamage, rarity), nowMillis, configIndex);
             healFromBehaviour(world, player, -1.0, rarity, nowMillis);
             return;
         }
@@ -3201,7 +3204,7 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
         case PetalBehaviourKind::Bomb:
             if (trigger == PetalTrigger::Spawn || trigger == PetalTrigger::Interval) return;
             explodePetal(world, player, at, stats.size * adminReachScale(rarity),
-                         blastDamage(world, player, kBombBlastDamage, rarity), nowMillis);
+                         blastDamage(world, player, kBombBlastDamage, rarity), nowMillis, configIndex);
             // Consumed by its own blast, which is what puts the slot on its
             // reload; the break effect above is guarded against firing again.
             if (trigger == PetalTrigger::Collision && world.isAlive(petal)) {
@@ -3229,14 +3232,15 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
         case PetalBehaviourKind::TestExplosive:
             if (trigger == PetalTrigger::Collision) return;
             explodePetal(world, player, at, stats.size * adminReachScale(rarity),
-                         blastDamage(world, player, kTestExplosiveBlastDamage, rarity), nowMillis);
+                         blastDamage(world, player, kTestExplosiveBlastDamage, rarity), nowMillis, configIndex);
             return;
     }
 }
 
 void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double radius,
                                   double damage, bool lightning, bool glitch,
-                                  std::vector<Entity> targets) {
+                                  std::vector<Entity> targets,
+                                  std::uint16_t petalConfigIndex) {
     if (radius <= 0.0 || damage <= 0.0) return;
     // An instantaneous area hit, expressed as a damage field that lives for a
     // single tick.
@@ -3260,8 +3264,10 @@ void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double r
     world.add<GroundEffectTag>(burst);
     world.add<Transform>(burst,
                          Transform{at, 0.0, ownerAt != nullptr ? ownerAt->realm : Realm::Overworld});
-    world.add<GroundEffect>(burst, GroundEffect{GroundEffectKind::Poison, player, radius, 0.0,
-                                                1.0, Rarity::Common, damage, 0.0});
+    GroundEffect field{GroundEffectKind::Poison, player, radius, 0.0, 1.0, Rarity::Common,
+                       damage, 0.0};
+    field.petalConfigIndex = petalConfigIndex;
+    world.add<GroundEffect>(burst, field);
     world.add<Lifetime>(burst, Lifetime{net::kTickSeconds * 1.5});
     // Nothing about the field changes -- same reach rule, same rim rule, same
     // one chip per victim. The tag says only that the number combat reports for
@@ -3382,14 +3388,14 @@ void PetalSystem::reportLightning(World& world, Entity player, Vec2 at, double r
 }
 
 void PetalSystem::explodePetal(World& world, Entity player, Vec2 at, double petalSize,
-                               double damage, double nowMillis) {
+                               double damage, double nowMillis, std::uint16_t petalConfigIndex) {
     // Every blast lands its damage. It used to be one explosion per tick for
     // the whole server, so a bomb that went off beside another was spent on
     // nothing -- a ring of bombs lost most of its blasts. What stays throttled
     // is what costs: the drawn explosion and its shove, one per flower per
     // tick and kMaxDrawnExplosionsPerTick in all.
     const double radius = petalSize * kExplosionRadiusPerSize;
-    emitDamageBurst(world, player, at, radius, damage);
+    emitDamageBurst(world, player, at, radius, damage, false, false, {}, petalConfigIndex);
 
     if (nowMillis != explodedTickMillis_) {
         explodedTickMillis_ = nowMillis;
@@ -3588,7 +3594,8 @@ void PetalSystem::applyRaindropAura(World& world, const ContentRegistry& registr
     // this line may depend on the flower's columns staying put.
     state.raindropReadyAtMillis = nowMillis + kRaindropAuraDamageIntervalMillis;
     emitDamageBurst(world, player, transform->position, bestRadius,
-                    bestDamage * aggregate.modifiers.petalDamageScale);
+                    bestDamage * aggregate.modifiers.petalDamageScale, false, false, {},
+                    registry.petalIndex("raindrop"));
 }
 
 void PetalSystem::strikeWornLightning(World& world, const ContentRegistry& registry,

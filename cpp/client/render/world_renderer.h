@@ -11,6 +11,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -98,7 +99,9 @@ struct Effect {
     /// petal, a burst of disc-shaped grains. It has no body of its own -- only
     /// its particles are drawn. A drop's glitter is not one of these: its
     /// grains live in WorldRenderer::dropSparkles_.
-    enum class Kind : std::uint8_t { DamageNumber, Explosion, Sparkle };
+    /// `ReactionLabel` is the name of an element reaction popping over the
+    /// body whose hit started it ("Vaporize"), in the reaction's colour.
+    enum class Kind : std::uint8_t { DamageNumber, Explosion, Sparkle, ReactionLabel };
     Kind kind = Kind::DamageNumber;
     Vec2 position;
     Vec2 drift;
@@ -111,6 +114,8 @@ struct Effect {
     double ageSeconds = 0;
     double lifeSeconds = 1.0;
     std::vector<EffectParticle> particles;
+    /// ReactionLabel only: what it says.
+    std::string label;
 };
 
 /// One arm of a lightning strike: the jagged run from where the strike landed

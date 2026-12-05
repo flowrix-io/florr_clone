@@ -1098,9 +1098,11 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             out.position(event.position);
             out.f32(static_cast<float>(event.radius));
             out.u8(flag);
-            // The one kind with a tail. Written after the fixed fields, so a
+            // The two kinds with a tail, written after the fixed fields so a
             // reader that has already taken the kind byte knows whether to
-            // expect it; nothing else on this wire is variable-length.
+            // expect it: a Damage event's reaction byte, and a Lightning
+            // event's bolts, the one variable-length thing on this wire.
+            if (event.kind == net::EventKind::Damage) out.u8(event.reaction);
             if (event.kind == net::EventKind::Lightning) {
                 const std::size_t count =
                     std::min(event.points.size(), net::kMaxLightningTargets);
