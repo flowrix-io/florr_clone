@@ -1494,6 +1494,15 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.passiveMana = ctx.range(src, "passiveMana", 0.0, 0.0, kMaxBaseStat);
     p.requiredMana = ctx.range(src, "requiredMana", 0.0, 0.0, kMaxBaseStat);
     p.lightningDamage = ctx.boolean(src, "lightningDamage");
+    if (src.contains("element")) {
+        const std::string name = ctx.text(src, "element");
+        for (int i = static_cast<int>(ElementalDamage::Pyro);
+             i <= static_cast<int>(ElementalDamage::Glitch); ++i) {
+            const auto element = static_cast<ElementalDamage>(i);
+            if (name == elementalLabel(element).name) p.element = element;
+        }
+        if (p.element == ElementalDamage::None) ctx.warn("unknown petal element: " + name);
+    }
 
     if (src.contains("fixedDirection")) {
         p.hasFixedDirection = true;

@@ -456,6 +456,23 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         // it; florr's card has no HP row for it, and neither does this one.
         if (stats.health > 0.0 && !petalSpentOnHit(config)) lines.push_back(hp);
         if (stats.damage != 0.0 || config.damageFromMobBody) lines.push_back(hit);
+        const ElementalDamage element = config.element != ElementalDamage::None
+                                            ? config.element
+                                            : content().isGlitchForm(petalIndex)
+                                                  ? ElementalDamage::Glitch
+                                                  : stats.poisonPerSecond > 0.0
+                                                        ? ElementalDamage::Toxo
+                                                        : ElementalDamage::None;
+        if (element != ElementalDamage::None) {
+            const auto& info = elementalLabel(element);
+            std::string label = std::string(info.name) + " elemental damage";
+            if (config.element != ElementalDamage::None && config.requiredMana > 0.0) {
+                label += " (mana-boosted)";
+            }
+            TooltipLine elemental{label, 12.0};
+            elemental.labelColor = info.color;
+            lines.push_back(std::move(elemental));
+        }
         // The plain lightning's strike lands on this many mobs, its nearest
         // (florr's Petal/Attribute/Bounces). Its glitch form is uncapped.
         if (config.id == "lightning") {

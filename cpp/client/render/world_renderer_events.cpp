@@ -180,13 +180,27 @@ constexpr std::uint32_t kGlitchTextColor = ui::kStatGlitch;
 /// throttle. Sharing one bucket would let a poison tick land inside a petal
 /// hit's window and repaint the whole total purple -- or a strike's cyan repaint
 /// the ring damage that arrived beside it -- and the reverse.
-enum class NumberChannel : std::uint8_t { Hit = 0, Poison = 1, Lightning = 2, Glitch = 3 };
+enum class NumberChannel : std::uint8_t {
+    Hit, Poison, Lightning, Glitch, Elemental
+};
+
+constexpr int kElementalChannel = static_cast<int>(NumberChannel::Elemental);
+constexpr int kNumberChannelCount = kElementalChannel + static_cast<int>(ElementalDamage::Count);
+
+ElementalDamage damageElement(NumberChannel channel) {
+    const int index = static_cast<int>(channel) - kElementalChannel;
+    return index > 0 && index < static_cast<int>(ElementalDamage::Count)
+               ? static_cast<ElementalDamage>(index) : ElementalDamage::None;
+}
 
 std::uint32_t numberColor(NumberChannel channel) {
+    const auto element = damageElement(channel);
+    if (element != ElementalDamage::None) return elementalLabel(element).color;
     switch (channel) {
         case NumberChannel::Poison: return kPoisonTextColor;
         case NumberChannel::Lightning: return kLightningTextColor;
         case NumberChannel::Glitch: return kGlitchTextColor;
+        case NumberChannel::Elemental:
         case NumberChannel::Hit: break;
     }
     return kDamageTextColor;
@@ -200,7 +214,10 @@ std::uint64_t numberKey(std::uint32_t netId, NumberChannel channel) {
 }
 
 /// The channel a Damage event's flag byte names.
-NumberChannel channelOf(std::uint8_t flags) {
+NumberChannel channelOf(std::uint8_t flags, std::uint32_t element) {
+    if (element > 0 && element < static_cast<std::uint32_t>(ElementalDamage::Count)) {
+        return static_cast<NumberChannel>(kElementalChannel + element);
+    }
     // Poison first: a poisoned strike is not a thing any content can author,
     // and reading the byte in a fixed order beats leaving the answer to
     // whichever bit a future flag happens to occupy.
@@ -396,6 +413,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
         e.value = value;
         e.textSize = numberSizeFor(size, value);
         e.color = numberColor(channel);
+        e.element = damageElement(channel);
         e.lifeSeconds = kNumberLifeSeconds;
         effects_.push_back(std::move(e));
     };
@@ -491,7 +509,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
                 // hits in one tick and eight stacked numbers read as noise.
                 // Each channel accumulates under its own key -- see
                 // NumberChannel.
-                const NumberChannel channel = channelOf(event.flag);
+                const NumberChannel channel = channelOf(event.flag, event.otherNetId);
                 if (isPlayer(event.netId)) {
                     pushNumber(event.position, event.amount, kPlayerNumberSize, channel);
                     break;
@@ -525,9 +543,8 @@ void WorldRenderer::ingestEvents(WorldView& view) {
                 // flush it rather than losing the killing blow's number. EVERY
                 // bucket: a mob can die with a petal hit, a poison tick, a
                 // strike and a glitch hit all still pending.
-                for (const NumberChannel channel :
-                     {NumberChannel::Hit, NumberChannel::Poison, NumberChannel::Lightning,
-                      NumberChannel::Glitch}) {
+                for (int i = 0; i < kNumberChannelCount; ++i) {
+                    const auto channel = static_cast<NumberChannel>(i);
                     const std::uint64_t key = numberKey(event.netId, channel);
                     const auto pending = damagePending_.find(key);
                     if (pending != damagePending_.end()) {

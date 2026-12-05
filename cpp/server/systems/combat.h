@@ -215,6 +215,11 @@ struct DamageResult {
     bool dodged = false;
 };
 
+struct ElementalHit {
+    ElementalDamage damage = ElementalDamage::None;
+    double scale = 1.0;
+};
+
 /// A summoning shot (ProjectileSpec::summonMobIndex) that landed on a mob this
 /// tick. Combat only sees it land; the summon is the ring's business, and the
 /// server hands the list over once combat is done (PetalSystem::landShots).
@@ -311,7 +316,8 @@ public:
     ///
     /// Not const-safe against iteration: see the structural trap above.
     DamageResult applyDamage(World& world, Entity victim, Entity source, double amount,
-                             double nowMillis, DamageKind kind = DamageKind::Direct);
+                             double nowMillis, DamageKind kind = DamageKind::Direct,
+                             ElementalHit elemental = {});
 
     /// One lightning strike thrown BY A MOB: every flower whose centre is
     /// inside `radius` of `at` takes `damage` as DamageKind::Lightning, and the
@@ -354,7 +360,7 @@ public:
     /// A flower is different on purpose: it carries exactly one bite, replaced
     /// outright by the next one even when that shortens it.
     void applyPoison(World& world, Entity victim, Entity source, double perSecond,
-                     double durationMillis, double nowMillis);
+                     double durationMillis, double nowMillis, bool toxoApplication = false);
 
     /// Keeps every poison already on `victim` running `millis` longer, each
     /// stack at its own rate and still credited to whoever laid it: florr
@@ -627,6 +633,7 @@ private:
         /// config says `lightningDamage` (blueberries), Direct for the rest.
         /// Unrelated to the strike above: this is the one victim touched.
         DamageKind hitKind = DamageKind::Direct;
+        ElementalHit elemental;
         /// The space the body is in; the broadphase is asked about this one.
         Realm realm = Realm::Overworld;
     };
@@ -642,6 +649,7 @@ private:
         double radius = 0;
         double damage = 0;
         Realm realm = Realm::Overworld;
+        ElementalHit elemental;
     };
 
     /// A mob that shocks whatever comes near it, resolved once per tick.
@@ -726,6 +734,14 @@ private:
         Entity source = NULL_ENTITY;
         double amount = 0;
     };
+    struct ReactionTick {
+        Entity victim;
+        Entity source;
+        double damage;
+        ElementalDamage reaction;
+    };
+    std::vector<ReactionTick> reactionTicks_;
+    void tickElementalReactions(World&, double nowMillis);
 
     struct Queries;
 
@@ -931,7 +947,8 @@ private:
     /// landed, is refused only when every share was, and carries the struck
     /// victim's own death and dodge.
     DamageResult shareHit(World& world, std::vector<Entity> group, Entity victim, Entity source,
-                          double amount, double nowMillis, DamageKind kind, bool& guard);
+                          double amount, double nowMillis, DamageKind kind, bool& guard,
+                          ElementalHit elemental);
 
     /// Spends one charge off the first nazar on `flower`'s ring that has any.
     /// False when none does, and the hit lands whole.

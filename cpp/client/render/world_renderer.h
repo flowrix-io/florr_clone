@@ -24,6 +24,7 @@
 #include "shared/game/waves.h"
 #include "shared/core/types.h"
 #include "shared/game/constants.h"
+#include "shared/game/elements.h"
 #include "shared/game/skin_format.h"
 // TileOrientation and tileOrientation(): the map format owns that transform
 // now, because the collision shapes are turned by the same one.
@@ -108,6 +109,7 @@ struct Effect {
     /// larger than a mob does.
     double textSize = 16.0;
     std::uint32_t color = 0xFFFFFFu;
+    ElementalDamage element = ElementalDamage::None;
     double ageSeconds = 0;
     double lifeSeconds = 1.0;
     std::vector<EffectParticle> particles;

@@ -23,6 +23,7 @@
 #include "shared/core/types.h"
 #include "shared/core/world.h"
 #include "shared/game/constants.h"
+#include "shared/game/elements.h"
 #include "shared/game/npc.h"
 #include "shared/game/rarity.h"
 #include "shared/game/realm.h"
@@ -270,6 +271,21 @@ struct PoisonStack {
     Entity source = NULL_ENTITY;
     double perSecond = 0;
     double untilMillis = 0;
+};
+
+// Allocated only after a target is hit by a reactive element.
+struct ElementalStatus {
+    std::array<double, 5> marksUntil{};
+    double lastToxoApplication = -1.0;
+    Entity lastToxoSource = NULL_ENTITY;
+    struct Reaction {
+        ElementalDamage damage = ElementalDamage::None;
+        double until = 0;
+        double tickDamage = 0;
+        double nextTick = 0;
+        Entity source = NULL_ENTITY;
+    };
+    std::array<Reaction, 9> reactions{};
 };
 
 /// Damage-over-time and movement debuffs.
@@ -1888,6 +1904,7 @@ FLIX_COMPONENT(flix::WebClock);
 FLIX_COMPONENT(flix::DropClock);
 FLIX_COMPONENT(flix::TrialMob);
 FLIX_COMPONENT(flix::TrialBuff);
+FLIX_COMPONENT(flix::ElementalStatus);
 FLIX_COMPONENT(flix::NetId);
 FLIX_COMPONENT(flix::Replicated);
 

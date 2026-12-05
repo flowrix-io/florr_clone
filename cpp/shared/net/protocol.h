@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 105; // Trial blessing gains AllDamage.
+inline constexpr std::uint16_t kProtocolVersion = 106; // Elemental damage numbers.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -1147,6 +1147,7 @@ enum class EventKind : std::uint8_t {
     /// u32 netId, f32 amount, u8 DamageEventFlags -- the floating number --
     /// and, in the f32 `radius` no hit has, the share of the victim's max
     /// health the hit took, which sets how hard the client flashes the body.
+    /// For numbered damage, otherNetId carries an ElementalDamage value.
     Damage = 0,
     Heal,           ///< u32 netId, u16 amount. Never produced, and the client
                     ///< no longer reads it.

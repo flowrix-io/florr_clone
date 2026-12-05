@@ -176,6 +176,7 @@
         "isAdminPetal": false
     },
     "poison_cactus": {
+        "element": "Toxo",
         "name": "Poison Cactus",
         "damage": 15,
         "health": 15,
@@ -194,6 +195,7 @@
         "isAdminPetal": false
     },
     "iris": {
+        "element": "Toxo",
         "name": "Iris",
         "damage": 0,
         "health": 1,
@@ -265,6 +267,7 @@
         "isAdminPetal": false
     },
     "lightning": {
+        "element": "Electro",
         "name": "Lightning",
         "damage": 12,
         "health": 10,
@@ -278,6 +281,7 @@
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"-10.5 -10.5 21 21\"><path d=\"M10 0L4.755 1.545L8.09 5.878L2.939 4.045L3.09 9.511L0 5L-3.09 9.511L-2.939 4.045L-8.09 5.878L-4.755 1.545L-10 0L-4.755 -1.545L-8.09 -5.878L-2.939 -4.045L-3.09 -9.511L0 -5L3.09 -9.511L2.939 -4.045L8.09 -5.878L4.755 -1.545Z\" fill=\"#29f2e5\" stroke=\"#21c4b9\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
     },
     "missile": {
+        "element": "Pyro",
         "name": "Missile",
         "damage": 10,
         "health": 10,
@@ -358,6 +362,7 @@
         "isAdminPetal": false
     },
     "lightning_cutter": {
+        "element": "Electro",
         "name": "Lightning Cutter",
         "damage": 1,
         "health": null,
@@ -779,6 +784,7 @@
         }
     },
     "magic_peas": {
+        "element": "Electro",
         "name": "Blueberries",
         "damage": 8,
         "health": 10,
@@ -950,6 +956,7 @@
         "isAdminPetal": false
     },
     "raindrop": {
+        "element": "Hydro",
         "name": "Raindrop",
         "damage": 16,
         "health": 15,
@@ -1220,6 +1227,7 @@
         }
     },
     "blue_iris": {
+        "element": "Toxo",
         "name": "Blue Iris",
         "damage": 0,
         "health": 10,
@@ -1268,6 +1276,7 @@
         "isAdminPetal": false
     },
     "moon": {
+        "element": "Cryo",
         "name": "Moon",
         "damage": 1,
         "health": 1000,
@@ -1498,6 +1507,7 @@
         "isAdminPetal": false
     },
     "magic_missile": {
+        "element": "Pyro",
         "name": "Magic Missile",
         "damage": 35,
         "health": 2,
@@ -1518,6 +1528,7 @@
         }
     },
     "magic_stinger": {
+        "element": "Toxo",
         "name": "Magic Stinger",
         "damage": 100,
         "health": 2,

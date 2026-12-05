@@ -63,10 +63,24 @@ bool petPointer(World& world, Entity owner, Rarity petRarity, Vec2 ownerPosition
 /// A slow changes what the mob ASKS for, not how physics answers it, so it is
 /// folded into the desired speed here rather than into the movement
 /// integrator -- applied in both places it would land twice on one tick.
-double slowFactorOf(World& world, Entity self, double nowMillis) {
+double slowFactorOf(World& world, Entity self, double nowMillis, double topSpeed) {
     const Afflictions* afflictions = world.tryGet<Afflictions>(self);
-    if (afflictions == nullptr || !afflictions->slowed(nowMillis)) return 1.0;
-    return clamp(afflictions->slowFactor, 0.0, 1.0);
+    double factor = afflictions != nullptr && afflictions->slowed(nowMillis)
+                        ? clamp(afflictions->slowFactor, 0.0, 1.0) : 1.0;
+    const ElementalStatus* status = world.tryGet<ElementalStatus>(self);
+    if (status == nullptr) return factor;
+    for (const auto& reaction : status->reactions) {
+        if (reaction.until <= nowMillis) continue;
+        const bool deep = reaction.damage == ElementalDamage::DeepFreeze;
+        if (!deep && reaction.damage != ElementalDamage::Freeze) continue;
+        const MobType* mob = world.tryGet<MobType>(self);
+        if (topSpeed <= (deep ? 180.0 : 120.0) ||
+            (mob != nullptr && mob->rarity <= (deep ? Rarity::Epic : Rarity::Rare))) {
+            return 0.0;
+        }
+        factor = std::min(factor, deep ? 0.3 : 0.55);
+    }
+    return factor;
 }
 
 /// Whether a stinger shooter has its tail on the bearing closely enough to let
@@ -1536,7 +1550,9 @@ bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
     }
     if (drive.jumps) {
         desired = steerJump(ai, toTarget, drive.jumpDistance, drive.jumpPauseMillis,
-                            slowFactorOf(world, self, nowMillis), nowMillis, dt, facing);
+                            slowFactorOf(world, self, nowMillis,
+                                         std::max(drive.speed, drive.chaseSpeed)),
+                            nowMillis, dt, facing);
         return true;
     }
 
@@ -1715,7 +1731,12 @@ void MobAiSystem::steerMob(World& world, const Terrain& terrain, const SpatialGr
     // The ten player-speed chasers never read `speed` while pursuing, so the
     // slow has to reach the override as well or a web slows every mob in the
     // game except the ones it is for.
-    const double factor = slowFactorOf(world, self, nowMillis);
+    const double factor = slowFactorOf(world, self, nowMillis,
+                                      std::max(drive.speed, drive.chaseSpeed));
+    if (factor == 0.0) {
+        motion.velocity = {};
+        return;
+    }
     const double speed = drive.speed * factor;
     const double chaseSpeed = drive.chaseSpeed * factor;
 
@@ -2000,7 +2021,12 @@ void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGr
                            const MobType& type, MobAi& ai, Entity owner, bool ownerAlive,
                            const Drive& drive, double nowMillis, double dt,
                            CommandBuffer& commands) {
-    const double slow = slowFactorOf(world, self, nowMillis);
+    const double slow = slowFactorOf(world, self, nowMillis,
+                                    std::max(drive.speed, drive.chaseSpeed));
+    if (slow == 0.0) {
+        motion.velocity = {};
+        return;
+    }
     const double speed = drive.speed * slow;
     const double chaseSpeed = drive.chaseSpeed * slow;
 

@@ -110,6 +110,11 @@ void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera) const {
                 // per-frame alpha decrement works out to.
                 canvas.setGlobalAlpha(static_cast<float>(1.0 - t));
                 ui::text(canvas, "-" + formatDamage(e.value), screen.x, screen.y, style);
+                if (e.element != ElementalDamage::None) {
+                    style.size *= 0.62;
+                    ui::text(canvas, std::string(elementalLabel(e.element).name),
+                             screen.x, screen.y - style.size * 1.65, style);
+                }
                 canvas.setGlobalAlpha(1.0f);
                 break;
             }

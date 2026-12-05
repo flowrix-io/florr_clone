@@ -2909,7 +2909,7 @@ TEST(the_hit_cooldown_list_is_pruned_rather_than_growing_without_bound) {
 // Armour, and the bur that strips it
 // ---------------------------------------------------------------------------
 
-TEST(armor_is_a_flat_subtraction_from_direct_hits_only) {
+TEST(armor_blunts_physical_hits_but_not_electro_or_periodic_damage) {
     Arena a;
     const Entity player = a.player({1000, 1000});
     const Entity mob = a.mob({1000, 1000}, 100.0, 60.0);
@@ -2917,16 +2917,16 @@ TEST(armor_is_a_flat_subtraction_from_direct_hits_only) {
 
     a.combat.applyDamage(a.world, mob, player, 10.0, 1000.0);
     CHECK_NEAR(a.health(mob), 94.0, 1e-9);
-    // A strike is a landed hit, so armour answers it too.
+    // A player's lightning still counts as a hit, but Electro bypasses armor.
     a.combat.applyDamage(a.world, mob, player, 10.0, 1100.0, DamageKind::Lightning);
-    CHECK_NEAR(a.health(mob), 88.0, 1e-9);
+    CHECK_NEAR(a.health(mob), 84.0, 1e-9);
 
     // A drip is not a hit. Armour that taxed each poison tick would be
     // immunity, since a tick is a thirtieth of a second's worth.
     a.combat.applyDamage(a.world, mob, player, 10.0, 1200.0, DamageKind::Poison);
-    CHECK_NEAR(a.health(mob), 78.0, 1e-9);
+    CHECK_NEAR(a.health(mob), 74.0, 1e-9);
     a.combat.applyDamage(a.world, mob, player, 10.0, 1300.0, DamageKind::Periodic);
-    CHECK_NEAR(a.health(mob), 68.0, 1e-9);
+    CHECK_NEAR(a.health(mob), 64.0, 1e-9);
 }
 
 TEST(armor_heavier_than_the_swing_absorbs_it_without_locking_the_mob) {

@@ -27,6 +27,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "shared/game/elements.h"
+
 #include "shared/core/types.h"
 #include "shared/game/components.h"
 #include "shared/game/rarity.h"
@@ -1094,6 +1096,7 @@ struct PetalConfig {
     /// lightning damage (DamageKind::Lightning), with no strike attached: the
     /// one victim touched, nothing chained. Blueberries.
     bool lightningDamage = false;
+    ElementalDamage element = ElementalDamage::None;
 
     /// Held at a fixed angle instead of orbiting. `has` distinguishes the
     /// petals pinned to 0 radians from the ones that simply orbit.

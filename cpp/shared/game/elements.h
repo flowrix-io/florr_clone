@@ -1,0 +1,46 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <string_view>
+
+namespace flix {
+
+// Also carried by numbered damage events. Keep existing values stable.
+enum class ElementalDamage : std::uint8_t {
+    None, Pyro, Hydro, Cryo, Toxo, Electro, Glitch,
+    Vaporize, Freeze, Melt, Conduct, Charged, Superconduct, Supercharged,
+    RapidVaporization, DeepFreeze, Burning, ExtremeCold, Venom, Overload, Count
+};
+
+struct ElementalLabel {
+    std::string_view name;
+    std::uint32_t color;
+};
+
+inline constexpr std::array<ElementalLabel, static_cast<int>(ElementalDamage::Count)>
+    kElementalLabels{{
+        {"", 0xFFFFFFu},
+        {"Pyro", 0xFF925Bu}, {"Hydro", 0x54BBFFu}, {"Cryo", 0xA8EDFFu},
+        {"Toxo", 0xC689FFu}, {"Electro", 0x75F4EDu}, {"Glitch", 0x79EE80u},
+        {"Vaporize", 0xFFA467u}, {"Freeze", 0xB0EFFFu}, {"Melt", 0xFFC07Cu},
+        {"Conduct", 0xBFC1FFu}, {"Charged", 0x80EBCDu},
+        {"Superconduct", 0xD9B1FFu}, {"Supercharged", 0x8AFFF1u},
+        {"Rapid Vaporization", 0xFFD28Au}, {"Deep Freeze", 0xCDF8FFu},
+        {"Burning", 0xFF764Fu}, {"Extreme Cold", 0xA8DBFFu},
+        {"Venom", 0xDC94ECu}, {"Overload", 0xFFD263u},
+    }};
+
+inline constexpr const ElementalLabel& elementalLabel(ElementalDamage kind) {
+    return kElementalLabels[static_cast<int>(kind)];
+}
+
+inline constexpr bool bypassesElementalArmor(ElementalDamage element) {
+    return element == ElementalDamage::Pyro || element == ElementalDamage::Hydro ||
+           element == ElementalDamage::Electro || element == ElementalDamage::Toxo ||
+           element == ElementalDamage::Overload;
+}
+
+inline constexpr double elementalPetalScale(bool usesMana) { return usesMana ? 1.25 : 0.85; }
+
+} // namespace flix
