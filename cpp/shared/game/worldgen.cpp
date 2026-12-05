@@ -352,7 +352,7 @@ struct Generator::Impl {
     Pyramid sewerDirt;
     Pyramid prismWalls;
     std::uint32_t segSeedH = 0, segSeedV = 0, deckSeed = 0, fireWiden = 0;
-    std::uint32_t crossHash = 0, costSeed = 0;
+    std::uint32_t crossHash = 0, costSeed = 0, circuitWater = 0;
 
     explicit Impl(const std::string& text) : seed(stringHash(text)) {
         biomeLevels = multi(1, {1, 1, 1, 1, 1, 1, 0.6},
@@ -431,6 +431,7 @@ struct Generator::Impl {
         // pillars and the odd long ridge.
         prismWalls = binary(90, {{8, 2, 0.4}, {4, 2, 0, 0.05}, {2, 2, 0, 0.02}, {1, 2}});
         crossHash = sub(60);
+        circuitWater = sub(41);
         costSeed = sub(65);
     }
 
@@ -485,6 +486,7 @@ struct Generator::Impl {
         const Grid d = edgeDistance(D, W, H, P - 1);
         Terrain t;
         t.wall.resize(static_cast<std::size_t>(w) * h);
+        t.kind.assign(static_cast<std::size_t>(w) * h, KindWall);
         for (int y = 0; y < h; ++y) {
             for (int x = 0; x < w; ++x) {
                 const int j = (y + P) * W + x + P;
@@ -499,6 +501,12 @@ struct Generator::Impl {
                 else if (s == 4) v = dd <= 6 && dd % 2 == 0 ? 1 : 0;  // nested outlines
                 else v = 0;
                 t.wall[static_cast<std::size_t>(y) * w + x] = static_cast<std::uint8_t>(v);
+                // A bus or a nest, in water where its block says so
+                // (computer.tmj's water_computer traces).
+                if (v && (s == 1 || s == 2 || s == 4) && D[j + 1] == s && D[j + W] == s &&
+                    rand2(floorDiv(gx, s == 1 ? 256 : 64), floorDiv(gy, s == 2 ? 256 : 64), circuitWater) < 0.35) {
+                    t.kind[static_cast<std::size_t>(y) * w + x] = KindWater;
+                }
             }
         }
         return t;

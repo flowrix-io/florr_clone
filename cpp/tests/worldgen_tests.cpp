@@ -88,7 +88,7 @@ TEST(worldgen_matches_the_viewer_page_cell_for_cell) {
         {"organic-world-001", -2, 1, 0xe47d70c9u},
         {"organic-world-001", 4, -5, 0xe79a69e2u},   // computer, desert
         {"infinite-640", -2, 2, 0x94d83b96u},        // the ant nests, the Infinite
-        {"infinite-640", 1, 2, 0x00b82f5bu},         // fire ants, ocean, termites, computer
+        {"infinite-640", 1, 2, 0x46cdf2a6u},         // fire ants, ocean, termites, computer (water)
         {"infinite-640", -2, -2, 0x769f81aeu},       // sewers
         {"infinite-640", -1, -2, 0xf5a536d6u},       // garden
     };
@@ -206,11 +206,13 @@ TEST(endless_walls_end_in_rounded_edge_pieces) {
             terrain.collisionRingsAt(tx, ty, Realm::Overworld, rings);
             bool full = false;
             // The sewers' sewage is square-edged by design, as sewers.tmj's
-            // is: its walkways are grate decks with railings, not banks.
-            const auto chunk = world->chunk(tx / kEndlessChunkTiles, ty / kEndlessChunkTiles);
+            // is: its walkways are grate decks with railings, not banks. So
+            // is the circuit board, as computer.tmj's is.
+            const auto chunk = world->chunk(endlessChunkOf(tx), endlessChunkOf(ty));
             const auto sewage = [&](const Terrain::CellCollisionRing& ring) {
-                return chunk && ring.layer < chunk->layers().size() &&
-                       chunk->layers()[ring.layer].name == "sewage_floor";
+                if (!chunk || ring.layer >= chunk->layers().size()) return false;
+                const std::string& name = chunk->layers()[ring.layer].name;
+                return name == "sewage_floor" || name == "wall" || name == "computer_water";
             };
             rings.erase(std::remove_if(rings.begin(), rings.end(), sewage), rings.end());
             for (const auto& ring : rings) {
@@ -228,10 +230,16 @@ TEST(endless_walls_end_in_rounded_edge_pieces) {
             if (rings.empty()) continue;
             ++walls;
             if (!full) continue;
-            // A full square: every neighbour must be wall too.
+            // A full square: every neighbour must be wall too -- or a bridge's
+            // planks, which lie over the river as garden.tmj's do.
+            const auto planked = [&](int x, int y) {
+                const GeneratedCorners c = world->corners(endlessChunkOf(x), endlessChunkOf(y));
+                return (c.bridge[c.at(endlessInChunk(x), endlessInChunk(y))] & kBridgeTile) != 0;
+            };
             for (const auto& d : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
                 terrain.collisionRingsAt(tx + d.first, ty + d.second, Realm::Overworld, rings);
-                if (rings.empty() && !terrain.blocked({(tx + d.first + 0.5) * kTileSize, (ty + d.second + 0.5) * kTileSize}, Realm::Overworld)) {
+                if (rings.empty() && !planked(tx + d.first, ty + d.second) &&
+                    !terrain.blocked({(tx + d.first + 0.5) * kTileSize, (ty + d.second + 0.5) * kTileSize}, Realm::Overworld)) {
                     ++squareEdges;
                     break;
                 }
@@ -687,4 +695,127 @@ TEST(an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded) {
     CHECK_EQ(eternal, 0);
     CHECK(!sawText(client, "Super Bee has spawned!"));
     CHECK(!sawText(client, "Super Bee has been defeated"));
+}
+
+
+// The page draws a tunnel through a river of the plains or the desert as a
+// bridge; the game lays planks there on a negate_collision layer over the
+// river, which runs on under them. Every plank is walkable and dry, the river
+// is drawn beneath, and each run of planks reaches dry land -- a crossing that
+// stops short would leave the river to swim.
+TEST(endless_river_crossings_are_planked_dry_and_reach_the_bank) {
+    auto world = shippedWorld();
+    CHECK(world != nullptr);
+    if (!world) return;
+    Terrain terrain;
+    terrain.setEndlessWorld(Realm::Overworld, world);
+    int planks = 0, stranded = 0, wet = 0, blocked = 0, dryRiver = 0;
+    for (int cy = -12; cy <= -9; ++cy) {
+        for (int cx = -2; cx <= 1; ++cx) {
+            const GeneratedCorners c = world->corners(cx, cy);
+            const auto map = world->chunk(cx, cy);
+            CHECK(map != nullptr);
+            if (!map) continue;
+            const TiledLayer* bridge = nullptr;
+            const TiledLayer* water = nullptr;
+            for (const TiledLayer& layer : map->layers()) {
+                if (layer.name == "bridge") bridge = &layer;
+                if (layer.name == "water") water = &layer;
+            }
+            CHECK(bridge != nullptr && water != nullptr);
+            if (!bridge || !water) continue;
+            for (int y = 0; y < kEndlessChunkTiles; ++y) {
+                for (int x = 0; x < kEndlessChunkTiles; ++x) {
+                    const std::size_t t = static_cast<std::size_t>(y) * kEndlessChunkTiles + x;
+                    const bool planked = (c.bridge[c.at(x, y)] & kBridgeTile) != 0;
+                    CHECK_EQ(planked, bridge->cells[t].art >= 0);
+                    if (!planked) continue;
+                    ++planks;
+                    if (water->cells[t].art < 0) ++dryRiver;
+                    const int tx = cx * kEndlessChunkTiles + x, ty = cy * kEndlessChunkTiles + y;
+                    const Vec2 centre = Terrain::tileCenter(tx, ty);
+                    if (terrain.blocked(centre, Realm::Overworld)) ++blocked;
+                    if (terrain.inWater(centre, Realm::Overworld)) ++wet;
+                    // Along the planks to a tile that is open and not planked.
+                    std::set<std::pair<int, int>> seen{{tx, ty}};
+                    std::vector<std::pair<int, int>> todo{{tx, ty}};
+                    bool landed = false;
+                    while (!todo.empty() && !landed && seen.size() < 4000) {
+                        const auto [ax, ay] = todo.back();
+                        todo.pop_back();
+                        for (const auto& [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                            const int nx = ax + dx, ny = ay + dy;
+                            if (!seen.insert({nx, ny}).second) continue;
+                            const Vec2 at = Terrain::tileCenter(nx, ny);
+                            if (terrain.blocked(at, Realm::Overworld)) continue;
+                            const int ncx = endlessChunkOf(nx), ncy = endlessChunkOf(ny);
+                            const GeneratedCorners nc = world->corners(ncx, ncy);
+                            const bool nPlanked = (nc.bridge[nc.at(endlessInChunk(nx), endlessInChunk(ny))] & kBridgeTile) != 0;
+                            if (!nPlanked && !terrain.inWater(at, Realm::Overworld)) { landed = true; break; }
+                            if (nPlanked) todo.push_back({nx, ny});
+                        }
+                    }
+                    if (!landed) ++stranded;
+                }
+            }
+        }
+    }
+    std::printf("  %d planked tiles\n", planks);
+    CHECK(planks > 50);
+    CHECK_EQ(blocked, 0);
+    CHECK_EQ(wet, 0);
+    CHECK_EQ(dryRiver, 0);
+    CHECK_EQ(stranded, 0);
+}
+
+
+// The circuit board is square-edged, as computer.tmj is: every wall of it is a
+// whole computer_ground_green or water_computer tile on the tile its cell
+// names, with no rounded piece anywhere -- and some of its patterns are laid
+// in water, as that map's are.
+TEST(endless_circuit_board_is_square_traces_some_of_them_water) {
+    auto world = shippedWorld();
+    CHECK(world != nullptr);
+    if (!world) return;
+    int green = 0, water = 0, wrong = 0;
+    for (int cy = 1; cy <= 3; ++cy) {
+        for (int cx = 0; cx <= 2; ++cx) {
+            const GeneratedCorners c = world->corners(cx, cy);
+            const auto map = world->chunk(cx, cy);
+            CHECK(map != nullptr);
+            if (!map) continue;
+            const auto art = [&](const char* layer, std::size_t t) -> std::string {
+                for (const TiledLayer& l : map->layers())
+                    if (l.name == layer && l.cells[t].art >= 0) return map->artFiles()[static_cast<std::size_t>(l.cells[t].art)];
+                return "";
+            };
+            for (int y = 0; y < kEndlessChunkTiles; ++y) {
+                for (int x = 0; x < kEndlessChunkTiles; ++x) {
+                    const std::size_t i = c.at(x, y), t = static_cast<std::size_t>(y) * kEndlessChunkTiles + x;
+                    if (c.biome[i] != worldgen::Computer) continue;
+                    const std::string wall = art("wall", t), pool = art("computer_water", t);
+                    // No rounded piece inside the board. (At its edge a
+                    // neighbouring biome's wall may reach into the tile.)
+                    bool inside = true;
+                    for (const std::size_t k : {c.at(x + 1, y), c.at(x + 1, y + 1), c.at(x, y + 1)})
+                        if (c.biome[k] != worldgen::Computer) inside = false;
+                    for (const char* rounded : {"dirt", "water", "sewage", "prism"})
+                        if (inside && !art(rounded, t).empty()) ++wrong;
+                    if (c.open[i] || c.kind[i] == worldgen::KindChip) {
+                        if (!wall.empty() || !pool.empty()) ++wrong;
+                    } else if (c.kind[i] == worldgen::KindWater) {
+                        ++water;
+                        if (pool.find("water_computer.svg") == std::string::npos || !wall.empty()) ++wrong;
+                    } else {
+                        ++green;
+                        if (wall.find("computer_ground_green.svg") == std::string::npos || !pool.empty()) ++wrong;
+                    }
+                }
+            }
+        }
+    }
+    std::printf("  %d green traces, %d water traces\n", green, water);
+    CHECK(green > 100);
+    CHECK(water > 20);
+    CHECK_EQ(wrong, 0);
 }

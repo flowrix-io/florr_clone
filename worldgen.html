@@ -220,6 +220,7 @@ const BIOMES = [
     minPocket: 12, tunnel: 2 },
   { id: "computer", name: "Computer", like: "computer.tmj", map: "#00c800",
     floor: ["#000000", "#050805"], wall: "#00ff00", wallEdge: "#00ff00",
+    water: "#00d0ff", waterEdge: "#00d0ff",
     chip: "#1f2a35", chipPin: "#d4a017", minPocket: 10, tunnel: 1 },
   { id: "ant_hell", name: "Ant Hell", like: "ant_hell.tmj", map: "#a0623c",
     floor: ["#a0623c", "#956743"], wall: "#4f3422", wallEdge: "#69462e",
@@ -550,7 +551,11 @@ function createGenerator(options) {
   // automaton on a 4-cell lattice, never jittered, so its edges stay
   // square) are outlined with one-cell traces and filled with one of the
   // map's patterns: bare board, bus lines either way, pad grids, or a few
-  // nested outlines.
+  // nested outlines. As in computer.tmj, some of the patterns are laid in
+  // water instead of board: a bus or a nest of outlines in roughly one
+  // 64-cell block in three -- big enough that a district is nearly always
+  // all one or the other, and 256 cells long along a bus, so its lines do
+  // not change part-way (the outlines round the districts stay board).
   const districtLevels = multi(40, [1.3, 1, 1, 0.6, 1], [
     { scale: 16, iters: 1, square: true },
     { scale: 8, flip: 0.3, iters: 1, square: true },
@@ -629,11 +634,13 @@ function createGenerator(options) {
     return { wall, kind: null };
   };
 
+  const circuitWater = sub(41);
   TERRAIN[COMPUTER] = (x0, y0, w, h) => {
     const P = 10, W = w + 2 * P, H = h + 2 * P;
     const D = sample(districtLevels, x0 - P, y0 - P, W, H);
     const d = edgeDistance(D, W, H, P - 1);
     const wall = new Uint8Array(w * h);
+    const kind = new Uint8Array(w * h);
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const j = (y + P) * W + x + P, s = D[j], dd = d[j];
@@ -647,9 +654,14 @@ function createGenerator(options) {
         else if (s === 4) v = dd <= 6 && dd % 2 === 0 ? 1 : 0;  // nested outlines
         else v = 0;
         wall[y * w + x] = v;
+        // A bus or a nest, in water where its block says so.
+        if (v && (s === 1 || s === 2 || s === 4) && D[j + 1] === s && D[j + W] === s &&
+            rand2(Math.floor(gx / (s === 1 ? 256 : 64)), Math.floor(gy / (s === 2 ? 256 : 64)), circuitWater) < 0.35) {
+          kind[y * w + x] = KIND_WATER;
+        }
       }
     }
-    return { wall, kind: null };
+    return { wall, kind };
   };
 
   TERRAIN[ANT_HELL] = (x0, y0, w, h) => ({

@@ -28,15 +28,24 @@
 //
 //   - THE GROUND. The generator's cells are read as the CORNERS of the tiles,
 //     which is what the tileset's corner Wang sets want: each tile picks its
-//     dirt, water, sewage, circuit-board or prism edge piece -- turned by its
-//     flip bits -- from which of its four corners are wall, so every wall has
-//     the authored rounded edge and collides along it; no wall is a square
-//     full tile. A corner pair the tileset has no piece for (two opposite
+//     dirt, water, sewage or prism edge piece -- turned by its flip bits --
+//     from which of its four corners are wall, so every such wall has the
+//     authored rounded edge and collides along it. The circuit board is
+//     square-edged, as computer.tmj is: each wall cell is a whole
+//     computer_ground_green tile (layer "wall"), or water_computer where the
+//     generator laid that pattern in water (layer "computer_water"). A corner pair the tileset has no piece for (two opposite
 //     corners) is opened, in a fixed number of passes that read only a few
 //     cells around it, so a chunk bakes the same whatever is baked beside it.
 //     A microchip is a prop on the board. The sewers are the exception, built
 //     as sewers.tmj is: sewage floor, grate decks over the walkways (a
 //     negate_collision layer) and the grate set's railings round them.
+//   - THE BRIDGES. Where the generator cut a tunnel through a river of the
+//     plains or the desert (a bridge corner), the river runs on under it and
+//     planks lie over it, as garden.tmj lays them: bridge_r_0 at each bank,
+//     bridge_c_0/1 between, turned down for a crossing that runs down, on a
+//     topmost negate_collision layer -- so the planks are the walkable,
+//     dry way across. A crossing that steps sideways is planked through the
+//     step (markBridges).
 //   - THE FLOOR, under it, in each biome's own tiles; the Infinite's is the
 //     rainbow (rainbow_c_*.svg), its hue turning along the diagonal.
 //
@@ -114,6 +123,16 @@ inline constexpr bool endlessChunkInRealm(int c) { return c >= -kEndlessReachChu
 static_assert(endlessChunkOf(-1) == -1 && endlessInChunk(-1) == kEndlessChunkTiles - 1 &&
               endlessChunkOf(-kEndlessChunkTiles) == -1 && endlessChunkOf(47) == 0);
 
+/// GeneratedCorners::bridge bits. A BRIDGE CORNER is a tunnel the generator
+/// cut through a river of the plains or the desert: open, but drawn as the
+/// water it crosses, with planks over it (the page's "a bridge over water").
+/// The other bits describe the TILE whose top-left corner this is.
+inline constexpr std::uint8_t kBridgeCorner = 1;
+inline constexpr std::uint8_t kBridgeTile = 2;       ///< planks on this tile
+inline constexpr std::uint8_t kBridgeVertical = 4;   ///< running top to bottom
+inline constexpr std::uint8_t kBridgeStart = 8;      ///< its left (or top) end
+inline constexpr std::uint8_t kBridgeEnd = 16;       ///< its right (or bottom) end
+
 /// The ground a chunk is baked from: its 49 x 49 corners, after the opposite
 /// diagonals are opened. What bakeChunk paints, exposed for the tests.
 struct GeneratedCorners {
@@ -123,6 +142,7 @@ struct GeneratedCorners {
     std::vector<std::uint8_t> open;     ///< 1 where the corner is open ground
     std::vector<std::uint8_t> biome;    ///< worldgen::Biome
     std::vector<std::uint8_t> kind;     ///< worldgen::Kind, on walls
+    std::vector<std::uint8_t> bridge;   ///< kBridge* bits
 
     std::size_t at(int x, int y) const { return static_cast<std::size_t>(y) * side + x; }
 };

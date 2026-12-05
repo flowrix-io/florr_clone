@@ -38,20 +38,20 @@ struct WangTerrain {
     const char* centre;
 };
 
-// Every wall is one of these, so every wall has the rounded edge the author
-// drew -- none is a square full tile.
-constexpr int kTerrainCount = 5;
-enum TerrainClass : std::uint8_t { kDirt = 0, kWater = 1, kSewage = 2, kPrism = 3, kCircuit = 4, kNone = 255 };
+// Every wall but the circuit board's is one of these, so it has the rounded
+// edge the author drew. The board is square-edged, as computer.tmj is: its
+// traces are whole tiles (bakeChunk).
+constexpr int kTerrainCount = 4;
+enum TerrainClass : std::uint8_t { kDirt = 0, kWater = 1, kSewage = 2, kPrism = 3, kNone = 255 };
 constexpr std::array<WangTerrain, kTerrainCount> kWang{{
     {"dirt_l_0.svg", "dirt_tl_0.svg", "dirt_tri_0.svg", "dirt_c_0.svg"},
     {"water_l_0.svg", "water_tl_0.svg", "water_tri_0.svg", "water_c_0.svg"},
     {"sewage_l_0.svg", "sewage_tl_0.svg", "sewage_tri_0.svg", "sewage_c_0.svg"},
     {"prism_l_0.svg", "prism_tl_0.svg", "prism_tri_0.svg", "prism_c_0.svg"},
-    {"computer_l_0.svg", "computer_tl_0.svg", "computer_tri_0.svg", "computer_c_0.svg"},
 }};
-constexpr std::array<const char*, kTerrainCount> kWangLayerNames{{"dirt", "water", "sewage", "prism", "circuit"}};
+constexpr std::array<const char*, kTerrainCount> kWangLayerNames{{"dirt", "water", "sewage", "prism"}};
 // Drawn bottom to top: water under the banks, as garden.tmj stacks them.
-constexpr std::array<int, kTerrainCount> kWangLayerOrder{{kWater, kSewage, kDirt, kCircuit, kPrism}};
+constexpr std::array<int, kTerrainCount> kWangLayerOrder{{kWater, kSewage, kDirt, kPrism}};
 
 /// For every corner mask, the base tile (0 edge, 1 outer, 2 inner, 3 centre,
 /// -1 none) and the flip bits that turn it into that mask. Derived from
@@ -100,8 +100,8 @@ std::array<WangPick, 16> wangPicks(const std::array<int, 4>& kBaseMasks) {
 std::uint8_t terrainOf(bool open, int biome, int kind) {
     if (open) return kNone;
     if (biome == Infinite) return kPrism;
-    // A microchip is a prop on the board, drawn and collided on its own.
-    if (biome == Computer) return kind == KindChip ? kNone : kCircuit;
+    // The circuit board is drawn square, a tile per cell, on its own layers.
+    if (biome == Computer) return kNone;
     if (kind == KindWater) return biome == Sewers ? kSewage : kWater;
     return kDirt;
 }
@@ -122,7 +122,10 @@ constexpr int kCornerMargin = kDiagonalPasses + 1;
 void openDiagonals(GeneratedCorners& c) {
     const int size = c.side - 1;
     std::vector<std::size_t> opens;
-    const auto t = [&](std::size_t i) { return terrainOf(c.open[i] != 0, c.biome[i], c.kind[i]); };
+    // A bridge corner is the river under the planks.
+    const auto t = [&](std::size_t i) {
+        return terrainOf(c.open[i] != 0 && !(c.bridge[i] & kBridgeCorner), c.biome[i], c.kind[i]);
+    };
     for (int pass = 0; pass < kDiagonalPasses; ++pass) {
         opens.clear();
         for (int y = 0; y < size; ++y) {
@@ -139,6 +142,63 @@ void openDiagonals(GeneratedCorners& c) {
         }
         if (opens.empty()) break;
         for (std::size_t i : opens) c.open[i] = 1;
+    }
+}
+
+/// Marks the tiles a bridge's planks lie on: three or four corners open, one
+/// of them a bridge corner. Three, because a crossing that steps a row sideways
+/// leaves the tiles at the step only three: without them the planks would stop
+/// short and leave the river to swim. The river beside the run says which way it
+/// goes -- water above and below, across; water left and right, down -- and
+/// a tile with no planked neighbour along the run is an end. Read from the
+/// corners with their margin, so a run's ends and turn come out the same in
+/// both chunks a bridge crosses into.
+void markBridges(GeneratedCorners& c) {
+    const int n = c.side;
+    const auto in = [&](int x, int y) { return x >= 0 && y >= 0 && x < n && y < n; };
+    const auto planked = [&](int x, int y) {
+        if (!in(x, y) || !in(x + 1, y + 1)) return false;
+        const std::array<std::size_t, 4> k{{c.at(x, y), c.at(x + 1, y), c.at(x + 1, y + 1), c.at(x, y + 1)}};
+        bool bridge = false;
+        int open = 0;
+        for (std::size_t i : k) {
+            if (!c.open[i]) continue;
+            ++open;
+            if (c.bridge[i] & kBridgeCorner) bridge = true;
+        }
+        return bridge && open >= 3;
+    };
+    const auto river = [&](int x, int y) {
+        if (!in(x, y)) return false;
+        const std::size_t i = c.at(x, y);
+        return !c.open[i] && terrainOf(false, c.biome[i], c.kind[i]) == kWater;
+    };
+    std::vector<std::uint8_t> tiles(static_cast<std::size_t>(n) * n, 0);
+    for (int y = 0; y + 1 < n; ++y)
+        for (int x = 0; x + 1 < n; ++x)
+            if (planked(x, y)) tiles[c.at(x, y)] = 1;
+    const auto isTile = [&](int x, int y) { return in(x, y) && tiles[c.at(x, y)] != 0; };
+    for (int y = 0; y + 1 < n; ++y) {
+        for (int x = 0; x + 1 < n; ++x) {
+            if (!isTile(x, y)) continue;
+            const bool across = river(x, y - 1) || river(x + 1, y - 1) || river(x, y + 2) || river(x + 1, y + 2);
+            const bool down = river(x - 1, y) || river(x - 1, y + 1) || river(x + 2, y) || river(x + 2, y + 1);
+            const bool vertical = down && !across;
+            std::uint8_t f = kBridgeTile;
+            // An end has nothing planked past it, nor to either side: a tile
+            // the run turns or steps at is a middle.
+            if (vertical) {
+                f |= kBridgeVertical;
+                const bool side = isTile(x - 1, y) || isTile(x + 1, y);
+                if (!isTile(x, y - 1) && !side) f |= kBridgeStart;
+                if (!isTile(x, y + 1) && !side) f |= kBridgeEnd;
+            } else {
+                const bool side = isTile(x, y - 1) || isTile(x, y + 1);
+                if (!isTile(x - 1, y) && !side) f |= kBridgeStart;
+                if (!isTile(x + 1, y) && !side) f |= kBridgeEnd;
+            }
+            c.bridge[c.at(x, y)] |= f;
+        }
     }
 }
 
@@ -331,6 +391,9 @@ struct GeneratedWorld::Palette {
     std::array<std::array<std::uint32_t, 4>, kTerrainCount> wang{};
     std::array<std::vector<std::uint32_t>, kBiomeCount> floors;
     std::uint32_t chip = 0;
+    /// The circuit board, as computer.tmj draws it: a green trace and a
+    /// water trace, each a whole square tile.
+    std::uint32_t board = 0, boardWater = 0;
     std::array<WangPick, 16> picks{};
     /// The sewers, as sewers.tmj builds them: sewage over the whole floor,
     /// colliding; a grate deck over it wherever all four corners are walkway,
@@ -339,6 +402,9 @@ struct GeneratedWorld::Palette {
     std::uint32_t sewage = 0;
     std::array<std::uint32_t, 4> grate{};   // edge, one corner, three corners, deck
     std::array<WangPick, 16> gratePicks{};
+    /// A bridge's planks: its end piece and its two middles (garden.tmj).
+    std::uint32_t bridgeEnd = 0;
+    std::array<std::uint32_t, 2> bridgeMiddle{};
 
     std::uint32_t gid(const std::string& art, std::string& missing) const {
         const auto it = gidByArt.find(art);
@@ -408,7 +474,11 @@ std::shared_ptr<GeneratedWorld> GeneratedWorld::create(const GeneratedMapSpec& s
     palette->grate = {palette->gid("grate_l_0.svg", missing), palette->gid("grate_tr_0.svg", missing),
                       palette->gid("grate_tli_0.svg", missing), palette->gid("grate_c_0.svg", missing)};
     palette->gratePicks = wangPicks(kGratePieceMasks);
+    palette->bridgeEnd = palette->gid("bridge_r_0.svg", missing);
+    palette->bridgeMiddle = {palette->gid("bridge_c_0.svg", missing), palette->gid("bridge_c_1.svg", missing)};
     palette->chip = palette->gid("microchip.svg", missing);
+    palette->board = palette->gid("computer_ground_green.svg", missing);
+    palette->boardWater = palette->gid("water_computer.svg", missing);
     palette->picks = wangPicks(kWallPieceMasks);
     if (!missing.empty()) {
         errorOut = "generated realm " + spec.id + ": tileset.tsj has no tile " + missing;
@@ -484,6 +554,7 @@ GeneratedCorners GeneratedWorld::corners(int cx, int cy) {
     c.open.resize(n);
     c.biome.resize(n);
     c.kind.resize(n);
+    c.bridge.assign(n, 0);
     for (int y = 0; y < c.side; ++y) {
         for (int x = 0; x < c.side; ++x) {
             const Cell at = cell(c.x0 + x, c.y0 + y);
@@ -491,9 +562,14 @@ GeneratedCorners GeneratedWorld::corners(int cx, int cy) {
             c.open[i] = at.cell != Wall ? 1 : 0;
             c.biome[i] = at.biome;
             c.kind[i] = at.kind;
+            // The page draws a tunnel through water as planks in the two
+            // biomes it gives a bridge colour, and as floor everywhere else.
+            if (at.cell == Tunnel && at.kind == KindWater && (at.biome == Garden || at.biome == Desert))
+                c.bridge[i] = kBridgeCorner;
         }
     }
     openDiagonals(c);
+    markBridges(c);
     // Trim the margin: what is left is exactly the chunk's own 49 x 49.
     GeneratedCorners out;
     out.side = kEndlessChunkTiles + 1;
@@ -503,12 +579,14 @@ GeneratedCorners GeneratedWorld::corners(int cx, int cy) {
     out.open.resize(m);
     out.biome.resize(m);
     out.kind.resize(m);
+    out.bridge.resize(m);
     for (int y = 0; y < out.side; ++y) {
         for (int x = 0; x < out.side; ++x) {
             const std::size_t from = c.at(x + kCornerMargin, y + kCornerMargin), to = out.at(x, y);
             out.open[to] = c.open[from];
             out.biome[to] = c.biome[from];
             out.kind[to] = c.kind[from];
+            out.bridge[to] = c.bridge[from];
         }
     }
     return out;
@@ -523,8 +601,8 @@ bool GeneratedWorld::bakeChunk(int cx, int cy, TiledMap& out, std::string& error
     const GeneratedCorners c = corners(cx, cy);
     const Palette& p = *palette_;
     const std::size_t tiles = static_cast<std::size_t>(size) * size;
-    std::vector<std::uint32_t> floor(tiles, 0), chips(tiles, 0);
-    std::vector<std::uint32_t> sewage(tiles, 0), decks(tiles, 0), rails(tiles, 0);
+    std::vector<std::uint32_t> floor(tiles, 0), chips(tiles, 0), board(tiles, 0), boardWater(tiles, 0);
+    std::vector<std::uint32_t> sewage(tiles, 0), decks(tiles, 0), rails(tiles, 0), bridges(tiles, 0);
     std::array<std::vector<std::uint32_t>, kTerrainCount> wang;
     for (auto& layer : wang) layer.assign(tiles, 0);
     for (int y = 0; y < size; ++y) {
@@ -561,8 +639,32 @@ bool GeneratedWorld::bakeChunk(int cx, int cy, TiledMap& out, std::string& error
                     if (pick.base >= 0) rails[t] = p.grate[static_cast<std::size_t>(pick.base)] | pick.flipBits;
                 }
             }
-            // A chip sits on the tile whose top-left corner it is.
-            if (!c.open[tl] && b == Computer && c.kind[tl] == KindChip) chips[t] = p.chip;
+            // Planks, as garden.tmj lays them: an end piece on each bank and
+            // the two middles between, turned for a bridge running down.
+            if (c.bridge[tl] & kBridgeTile) {
+                const std::uint8_t f = c.bridge[tl];
+                const std::uint32_t roll = hash2(gx, gy, variantSeed_ ^ 0xb21d6e5u);
+                const bool vertical = (f & kBridgeVertical) != 0;
+                std::uint32_t gid;
+                if (f & kBridgeStart) {
+                    gid = p.bridgeEnd;
+                } else if (f & kBridgeEnd) {
+                    gid = p.bridgeEnd | (vertical ? kGidFlipV : kGidFlipH);
+                } else {
+                    gid = p.bridgeMiddle[roll & 1u] | ((roll & 2u) ? (vertical ? kGidFlipV : kGidFlipH) : 0u);
+                }
+                // A turn across the run is the same piece the other way up.
+                if (roll & 4u) gid ^= vertical ? kGidFlipH : kGidFlipV;
+                if (vertical) gid |= kGidFlipD;
+                bridges[t] = gid;
+            }
+            // The board's walls are square, each on the tile whose top-left
+            // corner it is: a chip, a water trace or a green one.
+            if (!c.open[tl] && b == Computer) {
+                if (c.kind[tl] == KindChip) chips[t] = p.chip;
+                else if (c.kind[tl] == KindWater) boardWater[t] = p.boardWater;
+                else board[t] = p.board;
+            }
 
             for (int terrain = 0; terrain < kTerrainCount; ++terrain) {
                 // A sewer tile's sewage is its floor, above.
@@ -570,7 +672,9 @@ bool GeneratedWorld::bakeChunk(int cx, int cy, TiledMap& out, std::string& error
                 int mask = 0;
                 for (int k = 0; k < 4; ++k) {
                     const std::size_t i = corner[static_cast<std::size_t>(k)];
-                    if (terrainOf(c.open[i] != 0, c.biome[i], c.kind[i]) == terrain) mask |= kBits[static_cast<std::size_t>(k)];
+                    // Under a bridge the river runs on.
+                    const bool open = c.open[i] != 0 && !(c.bridge[i] & kBridgeCorner);
+                    if (terrainOf(open, c.biome[i], c.kind[i]) == terrain) mask |= kBits[static_cast<std::size_t>(k)];
                 }
                 if (mask == 0) continue;
                 // A diagonal pair the passes left standing: draw one corner.
@@ -606,7 +710,12 @@ bool GeneratedWorld::bakeChunk(int cx, int cy, TiledMap& out, std::string& error
         layers.push(tileLayer(nextLayer++, kWangLayerNames[static_cast<std::size_t>(terrain)], true,
                               wang[static_cast<std::size_t>(terrain)], size));
     }
+    // computer.tmj's own layer names.
+    layers.push(tileLayer(nextLayer++, "wall", true, board, size));
+    layers.push(tileLayer(nextLayer++, "computer_water", true, boardWater, size));
     layers.push(tileLayer(nextLayer++, "microchip", true, chips, size));
+    // Topmost: negation reaches down, and the bridge cancels the river.
+    layers.push(tileLayer(nextLayer++, "bridge", false, bridges, size, true));
     doc["layers"] = std::move(layers);
     doc["nextlayerid"] = nextLayer;
     doc["nextobjectid"] = 1;

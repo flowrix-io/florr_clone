@@ -39,7 +39,7 @@ namespace flix::worldgen {
 /// Bump whenever a change here, or in generated_map.cpp, changes what a seed
 /// produces. Folded into the content hash (ContentRegistry), so a client
 /// built with one generator cannot join a server running another.
-inline constexpr int kWorldGenVersion = 5;  // Rolled tiers; realm centred on (0, 0).
+inline constexpr int kWorldGenVersion = 7;  // Square circuit board, with water traces.
 
 inline constexpr int kChunk = 48;
 
