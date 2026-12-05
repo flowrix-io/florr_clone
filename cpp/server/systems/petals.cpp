@@ -3175,7 +3175,9 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
                 if (!extended) return;
             }
             explodePetal(world, player, at, stats.size * adminReachScale(rarity),
-                         kBloodLeafBlastDamage * (rarity == Rarity::Admin ? petalStrengthScale(rarity) : 1.0), nowMillis);
+                         kBloodLeafBlastDamage *
+                             (rarity == Rarity::Admin ? petalStrengthScale(rarity) : 1.0),
+                         nowMillis, registry.petal(configIndex).elementalHit());
             healFromBehaviour(world, player, -1.0, rarity, nowMillis);
             return;
         }
@@ -3233,7 +3235,7 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
 
 void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double radius,
                                   double damage, bool lightning, bool glitch,
-                                  std::vector<Entity> targets) {
+                                  std::vector<Entity> targets, ElementalHit elemental) {
     if (radius <= 0.0 || damage <= 0.0) return;
     // An instantaneous area hit, expressed as a damage field that lives for a
     // single tick.
@@ -3257,8 +3259,10 @@ void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double r
     world.add<GroundEffectTag>(burst);
     world.add<Transform>(burst,
                          Transform{at, 0.0, ownerAt != nullptr ? ownerAt->realm : Realm::Overworld});
-    world.add<GroundEffect>(burst, GroundEffect{GroundEffectKind::Poison, player, radius, 0.0,
-                                                1.0, Rarity::Common, damage, 0.0});
+    GroundEffect effect{GroundEffectKind::Poison, player, radius, 0.0,
+                        1.0, Rarity::Common, damage, 0.0};
+    effect.elemental = elemental;
+    world.add<GroundEffect>(burst, effect);
     world.add<Lifetime>(burst, Lifetime{net::kTickSeconds * 1.5});
     // Nothing about the field changes -- same reach rule, same rim rule, same
     // one chip per victim. The tag says only that the number combat reports for
@@ -3379,12 +3383,12 @@ void PetalSystem::reportLightning(World& world, Entity player, Vec2 at, double r
 }
 
 void PetalSystem::explodePetal(World& world, Entity player, Vec2 at, double petalSize,
-                               double damage, double nowMillis) {
+                               double damage, double nowMillis, ElementalHit elemental) {
     if (nowMillis - lastExplosionMillis_ < kExplosionThrottleMillis) return;
     lastExplosionMillis_ = nowMillis;
 
     const double radius = petalSize * kExplosionRadiusPerSize;
-    emitDamageBurst(world, player, at, radius, damage);
+    emitDamageBurst(world, player, at, radius, damage, false, false, {}, elemental);
 
     // The burst is an unreplicated field, so without this the blast lands its
     // numbers and nothing else: the event is the explosion the client draws.

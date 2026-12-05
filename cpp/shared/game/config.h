@@ -945,6 +945,7 @@ struct PetalConfig {
     double price = 0;
 
     bool isAdminPetal = false;
+    bool ownSource = false;
     /// The lowest tier this petal comes at: nothing drops it, and the shop
     /// does not sell it, below this. One already held below it is still an
     /// item -- it crafts up like any other -- but its tier gives it nothing to
@@ -1097,6 +1098,11 @@ struct PetalConfig {
     /// one victim touched, nothing chained. Blueberries.
     bool lightningDamage = false;
     ElementalDamage element = ElementalDamage::None;
+    double elementalPower = 1.0;
+    ElementalHit elementalHit() const {
+        if (element == ElementalDamage::None) return {};
+        return {element, elementalPetalScale(requiredMana > 0.0) * elementalPower};
+    }
 
     /// Held at a fixed angle instead of orbiting. `has` distinguishes the
     /// petals pinned to 0 radians from the ones that simply orbit.
@@ -1684,7 +1690,7 @@ inline constexpr int kCrownMaxLoans = 25;
 /// player could otherwise reach it through has to leave out: the shop, the
 /// `random` drop rows, and the gallery's mirror of them.
 inline bool petalHasOwnSource(const PetalConfig& config) {
-    return petalIsSacrifice(config) || petalLendsBasic(config);
+    return config.ownSource || petalIsSacrifice(config) || petalLendsBasic(config);
 }
 
 /// Whether the world hands this petal out at this tier: at or above its

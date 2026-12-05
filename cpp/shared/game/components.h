@@ -259,7 +259,7 @@ struct HitCooldowns {
     }
 };
 
-/// One poisoner's hold on one victim.
+/// One poisoner's hold on one victim, tracked separately for authored elements.
 ///
 /// `source` is the credited PLAYER, never the petal: a flower carrying five
 /// blue_iris still owns exactly one stack, while three flowers biting the same
@@ -271,6 +271,7 @@ struct PoisonStack {
     Entity source = NULL_ENTITY;
     double perSecond = 0;
     double untilMillis = 0;
+    ElementalHit elemental;
 };
 
 // Allocated only after a target is hit by a reactive element.
@@ -297,6 +298,7 @@ struct Afflictions {
     double poisonPerSecond = 0;
     double poisonUntilMillis = 0;
     Entity poisonSource = NULL_ENTITY;
+    ElementalHit poisonElement;
 
     /// Concurrent per-source poison. A refresh from a source already in the
     /// list REPLACES both fields when the new bite outlasts the live one, so a
@@ -361,9 +363,9 @@ struct Afflictions {
 
     /// The live stack owned by `source`, or nullptr. Linear: a victim carries a
     /// handful of these at most, one per player currently fighting it.
-    PoisonStack* stackFrom(Entity source) {
+    PoisonStack* stackFrom(Entity source, ElementalDamage element = ElementalDamage::None) {
         for (PoisonStack& s : poisonStacks) {
-            if (s.source == source) return &s;
+            if (s.source == source && s.elemental.damage == element) return &s;
         }
         return nullptr;
     }
@@ -1763,6 +1765,7 @@ struct GroundEffect {
     /// is gone once this runs out. Zero for a field nothing can break -- a
     /// web, a uranium cloud, a bumble bee's trail.
     double health = 0;
+    ElementalHit elemental;
 };
 
 /// The share of a uranium pulse that lands `gap` from the petal in a cloud of

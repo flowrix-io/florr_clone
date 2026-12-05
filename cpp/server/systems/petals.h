@@ -553,7 +553,7 @@ private:
     /// (LightningBurst::targets); it needs `lightning`.
     void emitDamageBurst(World& world, Entity player, Vec2 at, double radius, double damage,
                          bool lightning = false, bool glitch = false,
-                         std::vector<Entity> targets = {});
+                         std::vector<Entity> targets = {}, ElementalHit elemental = {});
     /// One strike. `damage` is the petal's own stat, already up the rarity
     /// ladder; `rarity` is the tier it came from, which is what puts the
     /// fallback on that same ladder for a petal whose `damage` is 0. `glitch`
@@ -577,7 +577,7 @@ private:
     void collectStrikeTargets(World& world, Realm realm, Vec2 at, double radius, int count,
                               std::vector<Entity>& out);
     void explodePetal(World& world, Entity player, Vec2 at, double petalSize, double damage,
-                      double nowMillis);
+                      double nowMillis, ElementalHit elemental = {});
     /// The scripted heal, which is a different curve from a burst petal's:
     /// the reference multiplies the script's literal by sqrt(3) per rarity and
     /// by a flat 3 on top of the Healing talent.

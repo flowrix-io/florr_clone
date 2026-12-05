@@ -1433,6 +1433,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.cooldownMillis = ctx.range(src, "cooldown", kDefaultPetalReloadMillis, 0.0, kMaxCooldownMillis);
     p.count = ctx.integer(src, "count", 1, 0, 64);
     p.isAdminPetal = ctx.boolean(src, "isAdminPetal");
+    p.ownSource = ctx.boolean(src, "ownSource");
     p.minRarity = ctx.rarity(src, "minRarity");
     p.tradable = ctx.boolean(src, "tradable", true);
 
@@ -1503,6 +1504,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
         }
         if (p.element == ElementalDamage::None) ctx.warn("unknown petal element: " + name);
     }
+    p.elementalPower = ctx.range(src, "elementalPower", 1.0, 0.1, 4.0);
 
     if (src.contains("fixedDirection")) {
         p.hasFixedDirection = true;

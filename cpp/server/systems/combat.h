@@ -215,11 +215,6 @@ struct DamageResult {
     bool dodged = false;
 };
 
-struct ElementalHit {
-    ElementalDamage damage = ElementalDamage::None;
-    double scale = 1.0;
-};
-
 /// A summoning shot (ProjectileSpec::summonMobIndex) that landed on a mob this
 /// tick. Combat only sees it land; the summon is the ring's business, and the
 /// server hands the list over once combat is done (PetalSystem::landShots).
@@ -360,7 +355,7 @@ public:
     /// A flower is different on purpose: it carries exactly one bite, replaced
     /// outright by the next one even when that shortens it.
     void applyPoison(World& world, Entity victim, Entity source, double perSecond,
-                     double durationMillis, double nowMillis, bool toxoApplication = false);
+                     double durationMillis, double nowMillis, ElementalHit elemental = {});
 
     /// Keeps every poison already on `victim` running `millis` longer, each
     /// stack at its own rate and still credited to whoever laid it: florr
@@ -692,6 +687,7 @@ private:
         /// A capped strike's burst: it lands only on the victims its
         /// LightningBurst names, which the resolve reads back off the effect.
         bool listedVictims = false;
+        ElementalHit elemental;
     };
 
     struct ShotSource {
@@ -733,6 +729,7 @@ private:
         Entity victim = NULL_ENTITY;
         Entity source = NULL_ENTITY;
         double amount = 0;
+        ElementalHit elemental;
     };
     struct ReactionTick {
         Entity victim;

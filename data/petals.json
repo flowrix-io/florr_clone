@@ -47,6 +47,7 @@
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-5 -7.75 13.5 15.5\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M 7 0 L -3.5 6.062 L -3.5 -6.062 Z\"\n        fill=\"#333333\"\n        stroke=\"#292929\"\n        stroke-width=\"3\"\n        stroke-linecap=\"round\"\n        stroke-linejoin=\"round\" />\n</svg>"
     },
     "blood_stinger": {
+        "element": "Pyro",
         "name": "Blood Stinger",
         "damage": 100,
         "health": 2,
@@ -281,7 +282,6 @@
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"-10.5 -10.5 21 21\"><path d=\"M10 0L4.755 1.545L8.09 5.878L2.939 4.045L3.09 9.511L0 5L-3.09 9.511L-2.939 4.045L-8.09 5.878L-4.755 1.545L-10 0L-4.755 -1.545L-8.09 -5.878L-2.939 -4.045L-3.09 -9.511L0 -5L3.09 -9.511L2.939 -4.045L8.09 -5.878L4.755 -1.545Z\" fill=\"#29f2e5\" stroke=\"#21c4b9\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
     },
     "missile": {
-        "element": "Pyro",
         "name": "Missile",
         "damage": 10,
         "health": 10,
@@ -448,6 +448,7 @@
         "isAdminPetal": false
     },
     "blood_leaf": {
+        "element": "Pyro",
         "name": "Blood Leaf",
         "damage": 0.6,
         "health": 500,
@@ -1227,7 +1228,7 @@
         }
     },
     "blue_iris": {
-        "element": "Toxo",
+        "element": "Cryo",
         "name": "Blue Iris",
         "damage": 0,
         "health": 10,
@@ -1276,7 +1277,6 @@
         "isAdminPetal": false
     },
     "moon": {
-        "element": "Cryo",
         "name": "Moon",
         "damage": 1,
         "health": 1000,
@@ -1506,8 +1506,139 @@
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-9.5 -13.5 17 27\" xmlns=\"http://www.w3.org/2000/svg\"><g fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M 0 10 L 0 0 L 4 -7 M 0 0 L -6 -10\" stroke=\"#35B8C6\" stroke-width=\"7\" /><path d=\"M 0 10 L 0 0 L 4 -7 M 0 0 L -6 -10\" stroke=\"#42E3F5\" stroke-width=\"3\" /></g></svg>",
         "isAdminPetal": false
     },
-    "magic_missile": {
+    "stick_of_pyro": {
+        "name": "Stick of Pyro",
         "element": "Pyro",
+        "elementalPower": 2,
+        "ownSource": true,
+        "damage": 40,
+        "health": 12,
+        "size": 1.3,
+        "cooldown": 950,
+        "price": 25,
+        "requiredMana": 5.333333333333333,
+        "count": 1,
+        "description": "Fires a powerful elemental bolt. Mix elements to trigger reactions.",
+        "color": "#FF925B",
+        "image": "<svg width=\"32\" height=\"32\" viewBox=\"-10 -15 20 30\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 11V-1L5-8M0-1L-6-10\" fill=\"none\" stroke=\"#49404A\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0 11V-1L5-8M0-1L-6-10\" fill=\"none\" stroke=\"#FF925B\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "projectile": {
+            "count": 1,
+            "distance": 700,
+            "speed": 650,
+            "spreadAngle": 0
+        }
+    },
+    "stick_of_hydro": {
+        "name": "Stick of Hydro",
+        "element": "Hydro",
+        "elementalPower": 2,
+        "ownSource": true,
+        "damage": 40,
+        "health": 12,
+        "size": 1.3,
+        "cooldown": 950,
+        "price": 25,
+        "requiredMana": 5.333333333333333,
+        "count": 1,
+        "description": "Fires a powerful elemental bolt. Mix elements to trigger reactions.",
+        "color": "#54BBFF",
+        "image": "<svg width=\"32\" height=\"32\" viewBox=\"-10 -15 20 30\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 11V-1L5-8M0-1L-6-10\" fill=\"none\" stroke=\"#49404A\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0 11V-1L5-8M0-1L-6-10\" fill=\"none\" stroke=\"#54BBFF\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "projectile": {
+            "count": 1,
+            "distance": 700,
+            "speed": 650,
+            "spreadAngle": 0
+        }
+    },
+    "stick_of_cryo": {
+        "name": "Stick of Cryo",
+        "element": "Cryo",
+        "elementalPower": 2,
+        "ownSource": true,
+        "damage": 40,
+        "health": 12,
+        "size": 1.3,
+        "cooldown": 950,
+        "price": 25,
+        "requiredMana": 5.333333333333333,
+        "count": 1,
+        "description": "Fires a powerful elemental bolt. Mix elements to trigger reactions.",
+        "color": "#A8EDFF",
+        "image": "<svg width=\"32\" height=\"32\" viewBox=\"-10 -15 20 30\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 11V-1L5-8M0-1L-6-10\" fill=\"none\" stroke=\"#49404A\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0 11V-1L5-8M0-1L-6-10\" fill=\"none\" stroke=\"#A8EDFF\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "projectile": {
+            "count": 1,
+            "distance": 700,
+            "speed": 650,
+            "spreadAngle": 0
+        }
+    },
+    "stick_of_toxo": {
+        "name": "Stick of Toxo",
+        "element": "Toxo",
+        "elementalPower": 2,
+        "ownSource": true,
+        "damage": 40,
+        "health": 12,
+        "size": 1.3,
+        "cooldown": 950,
+        "price": 25,
+        "requiredMana": 5.333333333333333,
+        "count": 1,
+        "description": "Fires a powerful elemental bolt. Mix elements to trigger reactions.",
+        "color": "#C689FF",
+        "image": "<svg width=\"32\" height=\"32\" viewBox=\"-10 -15 20 30\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 11V-1L5-8M0-1L-6-10\" fill=\"none\" stroke=\"#49404A\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0 11V-1L5-8M0-1L-6-10\" fill=\"none\" stroke=\"#C689FF\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "projectile": {
+            "count": 1,
+            "distance": 700,
+            "speed": 650,
+            "spreadAngle": 0
+        }
+    },
+    "stick_of_electro": {
+        "name": "Stick of Electro",
+        "element": "Electro",
+        "elementalPower": 2,
+        "ownSource": true,
+        "damage": 40,
+        "health": 12,
+        "size": 1.3,
+        "cooldown": 950,
+        "price": 25,
+        "requiredMana": 5.333333333333333,
+        "count": 1,
+        "description": "Fires a powerful elemental bolt. Mix elements to trigger reactions.",
+        "color": "#75F4ED",
+        "image": "<svg width=\"32\" height=\"32\" viewBox=\"-10 -15 20 30\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 11V-1L5-8M0-1L-6-10\" fill=\"none\" stroke=\"#49404A\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0 11V-1L5-8M0-1L-6-10\" fill=\"none\" stroke=\"#75F4ED\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "projectile": {
+            "count": 1,
+            "distance": 700,
+            "speed": 650,
+            "spreadAngle": 0
+        }
+    },
+    "stick_of_glitch": {
+        "name": "Stick of Glitch",
+        "element": "Glitch",
+        "elementalPower": 2,
+        "ownSource": true,
+        "damage": 20,
+        "health": 12,
+        "size": 1.3,
+        "cooldown": 950,
+        "price": 25,
+        "requiredMana": 5.333333333333333,
+        "count": 1,
+        "description": "Fires a mana-powered bolt that upgrades active reactions.",
+        "color": "#79EE80",
+        "image": "<svg width=\"32\" height=\"32\" viewBox=\"-10 -15 20 30\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 11V-1L5-8M0-1L-6-10\" fill=\"none\" stroke=\"#49404A\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0 11V-1L5-8M0-1L-6-10\" fill=\"none\" stroke=\"#79EE80\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "projectile": {
+            "count": 1,
+            "distance": 700,
+            "speed": 650,
+            "spreadAngle": 0
+        }
+    },
+    "magic_missile": {
         "name": "Magic Missile",
         "damage": 35,
         "health": 2,

@@ -43,4 +43,9 @@ inline constexpr bool bypassesElementalArmor(ElementalDamage element) {
 
 inline constexpr double elementalPetalScale(bool usesMana) { return usesMana ? 1.25 : 0.85; }
 
+struct ElementalHit {
+    ElementalDamage damage = ElementalDamage::None;
+    double scale = 1.0;
+};
+
 } // namespace flix

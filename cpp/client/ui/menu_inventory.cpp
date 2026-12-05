@@ -466,7 +466,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         if (element != ElementalDamage::None) {
             const auto& info = elementalLabel(element);
             std::string label = std::string(info.name) + " elemental damage";
-            if (config.element != ElementalDamage::None && config.requiredMana > 0.0) {
+            if (config.elementalPower > 1.0) {
+                label += " (" + oneDecimal(config.elementalHit().scale) + "x power)";
+            } else if (config.element != ElementalDamage::None && config.requiredMana > 0.0) {
                 label += " (mana-boosted)";
             }
             TooltipLine elemental{label, 12.0};
