@@ -116,16 +116,18 @@ std::string wholeNumber(double value) {
 /// overworld and every other world map may be, so the overworld number would
 /// admit a point the realm has no tiles for.
 bool saneCoordinateIn(const Terrain& terrain, Realm realm, double x, double y) {
-    const Vec2 extent = terrain.realmExtent(realm);
-    return std::isfinite(x) && std::isfinite(y) && x >= 0.0 && y >= 0.0 && x <= extent.x &&
-           y <= extent.y;
+    const Rect bounds = terrain.realmBounds(realm);
+    return std::isfinite(x) && std::isfinite(y) && x >= bounds.left() && y >= bounds.top() &&
+           x <= bounds.right() && y <= bounds.bottom();
 }
 
 /// "0..W x 0..H", the span the refusal above is measured against.
 std::string realmExtentText(const Terrain& terrain, Realm realm) {
-    const Vec2 extent = terrain.realmExtent(realm);
-    return "0.." + std::to_string(static_cast<long>(extent.x)) + " x 0.." +
-           std::to_string(static_cast<long>(extent.y));
+    const Rect bounds = terrain.realmBounds(realm);
+    return std::to_string(static_cast<long long>(bounds.left())) + ".." +
+           std::to_string(static_cast<long long>(bounds.right())) + " x " +
+           std::to_string(static_cast<long long>(bounds.top())) + ".." +
+           std::to_string(static_cast<long long>(bounds.bottom()));
 }
 
 Realm realmOf(const World& world, Entity entity) {

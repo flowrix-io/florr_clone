@@ -21,6 +21,93 @@ namespace flix {
 
 namespace {
 
+Json generatedProperty(const char* name, const char* type, Json value) {
+    Json p = Json::object();
+    p["name"] = name;
+    p["type"] = type;
+    p["value"] = std::move(value);
+    return p;
+}
+
+/// The document an endless realm's MapData loads: its name, its biome and its
+/// door, and nothing of its ground -- which is the world's chunks, baked as
+/// they are walked (shared/game/generated_map.h). One tile big, so nothing
+/// sized off it is: MapData::setEndless gives it the realm's dimensions.
+Json generatedRealmDocument(const GeneratedMapSpec& spec, Vec2 door) {
+    Json doc = Json::object();
+    doc["type"] = "map";
+    doc["orientation"] = "orthogonal";
+    doc["renderorder"] = "right-down";
+    doc["infinite"] = false;
+    doc["tilewidth"] = static_cast<int>(kTileSize);
+    doc["tileheight"] = static_cast<int>(kTileSize);
+    doc["width"] = 1;
+    doc["height"] = 1;
+    Json properties = Json::array();
+    properties.push(generatedProperty("displayName", "string", "Infinite"));
+    properties.push(generatedProperty("biome", "string", spec.id));
+    properties.push(generatedProperty("defaultMobGroup", "string", "garden"));
+    doc["properties"] = std::move(properties);
+    Json tilesets = Json::array();
+    Json reference = Json::object();
+    reference["firstgid"] = 1;
+    reference["source"] = "tileset.tsj";
+    tilesets.push(std::move(reference));
+    doc["tilesets"] = std::move(tilesets);
+
+    Json door_ = Json::object();
+    door_["id"] = 1;
+    door_["name"] = spec.id;
+    door_["type"] = "player_spawn";
+    door_["x"] = door.x - kTileSize;
+    door_["y"] = door.y - kTileSize;
+    door_["width"] = 2 * kTileSize;
+    door_["height"] = 2 * kTileSize;
+    door_["rotation"] = 0;
+    door_["visible"] = true;
+    Json doorProperties = Json::array();
+    doorProperties.push(generatedProperty("label", "string", "Infinite"));
+    doorProperties.push(generatedProperty("color", "color", "#ffff7ad9"));
+    doorProperties.push(generatedProperty("biome", "string", spec.id));
+    doorProperties.push(generatedProperty("backdrop", "string", spec.id));
+    doorProperties.push(generatedProperty("order", "int", 9));
+    door_["properties"] = std::move(doorProperties);
+    Json objects = Json::array();
+    objects.push(std::move(door_));
+    Json layer = Json::object();
+    layer["id"] = 1;
+    layer["name"] = "player_spawns";
+    layer["type"] = "objectgroup";
+    layer["draworder"] = "topdown";
+    layer["x"] = 0;
+    layer["y"] = 0;
+    layer["opacity"] = 1;
+    layer["visible"] = true;
+    layer["objects"] = std::move(objects);
+    // One empty tile layer: a map has at least one. Not colliding; the
+    // realm's walls are its chunks'.
+    Json ground = Json::object();
+    ground["id"] = 2;
+    ground["name"] = "ground";
+    ground["type"] = "tilelayer";
+    ground["width"] = 1;
+    ground["height"] = 1;
+    ground["x"] = 0;
+    ground["y"] = 0;
+    ground["opacity"] = 1;
+    ground["visible"] = true;
+    Json data = Json::array();
+    data.push(0);
+    ground["data"] = std::move(data);
+    Json layers = Json::array();
+    layers.push(std::move(ground));
+    layers.push(std::move(layer));
+    doc["layers"] = std::move(layers);
+    doc["nextlayerid"] = 3;
+    doc["nextobjectid"] = 2;
+    return doc;
+}
+
 /// Keeps a spawn clear of the rectangle's own edge, so a player never appears
 /// half inside the wall that bounds their zone.
 constexpr double kSpawnPadding = 50.0;
@@ -316,6 +403,7 @@ void MapData::reset(Realm realm) {
     artFiles_.clear();
     layers_.clear();
     sourcePath_.clear();
+    endless_.reset();
     width_ = height_ = 0;
     realm_ = realm;
 }
@@ -407,6 +495,13 @@ bool MapData::loadTiled(const TiledMap& map, const std::string& path, std::strin
                 static_cast<int>(artFiles_.size()), static_cast<int>(layers_.size()),
                 doors.empty() ? "none" : doors.c_str(), npcs.c_str());
     return true;
+}
+
+const GeneratedMapSpec* MapData::generated() const { return endless_ ? &endless_->spec() : nullptr; }
+
+void MapData::setEndless(std::shared_ptr<GeneratedWorld> world) {
+    endless_ = std::move(world);
+    if (endless_) width_ = height_ = kEndlessTiles;
 }
 
 std::string MapData::bandSummary() const {
@@ -814,8 +909,8 @@ Vec2 MapData::defaultSpawn(Rng& rng, const Terrain& terrain,
         return openGroundNear(terrain, realm_, rng, playerSpawns_.front()->bounds);
     }
     if (!common.empty()) return openGroundNear(terrain, realm_, rng, common.front()->bounds);
-    const Vec2 extent = terrain.realmExtent(realm_);
-    return terrain.findOpenSpawn(rng, {extent.x * 0.5, extent.y * 0.5}, 600.0, realm_);
+    const Rect bounds = terrain.realmBounds(realm_);
+    return terrain.findOpenSpawn(rng, {bounds.x + bounds.w * 0.5, bounds.y + bounds.h * 0.5}, 600.0, realm_);
 }
 
 bool MapData::spawnInElement(const MapElement& element, Rng& rng, const Terrain& terrain,
@@ -893,6 +988,10 @@ bool WorldMaps::load(const std::string& dataDir, Terrain* terrain, std::string& 
     // disagree about which realm is which map, and a player would arrive in
     // the wrong world.
     std::vector<std::string> files;
+    // Per entry: what to bake when it is a generated map rather than a file
+    // (shared/game/generated_map.h), keyed by the name it stands in `files`
+    // under -- `<id>.tmj`, the file it would have been.
+    std::vector<std::pair<std::string, GeneratedMapSpec>> generated;
     // How many realms each file is loaded into: 1, or the entry's `copies`.
     std::vector<int> copies;
     // Whether the entry also loads a prestige twin (`"prestige": true`).
@@ -906,7 +1005,18 @@ bool WorldMaps::load(const std::string& dataDir, Terrain* terrain, std::string& 
             return false;
         }
         for (const Json& entry : manifest["maps"].items()) {
-            files.push_back(entry.isObject() ? entry["file"].asString() : entry.asString());
+            if (isGeneratedMapEntry(entry)) {
+                GeneratedMapSpec spec;
+                std::string specError;
+                if (!parseGeneratedMapEntry(entry, spec, specError)) {
+                    errorOut = dataDir + "/maps.json: " + specError;
+                    return false;
+                }
+                files.push_back(spec.id + ".tmj");
+                generated.emplace_back(files.back(), std::move(spec));
+            } else {
+                files.push_back(entry.isObject() ? entry["file"].asString() : entry.asString());
+            }
             // An instanced map -- a dungeon a party enters privately -- is one
             // file loaded into several realms. The copies sit together in the
             // manifest's order, so a client and a server that read the same
@@ -990,14 +1100,33 @@ bool WorldMaps::load(const std::string& dataDir, Terrain* terrain, std::string& 
         // have.
         TiledMap read;
         std::string readError;
-        const TiledMap* file = read.load(path, readError) ? &read : nullptr;
+        const GeneratedMapSpec* bake = nullptr;
+        for (const auto& entry : generated)
+            if (entry.first == slots[first]) bake = &entry.second;
+        const TiledMap* file = nullptr;
+        std::shared_ptr<GeneratedWorld> world;
+        if (bake != nullptr) {
+            // No file at all. The world bakes its ground chunk by chunk as it
+            // is walked; what loads here is its door and its name, and a world
+            // that cannot start is as fatal as a map that will not read.
+            world = GeneratedWorld::create(*bake, dataDir, readError);
+            if (!world || !read.load(generatedRealmDocument(*bake, world->door()), path, readError)) {
+                errorOut = dataDir + "/maps.json: " + readError;
+                return false;
+            }
+            file = &read;
+        } else if (read.load(path, readError)) {
+            file = &read;
+        }
         for (std::size_t i = first; i < slots.size(); ++i) {
             if (done[i] || slots[i] != slots[first]) continue;
             done[i] = true;
             const Realm realm = worldRealm(static_cast<int>(i));
-            if (terrain != nullptr &&
-                !(file != nullptr ? terrain->loadTiledMap(*file, path, errorOut, realm)
-                                  : terrain->loadTiledMap(path, errorOut, realm))) {
+            if (terrain != nullptr && world) {
+                terrain->setEndlessWorld(realm, world);
+            } else if (terrain != nullptr &&
+                       !(file != nullptr ? terrain->loadTiledMap(*file, path, errorOut, realm)
+                                         : terrain->loadTiledMap(path, errorOut, realm))) {
                 return false;
             }
             const std::string stem = stemOf(slots[i]);
@@ -1019,6 +1148,7 @@ bool WorldMaps::load(const std::string& dataDir, Terrain* terrain, std::string& 
                 warnings_.push_back(path + ": " + annotationError +
                                     "; this map has no spawns or teleporters");
             }
+            if (world) maps_[i].setEndless(world);
             if (twin) {
                 MapData& map = maps_[i];
                 map.prestige_ = true;

@@ -888,6 +888,12 @@ public:
     /// The map grid the server sent, plus the collision SHAPES this client
     /// read out of its own copy of the map. See setWorldMaps().
     const Terrain& terrain() const { return terrain_; }
+    /// Lets this client's endless-realm collision chunks go once they are
+    /// `keepChunks` from `around` (the minimap is all that reads them here).
+    void trimEndlessTerrain(Vec2 around, int keepChunks) {
+        const Realm realm = view().realm();
+        if (terrain_.isEndless(realm)) terrain_.streamChunks(realm, {around}, 0, keepChunks, 0);
+    }
 
     /// Every map staged beside this client, which is where the COLLISION
     /// SHAPES of the realm it is playing in come from.

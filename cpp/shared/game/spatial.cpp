@@ -60,6 +60,7 @@ void SpatialGrid::sizeToRealms(const Terrain& terrain) {
         const bool live = !isWorldRealm(realm) || terrain.hasMap(realm);
         fitLayer(layer.cols, layer.rows, layer.buckets, layer.bucketEpoch,
                  terrain.realmSize(realm), invCellSize_, live ? kMaxAxisCells : 1);
+        layer.wrap = terrain.isEndless(realm);
         fitFine(layer);
     }
     // Every bucket is new or reused, and any that was reused may still hold
@@ -88,6 +89,16 @@ int SpatialGrid::cellIndex(double offset, double invCellSize, int axisCells) {
     // an undefined trip through the cast.
     if (!(c > 0.0)) return 0;
     if (!(c < static_cast<double>(axisCells))) return axisCells - 1;
+    return static_cast<int>(c);
+}
+
+int SpatialGrid::wrappedCell(double offset, double invCellSize) {
+    const double c = std::floor(offset * invCellSize);
+    // Past any endless realm's far edge even at the separation pass's
+    // 512-unit cells, and far enough inside int that walkEnd() cannot wrap.
+    constexpr double kLimit = 1 << 30;
+    if (!(c > -kLimit)) return -(1 << 30);
+    if (!(c < kLimit)) return 1 << 30;
     return static_cast<int>(c);
 }
 
@@ -129,9 +140,9 @@ void SpatialGrid::insert(Entity e, Realm realm, Vec2 position, double radius) {
 
     Layer& target = layer(realm);
     const int x0 = cellX(realm, position.x - radius);
-    const int x1 = cellX(realm, position.x + radius);
+    const int x1 = target.walkEnd(x0, cellX(realm, position.x + radius), target.cols);
     const int y0 = cellY(realm, position.y - radius);
-    const int y1 = cellY(realm, position.y + radius);
+    const int y1 = target.walkEnd(y0, cellY(realm, position.y + radius), target.rows);
     for (int cy = y0; cy <= y1; ++cy) {
         for (int cx = x0; cx <= x1; ++cx) {
             const std::size_t b = target.bucketAt(cx, cy);
@@ -167,9 +178,9 @@ void SpatialGrid::queryRect(Realm realm, Vec2 min, Vec2 max, std::vector<Entity>
 
     const Layer& source = layer(realm);
     const int x0 = cellX(realm, min.x);
-    const int x1 = cellX(realm, max.x);
+    const int x1 = source.walkEnd(x0, cellX(realm, max.x), source.cols);
     const int y0 = cellY(realm, min.y);
-    const int y1 = cellY(realm, max.y);
+    const int y1 = source.walkEnd(y0, cellY(realm, max.y), source.rows);
 
     // One cell and nothing filed twice: the bucket IS the answer, in the order
     // the walk below would give it and with nothing in it to strip.
@@ -236,10 +247,12 @@ const SpatialGrid::FineBucket& SpatialGrid::fineBucket(const Layer& source, std:
     const auto span = [&](const FiledCircle& circle, int& x0, int& x1, int& y0, int& y1) {
         // insert()'s own clamp, so a sub-cell covers what its bucket does.
         const double r = std::isfinite(circle.radius) && circle.radius > 0.0 ? circle.radius : 0.0;
-        x0 = fineIndex(circle.position.x - r - corner.x);
-        x1 = fineIndex(circle.position.x + r - corner.x);
-        y0 = fineIndex(circle.position.y - r - corner.y);
-        y1 = fineIndex(circle.position.y + r - corner.y);
+        const double dx = source.sameLap(circle.position.x - corner.x, source.cols * cellSize_);
+        const double dy = source.sameLap(circle.position.y - corner.y, source.rows * cellSize_);
+        x0 = fineIndex(dx - r);
+        x1 = fineIndex(dx + r);
+        y0 = fineIndex(dy - r);
+        y1 = fineIndex(dy + r);
     };
 
     // A counting sort: counted one sub-cell along, so that once summed each
@@ -288,9 +301,9 @@ void SpatialGrid::queryOverlapping(Realm realm, Vec2 center, double radius,
     const Vec2 min{center.x - radius, center.y - radius};
     const Vec2 max{center.x + radius, center.y + radius};
     const int x0 = cellX(realm, min.x);
-    const int x1 = cellX(realm, max.x);
+    const int x1 = source.walkEnd(x0, cellX(realm, max.x), source.cols);
     const int y0 = cellY(realm, min.y);
-    const int y1 = cellY(realm, max.y);
+    const int y1 = source.walkEnd(y0, cellY(realm, max.y), source.rows);
 
     // Every answer is stamped, because a body touching two sub-cells or two
     // buckets is under both -- but only once it has passed the overlap test,

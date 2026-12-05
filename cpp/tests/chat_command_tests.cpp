@@ -3813,12 +3813,18 @@ TEST(a_fire_ant_hole_springs_on_a_flower_and_falls_with_its_brood) {
     CHECK(broodSize > 0);
 
     // Down well clear of the flower first.
-    adminSpawnAt(client, "fire_ant_hole", "common", world.get<Transform>(body).position + Vec2{600, 0});
+    const Transform placed = world.get<Transform>(body);
+    adminSpawnAt(client, "fire_ant_hole", "common", placed.position + Vec2{600, 0});
     Entity hole = NULL_ENTITY;
     CHECK(h.stepUntil({&client}, [&] {
-        Query<MobTag, MobType> mobs{world};
-        mobs.each([&](Entity e, MobTag&, MobType& type) {
-            if (hole == NULL_ENTITY && type.configIndex == holeType) hole = e;
+        // The one just spawned: a bot elsewhere keeps the ambient holes of
+        // its own map awake too.
+        Query<MobTag, MobType, Transform> mobs{world};
+        mobs.each([&](Entity e, MobTag&, MobType& type, Transform& at) {
+            if (hole == NULL_ENTITY && type.configIndex == holeType && at.realm == placed.realm &&
+                distance(at.position, placed.position + Vec2{600, 0}) < 200) {
+                hole = e;
+            }
         });
         return hole != NULL_ENTITY;
     }, 120));

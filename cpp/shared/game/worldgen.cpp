@@ -1,0 +1,937 @@
+#include "shared/game/worldgen.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+#include <map>
+
+// A line-for-line port of the GENERATOR section of worldgen.html. Integer
+// arithmetic is done in uint32/int32 exactly where the page does it through
+// Math.imul, `| 0` and `>>> 0`, and every floating-point expression is the
+// page's in the page's order, so the two produce the same cells. Where the page
+// relies on a JavaScript rounding rule (Math.round, Math.floor of a quotient,
+// `>>` on a negative number) the rule is spelled out here.
+
+namespace flix::worldgen {
+namespace {
+
+constexpr int N = kChunk * kChunk;
+
+// ---------------------------------------------------------------------------
+// Arithmetic the page gets from JavaScript
+// ---------------------------------------------------------------------------
+
+/// Math.floor(a / b) for integers, b > 0.
+inline int floorDiv(int a, int b) {
+    const int q = a / b;
+    return (a % b != 0 && (a < 0) != (b < 0)) ? q - 1 : q;
+}
+
+/// The page's mod(): always in [0, n).
+inline int mod(int a, int n) { return ((a % n) + n) % n; }
+
+/// Math.round: half way rounds toward +infinity.
+inline int jsRound(double v) { return static_cast<int>(std::floor(v + 0.5)); }
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// Hashing
+// ---------------------------------------------------------------------------
+
+std::uint32_t stringHash(const std::string& text) {
+    std::uint32_t h = 2166136261u;
+    for (unsigned char c : text) {
+        h ^= c;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+std::uint32_t hash2(std::int32_t x, std::int32_t y, std::uint32_t seed) {
+    std::uint32_t h = seed ^ (static_cast<std::uint32_t>(x) * 0x27d4eb2du);
+    h = (h ^ (h >> 15)) * 0x85ebca6bu;
+    h ^= static_cast<std::uint32_t>(y) * 0x165667b1u;
+    h = (h ^ (h >> 13)) * 0xc2b2ae35u;
+    h ^= h >> 16;
+    return h;
+}
+
+double rand2(std::int32_t x, std::int32_t y, std::uint32_t seed) {
+    return static_cast<double>(hash2(x, y, seed)) / 4294967296.0;
+}
+
+namespace {
+
+using Grid = std::vector<std::uint8_t>;
+
+// ---------------------------------------------------------------------------
+// Cellular automata
+// ---------------------------------------------------------------------------
+
+// Life-like rule over the 8 neighbours: an open cell becomes wall with at least
+// `birth` wall neighbours, a wall stays with at least `survive`. Rim cells keep
+// their values; the halo absorbs them.
+Grid stepBinary(Grid a, int w, int h, int birth, int survive, int iters) {
+    Grid b(static_cast<std::size_t>(w) * h);
+    for (int it = 0; it < iters; ++it) {
+        b = a;
+        for (int y = 1; y < h - 1; ++y) {
+            for (int x = 1; x < w - 1; ++x) {
+                const int i = y * w + x;
+                const int n = a[i - w - 1] + a[i - w] + a[i - w + 1] + a[i - 1] + a[i + 1] +
+                              a[i + w - 1] + a[i + w] + a[i + w + 1];
+                b[i] = a[i] ? (n >= survive ? 1 : 0) : (n >= birth ? 1 : 0);
+            }
+        }
+        std::swap(a, b);
+    }
+    return a;
+}
+
+// Multi-state majority rule: each cell takes the most common state in its 3x3
+// block, keeping its own on a tie.
+Grid stepMajority(Grid a, int w, int h, int K, int iters) {
+    Grid b(static_cast<std::size_t>(w) * h);
+    std::array<std::uint8_t, 16> cnt{};
+    for (int it = 0; it < iters; ++it) {
+        b = a;
+        for (int y = 1; y < h - 1; ++y) {
+            for (int x = 1; x < w - 1; ++x) {
+                const int i = y * w + x;
+                cnt.fill(0);
+                cnt[a[i - w - 1]]++; cnt[a[i - w]]++; cnt[a[i - w + 1]]++;
+                cnt[a[i - 1]]++; cnt[a[i]]++; cnt[a[i + 1]]++;
+                cnt[a[i + w - 1]]++; cnt[a[i + w]]++; cnt[a[i + w + 1]]++;
+                int best = a[i];
+                int bc = cnt[best];
+                for (int s = 0; s < K; ++s) {
+                    if (cnt[s] > bc) { best = s; bc = cnt[s]; }
+                }
+                b[i] = static_cast<std::uint8_t>(best);
+            }
+        }
+        std::swap(a, b);
+    }
+    return a;
+}
+
+/// One level of a pyramid (the page's spec entries, resolved).
+struct LevelSpec {
+    int scale = 1;
+    int iters = -1;      ///< -1: the pyramid kind's default
+    double p = 0.0;      ///< binary, top level: chance of wall
+    double flip = 0.0;   ///< chance a cell is re-rolled on the way down
+    int birth = 5;
+    int survive = 4;
+    bool square = false; ///< no jitter: keep the lattice's straight edges
+};
+
+struct Level {
+    int scale = 1;
+    int iters = 0;
+    std::uint32_t jitter = 0;
+    double p = 0.0;
+    double flip = 0.0;
+    std::uint32_t refineSeed = 0;
+    int birth = 5;
+    int survive = 4;
+};
+
+struct Pyramid {
+    bool multi = false;
+    std::uint32_t s = 0;
+    int K = 2;
+    std::vector<double> weights;
+    double total = 0.0;
+    std::vector<Level> levels;
+
+    int pick(double r) const {
+        double acc = 0.0;
+        for (int i = 0; i < K; ++i) {
+            acc += weights[static_cast<std::size_t>(i)] / total;
+            if (r < acc) return i;
+        }
+        return K - 1;
+    }
+
+    std::uint8_t init(int X, int Y) const {
+        if (multi) return static_cast<std::uint8_t>(pick(rand2(X, Y, s)));
+        return rand2(X, Y, s) < levels[0].p ? 1 : 0;
+    }
+
+    std::uint8_t refine(const Level& L, std::uint8_t v, int X, int Y) const {
+        if (!(L.flip > 0.0)) return v;
+        if (multi) {
+            const std::uint32_t hh = hash2(X, Y, L.refineSeed);
+            return (hh & 0xffffu) / 65536.0 < L.flip ? static_cast<std::uint8_t>(pick((hh >> 16) / 65536.0))
+                                                     : v;
+        }
+        return rand2(X, Y, L.refineSeed) < L.flip ? static_cast<std::uint8_t>(v ^ 1) : v;
+    }
+
+    Grid step(const Level& L, Grid g, int w, int h, int n) const {
+        if (multi) return stepMajority(std::move(g), w, h, K, n);
+        return stepBinary(std::move(g), w, h, L.birth, L.survive, n);
+    }
+};
+
+Pyramid makePyramid(std::uint32_t s, bool multi, std::vector<double> weights,
+                    const std::vector<LevelSpec>& spec) {
+    Pyramid P;
+    P.multi = multi;
+    P.s = s;
+    if (multi) {
+        P.K = static_cast<int>(weights.size());
+        P.weights = std::move(weights);
+        for (double w : P.weights) P.total += w;
+    }
+    for (std::size_t i = 0; i < spec.size(); ++i) {
+        const LevelSpec& L = spec[i];
+        Level out;
+        out.scale = L.scale;
+        out.iters = L.iters >= 0 ? L.iters : (multi ? 1 : 2);
+        // (s + i * 104729) | 1 and (s + i * 7919) | 0, in the page's int32.
+        out.jitter = L.square ? 0u : ((s + static_cast<std::uint32_t>(i) * 104729u) | 1u);
+        out.p = L.p;
+        out.flip = L.flip;
+        out.refineSeed = s + static_cast<std::uint32_t>(i) * 7919u;
+        out.birth = L.birth;
+        out.survive = L.survive;
+        P.levels.push_back(out);
+    }
+    return P;
+}
+
+// Values of pyramid level i over the rect [X0, X0+W) x [Y0, Y0+H), in that
+// level's own lattice coordinates.
+Grid field(const Pyramid& P, int i, int X0, int Y0, int W, int H) {
+    const Level& L = P.levels[static_cast<std::size_t>(i)];
+    const int halo = L.iters;
+    const int ex = X0 - halo, ey = Y0 - halo, ew = W + 2 * halo, eh = H + 2 * halo;
+    Grid g(static_cast<std::size_t>(ew) * eh);
+    if (i == 0) {
+        for (int y = 0; y < eh; ++y)
+            for (int x = 0; x < ew; ++x) g[static_cast<std::size_t>(y) * ew + x] = P.init(ex + x, ey + y);
+    } else {
+        // Upsample from the coarser level. With jitter, each cell reads the
+        // parent cell under a point nudged by up to half a parent cell, so
+        // borders come out ragged and the smoothing below turns them organic.
+        const int r = P.levels[static_cast<std::size_t>(i - 1)].scale / L.scale;
+        const int j = L.jitter ? r / 2 : 0;
+        const int px0 = floorDiv(ex - j, r), py0 = floorDiv(ey - j, r);
+        const int pw = floorDiv(ex + ew - 1 + j, r) - px0 + 1;
+        const int ph = floorDiv(ey + eh - 1 + j, r) - py0 + 1;
+        const Grid p = field(P, i - 1, px0, py0, pw, ph);
+        for (int y = 0; y < eh; ++y) {
+            const int Y = ey + y;
+            for (int x = 0; x < ew; ++x) {
+                const int X = ex + x;
+                int sx = X, sy = Y;
+                if (j) {
+                    const std::uint32_t hh = hash2(X, Y, L.jitter);
+                    sx += (static_cast<int>((hh & 3u) % 3u) - 1) * j;
+                    sy += (static_cast<int>(((hh >> 2) & 3u) % 3u) - 1) * j;
+                }
+                const std::uint8_t v =
+                    p[static_cast<std::size_t>(floorDiv(sy, r) - py0) * pw + (floorDiv(sx, r) - px0)];
+                g[static_cast<std::size_t>(y) * ew + x] = P.refine(L, v, X, Y);
+            }
+        }
+    }
+    if (L.iters) g = P.step(L, std::move(g), ew, eh, L.iters);
+    if (!halo) return g;
+    Grid out(static_cast<std::size_t>(W) * H);
+    for (int y = 0; y < H; ++y) {
+        std::copy_n(g.begin() + static_cast<std::ptrdiff_t>((y + halo) * ew + halo), W,
+                    out.begin() + static_cast<std::ptrdiff_t>(y * W));
+    }
+    return out;
+}
+
+// A whole pyramid sampled over a rect of world cells (the last level has scale 1).
+Grid sample(const Pyramid& P, int wx0, int wy0, int w, int h) {
+    return field(P, static_cast<int>(P.levels.size()) - 1, wx0, wy0, w, h);
+}
+
+// Distance (in steps over 8 neighbours) from each cell to the nearest cell
+// whose value differs from one of its 4 neighbours. Exact for cells at least
+// maxD + 1 inside the grid; capped at maxD + 1.
+Grid edgeDistance(const Grid& F, int w, int h, int maxD) {
+    Grid d(static_cast<std::size_t>(w) * h, static_cast<std::uint8_t>(maxD + 1));
+    std::vector<int> frontier;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const int i = y * w + x;
+            const std::uint8_t v = F[i];
+            if ((x > 0 && F[i - 1] != v) || (x < w - 1 && F[i + 1] != v) ||
+                (y > 0 && F[i - w] != v) || (y < h - 1 && F[i + w] != v)) {
+                d[i] = 0;
+                frontier.push_back(i);
+            }
+        }
+    }
+    for (int k = 1; k <= maxD && !frontier.empty(); ++k) {
+        std::vector<int> next;
+        for (int i : frontier) {
+            const int x = i % w, y = i / w;
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                    const int j = ny * w + nx;
+                    if (d[j] > k) { d[j] = static_cast<std::uint8_t>(k); next.push_back(j); }
+                }
+            }
+        }
+        frontier = std::move(next);
+    }
+    return d;
+}
+
+constexpr std::array<BiomeInfo, kBiomeCount> kBiomes{{
+    {"garden", "Plains", "garden", 12, 2},
+    {"desert", "Desert", "desert", 16, 2},
+    {"ocean", "Ocean", "ocean", 12, 2},
+    {"computer", "Computer", "computer", 10, 1},
+    {"ant_hell", "Ant Hell", "ant_hell", 10, 2},
+    {"fire_ant_hell", "Fire Ant Hell", "fire_ant_hell", 6, 3},
+    {"termite", "Termite Mound", "termite_ant_hell", 6, 2},
+    {"sewers", "Sewers", "sewers", 8, 3},
+    {"infinite", "Infinite",
+     "garden 1 desert 1 ocean 1 computer 1 jungle 1 ant_hell 1 fire_ant_hell 1 "
+     "termite_ant_hell 1 sewers 1 hel 1 pyramid 1",
+     8, 2},
+}};
+
+constexpr int kSewerGrid = 12;
+constexpr int kRing = 8;   // how far each chunk looks into its neighbours
+
+// Whether coordinate g is within the 3-cell band of a sewer grid line.
+inline bool onSewerLine(int g) { return std::abs(mod(g + 1, kSewerGrid) - 1) <= 1; }
+
+struct Terrain {
+    Grid wall;
+    Grid kind;   // empty when the biome has only one kind
+};
+
+} // namespace
+
+const BiomeInfo& biomeInfo(int biome) {
+    return kBiomes[static_cast<std::size_t>(std::clamp(biome, 0, static_cast<int>(kBiomeCount) - 1))];
+}
+
+// ---------------------------------------------------------------------------
+// The world
+// ---------------------------------------------------------------------------
+
+struct Generator::Impl {
+    std::uint32_t seed = 0;
+
+    std::uint32_t sub(std::uint32_t k) const { return hash2(static_cast<std::int32_t>(k), 0x51ed, seed); }
+
+    Pyramid binary(std::uint32_t k, const std::vector<LevelSpec>& spec) const {
+        return makePyramid(sub(k), false, {}, spec);
+    }
+    Pyramid multi(std::uint32_t k, std::vector<double> weights, const std::vector<LevelSpec>& spec) const {
+        return makePyramid(sub(k), true, std::move(weights), spec);
+    }
+
+    // ---- Biome layout ----
+    // Garden, Desert, Ocean, Computer, Ant Hell (any of the three kinds),
+    // Sewers, Infinite.
+    static constexpr std::array<std::uint8_t, 7> kMacro{
+        {Garden, Desert, Ocean, Computer, AntHell, Sewers, Infinite}};
+    Pyramid biomeLevels, antLevels;
+    Pyramid gardenWalls, waterLevels, desertWalls, oasisLevels;
+    Pyramid oceanContour, oceanBands, oceanBasins;
+    Pyramid districtLevels;
+    Pyramid antChambers, fireCracks, termiteCells;
+    Pyramid sewerDirt;
+    Pyramid prismWalls;
+    std::uint32_t segSeedH = 0, segSeedV = 0, deckSeed = 0, fireWiden = 0;
+    std::uint32_t crossHash = 0, costSeed = 0;
+
+    explicit Impl(const std::string& text) : seed(stringHash(text)) {
+        biomeLevels = multi(1, {1, 1, 1, 1, 1, 1, 0.6},
+                            {{128, 1},
+                             {64, 1, 0, 0.1},
+                             {32, 2, 0, 0.08},
+                             {16, 1, 0, 0.06},
+                             {8, 1, 0, 0.05},
+                             {4, 1, 0, 0.04},
+                             {2, 1, 0, 0.03},
+                             {1, 2, 0, 0.02}});
+        antLevels = multi(2, {1, 1, 1},
+                          {{64, 1},
+                           {32, 1, 0, 0.1},
+                           {16, 2, 0, 0.08},
+                           {8, 2, 0, 0.06},
+                           {4, 2, 0, 0.04},
+                           {2, 2, 0, 0.03},
+                           {1, 2, 0, 0.02}});
+
+        // garden.tmj: about half wall, in broad winding banks of dirt and
+        // water around rolling open meadows.
+        gardenWalls = binary(10, {{4, 2, 0.5}, {2, 2, 0, 0.03}, {1, 3}});
+        waterLevels = binary(11, {{32, 1, 0.4},
+                                  {16, 2, 0, 0.05},
+                                  {8, 2, 0, 0.04},
+                                  {4, 2, 0, 0.03},
+                                  {2, 2},
+                                  {1, 2}});
+        // desert.tmj: fewer, much larger rooms joined by broad corridors.
+        desertWalls = binary(20, {{8, 2, 0.52}, {4, 2, 0, 0.02}, {2, 2}, {1, 3}});
+        oasisLevels = binary(21, {{32, 1, 0.3},
+                                  {16, 2, 0, 0.04},
+                                  {8, 2, 0, 0.03},
+                                  {4, 2},
+                                  {2, 2},
+                                  {1, 2}});
+        // ocean.tmj: a reef cut by long winding trenches.
+        oceanContour = binary(30, {{8, 2, 0.5}, {4, 2, 0, 0.03}, {2, 2}, {1, 2}});
+        oceanBands = binary(31, {{32, 1, 0.4},
+                                 {16, 2, 0, 0.05},
+                                 {8, 2, 0, 0.04},
+                                 {4, 2},
+                                 {2, 1},
+                                 {1, 1}});
+        oceanBasins = binary(32, {{16, 1, 0.38}, {8, 2, 0, 0.04}, {4, 2, 0, 0.03}, {2, 2}, {1, 2}});
+        // computer.tmj: a circuit board of square districts.
+        {
+            LevelSpec a{16, 1};
+            a.square = true;
+            LevelSpec b{8, 1, 0, 0.3};
+            b.square = true;
+            LevelSpec c{4, 1, 0, 0.15};
+            c.square = true;
+            LevelSpec d{1, 0};
+            d.square = true;
+            districtLevels = multi(40, {1.3, 1, 1, 0.6, 1}, {a, b, c, d});
+        }
+        // ant_hell.tmj's three nests.
+        antChambers = binary(50, {{8, 1, 0.57}, {4, 2, 0, 0.03}, {2, 2}, {1, 3}});
+        fireCracks = multi(51, {1, 1, 1, 1, 1, 1, 1, 1},
+                           {{32, 1},
+                            {16, 1, 0, 0.2},
+                            {8, 1, 0, 0.15},
+                            {4, 1, 0, 0.1},
+                            {2, 1, 0, 0.06},
+                            {1, 1, 0, 0.04}});
+        termiteCells = binary(52, {{2, 2, 0.64}, {1, 3}});
+        fireWiden = sub(53);
+        // sewers.tmj.
+        sewerDirt = binary(81, {{8, 2, 0.42}, {4, 2, 0, 0.04}, {2, 2}, {1, 2}});
+        segSeedH = sub(83);
+        segSeedV = sub(84);
+        deckSeed = sub(85);
+        // The Infinite: wide open prism plains, scattered with round stone
+        // pillars and the odd long ridge.
+        prismWalls = binary(90, {{8, 2, 0.4}, {4, 2, 0, 0.05}, {2, 2, 0, 0.02}, {1, 2}});
+        crossHash = sub(60);
+        costSeed = sub(65);
+    }
+
+    // ---- Terrain: each biome's own automata ----
+
+    Terrain terrain(int b, int x0, int y0, int w, int h) const {
+        switch (b) {
+        case Garden: return bankTerrain(gardenWalls, waterLevels, x0, y0, w, h);
+        case Desert: return bankTerrain(desertWalls, oasisLevels, x0, y0, w, h);
+        case Ocean: return oceanTerrain(x0, y0, w, h);
+        case Computer: return computerTerrain(x0, y0, w, h);
+        case AntHell: return {sample(antChambers, x0, y0, w, h), {}};
+        case FireAntHell: return fireTerrain(x0, y0, w, h);
+        case Termite: return {sample(termiteCells, x0, y0, w, h), {}};
+        case Sewers: return sewerTerrain(x0, y0, w, h);
+        case Infinite: return {sample(prismWalls, x0, y0, w, h), {}};
+        default: return {Grid(static_cast<std::size_t>(w) * h, 0), {}};
+        }
+    }
+
+    Terrain bankTerrain(const Pyramid& walls, const Pyramid& water, int x0, int y0, int w, int h) const {
+        Terrain t;
+        const Grid wet = sample(water, x0, y0, w, h);
+        t.wall = sample(walls, x0, y0, w, h);
+        t.kind.resize(wet.size());
+        for (std::size_t i = 0; i < wet.size(); ++i) t.kind[i] = wet[i] ? KindWater : KindWall;
+        return t;
+    }
+
+    Terrain oceanTerrain(int x0, int y0, int w, int h) const {
+        const int P = 16, W = w + 2 * P, H = h + 2 * P;
+        const Grid F = sample(oceanContour, x0 - P, y0 - P, W, H);
+        const Grid d = edgeDistance(F, W, H, P - 1);
+        const Grid bands = sample(oceanBands, x0, y0, w, h);
+        const Grid basin = sample(oceanBasins, x0, y0, w, h);
+        Terrain t;
+        t.wall.resize(static_cast<std::size_t>(w) * h);
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const int i = y * w + x;
+                const int dd = d[static_cast<std::size_t>(y + P) * W + x + P];
+                const bool trench = dd <= 2 || (bands[i] && dd <= 14 && dd % 6 <= 1);
+                t.wall[i] = trench || basin[i] ? 0 : 1;
+            }
+        }
+        return t;
+    }
+
+    Terrain computerTerrain(int x0, int y0, int w, int h) const {
+        const int P = 10, W = w + 2 * P, H = h + 2 * P;
+        const Grid D = sample(districtLevels, x0 - P, y0 - P, W, H);
+        const Grid d = edgeDistance(D, W, H, P - 1);
+        Terrain t;
+        t.wall.resize(static_cast<std::size_t>(w) * h);
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const int j = (y + P) * W + x + P;
+                const int s = D[j], dd = d[j];
+                const int gx = x0 + x, gy = y0 + y;
+                int v;
+                if (D[j + 1] != s || D[j + W] != s) v = 1;           // outline trace
+                else if (dd < 2) v = 0;                               // lane inside it
+                else if (s == 1) v = mod(gy, 2) == 0 ? 1 : 0;         // horizontal bus
+                else if (s == 2) v = mod(gx, 2) == 0 ? 1 : 0;         // vertical bus
+                else if (s == 3) v = mod(gx, 2) + mod(gy, 2) == 0 ? 1 : 0;   // pads
+                else if (s == 4) v = dd <= 6 && dd % 2 == 0 ? 1 : 0;  // nested outlines
+                else v = 0;
+                t.wall[static_cast<std::size_t>(y) * w + x] = static_cast<std::uint8_t>(v);
+            }
+        }
+        return t;
+    }
+
+    Terrain fireTerrain(int x0, int y0, int w, int h) const {
+        const int P = 2, W = w + 2 * P, H = h + 2 * P;
+        const Grid S = sample(fireCracks, x0 - P, y0 - P, W, H);
+        // A crack where two regions meet, on both sides of the line, unless
+        // both regions are among the quiet states.
+        Grid crack(static_cast<std::size_t>(W) * H, 0);
+        for (int y = 1; y < H - 1; ++y) {
+            for (int x = 1; x < W - 1; ++x) {
+                const int j = y * W + x, s = S[j];
+                const auto to = [&](int t) { return t != s && (s < 5 || t < 5); };
+                crack[j] = to(S[j - 1]) || to(S[j + 1]) || to(S[j - W]) || to(S[j + W]) ? 1 : 0;
+            }
+        }
+        // Widen along about half of their length, in 4-cell blocks.
+        Terrain t;
+        t.wall.resize(static_cast<std::size_t>(w) * h);
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const int j = (y + P) * W + x + P;
+                const bool near = crack[j - 1] || crack[j + 1] || crack[j - W] || crack[j + W];
+                const bool open =
+                    crack[j] || (near && rand2(floorDiv(x0 + x, 4), floorDiv(y0 + y, 4), fireWiden) < 0.5);
+                t.wall[static_cast<std::size_t>(y) * w + x] = open ? 0 : 1;
+            }
+        }
+        return t;
+    }
+
+    // Segments m0 .. m0+n-1 of sewer grid line `line`: 1 where a walkway runs.
+    Grid segments(int line, int m0, int n, std::uint32_t segSeed) const {
+        const int halo = 2, len = n + 2 * halo;
+        Grid a(static_cast<std::size_t>(len));
+        for (int i = 0; i < len; ++i) a[i] = rand2(line, m0 - halo + i, segSeed) < 0.42 ? 1 : 0;
+        for (int it = 0; it < halo; ++it) {
+            Grid b = a;
+            for (int i = 1; i < len - 1; ++i) b[i] = a[i - 1] + a[i] + a[i + 1] >= 2 ? 1 : 0;
+            a = std::move(b);
+        }
+        return Grid(a.begin() + halo, a.begin() + halo + n);
+    }
+
+    // sewers.tmj: sewage everywhere, crossed by straight grate walkways three
+    // cells wide on the lines of a 12-cell grid, with clumps of dirt in the
+    // sewage and the odd big grate platform.
+    Terrain sewerTerrain(int x0, int y0, int w, int h) const {
+        const int S = kSewerGrid;
+        const int m0x = floorDiv(x0 - 1, S), nx = floorDiv(x0 + w, S) - m0x + 1;
+        const int m0y = floorDiv(y0 - 1, S), ny = floorDiv(y0 + h, S) - m0y + 1;
+        std::map<int, Grid> rows, cols;
+        const auto row = [&](int k) -> const Grid& {
+            auto it = rows.find(k);
+            if (it == rows.end()) it = rows.emplace(k, segments(k, m0x, nx, segSeedH)).first;
+            return it->second;
+        };
+        const auto col = [&](int k) -> const Grid& {
+            auto it = cols.find(k);
+            if (it == cols.end()) it = cols.emplace(k, segments(k, m0y, ny, segSeedV)).first;
+            return it->second;
+        };
+        const Grid dirt = sample(sewerDirt, x0, y0, w, h);
+        Terrain t;
+        t.wall.resize(static_cast<std::size_t>(w) * h);
+        t.kind.resize(static_cast<std::size_t>(w) * h);
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const int wx = x0 + x, wy = y0 + y, j = y * w + x;
+                const int ky = jsRound(static_cast<double>(wy) / S);
+                const int kx = jsRound(static_cast<double>(wx) / S);
+                bool walkway = false;
+                if (std::abs(wy - ky * S) <= 1) {
+                    const Grid& r = row(ky);
+                    walkway = r[static_cast<std::size_t>(floorDiv(wx - 1, S) - m0x)] == 1 ||
+                              r[static_cast<std::size_t>(floorDiv(wx + 1, S) - m0x)] == 1;
+                }
+                if (!walkway && std::abs(wx - kx * S) <= 1) {
+                    const Grid& c = col(kx);
+                    walkway = c[static_cast<std::size_t>(floorDiv(wy - 1, S) - m0y)] == 1 ||
+                              c[static_cast<std::size_t>(floorDiv(wy + 1, S) - m0y)] == 1;
+                }
+                const bool deck = rand2(floorDiv(wx, 2 * S), floorDiv(wy, 2 * S), deckSeed) < 0.05;
+                t.wall[j] = walkway || deck ? 0 : 1;
+                t.kind[j] = dirt[j] ? KindWall : KindWater;
+            }
+        }
+        return t;
+    }
+
+    struct Raw {
+        Grid biome, wall, kind;
+    };
+
+    // Biome, wall and kind of every cell over a rect, straight from the
+    // automata (before any joining).
+    Raw raw(int x0, int y0, int w, int h) const {
+        const std::size_t n = static_cast<std::size_t>(w) * h;
+        const Grid macro = sample(biomeLevels, x0, y0, w, h);
+        Grid ant;
+        Raw r;
+        r.biome.resize(n);
+        std::array<bool, kBiomeCount> present{};
+        for (std::size_t i = 0; i < n; ++i) {
+            std::uint8_t b = kMacro[macro[i]];
+            if (b == AntHell) {
+                if (ant.empty()) ant = sample(antLevels, x0, y0, w, h);
+                b = static_cast<std::uint8_t>(AntHell + ant[i]);
+            }
+            r.biome[i] = b;
+            present[b] = true;
+        }
+        r.wall.assign(n, 0);
+        r.kind.assign(n, 0);
+        for (int b = 0; b < kBiomeCount; ++b) {
+            if (!present[static_cast<std::size_t>(b)]) continue;
+            const Terrain t = terrain(b, x0, y0, w, h);
+            for (std::size_t i = 0; i < n; ++i) {
+                if (r.biome[i] != b) continue;
+                r.wall[i] = t.wall[i];
+                if (!t.kind.empty()) r.kind[i] = t.kind[i];
+            }
+        }
+        return r;
+    }
+
+    // ---- Crossings: where neighbouring chunks are sure to meet ----
+
+    template <typename At>
+    int crossing(const At& at, int cx, int cy, bool vertical) const {
+        for (int k = 0; k < kChunk; ++k)
+            if (!at(-1, k) && !at(0, k)) return -1;
+        const bool required = vertical ? mod(cy, 3) == 0 : true;
+        if (!required) return -1;
+        // Cut where the wall across the border is thinnest.
+        int best = -1;
+        double bestScore = std::numeric_limits<double>::infinity();
+        const std::uint32_t h =
+            crossHash ^ static_cast<std::uint32_t>(vertical ? cy : static_cast<std::int32_t>(cx * 31));
+        for (int k = 2; k < kChunk - 2; ++k) {
+            int near = 0, far = 0;
+            while (near < kRing && at(-1 - near, k)) ++near;
+            while (far < kRing && at(far, k)) ++far;
+            const double score = near + far + rand2(k, vertical ? cx : cy, h) * 0.5;
+            if (score < bestScore) { bestScore = score; best = k; }
+        }
+        return best;
+    }
+
+    // ---- Joining every region of a chunk ----
+
+    struct Scratch {
+        std::vector<std::int32_t> comp = std::vector<std::int32_t>(N);
+        std::vector<std::int32_t> stack = std::vector<std::int32_t>(N);
+        std::vector<double> dist = std::vector<double>(N);
+        std::vector<std::int32_t> parent = std::vector<std::int32_t>(N);
+        std::vector<std::int32_t> heapI = std::vector<std::int32_t>(N * 8);
+        std::vector<double> heapD = std::vector<double>(N * 8);
+    };
+
+    struct Components {
+        int count = 0;
+        std::vector<int> sizes;
+        std::vector<bool> touchesBorder;
+    };
+
+    static Components labelComponents(const Grid& cells, Scratch& s) {
+        std::fill(s.comp.begin(), s.comp.end(), -1);
+        Components out;
+        for (int i = 0; i < N; ++i) {
+            if (cells[i] == Wall || s.comp[i] != -1) continue;
+            const int id = static_cast<int>(out.sizes.size());
+            int sp = 0, size = 0;
+            bool border = false;
+            s.stack[sp++] = i;
+            s.comp[i] = id;
+            while (sp) {
+                const int j = s.stack[--sp];
+                ++size;
+                const int x = j % kChunk, y = j / kChunk;
+                if (x == 0 || y == 0 || x == kChunk - 1 || y == kChunk - 1) border = true;
+                if (x > 0 && cells[j - 1] != Wall && s.comp[j - 1] == -1) { s.comp[j - 1] = id; s.stack[sp++] = j - 1; }
+                if (x < kChunk - 1 && cells[j + 1] != Wall && s.comp[j + 1] == -1) { s.comp[j + 1] = id; s.stack[sp++] = j + 1; }
+                if (y > 0 && cells[j - kChunk] != Wall && s.comp[j - kChunk] == -1) { s.comp[j - kChunk] = id; s.stack[sp++] = j - kChunk; }
+                if (y < kChunk - 1 && cells[j + kChunk] != Wall && s.comp[j + kChunk] == -1) { s.comp[j + kChunk] = id; s.stack[sp++] = j + kChunk; }
+            }
+            out.sizes.push_back(size);
+            out.touchesBorder.push_back(border);
+        }
+        out.count = static_cast<int>(out.sizes.size());
+        return out;
+    }
+
+    static void carve(Grid& cells, int i) {
+        if (cells[i] == Wall) cells[i] = Tunnel;
+    }
+
+    // Join every open region of the chunk into one. cost[i]: what cutting
+    // through wall cell i costs.
+    void connectChunk(Grid& cells, const Grid& biome, Grid& kind, const std::vector<double>& cost,
+                      int cx, int cy, Scratch& s) const {
+        for (int pass = 0; pass < 4; ++pass) {
+            const Components c = labelComponents(cells, s);
+            if (c.count <= 1) return;
+
+            // The largest region that reaches the border is the root.
+            int root = -1;
+            for (int k = 0; k < c.count; ++k) {
+                if (c.touchesBorder[k] && (root < 0 || c.sizes[k] > c.sizes[root])) root = k;
+            }
+            if (root < 0) root = 0;
+
+            // Pockets sealed inside the chunk and too small to matter are filled
+            // (in Computer they become chips). Pockets on the border may run on
+            // into the next chunk, so those are always joined instead.
+            if (pass == 0) {
+                std::vector<std::int8_t> fill(static_cast<std::size_t>(c.count), -1);
+                bool others = false;
+                for (int i = 0; i < N; ++i) {
+                    const int k = s.comp[i];
+                    if (k < 0 || k == root) continue;
+                    if (fill[k] < 0) {
+                        fill[k] = !c.touchesBorder[k] && c.sizes[k] < kBiomes[biome[i]].minPocket ? 1 : 0;
+                    }
+                    if (fill[k]) {
+                        cells[i] = Wall;
+                        kind[i] = biome[i] == Computer ? KindChip : kind[i];
+                        s.comp[i] = -1;
+                    } else {
+                        others = true;
+                    }
+                }
+                if (!others) return;
+            }
+
+            // Dijkstra out of the root region: open ground is free, wall costs
+            // cost[i].
+            std::fill(s.dist.begin(), s.dist.end(), std::numeric_limits<double>::infinity());
+            std::fill(s.parent.begin(), s.parent.end(), -1);
+            int size = 0;
+            std::int32_t* heapI = s.heapI.data();
+            double* heapD = s.heapD.data();
+            const auto push = [&](int i, double d) {
+                int k = size++;
+                while (k > 0) {
+                    const int p = (k - 1) >> 1;
+                    if (heapD[p] <= d) break;
+                    heapD[k] = heapD[p];
+                    heapI[k] = heapI[p];
+                    k = p;
+                }
+                heapD[k] = d;
+                heapI[k] = i;
+            };
+            const auto pop = [&]() {
+                const int top = heapI[0];
+                const double lastD = heapD[--size];
+                const int lastI = heapI[size];
+                int k = 0;
+                for (;;) {
+                    int ch = 2 * k + 1;
+                    if (ch >= size) break;
+                    if (ch + 1 < size && heapD[ch + 1] < heapD[ch]) ++ch;
+                    if (heapD[ch] >= lastD) break;
+                    heapD[k] = heapD[ch];
+                    heapI[k] = heapI[ch];
+                    k = ch;
+                }
+                heapD[k] = lastD;
+                heapI[k] = lastI;
+                return top;
+            };
+            for (int i = 0; i < N; ++i) {
+                if (s.comp[i] == root) { s.dist[i] = 0; push(i, 0); }
+            }
+            while (size) {
+                const double dj = heapD[0];
+                const int j = pop();
+                if (dj > s.dist[j]) continue;
+                const int x = j % kChunk, y = j / kChunk;
+                for (int k = 0; k < 4; ++k) {
+                    int n;
+                    if (k == 0) { if (x == 0) continue; n = j - 1; }
+                    else if (k == 1) { if (x == kChunk - 1) continue; n = j + 1; }
+                    else if (k == 2) { if (y == 0) continue; n = j - kChunk; }
+                    else { if (y == kChunk - 1) continue; n = j + kChunk; }
+                    const double nd = dj + (cells[n] == Wall ? cost[n] : 0);
+                    if (nd < s.dist[n]) {
+                        s.dist[n] = nd;
+                        s.parent[n] = j;
+                        push(n, nd);
+                    }
+                }
+            }
+
+            std::vector<int> best(static_cast<std::size_t>(c.count), -1);
+            for (int i = 0; i < N; ++i) {
+                const int k = s.comp[i];
+                if (k < 0 || k == root) continue;
+                if (best[k] < 0 || s.dist[i] < s.dist[best[k]]) best[k] = i;
+            }
+            for (int k = 0; k < c.count; ++k) {
+                int j = best[k];
+                while (j >= 0) {
+                    const int p = s.parent[j];
+                    if (cells[j] == Wall) {
+                        carve(cells, j);
+                        const int width = kBiomes[biome[j]].tunnel;
+                        const int x = j % kChunk, y = j / kChunk;
+                        const bool horizontal = std::abs(p - j) == 1;
+                        if (p >= 0 && biome[j] == Sewers &&
+                            onSewerLine(horizontal ? cy * kChunk + y : cx * kChunk + x)) {
+                            // Along a sewer grid line: open the line's whole
+                            // cross-section, so the cut is a straight walkway.
+                            const int g = horizontal ? cy * kChunk + y : cx * kChunk + x;
+                            const int line = jsRound(static_cast<double>(g) / kSewerGrid) * kSewerGrid;
+                            for (int a = line - 1; a <= line + 1; ++a) {
+                                const int l = a - (horizontal ? cy : cx) * kChunk;
+                                if (l < 0 || l >= kChunk) continue;
+                                carve(cells, horizontal ? l * kChunk + x : y * kChunk + l);
+                            }
+                        } else if (p >= 0 && width > 1) {
+                            // Widen to the biome's tunnel width, across the
+                            // direction of travel.
+                            for (int w = 1; w < width; ++w) {
+                                if (horizontal) { if (y + w < kChunk) carve(cells, j + w * kChunk); }
+                                else if (x + w < kChunk) carve(cells, j + w);
+                            }
+                        }
+                    }
+                    j = p;
+                }
+            }
+        }
+    }
+
+    // ---- Chunks ----
+
+    Chunk generateChunk(int cx, int cy) const {
+        // The raw automata over the chunk plus a ring around it, so the
+        // crossings can see into the neighbours.
+        const int E = kChunk + 2 * kRing;
+        const Raw r = raw(cx * kChunk - kRing, cy * kChunk - kRing, E, E);
+        const auto wallAt = [&](int x, int y) { return r.wall[static_cast<std::size_t>(y + kRing) * E + x + kRing]; };
+
+        Chunk c;
+        c.cx = cx;
+        c.cy = cy;
+        c.cells.resize(N);
+        c.biome.resize(N);
+        c.kind.resize(N);
+        std::vector<double> cost(N);
+        for (int y = 0; y < kChunk; ++y) {
+            for (int x = 0; x < kChunk; ++x) {
+                const int i = y * kChunk + x;
+                const std::size_t j = static_cast<std::size_t>(y + kRing) * E + x + kRing;
+                c.cells[i] = r.wall[j] ? Wall : Floor;
+                c.biome[i] = r.biome[j];
+                c.kind[i] = r.kind[j];
+                // Blotchy costs make tunnels wander. Sewers never bend: off the
+                // walkway grid a tunnel is all but forbidden. Hugging the chunk
+                // edge costs extra so tunnels do not trace it.
+                const int gx = cx * kChunk + x, gy = cy * kChunk + y;
+                const int edge = std::min({x, y, kChunk - 1 - x, kChunk - 1 - y});
+                double shape;
+                if (c.biome[i] == Sewers) {
+                    shape = onSewerLine(gx) || onSewerLine(gy) ? 0 : 60;
+                } else {
+                    shape = 2.5 * rand2(floorDiv(gx, 4), floorDiv(gy, 4), costSeed);
+                }
+                cost[i] = 1 + shape + (edge < 3 ? 3 - edge : 0);
+            }
+        }
+
+        // Cut the crossings this chunk is responsible for (its side of them).
+        const int east = crossing([&](int d, int k) { return wallAt(kChunk + d, k); }, cx, cy, true);
+        const int west = crossing([&](int d, int k) { return wallAt(-1 - d, k); }, cx - 1, cy, true);
+        const int south = crossing([&](int d, int k) { return wallAt(k, kChunk + d); }, cx, cy, false);
+        const int north = crossing([&](int d, int k) { return wallAt(k, -1 - d); }, cx, cy - 1, false);
+        const auto cut = [&](int k, int index) {
+            if (k >= 0 && c.cells[index] == Wall) c.cells[index] = Tunnel;
+        };
+        if (east >= 0) cut(east, east * kChunk + kChunk - 1);
+        if (west >= 0) cut(west, west * kChunk);
+        if (south >= 0) cut(south, (kChunk - 1) * kChunk + south);
+        if (north >= 0) cut(north, north);
+
+        Scratch scratch;
+        connectChunk(c.cells, c.biome, c.kind, cost, cx, cy, scratch);
+        return c;
+    }
+};
+
+Generator::Generator(const std::string& seed) : impl_(std::make_unique<Impl>(seed)) {}
+Generator::~Generator() = default;
+
+std::uint32_t Generator::sub(std::uint32_t k) const { return impl_->sub(k); }
+
+Chunk Generator::chunk(int cx, int cy) const { return impl_->generateChunk(cx, cy); }
+
+Region Generator::region(int x0, int y0, int w, int h) const {
+    Region out;
+    out.x0 = x0;
+    out.y0 = y0;
+    out.w = w;
+    out.h = h;
+    const std::size_t n = static_cast<std::size_t>(w) * h;
+    out.cells.resize(n);
+    out.biome.resize(n);
+    out.kind.resize(n);
+    const int cx0 = floorDiv(x0, kChunk), cx1 = floorDiv(x0 + w - 1, kChunk);
+    const int cy0 = floorDiv(y0, kChunk), cy1 = floorDiv(y0 + h - 1, kChunk);
+    for (int cy = cy0; cy <= cy1; ++cy) {
+        for (int cx = cx0; cx <= cx1; ++cx) {
+            const Chunk c = chunk(cx, cy);
+            for (int ly = 0; ly < kChunk; ++ly) {
+                const int y = cy * kChunk + ly - y0;
+                if (y < 0 || y >= h) continue;
+                for (int lx = 0; lx < kChunk; ++lx) {
+                    const int x = cx * kChunk + lx - x0;
+                    if (x < 0 || x >= w) continue;
+                    const std::size_t i = static_cast<std::size_t>(ly) * kChunk + lx;
+                    const std::size_t o = static_cast<std::size_t>(y) * w + x;
+                    out.cells[o] = c.cells[i];
+                    out.biome[o] = c.biome[i];
+                    out.kind[o] = c.kind[i];
+                }
+            }
+        }
+    }
+    return out;
+}
+
+} // namespace flix::worldgen

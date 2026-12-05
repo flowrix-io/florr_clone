@@ -102,10 +102,14 @@ struct MinimapSolid {
 /// the stack, because the coarse Tile it comes from is itself the fold of
 /// every layer that contributed to the cell; it is never water, since a cell
 /// with no shapes has no kind.
+///
+/// The cells walked are the realm's, or the window of `cols` x `rows` of them
+/// from (x0, y0) -- an endless realm's minimap is a window round the flower.
 template <typename Fn>
-void eachMinimapSolid(const Terrain& terrain, Realm realm, Fn&& emit) {
-    const int cols = terrain.tileCols(realm);
-    const int rows = terrain.tileRows(realm);
+void eachMinimapSolid(const Terrain& terrain, Realm realm, Fn&& emit, int x0 = 0, int y0 = 0,
+                      int cols = -1, int rows = -1) {
+    if (cols < 0) cols = terrain.tileCols(realm);
+    if (rows < 0) rows = terrain.tileRows(realm);
     // layer * 2 + kind, so a stable sort by it is layer order with water
     // ahead of wall inside a layer.
     const auto order = [](int layer, bool water) {
@@ -114,8 +118,8 @@ void eachMinimapSolid(const Terrain& terrain, Realm realm, Fn&& emit) {
     std::vector<std::pair<std::uint16_t, MinimapSolid>> solids;
     std::set<std::tuple<const std::vector<Vec2>*, int, int>> drawn;
     std::vector<Terrain::CellCollisionRing> rings;
-    for (int ty = 0; ty < rows; ++ty) {
-        for (int tx = 0; tx < cols; ++tx) {
+    for (int ty = y0; ty < y0 + rows; ++ty) {
+        for (int tx = x0; tx < x0 + cols; ++tx) {
             terrain.collisionRingsAt(tx, ty, realm, rings);
             if (rings.empty()) {
                 // No authored geometry, but the coarse grid still calls the

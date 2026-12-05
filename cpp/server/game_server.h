@@ -2253,6 +2253,8 @@ private:
 
     // -- tick phases -------------------------------------------------------
     void runSystems(double nowMillis, double dt);
+    /// Bakes the endless realms' ground ahead of the flowers in them.
+    void streamEndlessTerrain();
 
     /// Moves what the loot system handed out into the owning accounts.
     void bankPickups();
@@ -2388,6 +2390,7 @@ private:
     /// stands in, rebuilt each tick: what the band spawner wakes and sleeps
     /// records for, and what the NPCs turn to look at.
     std::vector<RealmPoint> activePlayers_;
+    std::vector<Vec2> endlessAround_;
     /// Every flower's streamed box, bots included, rebuilt each tick. A mob
     /// none of them reaches is unseen: it does not think, move, separate or
     /// enter the broadphase (observers.h).

@@ -12,6 +12,7 @@
 #include "shared/core/json.h"
 #include "shared/core/text.h"
 #include "shared/net/protocol.h"
+#include "shared/game/worldgen.h"
 
 namespace flix {
 namespace {
@@ -1722,6 +1723,17 @@ void ContentRegistry::foldMapsIntoHash(const std::string& dataDir) {
     std::string parseError;
     if (!Json::parse(manifestText, manifest, parseError) || !manifest.contains("maps")) return;
     for (const Json& entry : manifest["maps"].items()) {
+        // A GENERATED map has no file: the manifest's bytes above already say
+        // its seed and size, and what those bake into is the generator's code,
+        // so its version is what is folded. The tileset it paints with is
+        // folded too, as any map's is: the same staged tileset.tsj.
+        if (entry.isObject() && entry.contains("generated")) {
+            hash_ = net::contentHash("worldgen v" + std::to_string(worldgen::kWorldGenVersion), hash_);
+            std::string tilesetText;
+            readFile(joinPath(dataDir, "tileset.tsj"), tilesetText);
+            hash_ = net::contentHash(tilesetText, hash_);
+            continue;
+        }
         const std::string file = entry.isObject() ? entry["file"].asString() : entry.asString();
         if (file.empty()) continue;
         std::string mapText;

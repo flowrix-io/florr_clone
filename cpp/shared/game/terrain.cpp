@@ -1,4 +1,6 @@
 #include "shared/game/terrain.h"
+
+#include "shared/game/generated_map.h"
 #include "shared/game/admin_arena.h"
 
 #include <algorithm>
@@ -290,7 +292,7 @@ Terrain::Terrain() {
     world.spawnTile = index(world, kAxis / 2, kAxis / 2);
 }
 
-bool Terrain::hasMap(Realm realm) const { return !grid(realm).tiles.empty(); }
+bool Terrain::hasMap(Realm realm) const { return !grid(realm).tiles.empty() || isEndless(realm); }
 
 bool Terrain::install(Realm realm, std::vector<std::uint8_t> tiles, int cols, int rows) {
     if (cols <= 0 || rows <= 0 || cols > kMaxTilesPerAxis || rows > kMaxTilesPerAxis) return false;
@@ -312,6 +314,7 @@ bool Terrain::install(Realm realm, std::vector<std::uint8_t> tiles, int cols, in
 }
 
 Vec2 Terrain::spawnPoint(Realm realm) const {
+    if (const auto& world = endlessWorld(realm)) return world->door();
     const Grid& g = grid(realm);
     if (g.cols <= 0 || g.rows <= 0) return {0.0, 0.0};
     return tileCenter(g.spawnTile % g.cols, g.spawnTile / g.cols);
@@ -319,7 +322,7 @@ Vec2 Terrain::spawnPoint(Realm realm) const {
 
 void Terrain::setTile(int tx, int ty, Tile t, Realm realm) {
     Grid& g = grid(realm);
-    if (tx < 0 || ty < 0 || tx >= g.cols || ty >= g.rows) return;
+    if (!g.contains(tx, ty) || g.tiles.empty()) return;
     g.tiles[static_cast<std::size_t>(index(g, tx, ty))] = static_cast<std::uint8_t>(t);
     // A direct write says what the CELL is, and there is no shape for it to
     // say it in: the authored shapes come from a tile in a tileset, and this
@@ -400,7 +403,16 @@ bool decodeTileRle(const std::uint8_t* data, std::size_t size, std::size_t expec
 
 void writeMapGrid(ByteWriter& out, const Terrain& terrain, Realm realm) {
     // A generated realm -- the arena, the maze -- has no grid to send, and
-    // says so with an empty one rather than by being a different message.
+    // says so with an empty one rather than by being a different message. So
+    // does an ENDLESS realm: its grid is the world's chunks, which the client
+    // bakes for itself from the same seed (shared/game/generated_map.h).
+    if (terrain.isEndless(realm)) {
+        out.u8(static_cast<std::uint8_t>(realm));
+        out.u16(0);
+        out.u16(0);
+        out.u32(0);
+        return;
+    }
     const std::vector<std::uint8_t> tiles(terrain.tiles(realm),
                                           terrain.tiles(realm) + terrain.tileCount(realm));
     const std::vector<std::uint8_t> packed = encodeTileRle(tiles);
@@ -439,6 +451,14 @@ bool readMapGrid(ByteReader& in, Terrain& terrain, Realm& realmOut, std::string&
             errorOut = "a generated realm arrived with a tile grid";
             return false;
         }
+        realmOut = realm;
+        return true;
+    }
+    // An endless realm's grid is not sent: the client bakes its chunks from
+    // the seed (NetClient::installLocalCollision). Nothing to install here.
+    if (cols == 0 && rows == 0 && byteCount == 0) {
+        // Whatever grid the realm held before is not this one.
+        terrain.setEndlessWorld(realm, nullptr);
         realmOut = realm;
         return true;
     }
@@ -684,13 +704,14 @@ void Terrain::collisionRingsAt(int tx, int ty, Realm realm,
                                std::vector<CellCollisionRing>& out) const {
     out.clear();
     const Grid& g = grid(realm);
-    if (tx < 0 || ty < 0 || tx >= g.cols || ty >= g.rows) return;
-    const ShapeGrid& store = shapeGrid(realm);
+    if (!g.contains(tx, ty)) return;
     // The same guard the queries use: a shape store built for other
     // dimensions describes another map, so the realm is on whole-cell
     // collision and has no rings to hand back.
-    if (store.cols != g.cols || store.rows != g.rows || store.firstRef.empty()) return;
-    const std::size_t cell = static_cast<std::size_t>(index(g, tx, ty));
+    const CellShapes shapes = cellShapes(tx, ty, realm);
+    if (shapes.store == nullptr) return;
+    const ShapeGrid& store = *shapes.store;
+    const std::size_t cell = shapes.cell;
     const std::uint32_t from = store.firstRef[cell];
     const std::uint32_t to = store.firstRef[cell + 1];
     out.reserve(to - from);
@@ -729,10 +750,16 @@ bool Terrain::setCollisionShapes(const TiledMap& map, Realm realm) {
     // installing geometry for somewhere else.
     if (map.width() <= 0 || map.height() <= 0) return false;
     if (g.cols != map.width() || g.rows != map.height()) return false;
+    ShapeGrid store;
+    buildShapeGrid(map, store);
+    shapeGrid(realm) = std::move(store);
+    return true;
+}
 
+void Terrain::buildShapeGrid(const TiledMap& map, ShapeGrid& store) {
     const std::size_t cellCount =
         static_cast<std::size_t>(map.width()) * static_cast<std::size_t>(map.height());
-    ShapeGrid store;
+    store = ShapeGrid();
     store.cols = map.width();
     store.rows = map.height();
 
@@ -924,9 +951,6 @@ bool Terrain::setCollisionShapes(const TiledMap& map, Realm realm) {
         overhang = std::max(overhang, set.bounds.bottom() - kTileSize);
     }
     store.overhangUnits = std::max(0.0, overhang);
-
-    shapeGrid(realm) = std::move(store);
-    return true;
 }
 
 bool Terrain::loadCollisionShapes(const std::string& path, std::string& errorOut, Realm realm) {
@@ -973,6 +997,148 @@ bool Terrain::setTiles(const std::vector<std::uint8_t>& tiles, int cols, int row
 }
 
 // ---------------------------------------------------------------------------
+// Endless realms
+// ---------------------------------------------------------------------------
+
+namespace {
+std::uint64_t endlessKey(int cx, int cy) {
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cx)) << 32) | static_cast<std::uint32_t>(cy);
+}
+} // namespace
+
+void Terrain::setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world) {
+    Endless& e = endless_[realmIndex(realm)];
+    e = Endless();
+    e.world = std::move(world);
+    Grid& g = grid(realm);
+    clearCollisionShapes(realm);
+    g = Grid();
+    if (e.world) {
+        // The dimensions every bounded scan clamps to, with no tiles behind
+        // them: atTile() and the shape lookups ask the chunks instead.
+        g.cols = kEndlessTiles;
+        g.rows = kEndlessTiles;
+        g.x0 = -kEndlessReachTiles;
+        g.y0 = -kEndlessReachTiles;
+    }
+}
+
+bool Terrain::isEndless(Realm realm) const { return endless_[realmIndex(realm)].world != nullptr; }
+
+const std::shared_ptr<GeneratedWorld>& Terrain::endlessWorld(Realm realm) const {
+    return endless_[realmIndex(realm)].world;
+}
+
+const Terrain::EndlessChunk* Terrain::endlessChunk(Realm realm, int tx, int ty) const {
+    Endless& e = endless_[realmIndex(realm)];
+    if (!e.world || !grid(realm).contains(tx, ty)) return nullptr;
+    const int cx = endlessChunkOf(tx), cy = endlessChunkOf(ty);
+    const std::uint64_t key = endlessKey(cx, cy);
+    if (key == e.lastKey && e.last != nullptr) return e.last;
+    auto it = e.chunks.find(key);
+    if (it == e.chunks.end()) {
+        // Not streamed in yet -- a query far from everyone, or the tick that
+        // moved a body into it. Baked now: the answer has to be the world's.
+        auto chunk = std::make_unique<EndlessChunk>();
+        const std::shared_ptr<const TiledMap> map = e.world->chunk(cx, cy);
+        if (map && map->width() == kEndlessChunkTiles && map->height() == kEndlessChunkTiles) {
+            chunk->grid.cols = map->width();
+            chunk->grid.rows = map->height();
+            chunk->grid.tiles = map->tiles();
+            buildShapeGrid(*map, chunk->shapes);
+        }
+        it = e.chunks.emplace(key, std::move(chunk)).first;
+    }
+    e.lastKey = key;
+    e.last = it->second.get();
+    return e.last;
+}
+
+Tile Terrain::endlessTile(int tx, int ty, Realm realm) const {
+    const EndlessChunk* chunk = endlessChunk(realm, tx, ty);
+    if (chunk == nullptr || chunk->grid.tiles.empty()) return Tile::Solid;
+    const std::size_t i = static_cast<std::size_t>(endlessInChunk(ty)) * kEndlessChunkTiles +
+                          static_cast<std::size_t>(endlessInChunk(tx));
+    return static_cast<Tile>(chunk->grid.tiles[i]);
+}
+
+Terrain::CellShapes Terrain::cellShapes(int tx, int ty, Realm realm) const {
+    CellShapes out;
+    if (endless_[realmIndex(realm)].world) {
+        const EndlessChunk* chunk = endlessChunk(realm, tx, ty);
+        if (chunk == nullptr || chunk->shapes.firstRef.empty()) return out;
+        out.store = &chunk->shapes;
+        out.cell = static_cast<std::size_t>(endlessInChunk(ty)) * kEndlessChunkTiles +
+                   static_cast<std::size_t>(endlessInChunk(tx));
+        return out;
+    }
+    const Grid& g = grid(realm);
+    const ShapeGrid& store = shapeGrid(realm);
+    if (store.cols != g.cols || store.rows != g.rows || store.firstRef.empty()) return out;
+    out.store = &store;
+    out.cell = static_cast<std::size_t>(index(g, tx, ty));
+    return out;
+}
+
+int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radiusChunks, int keepChunks,
+                          int budget) {
+    Endless& e = endless_[realmIndex(realm)];
+    if (!e.world) return 0;
+    const auto chunkOf = [](double world) {
+        return static_cast<int>(clamp(std::floor(world / (kEndlessChunkTiles * kTileSize)), -1e9, 1e9));
+    };
+    // Forget what nobody is near. Whatever is baked again later bakes the same.
+    if (!e.chunks.empty()) {
+        for (auto it = e.chunks.begin(); it != e.chunks.end();) {
+            const int cx = static_cast<int>(static_cast<std::uint32_t>(it->first >> 32));
+            const int cy = static_cast<int>(static_cast<std::uint32_t>(it->first));
+            bool near = false;
+            for (const Vec2& p : around) {
+                if (std::abs(chunkOf(p.x) - cx) <= keepChunks && std::abs(chunkOf(p.y) - cy) <= keepChunks) {
+                    near = true;
+                    break;
+                }
+            }
+            it = near ? std::next(it) : e.chunks.erase(it);
+        }
+        e.lastKey = ~0ull;
+        e.last = nullptr;
+    }
+    // Bake what is missing, nearest first, up to the budget.
+    struct Want {
+        int cx, cy, d;
+    };
+    std::vector<Want> want;
+    for (const Vec2& p : around) {
+        const int pcx = chunkOf(p.x), pcy = chunkOf(p.y);
+        for (int cy = pcy - radiusChunks; cy <= pcy + radiusChunks; ++cy) {
+            for (int cx = pcx - radiusChunks; cx <= pcx + radiusChunks; ++cx) {
+                if (!endlessChunkInRealm(cx) || !endlessChunkInRealm(cy)) continue;
+                if (e.chunks.count(endlessKey(cx, cy))) continue;
+                want.push_back({cx, cy, std::max(std::abs(cx - pcx), std::abs(cy - pcy))});
+            }
+        }
+    }
+    std::sort(want.begin(), want.end(), [](const Want& a, const Want& b) {
+        return a.d != b.d ? a.d < b.d : (a.cy != b.cy ? a.cy < b.cy : a.cx < b.cx);
+    });
+    int baked = 0;
+    for (const Want& w : want) {
+        if (baked >= budget) break;
+        if (e.chunks.count(endlessKey(w.cx, w.cy))) continue;
+        endlessChunk(realm, w.cx * kEndlessChunkTiles, w.cy * kEndlessChunkTiles);
+        ++baked;
+    }
+    // The world's own caches follow what is resident, with room to spare.
+    e.world->trim(e.chunks.size() + 16);
+    return baked;
+}
+
+int Terrain::residentChunkCount(Realm realm) const {
+    return static_cast<int>(endless_[realmIndex(realm)].chunks.size());
+}
+
+// ---------------------------------------------------------------------------
 // Statistics
 // ---------------------------------------------------------------------------
 
@@ -1000,8 +1166,7 @@ int Terrain::openTileCount(Realm realm) const {
 // and none on others, and mixing them is only ever conservative.
 
 int Terrain::cellLayerAt(int tx, int ty, Vec2 p, Realm realm, bool& water) const {
-    const Grid& g = grid(realm);
-    const ShapeGrid& store = shapeGrid(realm);
+    const CellShapes shapes = cellShapes(tx, ty, realm);
     const Vec2 base{p.x - tx * kTileSize, p.y - ty * kTileSize};
     int best = -1;
     // The topmost NEGATING shape containing the point, or -1. A blocking layer
@@ -1009,8 +1174,9 @@ int Terrain::cellLayerAt(int tx, int ty, Vec2 p, Realm realm, bool& water) const
     // usually not even looked for: a whole-cell deck was resolved when the
     // store was built, so only a partially-decked cell carries such a ref.
     int negated = -1;
-    if (store.cols == g.cols && store.rows == g.rows && !store.firstRef.empty()) {
-        const std::size_t cell = static_cast<std::size_t>(index(g, tx, ty));
+    if (shapes.store != nullptr) {
+        const ShapeGrid& store = *shapes.store;
+        const std::size_t cell = shapes.cell;
         const std::uint32_t from = store.firstRef[cell];
         const std::uint32_t to = store.firstRef[cell + 1];
         for (std::uint32_t i = from; i < to; ++i) {
@@ -1069,8 +1235,7 @@ int Terrain::cellLayerAt(int tx, int ty, Vec2 p, Realm realm, bool& water) const
 }
 
 bool Terrain::cellTouchesSegment(int tx, int ty, Vec2 a, Vec2 b, double eps, Realm realm) const {
-    const Grid& g = grid(realm);
-    const ShapeGrid& store = shapeGrid(realm);
+    const CellShapes shapes = cellShapes(tx, ty, realm);
     const Vec2 origin{tx * kTileSize, ty * kTileSize};
     const Vec2 localA = a - origin;
     const Vec2 localB = b - origin;
@@ -1078,8 +1243,9 @@ bool Terrain::cellTouchesSegment(int tx, int ty, Vec2 a, Vec2 b, double eps, Rea
     const double right = std::max(localA.x, localB.x) + eps;
     const double top = std::min(localA.y, localB.y) - eps;
     const double bottom = std::max(localA.y, localB.y) + eps;
-    if (store.cols == g.cols && store.rows == g.rows && !store.firstRef.empty()) {
-        const std::size_t cell = static_cast<std::size_t>(index(g, tx, ty));
+    if (shapes.store != nullptr) {
+        const ShapeGrid& store = *shapes.store;
+        const std::size_t cell = shapes.cell;
         const std::uint32_t from = store.firstRef[cell];
         const std::uint32_t to = store.firstRef[cell + 1];
         for (std::uint32_t i = from; i < to; ++i) {
@@ -1122,14 +1288,14 @@ bool Terrain::cellTouchesSegment(int tx, int ty, Vec2 a, Vec2 b, double eps, Rea
 
 bool Terrain::cellPushCircle(int tx, int ty, Vec2 p, double radius, Realm realm, Vec2& pushed,
                              bool& flat) const {
-    const Grid& g = grid(realm);
-    const ShapeGrid& store = shapeGrid(realm);
+    const CellShapes shapes = cellShapes(tx, ty, realm);
     const Vec2 origin{tx * kTileSize, ty * kTileSize};
     const Vec2 local = p - origin;
     const double reach = radius;
     std::optional<RingPush> corner;
-    if (store.cols == g.cols && store.rows == g.rows && !store.firstRef.empty()) {
-        const std::size_t cell = static_cast<std::size_t>(index(g, tx, ty));
+    if (shapes.store != nullptr) {
+        const ShapeGrid& store = *shapes.store;
+        const std::size_t cell = shapes.cell;
         const std::uint32_t from = store.firstRef[cell];
         const std::uint32_t to = store.firstRef[cell + 1];
         // WHICH DECK THE BODY IS STANDING ON. A partial deck is a hole in the
@@ -1211,7 +1377,7 @@ int Terrain::blockingLayerAt(Vec2 p, Realm realm, bool& water, bool outsideBlock
     const Grid& g = grid(realm);
     const int tx = toTileCoord(p.x);
     const int ty = toTileCoord(p.y);
-    if (tx < 0 || ty < 0 || tx >= g.cols || ty >= g.rows) {
+    if (!g.contains(tx, ty)) {
         // Off the grid. Wall everywhere for gameplay -- which is what closes the
         // world without a single caller bounds-checking -- and air for the
         // sight test, whose reference simply has no grid entry out there.
@@ -1226,10 +1392,10 @@ int Terrain::blockingLayerAt(Vec2 p, Realm realm, bool& water, bool outsideBlock
 std::optional<Terrain::ShapeCollision> Terrain::findCollision(Vec2 position, double radius,
                                                               Realm realm) const {
     const double reach = radius + kCollisionScanBuffer;
-    const int minX = std::max(0, toTileCoord(position.x - reach));
-    const int maxX = std::min(tileCols(realm) - 1, toTileCoord(position.x + reach));
-    const int minY = std::max(0, toTileCoord(position.y - reach));
-    const int maxY = std::min(tileRows(realm) - 1, toTileCoord(position.y + reach));
+    const int minX = std::max(tileMinX(realm), toTileCoord(position.x - reach));
+    const int maxX = std::min(tileMaxX(realm), toTileCoord(position.x + reach));
+    const int minY = std::max(tileMinY(realm), toTileCoord(position.y - reach));
+    const int maxY = std::min(tileMaxY(realm), toTileCoord(position.y + reach));
     std::optional<ShapeCollision> corner;
     for (int tileY = minY; tileY <= maxY; ++tileY) {
         for (int tileX = minX; tileX <= maxX; ++tileX) {
@@ -1310,9 +1476,9 @@ Terrain::WallResolution Terrain::resolveWall(Vec2 position, double radius, Realm
     // Bound the scan before any tile arithmetic: a coordinate of 1e30 makes
     // the tile loop below run for the rest of the universe. The bound is this
     // realm's own rectangle, so a small map's scan stays small.
-    const Vec2 extent = realmExtent(realm);
-    position.x = clamp(position.x, -kTileSize, extent.x + kTileSize);
-    position.y = clamp(position.y, -kTileSize, extent.y + kTileSize);
+    const Rect bounds = realmBounds(realm);
+    position.x = clamp(position.x, bounds.left() - kTileSize, bounds.right() + kTileSize);
+    position.y = clamp(position.y, bounds.top() - kTileSize, bounds.bottom() + kTileSize);
 
     // This is the same four-pass collision solver used by
     // resolveEntityWallCollisions() in constants.ts, now against the SHAPES the
@@ -1377,10 +1543,7 @@ Vec2 Terrain::resolveCircle(Vec2 position, double radius, Realm realm) const {
 
     // Last-resort closure. The out-of-bounds-is-wall rule already keeps a body
     // inside; this makes it true even when the push-out could not converge.
-    const Vec2 span = realmExtent(realm);
-    position.x = clamp(position.x, std::min(radius, span.x * 0.25), span.x - std::min(radius, span.x * 0.25));
-    position.y = clamp(position.y, std::min(radius, span.y * 0.25), span.y - std::min(radius, span.y * 0.25));
-    return position;
+    return clampInside(position, radius, realm);
 }
 
 bool Terrain::blocked(Vec2 p, Realm realm) const {
@@ -1415,6 +1578,13 @@ Vec2 Terrain::realmExtent(Realm realm) const {
     return {g.cols * kTileSize, g.rows * kTileSize};
 }
 
+Rect Terrain::realmBounds(Realm realm) const {
+    const Vec2 extent = realmExtent(realm);
+    if (!isEndless(realm)) return {0.0, 0.0, extent.x, extent.y};
+    const Grid& g = grid(realm);
+    return {g.x0 * kTileSize, g.y0 * kTileSize, extent.x, extent.y};
+}
+
 double Terrain::realmSize(Realm realm) const {
     const Vec2 extent = realmExtent(realm);
     return std::max(extent.x, extent.y);
@@ -1438,16 +1608,17 @@ Vec2 Terrain::clampInside(Vec2 p, double radius, Realm realm) const {
     // Per axis, because a map need not be square: clamping both axes against
     // the longer one would let a body walk off the short end of a corridor
     // level and stand in the void beside it.
-    const Vec2 extent = realmExtent(realm);
-    const double marginX = std::min(radius, extent.x * 0.25);
-    const double marginY = std::min(radius, extent.y * 0.25);
-    return {clamp(p.x, marginX, extent.x - marginX), clamp(p.y, marginY, extent.y - marginY)};
+    const Rect bounds = realmBounds(realm);
+    const double marginX = std::min(radius, bounds.w * 0.25);
+    const double marginY = std::min(radius, bounds.h * 0.25);
+    return {clamp(p.x, bounds.left() + marginX, bounds.right() - marginX),
+            clamp(p.y, bounds.top() + marginY, bounds.bottom() - marginY)};
 }
 
 bool Terrain::outside(Vec2 p, Realm realm) const {
     if (isDiscRealm(realm)) return blocked(p, realm);
-    const Vec2 extent = realmExtent(realm);
-    return p.x < 0.0 || p.x >= extent.x || p.y < 0.0 || p.y >= extent.y;
+    const Rect bounds = realmBounds(realm);
+    return !(p.x >= bounds.left() && p.x < bounds.right() && p.y >= bounds.top() && p.y < bounds.bottom());
 }
 
 bool Terrain::segmentBlocked(Vec2 a, Vec2 b, Realm realm) const {
@@ -1462,7 +1633,7 @@ bool Terrain::segmentBlocked(Vec2 a, Vec2 b, Realm realm) const {
     // segment touches: a shape that leaves its tile is filed in every cell it
     // reaches into (ShapeGrid), so "filed in" is not "painted in".
     const auto crosses = [&](int cx, int cy) {
-        if (cx < 0 || cy < 0 || cx >= tileCols(realm) || cy >= tileRows(realm)) return true;
+        if (!grid(realm).contains(cx, cy)) return true;
         return cellTouchesSegment(cx, cy, a, b, 0.0, realm);
     };
 
@@ -1527,10 +1698,10 @@ bool Terrain::segmentTouchesBlockingTile(Vec2 a, Vec2 b, double eps, Realm realm
     // are air, so skipping them changes nothing and keeps the loop small. No
     // widening for an overhanging shape -- it is filed in every cell it reaches
     // into, so the box the segment covers is the box to ask.
-    const int minTx = std::max(0, toTileCoord(std::min(a.x, b.x) - eps));
-    const int maxTx = std::min(tileCols(realm) - 1, toTileCoord(std::max(a.x, b.x) + eps));
-    const int minTy = std::max(0, toTileCoord(std::min(a.y, b.y) - eps));
-    const int maxTy = std::min(tileRows(realm) - 1, toTileCoord(std::max(a.y, b.y) + eps));
+    const int minTx = std::max(tileMinX(realm), toTileCoord(std::min(a.x, b.x) - eps));
+    const int maxTx = std::min(tileMaxX(realm), toTileCoord(std::max(a.x, b.x) + eps));
+    const int minTy = std::max(tileMinY(realm), toTileCoord(std::min(a.y, b.y) - eps));
+    const int maxTy = std::min(tileMaxY(realm), toTileCoord(std::max(a.y, b.y) + eps));
 
     for (int ty = minTy; ty <= maxTy; ++ty) {
         for (int tx = minTx; tx <= maxTx; ++tx) {

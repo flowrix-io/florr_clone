@@ -179,7 +179,10 @@ void GameServer::gwBuildBiomes() {
         if (ubiquitousRealm(map.realm())) continue;
         // A guess from the map's size until there are measurements, and half
         // of it for a prestige twin: the same ground, for far fewer players.
-        const double tiles = static_cast<double>(map.width()) * map.height();
+        // An endless realm is as big as the ground its players stand round,
+        // not the 8000-tile square they could walk: costed as a big map.
+        const double tiles = map.endless() != nullptr ? 384.0 * 384.0
+                                                      : static_cast<double>(map.width()) * map.height();
         add(biomeOfRealm(map.realm()), map.realm(), tiles / 5000.0 * (map.prestige() ? 0.5 : 1.0));
     }
     add(kMazeSpawnChoice, Realm::Maze, 0.5);

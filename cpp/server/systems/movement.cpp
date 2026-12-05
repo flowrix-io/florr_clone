@@ -43,8 +43,8 @@ Vec2 sanitizePosition(const Terrain& terrain, Vec2 p, Realm realm) {
     // world; putting it at the centre of its realm is recoverable, propagating
     // NaN is not.
     if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
-        const Vec2 extent = terrain.realmExtent(realm);
-        return {extent.x * 0.5, extent.y * 0.5};
+        const Rect bounds = terrain.realmBounds(realm);
+        return {bounds.x + bounds.w * 0.5, bounds.y + bounds.h * 0.5};
     }
     return p;
 }

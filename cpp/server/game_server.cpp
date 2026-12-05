@@ -1021,6 +1021,25 @@ void GameServer::tick(double nowMillis) {
     markTickPhase("send");
 }
 
+void GameServer::streamEndlessTerrain() {
+    // An endless realm's ground is baked a chunk at a time around the flowers
+    // in it (shared/game/generated_map.h). A chunk a query needs is baked on
+    // the spot whatever happens here; this bakes the ring AHEAD of everyone a
+    // couple of chunks a tick, so walking never waits on one, and forgets the
+    // ones nobody is near.
+    constexpr int kStreamRadiusChunks = 3;   // what the bands round a flower can reach
+    constexpr int kKeepChunks = 5;
+    constexpr int kBakesPerTick = 2;
+    for (int r = 0; r < kMaxRealms; ++r) {
+        const Realm realm = static_cast<Realm>(r);
+        if (!terrain_->isEndless(realm)) continue;
+        endlessAround_.clear();
+        for (const RealmPoint& p : activePlayers_)
+            if (p.realm == realm) endlessAround_.push_back(p.position);
+        terrain_->streamChunks(realm, endlessAround_, kStreamRadiusChunks, kKeepChunks, kBakesPerTick);
+    }
+}
+
 void GameServer::runSystems(double nowMillis, double dt) {
     // Order matters and is the tick's whole contract:
     //   bot intent -> players -> petals -> mob intent/movement -> projectiles
@@ -1093,6 +1112,8 @@ void GameServer::runSystems(double nowMillis, double dt) {
     }
     fileBodies(world_, grid_, observerViews_);
     markTickPhase("broadphase");
+    streamEndlessTerrain();
+    markTickPhase("endless terrain");
 
     // The reference server resolves flower bodies and the petal ring inside
     // the player pipeline, before moveEnemies(). Keep that temporal boundary:

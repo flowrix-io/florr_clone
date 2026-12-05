@@ -1,0 +1,248 @@
+#pragma once
+// The ENDLESS realm: a world no one drew, generated chunk by chunk out of the
+// procedural generator (shared/game/worldgen.h) wherever someone goes.
+//
+// A `maps/maps.json` entry that says `"generated"` instead of `"file"` is one:
+//
+//     { "generated": "infinite", "seed": "infinite-640" }
+//
+// The value is the realm's id, as a `.tmj`'s stem would be. Nothing of the
+// world travels and nothing of it is baked up front: the server and the
+// client each bake the same 48x48-tile chunk out of the seed and the staged
+// tileset the moment they need it, and drop it when nobody is near. The
+// handshake's content hash covers the manifest's bytes and folds in
+// worldgen::kWorldGenVersion, which is what says two programs bake the same
+// world.
+//
+// THE COORDINATES. Unlike every other realm, an endless one is centred on
+// (0, 0) -- the generator's origin, so realm tiles and chunks are the
+// generator's own numbers -- and runs negative as far as positive: the door
+// stands by the origin and the world goes on kEndlessReachTiles (2^30 tiles,
+// 2.7e11 units, about 28 years of non-stop walking at a flower's top speed)
+// in every direction, as far as the engine's 32-bit tile indices go.
+// Terrain::realmBounds() is the rectangle. Positions are doubles in the
+// simulation and on the wire (ByteWriter::position), exact to a fraction of a
+// unit all the way out.
+//
+// WHAT A CHUNK HOLDS (bakeChunk):
+//
+//   - THE GROUND. The generator's cells are read as the CORNERS of the tiles,
+//     which is what the tileset's corner Wang sets want: each tile picks its
+//     dirt, water, sewage, circuit-board or prism edge piece -- turned by its
+//     flip bits -- from which of its four corners are wall, so every wall has
+//     the authored rounded edge and collides along it; no wall is a square
+//     full tile. A corner pair the tileset has no piece for (two opposite
+//     corners) is opened, in a fixed number of passes that read only a few
+//     cells around it, so a chunk bakes the same whatever is baked beside it.
+//     A microchip is a prop on the board. The sewers are the exception, built
+//     as sewers.tmj is: sewage floor, grate decks over the walkways (a
+//     negate_collision layer) and the grate set's railings round them.
+//   - THE FLOOR, under it, in each biome's own tiles; the Infinite's is the
+//     rainbow (rainbow_c_*.svg), its hue turning along the diagonal.
+//
+// THE SECTIONS (sectionsNear). The biome layout, read on a 4-tile lattice, is
+// cut into zones -- the cells of a jittered lattice of seeds about 32 tiles
+// apart -- and each biome inside one zone is a section with ONE rarity, rolled
+// from its own key and nothing to do with distance: common to ultra in the
+// ordinary biomes, epic to super in the Infinite, and common in the door's own
+// zone outside the Infinite. The Infinite's supers are stock, as a prestige
+// twin's are (SpawnZone::supersAreStock). A section
+// is a spawn band (a polygon, holes and all) at that rarity's whole-tier
+// difficulty, growing its biome's mob group (the Infinite grows every group).
+// The sections tile the world, so every point is in exactly one; the spawner
+// makes bands of the ones near someone and retires them when nobody is.
+//
+// ONE DOOR, on open plain, desert or reef ground nearest the generator's
+// origin, in a section that is common.
+
+#include <cstdint>
+#include <list>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "shared/core/json.h"
+#include "shared/core/types.h"
+
+namespace flix {
+
+class TiledMap;
+
+namespace worldgen {
+class Generator;
+struct Chunk;
+} // namespace worldgen
+
+struct GeneratedMapSpec {
+    std::string id;      ///< the entry's `generated` value; the realm's id
+    std::string seed;    ///< the generator's seed text
+};
+
+/// Reads a manifest entry. False, with the reason, for an entry that is not a
+/// generated one or that names no usable id.
+bool parseGeneratedMapEntry(const Json& entry, GeneratedMapSpec& out, std::string& errorOut);
+
+/// True when a manifest entry is a generated realm rather than a file.
+inline bool isGeneratedMapEntry(const Json& entry) {
+    return entry.isObject() && entry.contains("generated");
+}
+
+/// Tiles per side of a chunk: the generator's own chunk, so a realm chunk is
+/// exactly one generator chunk.
+inline constexpr int kEndlessChunkTiles = 48;
+/// How far the realm runs from (0, 0) on every side, negative and positive,
+/// in chunks and tiles: the most whole chunks inside 2^30 tiles, which is as
+/// far as the engine's 32-bit tile indices go (Terrain::toTileCoord). About
+/// 2.7e11 units -- decades of non-stop walking.
+inline constexpr int kEndlessReachChunks = 22369621;
+inline constexpr int kEndlessReachTiles = kEndlessReachChunks * kEndlessChunkTiles;
+/// The realm's side in tiles, from -kEndlessReachTiles up to (not including)
+/// +kEndlessReachTiles. Still inside int.
+inline constexpr int kEndlessTiles = 2 * kEndlessReachTiles;
+static_assert(kEndlessReachTiles <= (1 << 30) && kEndlessTiles > 0);
+
+/// The chunk a tile is in, and the tile's place inside it, for negative
+/// tiles too.
+inline constexpr int endlessChunkOf(int tile) {
+    return tile >= 0 ? tile / kEndlessChunkTiles : -((-tile - 1) / kEndlessChunkTiles) - 1;
+}
+inline constexpr int endlessInChunk(int tile) { return tile - endlessChunkOf(tile) * kEndlessChunkTiles; }
+/// Whether chunk index `c` (on either axis) is inside the realm.
+inline constexpr bool endlessChunkInRealm(int c) { return c >= -kEndlessReachChunks && c < kEndlessReachChunks; }
+static_assert(endlessChunkOf(-1) == -1 && endlessInChunk(-1) == kEndlessChunkTiles - 1 &&
+              endlessChunkOf(-kEndlessChunkTiles) == -1 && endlessChunkOf(47) == 0);
+
+/// The ground a chunk is baked from: its 49 x 49 corners, after the opposite
+/// diagonals are opened. What bakeChunk paints, exposed for the tests.
+struct GeneratedCorners {
+    int x0 = 0;                         ///< the first corner, in generator cells
+    int y0 = 0;
+    int side = 0;
+    std::vector<std::uint8_t> open;     ///< 1 where the corner is open ground
+    std::vector<std::uint8_t> biome;    ///< worldgen::Biome
+    std::vector<std::uint8_t> kind;     ///< worldgen::Kind, on walls
+
+    std::size_t at(int x, int y) const { return static_cast<std::size_t>(y) * side + x; }
+};
+
+/// One section: a biome inside one zone, and the band it is.
+struct GeneratedSection {
+    std::uint64_t key = 0;   ///< stable across bakes: the zone and the biome; never 0
+    int biome = 0;           ///< worldgen::Biome
+    int tier = 0;            ///< rarityIndex
+    double difficulty = 0;   ///< difficultyForTierValue(tier)
+    std::string name;        ///< "<Biome> <Rarity> section"
+    std::string mobs;        ///< the band's `mobs` distribution
+    std::vector<Vec2> polygon;   ///< realm coordinates; holes joined by bridges
+    Rect bounds;
+};
+
+/// A least-recently-used cache by 64-bit key.
+template <typename T>
+class GeneratedLru {
+public:
+    T* find(std::uint64_t key) {
+        const auto it = map_.find(key);
+        if (it == map_.end()) return nullptr;
+        order_.splice(order_.begin(), order_, it->second.second);
+        return &it->second.first;
+    }
+    const T* peek(std::uint64_t key) const {
+        const auto it = map_.find(key);
+        return it == map_.end() ? nullptr : &it->second.first;
+    }
+    T& put(std::uint64_t key, T value) {
+        if (T* had = find(key)) return *had = std::move(value);
+        order_.push_front(key);
+        return map_.emplace(key, std::make_pair(std::move(value), order_.begin())).first->second.first;
+    }
+    void trim(std::size_t keep) {
+        while (order_.size() > keep) {
+            map_.erase(order_.back());
+            order_.pop_back();
+        }
+    }
+    std::size_t size() const { return map_.size(); }
+
+private:
+    std::unordered_map<std::uint64_t, std::pair<T, std::list<std::uint64_t>::iterator>> map_;
+    std::list<std::uint64_t> order_;   // most recent first
+};
+
+/// One endless realm's world. Bakes on demand and keeps what it baked until
+/// trimmed; single-threaded, as the server's tick and the client's frame are.
+class GeneratedWorld {
+public:
+    /// Reads the tileset from `dataDir` and finds the door. Null, with the
+    /// reason, when the tileset lacks a tile the world paints with or the seed
+    /// leaves no open ground near its origin.
+    static std::shared_ptr<GeneratedWorld> create(const GeneratedMapSpec& spec, const std::string& dataDir,
+                                                  std::string& errorOut);
+    ~GeneratedWorld();
+    GeneratedWorld(const GeneratedWorld&) = delete;
+    GeneratedWorld& operator=(const GeneratedWorld&) = delete;
+
+    const GeneratedMapSpec& spec() const { return spec_; }
+
+    /// The realm chunk (cx, cy) -- tiles [cx*48, cx*48+48) on each axis -- as a
+    /// loaded 48x48 Tiled map, or null outside the realm. Baked on first ask.
+    std::shared_ptr<const TiledMap> chunk(int cx, int cy);
+    /// The chunk only if it is already baked.
+    std::shared_ptr<const TiledMap> bakedChunk(int cx, int cy) const;
+    /// The bake of one chunk, without the cache: what chunk() keeps.
+    bool bakeChunk(int cx, int cy, TiledMap& out, std::string& errorOut);
+
+    /// The door: where a flower walking in stands, in realm coordinates.
+    Vec2 door() const { return door_; }
+
+    /// Every section whose zone seed lies within `radius` of `at` (realm
+    /// coordinates), whole -- a section is never cut at the radius.
+    std::vector<GeneratedSection> sectionsNear(Vec2 at, double radius);
+    /// The section holding `at`; key 0 off the realm.
+    GeneratedSection sectionAt(Vec2 at);
+
+    /// A chunk's corners, as bakeChunk reads them (realm chunk coordinates).
+    GeneratedCorners corners(int cx, int cy);
+
+    /// Forgets all but the `keepChunks` most recently used baked chunks (and a
+    /// proportionate share of the generator's chunks and the sections).
+    void trim(std::size_t keepChunks);
+    std::size_t bakedChunkCount() const { return baked_.size(); }
+
+private:
+    GeneratedWorld();
+    struct Palette;
+    struct Cell {
+        std::uint8_t cell = 0;
+        std::uint8_t biome = 0;
+        std::uint8_t kind = 0;
+    };
+    /// One generator cell, generator coordinates.
+    Cell cell(int gx, int gy);
+    const worldgen::Chunk& genChunk(int gcx, int gcy);
+    /// The majority biome of section-lattice block (bx, by), generator blocks.
+    int blockBiome(int bx, int by);
+    /// The zone seed (i, j) block (bx, by) belongs to.
+    void zoneOf(int bx, int by, int& i, int& j) const;
+    /// Seed (i, j)'s position, in blocks.
+    Vec2 zoneSeed(int i, int j) const;
+    const std::vector<GeneratedSection>& zoneSections(int i, int j);
+
+    GeneratedMapSpec spec_;
+    std::string dataDir_;
+    std::unique_ptr<worldgen::Generator> gen_;
+    std::unique_ptr<Palette> palette_;
+    Json tilesetRef_;       ///< the tileset, embedded in every chunk's document
+    Vec2 door_;
+    int doorZoneI_ = 0, doorZoneJ_ = 0;
+    std::uint32_t variantSeed_ = 0, zoneSeed_ = 0, zoneJitter_ = 0, raritySeed_ = 0;
+
+    GeneratedLru<std::shared_ptr<const TiledMap>> baked_;
+    GeneratedLru<std::shared_ptr<const worldgen::Chunk>> genChunks_;
+    GeneratedLru<std::vector<GeneratedSection>> zones_;
+    GeneratedLru<std::uint8_t> blockBiomes_;
+};
+
+} // namespace flix

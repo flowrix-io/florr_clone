@@ -159,6 +159,8 @@ add_library(flix_shared STATIC
   shared/game/terrain.cpp
   shared/game/tiled_map.cpp
   shared/game/admin_arena.cpp
+  shared/game/worldgen.cpp
+  shared/game/generated_map.cpp
   shared/game/spatial.cpp
   shared/game/waves.cpp
   shared/game/chat_images.cpp

@@ -531,6 +531,8 @@ void App::frame(double dt) {
     const double easeStep = framePeriod().advance(dt);
 
     pollNetwork();
+    // An endless realm's chunks the minimap read, let go behind the flower.
+    net_.trimEndlessTerrain(net_.view().selfDrawnPosition(), 2);
 
     // Before anything is updated OR painted: the auth form registers its
     // focused field from the update phase and the panels record their text

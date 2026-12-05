@@ -842,6 +842,10 @@ private:
     Realm minimapRealm_ = Realm::Overworld;
     int minimapCols_ = -1;
     int minimapRows_ = -1;
+    /// In an ENDLESS realm the minimap is a window of chunks round the flower
+    /// rather than the realm: the window's first chunk, or -1 elsewhere.
+    int minimapWindowX_ = -1;
+    int minimapWindowY_ = -1;
     /// The canvas pixels per design unit the bake was rasterised at. Part of
     /// the key: a bitmap baked for a 1x display and shown on a Retina one is
     /// the single blocky rectangle on an otherwise crisp screen.
