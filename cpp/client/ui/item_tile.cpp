@@ -231,6 +231,12 @@ constexpr GardnIcon kGardnIcon[] = {
     // leaves it lying on its side; this one is turned back -1 (user's choice).
     {"totem",            38.3,   13,  0,       -1, 0.955},   // art fills 96% of its box
     {"paperclip",            38.3,   13,  0,       -1, 0.955},
+    {"fire_stick",              27,   15,  0,       1,     1},
+    {"water_stick",              27,   15,  0,       1,     1},
+    {"ice_stick",              27,   15,  0,       1,     1},
+    {"poison_stick",              27,   15,  0,       1,     1},
+    {"lightning_stick",              27,   15,  0,       1,     1},
+    {"glitch_stick",              27,   15,  0,       1,     1},
 };
 
 /// What gardn draws basic at, per unit of `size`: the picture a petal on the
