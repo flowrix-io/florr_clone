@@ -1898,7 +1898,7 @@ TEST(a_battery_ignores_a_mob_that_only_touches_the_ring) {
 
 /// PetalSystem's own capacitor figures, private to it and spelt out here for
 /// the reason the battery's are.
-constexpr double kCapacitorMaxCharge = 60.0;
+constexpr double kCapacitorMaxCharge = 45.0;
 constexpr double kCapacitorWindowMillis = 1000.0;
 
 /// A capacitor on a frozen ring, with a mob sitting on it. Off its centre by a
@@ -1940,8 +1940,9 @@ TEST(a_capacitor_discharges_what_it_banked_when_contact_ends) {
     pullAway(rig, mob);
     rig.tick();
     CHECK_EQ(countStrikes(rig), std::size_t(1));
-    // One point per millisecond: one tick against the mob, under the cap.
-    CHECK_NEAR(lastStrikeDamage(rig), net::kTickMillis, 1e-6);
+    // One point per millisecond: one tick against the mob, held to the cap
+    // (a 50 ms tick is more than the 45 a capacitor banks at most).
+    CHECK_NEAR(lastStrikeDamage(rig), std::min(net::kTickMillis, kCapacitorMaxCharge), 1e-6);
 
     // Spent: stepping clear again throws nothing more.
     rig.tick(40);
@@ -5108,7 +5109,7 @@ TEST(a_universal_egg_hatches_the_apex_squad_with_sqrt2_its_strength) {
     const ContentRegistry& content = fixture().registry;
     const MobConfig& config = content.mob(content.mobIndex("critter"));
     // An apex egg hatches three squads' worth at eternal, the top a pet
-    // reaches. A universal egg hatches exactly that squad, and its sqrt(2) on
+    // reaches. A universal egg hatches exactly that squad, and its 3x on
     // health and damage is carried onto the pets -- they ARE the egg's damage.
     for (const Rarity rarity : {Rarity::Apex, Rarity::Universal}) {
         Rig rig;
@@ -5117,7 +5118,7 @@ TEST(a_universal_egg_hatches_the_apex_squad_with_sqrt2_its_strength) {
         rig.tick(5);
         CHECK_EQ(rig.petCount(), std::size_t(6));
         const double strength = petalStatScale(Rarity::Eternal) *
-                                (rarity == Rarity::Universal ? std::sqrt(2.0) : 1.0);
+                                (rarity == Rarity::Universal ? 3.0 : 1.0);
         Query<Pet> pets{rig.world};
         for (const Entity pet : pets.collect()) {
             CHECK(rig.world.get<MobType>(pet).rarity == Rarity::Eternal);
@@ -6589,7 +6590,7 @@ TEST(a_compass_points_at_the_nearest_apex_in_its_realm_and_a_magnet_does_not_tur
     CHECK(offBearing(facingNow, needle, rig.world.get<Transform>(magnets[0]).position) > 0.5);
 }
 
-TEST(a_compass_with_no_apex_in_its_realm_spins) {
+TEST(a_compass_with_no_apex_in_its_realm_holds_still) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.freezeRing();
@@ -6602,13 +6603,14 @@ TEST(a_compass_with_no_apex_in_its_realm_spins) {
     CHECK_EQ(compass.size(), std::size_t(1));
     if (compass.empty()) return;
     const PetalInstance& needle = rig.world.get<PetalInstance>(compass[0]);
-    CHECK(needle.compassSpinning);
+    CHECK(!needle.compassSpinning);
     CHECK(needle.compassTarget == NULL_ENTITY);
-    // The ring is frozen, so any turn the needle makes is its own spin.
+    // The ring is frozen, so the needle has no reason to turn at all (user's
+    // rule, 2026-12-02: it used to spin at random).
     const double before = needle.facingAngle;
     rig.tick(10);
-    CHECK(std::abs(wrapAngle(rig.world.get<PetalInstance>(compass[0]).facingAngle - before)) >
-          0.05);
+    CHECK(std::abs(wrapAngle(rig.world.get<PetalInstance>(compass[0]).facingAngle - before)) <
+          1e-9);
 }
 
 TEST(a_glitch_compass_prefers_a_square_over_the_luckiest_band) {
@@ -7590,32 +7592,32 @@ TEST(golden_leaves_cut_a_shovel_even_below_its_talent_floor) {
     CHECK_NEAR(ReloadScale(1.0, 0.5).apply(basic, 1000.0), 500.0, 1e-9);
 }
 
-TEST(the_shipped_eternal_and_apex_buffs_land_on_the_figures_asked_for) {
+TEST(the_only_shipped_tier_buffs_are_the_glitch_and_egg_abilities) {
     const ContentRegistry& content = testsupport::shippedContent();
     if (content.petalCount() == 0) return;
     const auto stats = [&](const char* id, Rarity r) {
         return content.petalStats(content.petalIndex(id), r);
     };
-    const auto near = [](double value, double want) {
-        return std::abs(value - want) <= want * 0.001;
-    };
-    CHECK(near(stats("claw", Rarity::Eternal).critDamage, 1.16e6));
-    CHECK(near(stats("cotton", Rarity::Eternal).health, 22.1e3));
-    CHECK(near(stats("corn", Rarity::Eternal).damage, 93.8e3));
-    CHECK(near(stats("lentil", Rarity::Eternal).modifiers.petalAttractionRadius, 114.0));
-    CHECK(near(stats("starfish", Rarity::Eternal).passiveHealPerSecond, 8.2e3));
-    CHECK(near(stats("wax", Rarity::Eternal).health, 13.5e6));
-    CHECK_NEAR(stats("wax", Rarity::Eternal).reloadMillis, 22000.0, 1e-9);
-    CHECK(near(stats("coin", Rarity::Eternal).health, 65.6e3));
-    CHECK(near(stats("coin", Rarity::Eternal).damage, 103.5e3));
-    CHECK(near(stats("fang", Rarity::Apex).health, 19.68e3));
-    CHECK(near(stats("c++", Rarity::Eternal).health, stats("c--", Rarity::Eternal).health));
-    CHECK(near(stats("c++", Rarity::Eternal).damage, stats("c--", Rarity::Eternal).damage));
-    CHECK(near(stats("lotus", Rarity::Eternal).modifiers.poisonArmor, 103.4e3));
-    CHECK_NEAR(stats("magic_stinger", Rarity::Eternal).reloadMillis, 1000.0, 1e-9);
+    // The per-tier stat buffs were reverted (user's rule, 2026-12-02): every
+    // tier is the plain 3x ladder again. What stays are two abilities that are
+    // not stats -- an apex egg's two extra pets and an eternal glitch healing
+    // its wearer's own pets.
+    for (std::uint16_t i = 0; i < content.petalCount(); ++i) {
+        const PetalConfig& petal = content.petal(i);
+        if (petal.id == "egg" || petal.id == "glitch") continue;
+        if (!petal.rarityBuffs.empty()) {
+            std::printf("    %s still has a tier buff\n", petal.id.c_str());
+            CHECK(false);
+        }
+    }
     CHECK_EQ(stats("egg", Rarity::Apex).extraPets, 2);
+    CHECK_EQ(stats("egg", Rarity::Eternal).extraPets, 0);
     CHECK(stats("glitch", Rarity::Eternal).healsOwnPets);
     CHECK(!stats("glitch", Rarity::Super).healsOwnPets);
-    // Below the named tier nothing moves.
-    CHECK(near(stats("claw", Rarity::Super).critDamage, 100.0 * petalStatScale(Rarity::Super)));
+    // An eternal c++ is the ladder's figure, as is an apex fang.
+    const auto& cpp = content.petal(content.petalIndex("c++"));
+    CHECK_NEAR(stats("c++", Rarity::Eternal).damage,
+               cpp.damage * petalStatScale(Rarity::Eternal), 1e-6);
+    const auto& fang = content.petal(content.petalIndex("fang"));
+    CHECK_NEAR(stats("fang", Rarity::Apex).health, fang.health * petalStatScale(Rarity::Apex), 1e-6);
 }

@@ -234,6 +234,8 @@ constexpr ChatCommand kChatCommands[] = {
     {"/admin fixnpc", "Put the map's NPCs back where they belong", kForAdmins},
     {"/admin bots", "What the bot population is doing", kForAdmins},
     {"/admin squads", "Who the loot rule pools together", kForAdmins},
+    {"/admin apex", "Apex mobs alive, and who is in the Trial Grounds", kForAdmins},
+    {"/admin trials", "Who is in the Trial Grounds, and apex mobs alive", kForAdmins},
     {"/admin start_waves", "Open a rift to wave survival: /admin start_waves [biome] [starting wave]", kForAdmins},
     {"/admin stop_waves", "Close the wave rift and bring everyone back", kForAdmins},
     {"/admin set_skin", "Set a player's skin: /admin set_skin <player> <skin|none>", kForAdmins},

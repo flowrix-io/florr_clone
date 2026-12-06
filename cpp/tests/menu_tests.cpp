@@ -1651,7 +1651,10 @@ TEST(an_egg_or_a_stick_card_shows_the_wait_before_its_pet_comes_out) {
         CHECK(index != kInvalidIndex);
         if (index == kInvalidIndex) continue;
         const double reload = content().petalStats(index, Rarity::Rare).reloadMillis;
-        CHECK_EQ(badge(id), seconds(reload) + " + " + seconds(reload));
+        // The second figure is the summon's own timer: the reload times
+        // petSummonIntervalScale, which is half a second for an egg.
+        const double wait = reload * content().petal(index).petSummonIntervalScale;
+        CHECK_EQ(badge(id), seconds(reload) + " + " + seconds(wait));
     }
     CHECK(badge("basic").find('+') == std::string::npos);
 }

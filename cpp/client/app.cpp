@@ -389,7 +389,15 @@ void App::pollNetwork() {
     // through to the refusal message the handshake already left in lastError().
     if (net_.staleBuild) {
         net_.staleBuild = false;
-        web::reloadForStaleBuild();
+        const bool reloading = web::reloadForStaleBuild();
+#ifdef __EMSCRIPTEN__
+        // The page was reloaded for this already and the fresh one is still
+        // refused: what the server serves is newer than what it runs, which
+        // is an update installed and not yet restarted onto. Wait it out.
+        if (!reloading) net_.waitForServerRestart();
+#else
+        (void)reloading;
+#endif
     }
 
     // The socket came back -- see onReconnected for why that is not simply
@@ -523,6 +531,8 @@ void App::frame(double dt) {
     const double easeStep = framePeriod().advance(dt);
 
     pollNetwork();
+    // An endless realm's chunks the minimap read, let go behind the flower.
+    net_.trimEndlessTerrain(net_.view().selfDrawnPosition(), 2);
 
     // Before anything is updated OR painted: the auth form registers its
     // focused field from the update phase and the panels record their text

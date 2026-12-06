@@ -130,7 +130,7 @@ struct ServerConfig {
     std::string bindHost;
     std::string dataDir = "data";
     std::string databasePath = "inventory.json";
-    std::uint64_t worldSeed = 0x5EED10;
+    std::uint64_t worldSeed = 0x464C4F5752495831;
     /// TLS material, used only by the emscripten build. With it the listener
     /// serves https and offers WebTransport alongside WebSocket; without it,
     /// plain http and WebSocket only -- WebTransport is secure-context only
@@ -664,6 +664,9 @@ private:
     /// revoked, and the session and its view erased. onDisconnect's body, and
     /// the only place a session ends.
     void endSession(net::ConnectionId);
+    /// One `[disconnect]` line for a client connection that closed: who, at
+    /// what stage, how long it was up and silent, what was queued, and why.
+    void logDisconnect(const net::Connection& connection, const std::string& reason) const;
     /// The second line of defence behind the transport's promise that every
     /// closed socket is reported: ends any session whose connection the
     /// listener no longer holds. Logged, because finding one means a path
@@ -1074,7 +1077,6 @@ private:
     WaveRun waves_;
     struct TrialRun;
     void startTrial(Session&, int floor);
-    void serviceTrialRefresh();
     void stepTrials(double nowMillis);
     void stepTrial(TrialRun&, double nowMillis);
     void prepareTrialChamber(TrialRun&, double nowMillis, bool playTransition);
@@ -1097,7 +1099,6 @@ private:
         net::ConnectionId owner = 0;
         int floor = 0;
         int chamber = 1;
-        int season = 0;
         int stars = 0;
         int chamberStars = 0;
         int deaths = 0;
@@ -1117,7 +1118,6 @@ private:
         Realm realm = Realm::Overworld;
     };
     std::array<TrialRun, kTrialRealmCount> trials_{};
-    int observedTrialSeason_ = -1;
     /// The wall-clock hour (Unix milliseconds / one hour) the hourly rift last
     /// rolled for. -1 until the first tick, which records the hour the server
     /// came up in without rolling: a restart is not the top of an hour.
@@ -2253,6 +2253,8 @@ private:
 
     // -- tick phases -------------------------------------------------------
     void runSystems(double nowMillis, double dt);
+    /// Bakes the endless realms' ground ahead of the flowers in them.
+    void streamEndlessTerrain();
 
     /// Moves what the loot system handed out into the owning accounts.
     void bankPickups();
@@ -2388,6 +2390,7 @@ private:
     /// stands in, rebuilt each tick: what the band spawner wakes and sleeps
     /// records for, and what the NPCs turn to look at.
     std::vector<RealmPoint> activePlayers_;
+    std::vector<Vec2> endlessAround_;
     /// Every flower's streamed box, bots included, rebuilt each tick. A mob
     /// none of them reaches is unseen: it does not think, move, separate or
     /// enter the broadphase (observers.h).

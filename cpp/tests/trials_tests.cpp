@@ -61,6 +61,17 @@ TEST(trial_chambers_split_their_enemies_into_deliberate_waves) {
     CHECK_EQ(trialMobsInWave(2, 3, 3), 2);
 }
 
+TEST(trial_apexes_keep_the_health_from_before_the_balance_buffs) {
+    // The Nov 23 and Nov 24 balance updates doubled wild apex health twice.
+    CHECK_NEAR(trialMobHealthScale(Rarity::Apex) *
+                   kMobHealthScale[static_cast<std::size_t>(rarityIndex(Rarity::Apex))],
+               2e8, 1e-3);
+    CHECK(trialMobHealthScale(Rarity::Apex) <= 1.0);
+    for (int i = 0; i < rarityIndex(Rarity::Apex); ++i) {
+        CHECK_EQ(trialMobHealthScale(static_cast<Rarity>(i)), 1.0);
+    }
+}
+
 TEST(apex_trial_layout_keeps_the_requested_concurrency) {
     for (int chamber = 1; chamber <= 3; ++chamber) {
         for (int wave = 1; wave <= trialWaveCount(19, chamber); ++wave) {
@@ -148,12 +159,9 @@ std::int64_t trialWallMillis = 0;
 std::int64_t trialTestClock() { return trialWallMillis; }
 }
 
-TEST(trial_rollover_resets_only_refreshing_progress_while_the_picker_is_open) {
+TEST(a_trial_update_resets_only_refreshing_progress_and_time_alone_resets_nothing) {
     using namespace flix::testsupport;
-    trialWallMillis = kTrialRefreshEpochMillis - 1;
-    const int oldSeason = trialSeasonAt(trialWallMillis);
-    CHECK_EQ(oldSeason, kFirstAnchoredTrialSeason - 1);
-    CHECK_EQ(trialNextRefreshAt(oldSeason), kTrialRefreshEpochMillis);
+    trialWallMillis = 1796112000000ll; // December 1, 2026.
     Harness h("trial-refresh",
               [=](const std::string& path) {
                   seedUser(path, "rotator", "password7");
@@ -164,7 +172,8 @@ TEST(trial_rollover_resets_only_refreshing_progress_while_the_picker_is_open) {
                   if (account == nullptr) return;
                   Json& saved = db.progress(account->id).extra["trialGrounds"];
                   saved["unlocked"] = true;
-                  saved["season"] = oldSeason;
+                  // Saved under the trial update before this build's.
+                  saved["season"] = kTrialSeason - 1;
                   saved["cleared"] = (1 << kTrialFloorCount) - 1;
                   saved["claimedReward"] = (1 << kTrialFloorCount) - 1;
                   saved["fullReward"] = (1 << kTrialFloorCount) - 1;
@@ -182,10 +191,21 @@ TEST(trial_rollover_resets_only_refreshing_progress_while_the_picker_is_open) {
     const_cast<Database&>(h.server.database()).setClock(&trialTestClock);
     NetClient client;
     CHECK(loginAs(h, client, "rotator", "password7"));
+    CHECK(h.stepUntil({&client}, [&] { return client.trialProgress().known; }));
     const auto& progress = client.trialProgress();
-    CHECK_EQ(progress.unlockedFloor, 20);
-    CHECK_EQ(progress.bestStars[19], 9);
+    CHECK_EQ(progress.season, static_cast<unsigned>(kTrialSeason));
+    CHECK_EQ(progress.unlockedFloor, 17);
+    CHECK(progress.discovered);
     CHECK_EQ(progress.buff, TrialBuffKind::AllDamage);
+    for (int floor = 1; floor <= kTrialFloorCount; ++floor) {
+        CHECK_EQ(progress.cleared[floor - 1], !trialIsRefreshing(floor));
+        CHECK_EQ(progress.bestStars[floor - 1], trialIsRefreshing(floor) ? 0 : 9);
+        CHECK(!progress.claimable[floor - 1]);
+    }
+    client.claimTrialReward(20);
+    CHECK(h.stepUntil({&client}, [&] { return client.trialReward().known; }));
+    CHECK(!client.trialReward().ok);
+
     const Session* session = GameServerPeer::sessionOf(h.server, "rotator");
     if (session == nullptr) { CHECK(false); return; }
     const auto play = [&](int floor) {
@@ -200,29 +220,9 @@ TEST(trial_rollover_resets_only_refreshing_progress_while_the_picker_is_open) {
         client.leaveGame();
         return h.stepUntil({&client}, [&] { return client.leftWorld; });
     };
-    if (!play(1)) { CHECK(false); return; }
     const auto& trials = GameServerPeer::trials(h.server);
+    if (!play(17)) { CHECK(false); return; }
     const auto before = trials[trialRealmIndex(session->trialRealm)];
-    if (!leave()) { CHECK(false); return; }
-
-    trialWallMillis = kTrialRefreshEpochMillis;
-    CHECK(h.stepUntil({&client}, [&] { return progress.season != static_cast<unsigned>(oldSeason); }));
-    CHECK_EQ(progress.season, static_cast<unsigned>(kFirstAnchoredTrialSeason));
-    CHECK_EQ(progress.unlockedFloor, 17);
-    CHECK(progress.discovered);
-    for (int floor = 1; floor <= kTrialFloorCount; ++floor) {
-        CHECK_EQ(progress.cleared[floor - 1], !trialIsRefreshing(floor));
-        CHECK_EQ(progress.bestStars[floor - 1], trialIsRefreshing(floor) ? 0 : 9);
-        CHECK(!progress.claimable[floor - 1]);
-    }
-    client.claimTrialReward(20);
-    CHECK(h.stepUntil({&client}, [&] { return client.trialReward().known; }));
-    CHECK(!client.trialReward().ok);
-
-    if (!play(1)) { CHECK(false); return; }
-    const auto& after = trials[trialRealmIndex(session->trialRealm)];
-    CHECK_EQ(after.biome, before.biome);
-    CHECK(after.roster == before.roster);
     if (!leave()) { CHECK(false); return; }
 
     // Saving a chamber on Floor 17 lets its reward be earned again, while
@@ -233,15 +233,33 @@ TEST(trial_rollover_resets_only_refreshing_progress_while_the_picker_is_open) {
     std::vector<Entity> mobs;
     Query<TrialMob>{h.server.world()}.collect(mobs);
     for (Entity mob : mobs) h.server.world().add<Dead>(mob);
-    CHECK(h.stepUntil({&client}, [&] { return client.trial().phase == TrialPhase::Intermission; }));
+    CHECK(h.stepUntil({&client}, [&] {
+        return client.trial().phase == TrialPhase::Preparing && client.trial().chamber == 2;
+    }));
     CHECK(progress.claimable[16]);
     CHECK(!progress.claimable[15]);
     CHECK_EQ(progress.bestStars[15], 9);
-    trialWallMillis += kTrialSeasonMillis;
-    CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }));
-    CHECK_EQ(progress.bestStars[16], 0);
-    CHECK(!progress.claimable[16]);
+    const int floor17Stars = progress.bestStars[16];
+    CHECK(floor17Stars > 0);
+
+    // A year goes by with no trial update: the run carries on, and neither
+    // the score nor the rotation changes.
+    trialWallMillis += 365ll * 24 * 60 * 60 * 1000;
+    h.step(40, {&client});
+    CHECK(!client.leftWorld);
+    CHECK_EQ(client.trial().phase, TrialPhase::Preparing);
+    CHECK_EQ(client.trial().chamber, 2);
+    if (!leave()) { CHECK(false); return; }
+    CHECK_EQ(progress.season, static_cast<unsigned>(kTrialSeason));
+    CHECK_EQ(progress.bestStars[16], floor17Stars);
+    CHECK(progress.claimable[16]);
     CHECK_EQ(progress.bestStars[15], 9);
+
+    if (!play(17)) { CHECK(false); return; }
+    const auto& after = trials[trialRealmIndex(session->trialRealm)];
+    CHECK_EQ(after.biome, before.biome);
+    CHECK(after.roster == before.roster);
+    if (!leave()) { CHECK(false); return; }
 }
 
 TEST(trial_blessing_boosts_all_player_damage_kinds_only_inside_trials) {
@@ -279,7 +297,7 @@ TEST(trial_blessing_boosts_all_player_damage_kinds_only_inside_trials) {
     CHECK_NEAR(before - world.get<Health>(enemy).current, 10.0, 1e-6);
 }
 
-TEST(trial_chamber_results_save_before_failure_or_leaving_and_wait_for_continue) {
+TEST(trial_chamber_results_save_before_failure_or_leaving) {
     using namespace flix::testsupport;
     Harness h("trial-teleport",
               [](const std::string& path) {
@@ -331,17 +349,11 @@ TEST(trial_chamber_results_save_before_failure_or_leaving_and_wait_for_continue)
     run->deaths = 3;
     world.get<Transform>(session->entity).position = kWavesCentre + Vec2{400.0, 0.0};
     killWave();
-    CHECK(waitPhase(TrialPhase::Intermission, 1));
-    CHECK_EQ(client.trial().chamberStars, 0);
+    // A cleared room goes straight on to the next one, through the iris.
+    CHECK(waitPhase(TrialPhase::Preparing, 2));
+    CHECK_EQ(client.trial().stars, 0);
     CHECK(client.trialProgress().claimable[0]);
     CHECK_EQ(client.trialProgress().unlockedFloor, 1);
-    h.step(ticksFor(4.0), {&client});
-    CHECK_EQ(run->chamber, 1);
-    CHECK_EQ(run->phase, TrialPhase::Intermission);
-    CHECK(!client.takeTeleported());
-
-    client.startTrialChamber();
-    CHECK(waitPhase(TrialPhase::Preparing, 2));
     CHECK_EQ(run->chamber, 2);
     CHECK(client.takeTeleported());
     CHECK(distance(world.get<Transform>(session->entity).position, kWavesCentre) < 50.0);
@@ -352,11 +364,9 @@ TEST(trial_chamber_results_save_before_failure_or_leaving_and_wait_for_continue)
     run->chamberStartedMillis = GameServerPeer::clockMillis(h.server) -
                                 (trialThreeStarSeconds(1, 2) + 1.0) * 1000.0;
     killWave();
-    CHECK(waitPhase(TrialPhase::Intermission, 2));
-    CHECK_EQ(client.trial().chamberStars, 2);
-    CHECK_EQ(client.trialProgress().bestStars[0], 2);
-    client.startTrialChamber();
     CHECK(waitPhase(TrialPhase::Preparing, 3));
+    CHECK_EQ(client.trial().stars, 2);
+    CHECK_EQ(client.trialProgress().bestStars[0], 2);
     client.startTrialChamber();
     CHECK(waitPhase(TrialPhase::Active, 3));
     run->deaths = 3;
@@ -378,23 +388,19 @@ TEST(trial_chamber_results_save_before_failure_or_leaving_and_wait_for_continue)
     CHECK(waitPhase(TrialPhase::Active, 1));
     run->deaths = 1;
     killWave();
-    CHECK(waitPhase(TrialPhase::Intermission, 1));
     for (int chamber = 2; chamber <= 3; ++chamber) {
-        client.startTrialChamber();
         CHECK(waitPhase(TrialPhase::Preparing, chamber));
         client.startTrialChamber();
         CHECK(waitPhase(TrialPhase::Active, chamber));
         killWave();
         CHECK(h.stepUntil({&client}, [&] { return run->wave == 2; }, 200));
         killWave();
-        CHECK(waitPhase(chamber == 3 ? TrialPhase::Complete : TrialPhase::Intermission,
-                        chamber));
     }
+    // The last room ends the floor at once and goes back to the picker.
+    CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }, 200));
+    CHECK_EQ(client.trial().phase, TrialPhase::Complete);
     CHECK_EQ(client.trialProgress().bestStars[0], 8);
     CHECK_EQ(client.trialProgress().unlockedFloor, 2);
-    CHECK_EQ(client.status(), NetClient::Status::Playing);
-    client.startTrialChamber();
-    CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }, 200));
 
     client.leftWorld = false;
     client.joinGame(1920, 1080, std::string(kTrialsSpawnChoice) + ":1", "trialist", false);
@@ -402,8 +408,8 @@ TEST(trial_chamber_results_save_before_failure_or_leaving_and_wait_for_continue)
     client.startTrialChamber();
     CHECK(waitPhase(TrialPhase::Active, 1));
     killWave();
-    CHECK(waitPhase(TrialPhase::Intermission, 1));
-    CHECK_EQ(client.trial().chamberStars, 3);
+    CHECK(waitPhase(TrialPhase::Preparing, 2));
+    CHECK_EQ(client.trial().stars, 3);
     client.leaveGame();
     CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }, 200));
     CHECK_EQ(client.trial().phase, TrialPhase::Failed);
@@ -427,7 +433,7 @@ TEST(trial_apex_floor_twenty_spawns_ocean_pairs_and_counts_each_leech_once) {
                   const Account* account = db.findUser("diver");
                   if (account == nullptr) return;
                   Json& saved = db.progress(account->id).extra["trialGrounds"];
-                  saved["season"] = trialSeasonAt(db.nowMillis());
+                  saved["season"] = kTrialSeason;
                   saved["unlocked"] = true;
                   saved["cleared"] = (1 << 19) - 1;
                   db.save();
@@ -456,34 +462,51 @@ TEST(trial_apex_floor_twenty_spawns_ocean_pairs_and_counts_each_leech_once) {
             CHECK(h.stepUntil({&client}, [&] { return run.wave == wave; }, 200));
             int heads = 0;
             int segments = 0;
+            Entity lastHead = NULL_ENTITY;
             std::vector<Entity> defeated;
             Query<TrialMob, MobType> mobs{world};
             mobs.each([&](Entity entity, TrialMob&, MobType& type) {
                 if (world.has<Dead>(entity)) return;
                 CHECK_EQ(type.rarity, Rarity::Apex);
+                // Trial apexes stand at the pre-balance 2e8 scale, not the wild 8e8.
+                const double expected = content().mobStats(type.configIndex, Rarity::Apex).health *
+                                        trialMobHealthScale(Rarity::Apex);
+                CHECK_NEAR(world.get<Health>(entity).max, expected, expected * 1e-9);
+                CHECK_NEAR(world.get<Health>(entity).current, expected, expected * 1e-9);
                 const std::string_view id = content().mob(type.configIndex).id;
                 const auto* link = world.tryGet<BodySegment>(entity);
                 if (link != nullptr && !link->head) {
                     ++segments;
                 } else {
                     ++heads;
+                    lastHead = entity;
                     if (chamber == 1) CHECK(id == "sponge" || id == "bubble" || id == "shell");
                     if (chamber == 2) CHECK(id == "crab");
                     if (chamber == 3) CHECK(id == (wave == 1 ? "jellyfish" : "leech"));
                 }
                 defeated.push_back(entity);
             });
-            for (Entity entity : defeated) world.add<Dead>(entity);
+            // On the last wave one head stays up, so the count can be read
+            // before the cleared room moves on: a leech counts once, by its head.
+            const bool lastWave = wave == trialWaveCount(20, chamber);
+            for (Entity entity : defeated) {
+                if (lastWave && entity == lastHead) continue;
+                world.add<Dead>(entity);
+            }
             CHECK_EQ(heads, trialMobsInWave(20, chamber, wave));
             if (chamber == 3 && wave == 2) {
                 CHECK(segments > 0);
             }
+            if (lastWave) {
+                CHECK(h.stepUntil({&client}, [&] {
+                    return client.trial().killed == trialMobCount(20, chamber) - 1;
+                }, 200));
+                world.add<Dead>(lastHead);
+            }
         }
-        CHECK(waitPhase(chamber == 3 ? TrialPhase::Complete : TrialPhase::Intermission,
-                        chamber));
-        CHECK_EQ(client.trial().killed, trialMobCount(20, chamber));
-        client.startTrialChamber();
     }
+    CHECK(h.stepUntil({&client}, [&] { return client.leftWorld; }, 200));
+    CHECK_EQ(client.trial().phase, TrialPhase::Complete);
 }
 
 TEST(trial_progress_flags_are_stored_as_bitmasks) {
@@ -607,7 +630,7 @@ TEST(trial_progress_reads_legacy_arrays_and_ignores_scores_without_clears) {
                   if (account == nullptr) return;
                   Json& saved = db.progress(account->id).extra["trialGrounds"];
                   saved["unlocked"] = true;
-                  saved["season"] = trialSeasonAt(db.nowMillis()) - 1;
+                  saved["season"] = kTrialSeason - 1;
                   saved["cleared"] = Json::parseOrNull("[true,true,true,false]");
                   saved["claimedReward"] = Json::parseOrNull("[2,1,1,0]");
                   saved["fullReward"] = Json::parseOrNull("[false,true,false,false]");

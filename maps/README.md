@@ -56,6 +56,102 @@ content hash, so a client running a different map than the server it dials is
 refused at the handshake rather than discovered by walking into a wall nobody
 else can see.
 
+### `generated` — an endless realm nobody drew
+
+An entry may say **`generated`** instead of `file`:
+
+```json
+{ "generated": "infinite", "seed": "infinite-640" }
+```
+
+There is no `.tmj`, and no edge: the realm is the procedural world of the viewer
+page at the repository root, `worldgen.html` (type the seed into the page to see
+it), generated **chunk by chunk wherever someone goes**. The value is the
+realm's id (`infinite`). The server and the client each bake the same 48×48-tile
+Tiled chunk out of the seed and the staged `tileset.tsj` the moment they need it
+— the server for the ground round its flowers (and anything a query touches),
+the client for what is on screen and under the minimap — and let it go when
+nobody is near. Nothing of the ground travels: the realm's map grid goes out
+empty, and each side collides against its own bake, which is the same bake.
+The world is `GeneratedWorld` in `cpp/shared/game/generated_map.cpp`; the
+generator is `cpp/shared/game/worldgen.cpp`, a cell-for-cell port of the page,
+and `worldgen_matches_the_viewer_page_cell_for_cell` holds the two in step.
+
+Unlike a drawn map, the endless realm is centred on (0, 0) and runs into
+negative coordinates as far as positive ones; the door stands by the origin.
+There is no edge anyone will reach: the world goes on 2^30 tiles (2.7e11
+units, about 28 years of non-stop walking) in every direction, as far as the
+engine's 32-bit tile indices go (`Terrain::realmBounds`). Positions are
+doubles in the simulation and on the wire (`ByteWriter::position`), so they
+stay exact to a fraction of a unit all the way out.
+
+What a chunk holds:
+
+- **Ground, with rounded walls everywhere.** The generator's cells are read as
+  the **corners** of the tiles, which is what the tileset's corner Wang sets
+  want, so every wall in every biome ends in an authored `_l` / `_tl` / `_tri`
+  edge piece, turned by flip bits — dirt, water, sewage and the Infinite's
+  **prism** (`prism_*_0.svg`). No wall is a square full tile facing open
+  ground, except on the **circuit board**, which is square-edged as
+  `computer.tmj` is: every trace a whole `computer_ground_green` tile (layer
+  `wall`), or a `water_computer` tile (layer `computer_water`) where the
+  generator laid a bus or a nest of outlines in water, about one 64-cell block
+  in three — and in the sewers, which are
+  built as `sewers.tmj` is: sewage over the whole floor (colliding), a
+  `grate_c` deck on a `negate_collision` layer wherever all four of a tile's
+  corners are walkway, and the grate set's `grate_l` / `grate_tr` /
+  `grate_tli` railings round the decks. A corner pair the tileset has no
+  piece for (two opposite corners) is opened in two passes that read only a
+  few cells round it, so a chunk bakes the same whatever was baked beside it
+  and meets its neighbours corner for corner. Microchips are props on the
+  board. Like the page's world, not every pocket of ground is connected to the
+  door.
+- **Bridges.** Where the generator cut a crossing through a river of the
+  plains or the desert, the river runs on under it and planks lie over it, as
+  `garden.tmj` lays them: `bridge_r_0` at each bank and `bridge_c_0` /
+  `bridge_c_1` between (turned for a crossing that runs down), on a topmost
+  `bridge` layer with `negate_collision`, so the planks are the dry, walkable
+  way across. A crossing that steps a row sideways is planked through the
+  step. (The page draws its ocean crossings as floor, and so does the game.)
+- **Biomes** — all of the page's: plains, desert, ocean, computer, the three ant
+  nests (all three on the `dirt2` ground `ant_hell.tmj` and
+  `termite_mound.tmj` use), the
+  sewers' grate walkways, and the rainbow **Infinite**: open prism
+  plains (`rainbow_c_0`..`11`, the hue turning along the diagonal) between prism
+  crystal walls.
+- **Area names.** Every section is an area with a name of its own, made from
+  its key in its biome's own vocabulary — "Verdant Glade", "Coradell Reef",
+  "The Dunes of Korvalen", "Thessa's Mainframe", "The Molten Furnace" — the
+  same on every client and every bake. In the Infinite the caption under the
+  minimap names the area the flower is standing in rather than the map.
+- **Sections.** The biome layout is cut into zones about 32 tiles across, and
+  each section — one biome in one zone — is **one spawn band at one whole-tier
+  difficulty**, the rarity rolled from the section's own key and **nothing to
+  do with distance**: common to **ultra** in every ordinary biome (weighted
+  toward the low tiers), **epic to super in the Infinite**, the only ground
+  that grows supers. The door's own zone is common outside the Infinite, so a
+  flower walking in is not met by ultras. A section grows its biome's mob
+  group; the Infinite grows every group. The sections tile the ground, so every
+  point is in exactly one band. The spawner makes a band of every section near
+  a flower (`SpawnSystem::refreshEndlessZones`) and retires it, its slot reused,
+  once nobody is near and none of its mobs is awake. **Supers here are as on a
+  prestige twin** (`SpawnZone::supersAreStock`): the bands' everyday stock,
+  never announced nor mourned, asleep when nobody is near, and never upgraded —
+  the realm keeps no boss clock, so no eternal or apex rises there. Unlike a
+  twin, nothing is rolled a tier up. ALT on the minimap (a
+  window of 3×3 chunks round the flower here) tints the sections.
+- **One door**, `infinite`, on roomy plain, desert or reef ground nearest the
+  generator's origin, filed under the picker tab **Infinite** with the rainbow
+  backdrop (`ground/infinite.svg`). Bots are never sent there.
+
+Its seed is in the manifest's bytes, so the content hash covers it; what it
+bakes into is the generator's and the baker's code, so a change to either that
+moves a single cell or tile bumps `worldgen::kWorldGenVersion`, which the hash
+folds in. The entry takes a realm like any other, and with it the shipped
+manifest fills every one of `kMaxWorldMaps` (36 today:
+`cpp/shared/game/realm.h`), so the next (infinite-map) layer is refused by name,
+with the fix in the message.
+
 ## A map is a Tiled map, in Tiled's idiom
 
 There is no house format layered over Tiled's. A map has as many tile layers as
@@ -895,7 +991,9 @@ would put a decompressor in the wasm build too. A compressed or chunked
 
 ## What is not here any more
 
-The **generated-map machinery is gone**. There used to be a tile-art generator
+The **old generated-map machinery is gone** (the `generated` manifest entry
+above is new and unrelated: it bakes Tiled chunks as they are walked, with the
+authored tiles). There used to be a tile-art generator
 (`scripts/lib/tileArt.js`, `scripts/tileArt/*`), an edge-mask solver that chose
 a `wall_edge_<sides>` variant for every cell (`scripts/edgeTiles.js`), a biome
 map generator (`scripts/generateBiomeMaps.js`), a converter from the retired
@@ -1133,6 +1231,36 @@ derived from the file rather than pinned, because the author is still drawing)
   Drawing one shape on one tile changes the hash, so a client with a stale
   tileset is refused rather than left predicting against different geometry.
   It pins `mob_drops.json`, which is not map data, the same way.
+
+**The endless realm — `cpp/tests/worldgen_tests.cpp`**
+
+- `worldgen_matches_the_viewer_page_cell_for_cell` — fingerprints of chunks
+  covering every biome, taken from `worldgen.html` under node.
+- `endless_chunk_bakes_the_same_whatever_was_baked_before_it` — and paints no
+  colliding tile without a shape.
+- `endless_chunks_meet_their_neighbours_corner_for_corner` — no wall ends at a
+  chunk seam.
+- `endless_walls_end_in_rounded_edge_pieces` — no full-square wall faces open
+  ground (the sewers' sewage floor aside).
+- `endless_sewer_walkways_are_grate_decks_over_the_sewage` — decks are walked
+  on, undecked sewage is not, and no rounded sewage bank is drawn there.
+- `endless_sections_are_one_rarity_each_and_only_the_infinite_reaches_super`
+  — whole tiers only, ultra at most outside the Infinite, epic..super inside it
+  with at least one super, a common door, every biome of the page near it, one
+  section over every point, and the same spread of tiers 10^6 tiles out.
+- `endless_world_is_whole_both_ways_to_hundreds_of_billions_of_units` and
+  `a_flower_billions_of_units_out_stands_exactly_where_the_server_says` — far
+  out on the negative side as on the positive, out to near the last chunk,
+  chunks bake and meet, mobs spawn, and the client's position and walls are
+  the server's to a fraction of a unit.
+- `an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded`.
+- `endless_areas_have_their_own_generated_names` — every area named in its
+  biome's words, the same in a world started afresh, most of them unique.
+- `endless_river_crossings_are_planked_dry_and_reach_the_bank` — every planked
+  tile is walkable and not water, has the river drawn under it, and is joined
+  through planks to dry land.
+- `a_flower_in_the_infinite_is_surrounded_by_its_sections_mobs` — on a server:
+  bands follow a flower, the client's walls are the server's, ticks stay cheap.
 
 **Realms — `cpp/tests/realm_tests.cpp`** — `each_realm_draws_its_own_ground`
 and `a_respawn_into_another_realm_sends_the_client_that_realms_map`: a map is

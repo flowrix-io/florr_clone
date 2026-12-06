@@ -461,7 +461,9 @@ double GameServer::cullScore(const Bot& bot) const {
 /// posted to it would stand in an empty field for the life of the server.
 bool GameServer::realmHoldsBots(Realm realm) const {
     const MapData* map = worldMaps_.forRealm(realm);
-    if (map == nullptr) return false;
+    // Nor an endless realm: a bot's path and heat grids are sized to the
+    // whole realm, and that one has no edge to size them to.
+    if (map == nullptr || map->endless() != nullptr) return false;
     for (const MapElement& element : map->elements()) {
         if (!element.isSpawnBand()) continue;
         if (element.isSingularBand()) continue;   // one creature's range, not ground
@@ -1159,7 +1161,7 @@ bool GameServer::botFindPath(Realm realm, Vec2 start, Vec2 goal, std::vector<Vec
     // the world the bot is actually standing in.
     const int cols = terrain_->tileCols(realm);
     const int rows = terrain_->tileRows(realm);
-    if (cols <= 0 || rows <= 0) return false;
+    if (cols <= 0 || rows <= 0 || terrain_->isEndless(realm)) return false;
 
     // One scratch per realm: the tables are indexed by tile, so a shared one
     // would resize and clear itself on every search that followed a search in
@@ -1547,7 +1549,8 @@ void GameServer::rebuildBotMobHeat() {
     // bot should work, because the two maps' coordinates overlap exactly.
     botMobHeat_.resize(kMaxRealms);
     std::vector<bool> wanted(kMaxRealms, false);
-    for (const Bot& bot : bots_) wanted[realmIndex(bot.realm)] = true;
+    for (const Bot& bot : bots_)
+        if (!terrain_->isEndless(bot.realm)) wanted[realmIndex(bot.realm)] = true;
     for (std::size_t i = 0; i < botMobHeat_.size(); ++i) {
         BotHeatGrid& grid = botMobHeat_[i];
         if (!wanted[i]) {

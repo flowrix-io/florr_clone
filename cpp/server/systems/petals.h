@@ -560,8 +560,9 @@ private:
     /// is a glitch form's strike: rolled, green hits and green bolts.
     /// `maxTargets` above 0 lands it on only that many mobs, the nearest
     /// (collectStrikeTargets); 0 strikes everything in reach.
+    /// `elemental` is the striking petal's petals.json element.
     void strikeLightning(World& world, Entity player, Vec2 at, double damage, Rarity rarity,
-                         bool glitch = false, int maxTargets = 0);
+                         bool glitch = false, int maxTargets = 0, ElementalHit elemental = {});
     /// The strike's visual half: one event carrying the bolts' endpoints. The
     /// damage half is a field, and a field has nothing on the wire the client
     /// could draw a strike from. `glitch` sets DamageGlitch on the event's
@@ -597,7 +598,8 @@ private:
     /// wobble on top. A magnet on the ring does not turn it. A compass's
     /// quarry is the nearest wild apex in its realm; a glitch compass's is the
     /// nearest Square, or failing that the luckiest band (luckiestBand). With
-    /// nothing to point at, the needle spins at a randomly changing rate.
+    /// nothing to point at, a compass's needle holds still where it last
+    /// pointed and a glitch compass's spins at a randomly changing rate.
     double compassBearing(World& world, const ContentRegistry& registry, PetalInstance& compass,
                           Vec2 at, Realm realm, double nowMillis);
     /// One tick of a needle's free spin (see compassBearing).
@@ -677,7 +679,7 @@ private:
     /// `slot`. Stops short at the per-player entity cap. `strength` multiplies
     /// their health and damage on top of `rarity`'s: strengthBoost() of the
     /// petal that hatched them, so a universal egg's squad -- the apex squad
-    /// -- is sqrt(2) times as strong.
+    /// -- is 3 times as strong.
     void summonPets(World& world, const ContentRegistry& registry, Entity player,
                     std::uint8_t slot, std::uint16_t mobIndex, Rarity rarity, int count, Vec2 at,
                     PetalSlotState& state, double strength, double expiresAtMillis = 0.0);
@@ -802,11 +804,11 @@ private:
     SpatialGrid attractionGrid_;
     std::vector<Entity> attractionCandidates_;
 
-    /// The whole server detonates at most once per kExplosionThrottleMillis.
-    /// A server-wide throttle rather than a per-petal one, exactly as the
-    /// reference states it: a ring of bombs going off together is ONE
-    /// explosion, and a port without this hits far harder than production.
-    double lastExplosionMillis_ = 0;
+    /// The explosions drawn this tick and when that tick was: every blast
+    /// lands its damage, but only one per flower per tick -- and at most
+    /// kMaxDrawnExplosionsPerTick in all -- is drawn and shoves.
+    std::vector<Entity> explodedThisTick_;
+    double explodedTickMillis_ = -1.0;
 
     /// Pet spawn jitter and the flower petal's corruption roll. Neither has to
     /// agree with the client, and a fixed seed makes a failing test

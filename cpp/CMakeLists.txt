@@ -159,6 +159,8 @@ add_library(flix_shared STATIC
   shared/game/terrain.cpp
   shared/game/tiled_map.cpp
   shared/game/admin_arena.cpp
+  shared/game/worldgen.cpp
+  shared/game/generated_map.cpp
   shared/game/spatial.cpp
   shared/game/waves.cpp
   shared/game/chat_images.cpp
@@ -950,6 +952,14 @@ add_executable(combat_bench tools/combat_bench.cpp)
 target_link_libraries(combat_bench PRIVATE flix_server flix_client)
 target_compile_definitions(combat_bench PRIVATE FLIX_TEST_DATA_DIR="${FLIX_DATA_DIR}")
 add_dependencies(combat_bench flix_data)
+
+# Every petal's damage and heal per second, measured on the real server
+# against pinned rocks of its tier, plain and with a lentil. See the file's
+# own header.
+add_executable(petal_dps tools/petal_dps.cpp)
+target_link_libraries(petal_dps PRIVATE flix_server flix_client)
+target_compile_definitions(petal_dps PRIVATE FLIX_TEST_DATA_DIR="${FLIX_DATA_DIR}")
+add_dependencies(petal_dps flix_data)
 
 # What one mob type costs the mob layer, in milliseconds -- the figure that
 # says whether a mob is drawing something expensive every frame. See the

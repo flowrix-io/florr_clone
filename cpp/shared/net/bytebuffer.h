@@ -61,10 +61,11 @@ public:
         raw(v.data(), v.size());
     }
 
-    /// World position. f32 resolves to ~0.004 units at the far edge of a 60k
-    /// world, well under a pixel once drawn, so positions never need eight
-    /// bytes on the wire even though the simulation keeps them as doubles.
-    void position(Vec2 p) { f32(static_cast<float>(p.x)); f32(static_cast<float>(p.y)); }
+    /// World position, as the simulation keeps it: a double per axis. An f32
+    /// would do for a drawn map, but an endless realm reaches about +-2.7e11
+    /// units (shared/game/generated_map.h), where an f32 is thousands of units
+    /// coarse.
+    void position(Vec2 p) { f64(p.x); f64(p.y); }
 
     /// Angle quantised to 1/65536 of a turn (~0.005 degrees).
     void angle(double radians) {
@@ -164,8 +165,8 @@ public:
     }
 
     Vec2 position() {
-        const float x = f32();
-        const float y = f32();
+        const double x = f64();
+        const double y = f64();
         return {x, y};
     }
 

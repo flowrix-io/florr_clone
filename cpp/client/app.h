@@ -773,7 +773,7 @@ private:
     double squadInviteSlide_ = 0.0;
     double squadInviteShownAt_ = 0.0;
     std::int64_t squadInviteSeen_ = 0;
-    /// The trial HUD's start or continue button as last drawn, empty when the run
+    /// The trial HUD's "Start Room" button as last drawn, empty when the run
     /// is not waiting in Preparing. The click is tested against the same box.
     Rect trialStartButton_{};
     /// F10 in the game: draw the world alone -- no HUD, minimap, chat, strip,
@@ -842,6 +842,10 @@ private:
     Realm minimapRealm_ = Realm::Overworld;
     int minimapCols_ = -1;
     int minimapRows_ = -1;
+    /// In an ENDLESS realm the minimap is a window of chunks round the flower
+    /// rather than the realm: the window's first chunk, or -1 elsewhere.
+    int minimapWindowX_ = -1;
+    int minimapWindowY_ = -1;
     /// The canvas pixels per design unit the bake was rasterised at. Part of
     /// the key: a bitmap baked for a 1x display and shown on a Retina one is
     /// the single blocky rectangle on an otherwise crisp screen.

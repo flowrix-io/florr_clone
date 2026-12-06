@@ -34,6 +34,7 @@ namespace flix {
 
 class ContentRegistry;
 class MapData;
+class TiledMap;
 class Terrain;
 class WorldMaps;
 struct MobConfig;
@@ -475,6 +476,9 @@ private:
     /// Resolves `map`'s art file names to compiled documents, once per map.
     /// Returns an empty span when there is nothing to paint with.
     const std::vector<const SvgDocument*>& artFor(const MapData& map) const;
+    /// An ENDLESS realm's ground (shared/game/generated_map.h): the world's
+    /// 48x48 chunks on screen, each painted straight from its Tiled document.
+    void drawEndlessTerrain(Canvas&, const Camera&, const MapData& realmMap) const;
     /// The maze realm: its biome's flat ground colour under rrolf-style walls,
     /// every corridor junction rounded by a quarter-circle fillet, and the
     /// void beyond its square left black. The maze has no map file and so no
@@ -736,6 +740,12 @@ private:
     /// nothing.
     mutable const MapData* artMap_ = nullptr;
     mutable std::vector<const SvgDocument*> art_;
+    /// The endless realm's chunks this renderer is holding -- the ones on
+    /// screen and a ring round them -- by chunk key, and the art their shared
+    /// tileset resolves to (every chunk embeds the same one).
+    mutable const void* endlessWorld_ = nullptr;
+    mutable std::unordered_map<std::uint64_t, std::shared_ptr<const TiledMap>> endlessChunks_;
+    mutable std::vector<const SvgDocument*> endlessArt_;
     std::vector<Effect> effects_;
 
     /// Lightning arms still flashing, kept apart from the effect pool for the

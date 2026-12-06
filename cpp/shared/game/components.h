@@ -267,6 +267,11 @@ struct HitCooldowns {
 /// solo player's poison and keying on the victim alone -- which is what a
 /// single scalar does -- throws away everyone but the strongest poisoner, both
 /// in damage and in the kill credit that decides who gets loot.
+/// The most poison stacks one mob carries at once (see Afflictions). Enough
+/// for a full ring of fast poisoners from a few flowers; a bound so a crowd
+/// cannot grow a boss's list without limit.
+inline constexpr std::size_t kMaxPoisonStacks = 64;
+
 struct PoisonStack {
     Entity source = NULL_ENTITY;
     double perSecond = 0;
@@ -300,10 +305,12 @@ struct Afflictions {
     Entity poisonSource = NULL_ENTITY;
     ElementalHit poisonElement;
 
-    /// Concurrent per-source poison. A refresh from a source already in the
-    /// list REPLACES both fields when the new bite outlasts the live one, so a
-    /// weaker-but-longer bite dilutes the rate rather than being merged into
-    /// it, and a shorter bite is ignored outright however strong it is.
+    /// A mob's poison: one stack PER BITE, every one ticking at once, so ten
+    /// irises on a ring poison ten times as hard as one and a privet's extra
+    /// time stretches all of them (user's rule, 2026-12-02 -- a bite used to
+    /// replace its player's last one). Held to kMaxPoisonStacks; a bite that
+    /// would go past it displaces the stack with the least damage left in it,
+    /// or is dropped when it has less than that itself.
     std::vector<PoisonStack> poisonStacks;
 
     double slowFactor = 1.0;      ///< multiplies speed; 1 = unaffected
@@ -361,8 +368,7 @@ struct Afflictions {
         return nowMillis < armorShredUntilMillis ? armorShred : 0.0;
     }
 
-    /// The live stack owned by `source`, or nullptr. Linear: a victim carries a
-    /// handful of these at most, one per player currently fighting it.
+    /// The first live stack owned by `source` carrying `element`, or nullptr.
     PoisonStack* stackFrom(Entity source, ElementalDamage element = ElementalDamage::None) {
         for (PoisonStack& s : poisonStacks) {
             if (s.source == source && s.elemental.damage == element) return &s;
@@ -371,7 +377,7 @@ struct Afflictions {
     }
 
     /// Drops lapsed stacks. Without this a boss accumulates one entry per
-    /// player who has ever bitten it.
+    /// bite it has ever taken.
     void pruneStacks(double nowMillis) {
         std::size_t out = 0;
         for (std::size_t i = 0; i < poisonStacks.size(); ++i) {

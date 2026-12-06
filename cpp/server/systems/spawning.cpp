@@ -222,11 +222,11 @@ double nearestViewerLuck(const std::vector<SpawnSystem::Viewer>& viewers, Realm 
 /// own coordinate space with its own size -- the shipped maps run from 32 to
 /// 128 tiles square -- so a single world constant is the wrong number for all
 /// but one of them.
-bool inBorderBand(Vec2 position, Vec2 extent) {
-    return position.x < kWorldBoundaryThreshold ||
-           position.x > extent.x - kWorldBoundaryThreshold ||
-           position.y < kWorldBoundaryThreshold ||
-           position.y > extent.y - kWorldBoundaryThreshold;
+bool inBorderBand(Vec2 position, const Rect& realm) {
+    return position.x < realm.left() + kWorldBoundaryThreshold ||
+           position.x > realm.right() - kWorldBoundaryThreshold ||
+           position.y < realm.top() + kWorldBoundaryThreshold ||
+           position.y > realm.bottom() - kWorldBoundaryThreshold;
 }
 
 /// No spawn lands in anyone's lap, whoever asked for it.
@@ -367,15 +367,15 @@ constexpr std::size_t kMaxPendingBossSpawns = 16;
 /// A uniform point in `bounds`, clamped into the realm's own rectangle
 /// (`extent`). The map's rectangles are allowed to hang over the edge and
 /// several do.
-Vec2 samplePointInRect(const Rect& bounds, Vec2 extent, Rng& rng) {
-    return {clamp(bounds.x + rng.unit() * bounds.w, 0.0, extent.x),
-            clamp(bounds.y + rng.unit() * bounds.h, 0.0, extent.y)};
+Vec2 samplePointInRect(const Rect& bounds, const Rect& realm, Rng& rng) {
+    return {clamp(bounds.x + rng.unit() * bounds.w, realm.left(), realm.right()),
+            clamp(bounds.y + rng.unit() * bounds.h, realm.top(), realm.bottom())};
 }
 
 /// A uniform point within `radius` of `around`, in the same rectangle.
-Vec2 samplePointNear(Vec2 around, double radius, Vec2 extent, Rng& rng) {
+Vec2 samplePointNear(Vec2 around, double radius, const Rect& realm, Rng& rng) {
     const Vec2 at = around + rng.insideCircle(radius);
-    return {clamp(at.x, 0.0, extent.x), clamp(at.y, 0.0, extent.y)};
+    return {clamp(at.x, realm.left(), realm.right()), clamp(at.y, realm.top(), realm.bottom())};
 }
 
 } // namespace
@@ -510,7 +510,7 @@ double SpawnSystem::difficultyAt(Realm realm, Vec2 at) const {
     // mob at all, and zero is what that reads as. First match in map order, as
     // every other shape lookup here is.
     for (const SpawnZone& zone : zones_) {
-        if (zone.realm != realm) continue;
+        if (zone.realm != realm || zone.retired) continue;
         if (!zoneContains(zone.bounds, zone.polygon, at)) continue;
         return zone.difficulty;
     }
@@ -824,7 +824,7 @@ SpawnSystem::Sacrifice SpawnSystem::planSacrifice(World& world, const ContentReg
     // are what lives there.
     const SpawnZone* zone = nullptr;
     for (const SpawnZone& candidate : zones_) {
-        if (candidate.realm != realm) continue;
+        if (candidate.realm != realm || candidate.retired) continue;
         if (!zoneContains(candidate.bounds, candidate.polygon, at)) continue;
         zone = &candidate;
         break;
@@ -898,12 +898,12 @@ bool SpawnSystem::randomBandPoint(const Terrain& terrain, Realm realm, Rng& rng,
         if (zone.realm == realm) total += static_cast<double>(zone.targetMobs);
     }
     if (!(total > 0.0)) return false;
-    const Vec2 extent = terrain.realmExtent(realm);
+    const Rect extent = terrain.realmBounds(realm);
     for (int attempt = 0; attempt < 200; ++attempt) {
         double roll = rng.unit() * total;
         const SpawnZone* zone = nullptr;
         for (const SpawnZone& candidate : zones_) {
-            if (candidate.realm != realm) continue;
+            if (candidate.realm != realm || candidate.retired) continue;
             zone = &candidate;
             roll -= static_cast<double>(candidate.targetMobs);
             if (roll < 0.0) break;
@@ -1319,6 +1319,7 @@ void SpawnSystem::run(World& world, const Terrain& terrain, const ContentRegistr
         nextPopulationMillis_ = nowMillis + kPopulationIntervalMillis;
         cullExtraTopBosses(world, commands);
         takeCensus(world, content, viewers_, nowMillis, commands);
+        refreshEndlessZones(content);
         returnVanished(world, terrain, content, viewers_, rng, nowMillis);
         // The one ambient spawn path, and it runs whether or not anybody is
         // anywhere near: the map is full at all times, and that is the whole
@@ -1433,7 +1434,7 @@ bool SpawnSystem::luckiestBandCentre(Realm realm, Vec2 from, Vec2& out) const {
     double bestScore = 0.0;
     double bestGap = 0.0;
     for (const SpawnZone& zone : zones_) {
-        if (zone.realm != realm) continue;
+        if (zone.realm != realm || zone.retired) continue;
         // The bounding box's centre: the same point the band's luck is
         // charged from (spawnInZone).
         const Vec2 centre{zone.bounds.x + zone.bounds.w * 0.5, zone.bounds.y + zone.bounds.h * 0.5};
@@ -1533,10 +1534,13 @@ void SpawnSystem::takeCensus(World& world, const ContentRegistry& content,
         // goes soon; anything else is destroyed for good, so it gets longer.
         const bool sleeps = ambient.zone < zones_.size();
         const double graceMillis = sleeps ? kLatentSleepDelayMillis : kMobDespawnDelayMillis;
+        // An endless realm's super is its stock (SpawnZone::supersAreStock).
+        const bool stockSuper = sleeps && zones_[ambient.zone].supersAreStock &&
+                                type.rarity == Rarity::Super;
         if (nearAnyone) {
             ambient.lastNearPlayerMillis = nowMillis;
         } else if (nowMillis - ambient.lastNearPlayerMillis >= graceMillis &&
-                   !alwaysAwake(content, type, prestigeRealm(transform.realm))) {
+                   !alwaysAwake(content, type, prestigeRealm(transform.realm) || stockSuper)) {
             // Nobody has been near it for the grace period, so it stops being
             // an entity. Whether that is the END of it depends on whether a
             // band is holding a slot for it: one the band placed goes back
@@ -1964,11 +1968,131 @@ void SpawnSystem::runNests(World& world, const Terrain& terrain, const ContentRe
 // Spawn rectangles
 // ---------------------------------------------------------------------------
 
+void SpawnSystem::resolveZoneRows(SpawnZone& zone, const std::vector<ZoneMobEntry>& rows,
+                                  const std::string& mapId, const ContentRegistry& content) {
+    zone.resolved.clear();
+    zone.resolved.reserve(rows.size());
+    for (const ZoneMobEntry& row : rows) {
+        SpawnZone::ResolvedRow resolved;
+        resolved.weight = row.weight;
+        resolved.group = content.mobGroupIndex(row.name);
+        // Groups win over mob ids, so naming a group is unambiguous
+        // even if some mob shares its name.
+        if (resolved.group == kInvalidIndex) resolved.mob = content.mobIndex(row.name);
+        if (resolved.group == kInvalidIndex && resolved.mob == kInvalidIndex &&
+            unknownZoneMobs_.insert(row.name).second) {
+            contentWarning("[spawn] map \"%s\" names \"%s\", which is neither a mob group "
+                           "nor a mob\n",
+                           mapId.c_str(), row.name.c_str());
+        }
+        zone.resolved.push_back(resolved);
+    }
+}
+
+namespace {
+
+/// How near a viewer an endless section's zone seed has to be for the section
+/// to become a band, and how far away it has to get before the band retires.
+/// Apart, so a flower pacing along the line does not make and unmake it.
+constexpr double kEndlessBandReach = 48.0 * kTileSize;
+constexpr double kEndlessBandKeep = 80.0 * kTileSize;
+
+/// The area of an outline whose holes are joined by bridges walked out and
+/// back: the bridges cancel, and the shoelace sum is the area less the holes.
+double bridgedArea(const std::vector<Vec2>& polygon) {
+    double twice = 0.0;
+    for (std::size_t i = 0, n = polygon.size(); i < n; ++i) {
+        const Vec2& a = polygon[i];
+        const Vec2& b = polygon[(i + 1) % n];
+        twice += a.x * b.y - b.x * a.y;
+    }
+    return std::fabs(twice) * 0.5;
+}
+
+} // namespace
+
+void SpawnSystem::refreshEndlessZones(const ContentRegistry& content) {
+    if (worldMaps == nullptr) return;
+    for (const MapData& map : worldMaps->maps()) {
+        GeneratedWorld* world = map.endless();
+        if (world == nullptr) continue;
+        const Realm realm = map.realm();
+        if (hosted != nullptr && !hosted->hosts(realm)) continue;
+
+        // What to keep: every section within the keep reach of a viewer. What
+        // to make: the ones within the nearer reach.
+        std::unordered_map<std::uint64_t, const GeneratedSection*> wanted;
+        std::vector<std::vector<GeneratedSection>> near;
+        std::unordered_map<std::uint64_t, bool> kept;
+        for (const Viewer& viewer : viewers_) {
+            if (viewer.realm != realm) continue;
+            for (const GeneratedSection& section : world->sectionsNear(viewer.position, kEndlessBandKeep))
+                kept[section.key] = true;
+            near.push_back(world->sectionsNear(viewer.position, kEndlessBandReach));
+            for (const GeneratedSection& section : near.back()) wanted.emplace(section.key, &section);
+        }
+
+        // Retire what nobody is near and nothing of is alive. A band with a
+        // live mob waits for the census to put it to sleep first, and one with
+        // a mob that vanished since the last census for returnVanished to have
+        // its slot back, so nothing ever points at a slot that has become
+        // another band.
+        std::unordered_map<std::uint16_t, bool> owed;
+        for (const CensusMob& lost : vanished_) owed[lost.zone] = true;
+        for (auto it = endlessSlots_.begin(); it != endlessSlots_.end();) {
+            SpawnZone& zone = zones_[it->second];
+            if (zone.realm != realm || kept.count(it->first) || zone.liveMobs > 0 || owed.count(it->second)) {
+                ++it;
+                continue;
+            }
+            zone = SpawnZone();
+            zone.realm = realm;
+            zone.retired = true;
+            zone.targetMobs = 0;
+            freeEndlessSlots_.push_back(it->second);
+            it = endlessSlots_.erase(it);
+        }
+
+        // Make what somebody has come near.
+        for (const auto& [key, section] : wanted) {
+            if (endlessSlots_.count(key)) continue;
+            std::uint16_t slot = 0;
+            if (!freeEndlessSlots_.empty()) {
+                slot = freeEndlessSlots_.back();
+                freeEndlessSlots_.pop_back();
+            } else {
+                // The band index is a u16 on every mob; a world this busy
+                // waits for a slot to retire.
+                if (zones_.size() >= kInvalidIndex) break;
+                slot = static_cast<std::uint16_t>(zones_.size());
+                zones_.emplace_back();
+            }
+            SpawnZone& zone = zones_[slot];
+            zone = SpawnZone();
+            zone.endlessKey = key;
+            zone.realm = realm;
+            zone.bounds = section->bounds;
+            zone.polygon = section->polygon;
+            zone.difficulty = section->difficulty;
+            // Supers here are the bands' stock, as on a prestige twin.
+            zone.supersAreStock = true;
+            zone.biomeName = map.biome();
+            zone.biome = realmBiome_[realmIndex(realm)];
+            resolveZoneRows(zone, parseMobDistribution(section->mobs, nullptr), map.id(), content);
+            zone.targetMobs =
+                std::max(1, static_cast<int>(std::ceil(kTargetMobDensity * bridgedArea(zone.polygon))));
+            endlessSlots_[key] = slot;
+        }
+    }
+}
+
 void SpawnSystem::rebuildZones(const ContentRegistry& content) {
     if (zoneMaps_ == worldMaps && zoneContentHash_ == content.contentHash()) return;
     zoneMaps_ = worldMaps;
     zoneContentHash_ = content.contentHash();
     zones_.clear();
+    endlessSlots_.clear();
+    freeEndlessSlots_.clear();
     regions_.clear();
     // Band indices are about to mean other bands, so a slot owed to one of
     // the old ones is owed to nobody.
@@ -1986,7 +2110,10 @@ void SpawnSystem::rebuildZones(const ContentRegistry& content) {
         // which biome an operator's spawn landed in wherever it landed.
         // Except a prestige twin's, which has no clock to keep: nothing
         // there is ever upgraded, and an eternal or apex never stands in one.
-        const std::uint16_t biome = map.prestige() ? kInvalidIndex : bossClockFor(map.biome());
+        // An endless realm keeps none either: its supers are stock, as a
+        // twin's are (SpawnZone::supersAreStock).
+        const std::uint16_t biome =
+            map.prestige() || map.endless() != nullptr ? kInvalidIndex : bossClockFor(map.biome());
         realmBiome_[realmIndex(map.realm())] = biome;
         for (const MapElement& element : map.elements()) {
             if (!element.isSpawnBand() && !element.isMobRegion()) continue;
@@ -2005,22 +2132,7 @@ void SpawnSystem::rebuildZones(const ContentRegistry& content) {
             // times a second. It is also the only moment both halves are in
             // hand -- the map, which has the names, and the content, which has
             // the groups -- so it is where a typo can be reported.
-            zone.resolved.reserve(element.mobDistribution.size());
-            for (const ZoneMobEntry& row : element.mobDistribution) {
-                SpawnZone::ResolvedRow resolved;
-                resolved.weight = row.weight;
-                resolved.group = content.mobGroupIndex(row.name);
-                // Groups win over mob ids, so naming a group is unambiguous
-                // even if some mob shares its name.
-                if (resolved.group == kInvalidIndex) resolved.mob = content.mobIndex(row.name);
-                if (resolved.group == kInvalidIndex && resolved.mob == kInvalidIndex &&
-                    unknownZoneMobs_.insert(row.name).second) {
-                    contentWarning("[spawn] map \"%s\" names \"%s\", which is neither a mob group "
-                                   "nor a mob\n",
-                                   map.id().c_str(), row.name.c_str());
-                }
-                zone.resolved.push_back(resolved);
-            }
+            resolveZoneRows(zone, element.mobDistribution, map.id(), content);
             if (element.isMobRegion()) {
                 // A region owns no population, so none of the bookkeeping
                 // below applies to it: no target, no fill.
@@ -2062,7 +2174,8 @@ void SpawnSystem::rebuildZones(const ContentRegistry& content) {
         const bool hasBand = std::any_of(zones_.begin(), zones_.end(), [&](const SpawnZone& band) {
             return band.realm == map.realm();
         });
-        if (!hasBand) {
+        // An endless realm's bands come and go with the people in it.
+        if (!hasBand && map.endless() == nullptr) {
             if (unknownZoneMobs_.insert("<" + map.id() + ":bands>").second) {
                 contentWarning("[spawn] map \"%s\" has no spawn band on it, so no mob will ever "
                                "spawn there -- draw a `spawn` object with a `difficulty` to "
@@ -2187,6 +2300,11 @@ Rarity SpawnSystem::rollBossUpgrade(World& world, const SpawnZone& zone, double 
 
 bool SpawnSystem::prestigeRealm(Realm realm) const {
     return worldMaps != nullptr && worldMaps->isPrestige(realm);
+}
+
+bool SpawnSystem::endlessRealm(Realm realm) const {
+    const MapData* map = worldMaps != nullptr ? worldMaps->forRealm(realm) : nullptr;
+    return map != nullptr && map->endless() != nullptr;
 }
 
 double SpawnSystem::bossCooldownLeft(Rarity rarity, Realm realm, double nowMillis) const {
@@ -2558,10 +2676,11 @@ bool SpawnSystem::stockZone(World& world, const Terrain& terrain, const ContentR
                             const std::vector<Viewer>& viewers, Rng& rng, double nowMillis,
                             Slot slot, Vec2 lostAt) {
     if (hosted != nullptr && !hosted->hosts(zone.realm)) return false;
+    if (zone.retired) return false;
     // Everything about this happens in the band's OWN realm: the map it is
     // drawn on has its own size, its own walls and its own population, and the
     // same numbers on the overworld describe somewhere else entirely.
-    const Vec2 extent = terrain.realmExtent(zone.realm);
+    const Rect extent = terrain.realmBounds(zone.realm);
     // A singular band gets its one mob back ANYWHERE in its outline. The
     // scatter exists to keep a big band evenly full, and a band of one has no
     // evenness to keep; handing the slot back where it fell would put the next
@@ -2653,14 +2772,15 @@ bool SpawnSystem::stockZone(World& world, const Terrain& terrain, const ContentR
     // for a permanent fixture, which is a DPS post rather than an event. Never
     // in a prestige twin, which has no clocks.
     bool upgraded = false;
-    if (rarity == Rarity::Super && !zone.prestige && !content.mob(type).neverAmbient) {
+    if (rarity == Rarity::Super && !zone.prestige && !zone.supersAreStock && !content.mob(type).neverAmbient) {
         rarity = overdue ? Rarity::Apex : rollBossUpgrade(world, zone, nowMillis);
         upgraded = rarity != Rarity::Super;
     }
     // A fixture, or a mob whose own floor is above super: not an apex.
     if (overdue && !upgraded) return false;
 
-    if (!alwaysAwake(content, type, rarity, zone.prestige)) {
+    if (!alwaysAwake(content, type, rarity,
+                     zone.prestige || (zone.supersAreStock && rarity == Rarity::Super))) {
         // The ordinary case, and the whole reason the map can be full: a
         // position, a type and a tier. No entity, no components, no wire id.
         //
@@ -2952,6 +3072,12 @@ void SpawnSystem::announceIfNotable(World& world, const ContentRegistry& content
     // A prestige twin's supers are its bands' everyday stock, not events: the
     // server would announce one every few seconds.
     if (prestigeRealm(realm)) return;
+    // Nor an endless realm's, for the same reason: they are its stock, as a
+    // twin's are. Tagged, so the defeat goes as quietly.
+    if (rarity == Rarity::Super && endlessRealm(realm)) {
+        world.add<QuietBoss>(entity);
+        return;
+    }
     // Nor are the waves': from wave 250 every mob there is one. Their eternals
     // and apexes are a 1% and 0.1% chance on top of that, and are news
     // wherever they stand (user, 2026-11-13).

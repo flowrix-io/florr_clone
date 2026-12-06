@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "server/auto_update.h"
 #include "server/cluster/host.h"
 
 #ifdef __EMSCRIPTEN__
@@ -485,6 +486,10 @@ int main(int argc, char** argv) {
     }
     if (promote && !promoteCopy(config)) return 1;
     if (unlink && !unlinkServer(config)) return 1;
+
+    // The client an update held back for this build (server/auto_update.h),
+    // in place before the listener can serve the old one.
+    flix::autoupdate::installPendingClient();
 
     // Leaked deliberately: main() returns as soon as the timer is armed and
     // the server has to outlive it. Node exiting is this process's exit.

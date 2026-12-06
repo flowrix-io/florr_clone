@@ -20,21 +20,14 @@ inline constexpr int kTrialPermanentFloorCount = 16; // Common through Super.
 // Preserve the permanent roster and rewards from the edition before the split
 // between fixed and rotating content.
 inline constexpr int kPermanentTrialEdition = 692;
-inline constexpr std::int64_t kTrialSeasonMillis = 30ll * 24 * 60 * 60 * 1000;
-// The December 1, 2026 refresh began at midnight Pacific. Keep season IDs
-// increasing so no saved score or reward flag from the old schedule can match.
-inline constexpr std::int64_t kTrialRefreshEpochMillis = 1796112000000ll;
-inline constexpr int kFirstAnchoredTrialSeason = 693;
-
-inline int trialSeasonAt(std::int64_t nowMillis) {
-    constexpr auto offset = kFirstAnchoredTrialSeason * kTrialSeasonMillis -
-                            kTrialRefreshEpochMillis;
-    return static_cast<int>((nowMillis + offset) / kTrialSeasonMillis);
-}
-inline std::int64_t trialNextRefreshAt(int season) {
-    return kTrialRefreshEpochMillis + (season + 1ll - kFirstAnchoredTrialSeason) *
-                                         kTrialSeasonMillis;
-}
+/// The refreshing floors' rotation (17 on). It changes only when code that
+/// ships a new trial update says so, never on a timer: bump it in the commit
+/// that changes the rotating trials. A new value wipes every account's scores
+/// and reward flags on those floors and reshuffles their biome and roster; the
+/// permanent floors are untouched. Only ever increase it, so no old save can
+/// match. (693 is the December 1, 2026 rotation, which ran on a monthly clock
+/// before this; keeping it leaves that month's progress in place.)
+inline constexpr int kTrialSeason = 693;
 inline constexpr double kTrialReviveMillis = 5000.0;
 /// The waiting room's disc, before a floor starts and after it ends. A running
 /// chamber is sized from its wave (trialChamberRadius) instead.
@@ -62,6 +55,18 @@ enum class TrialBuffKind : std::uint8_t {
 };
 inline constexpr TrialBuffKind kTrialActiveBuff = TrialBuffKind::AllDamage;
 inline constexpr double kTrialAllDamageMultiplier = 1.10;
+
+/// A trial's Apex keeps the health scale apexes had before the Nov 23 and
+/// Nov 24 balance updates doubled it twice (2e8 -> 4e8 -> 8e8): the wild
+/// apex was buffed as a raid's fight, and a trial is one flower's. A figure
+/// rather than a ratio so a later change to the wild apex does not drag the
+/// trial's along, and never more than the wild one.
+inline constexpr double kTrialApexHealthScale = 2e8;
+inline double trialMobHealthScale(Rarity r) {
+    if (r != Rarity::Apex) return 1.0;
+    return std::min(1.0, kTrialApexHealthScale /
+                             kMobHealthScale[static_cast<std::size_t>(rarityIndex(Rarity::Apex))]);
+}
 
 inline int trialRarityIndex(int floor) {
     return std::clamp((floor - 1) / kTrialFloorsPerRarity, 0, kTrialRarityCount - 1);
@@ -196,11 +201,11 @@ inline double trialFailureSeconds(int floor, int chamber) {
 }
 inline const char* trialBuffLabel(TrialBuffKind buff) {
     switch (buff) {
-        case TrialBuffKind::ProjectileDamage: return "Projectile petals deal +20% damage";
-        case TrialBuffKind::LightningDamage: return "Lightning damage is increased by 20%";
+        case TrialBuffKind::ProjectileDamage: return "+20% projectile damage";
+        case TrialBuffKind::LightningDamage: return "+20% lightning damage";
         case TrialBuffKind::ProjectileCritical:
             return "Projectile hits crit for 1.5x damage once every 4 seconds";
-        case TrialBuffKind::AllDamage: return "All damage dealt is increased by 10%";
+        case TrialBuffKind::AllDamage: return "+10% petal damage";
         case TrialBuffKind::Count: break;
     }
     return "No active blessing";

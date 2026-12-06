@@ -250,17 +250,22 @@ inline constexpr int lightningStrikeTargets(Rarity r) { return ladderIndex(r) + 
 inline constexpr double adminEffectScale(Rarity r) { return r == Rarity::Admin ? 10.0 : 1.0; }
 inline constexpr double adminReachScale(Rarity r) { return r == Rarity::Admin ? 3.0 : 1.0; }
 
-inline constexpr double kUniversalStrengthBoost = 1.4142135623730951;  // sqrt(2)
+/// Universal is one more step of the ladder past apex: 3x, like every tier
+/// before it (user's rule, 2026-12-02; it was sqrt(2)).
+inline constexpr double kUniversalStrengthBoost = 3.0;
+/// Admin over apex. Pinned to what it was when universal was sqrt(2) and Admin
+/// 25 times universal, so making universal stronger did not move Admin.
+inline constexpr double kAdminStrengthBoost = 1.4142135623730951 * 25.0;
 
-/// What a tier's health and damage are over its ladder rung's: sqrt(2) for
-/// universal, 25 times that for Admin, 1 on the ladder.
+/// What a tier's health and damage are over its ladder rung's: 3 for
+/// universal, kAdminStrengthBoost for Admin, 1 on the ladder.
 inline double strengthBoost(Rarity r) {
-    return r == Rarity::Admin ? kUniversalStrengthBoost * 25.0
+    return r == Rarity::Admin ? kAdminStrengthBoost
          : r == Rarity::Universal ? kUniversalStrengthBoost : 1.0;
 }
 
 /// Petal HEALTH and DAMAGE per tier -- petalStatScale, with universal at
-/// sqrt(2) times apex and Admin another 25 times that.
+/// 3 times apex and Admin at kAdminStrengthBoost times it.
 inline double petalStrengthScale(Rarity r) {
     return petalStatScale(r) * strengthBoost(r);
 }

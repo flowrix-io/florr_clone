@@ -1,0 +1,16 @@
+<svg xml:space="preserve" viewBox="0 0 256 256">
+	<!-- The Infinite's floor, tile 3 of 12: generated_map.cpp paints tile (x + y) mod 12, and the hue turns 30 degrees per tile along the diagonal, 60 corner to corner, so neighbours meet in one colour. Each band runs on to the far corner under the next, so no seam between two bands is ever left uncovered. -->
+	<path fill="#b1ef80" d="M0 0 L256 0 L256 256 L0 256z"/>
+	<path fill="#a3ef80" d="M64 0 L256 0 L256 256 L0 256 L0 64z"/>
+	<path fill="#95ef80" d="M128 0 L256 0 L256 256 L0 256 L0 128z"/>
+	<path fill="#87ef80" d="M192 0 L256 0 L256 256 L0 256 L0 192z"/>
+	<path fill="#80ef87" d="M256 0 L256 0 L256 256 L0 256 L0 256z"/>
+	<path fill="#80ef95" d="M256 64 L256 256 L64 256z"/>
+	<path fill="#80efa3" d="M256 128 L256 256 L128 256z"/>
+	<path fill="#80efb1" d="M256 192 L256 256 L192 256z"/>
+	<circle cx="58" cy="74" r="7" fill="#cbfbbb"/>
+	<circle cx="176" cy="46" r="5" fill="#bffbbb"/>
+	<circle cx="132" cy="150" r="8" fill="#bbfbbe"/>
+	<circle cx="214" cy="206" r="6" fill="#bbfbd0"/>
+	<circle cx="40" cy="200" r="5" fill="#bdfbbb"/>
+</svg>

@@ -617,6 +617,11 @@ public:
     /// what the browser does about it.
     bool staleBuild = false;
 
+    /// After a refused handshake: this build is NEWER than the server's, which
+    /// has installed an update and not yet restarted onto it. Redials every
+    /// few seconds until it has, instead of leaving the refusal up for good.
+    void waitForServerRestart();
+
     /// Services the socket. Call once per frame with a small timeout so the
     /// render loop keeps its cadence even when nothing arrives.
     void poll(int timeoutMillis = 0);
@@ -883,6 +888,12 @@ public:
     /// The map grid the server sent, plus the collision SHAPES this client
     /// read out of its own copy of the map. See setWorldMaps().
     const Terrain& terrain() const { return terrain_; }
+    /// Lets this client's endless-realm collision chunks go once they are
+    /// `keepChunks` from `around` (the minimap is all that reads them here).
+    void trimEndlessTerrain(Vec2 around, int keepChunks) {
+        const Realm realm = view().realm();
+        if (terrain_.isEndless(realm)) terrain_.streamChunks(realm, {around}, 0, keepChunks, 0);
+    }
 
     /// Every map staged beside this client, which is where the COLLISION
     /// SHAPES of the realm it is playing in come from.
@@ -1197,7 +1208,6 @@ public:
         bool known = false;
         bool discovered = false;
         std::uint32_t season = 0;
-        std::int64_t refreshAtMillis = 0;
         int unlockedFloor = 1;
         TrialBuffKind buff = kTrialActiveBuff;
         std::array<bool, kTrialFloorCount> cleared{};

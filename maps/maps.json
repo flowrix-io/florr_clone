@@ -16,7 +16,12 @@
     "`prestige: true` also loads the map's PRESTIGE twin, `prestige_<id>`, in",
     "a realm after every entry's own: the same place one rarity harder, with",
     "no eternal or apex, for players with the Prestige talent. Its pads lead",
-    "to other twins. See cpp/shared/game/prestige.h."
+    "to other twins. See cpp/shared/game/prestige.h.",
+    "",
+    "`generated` names an ENDLESS realm that is not a file: the world",
+    "generator (cpp/shared/game/worldgen.h, the same generator as",
+    "worldgen.html) bakes it from `seed`, chunk by chunk wherever someone goes,",
+    "on the server and the client alike. See cpp/shared/game/generated_map.h."
   ],
   "maps": [
     { "file": "garden.tmj", "prestige": true },
@@ -30,6 +35,7 @@
     { "file": "pyramid.tmj", "prestige": true },
     { "file": "termite_mound.tmj", "copies": 8 },
     { "file": "folder.tmj", "copies": 8 },
-    { "file": "trial_secret.tmj" }
+    { "file": "trial_secret.tmj" },
+    { "generated": "infinite", "seed": "FLOWRIX1" }
   ]
 }

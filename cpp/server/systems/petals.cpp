@@ -59,9 +59,9 @@ constexpr int kMaxPetEntitiesPerPlayer = 30;
 /// writes it straight onto the mob rather than routing it through the
 /// mass-scaled push a petal's own knockback stat takes.
 constexpr double kExplosionKnockback = 20.0;
-/// One explosion per this window for the WHOLE server. At a 33 ms tick that is
-/// one detonation per tick however many petals went off together.
-constexpr double kExplosionThrottleMillis = 20.0;
+/// Explosions drawn (and shoving) per tick across the whole server; past it a
+/// blast still deals its damage, unseen.
+constexpr std::size_t kMaxDrawnExplosionsPerTick = 8;
 
 /// The shield petal grants a flat amount at spawn, on break and on its own
 /// interval. Not rarity-scaled.
@@ -2575,8 +2575,10 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                     world, player, transform->position, GroundEffectKind::Poison,
                     stats.size * kPollenRadiusPerSize * adminReachScale(instance->rarity), 0.0,
                     1.0, instance->rarity, lifetimeSeconds, damage, lifetimeSeconds * 1000.0);
-                if (puff != NULL_ENTITY && health > 0.0) {
-                    world.get<GroundEffect>(puff).health = health;
+                if (puff != NULL_ENTITY) {
+                    GroundEffect& field = world.get<GroundEffect>(puff);
+                    field.elemental = config.elementalHit();
+                    if (health > 0.0) field.health = health;
                 }
                 world.add<Dead>(petal, Dead{player});
                 continue;
@@ -2839,6 +2841,7 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                                                   config.radiation.radius * adminReachScale(rarity), 0.0, 1.0, rarity,
                                                   interval / 1000.0, pulse, interval);
             if (GroundEffect* field = world.tryGet<GroundEffect>(cloud)) {
+                field->elemental = config.elementalHit();
                 // The same boosted pulse is what the wearer is poisoned
                 // against: a stronger uranium is stronger both ways.
                 //
@@ -3157,7 +3160,8 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
             // are drawn green.
             strikeLightning(world, player, at, stats.damage, rarity,
                             registry.isGlitchForm(configIndex),
-                            spent ? lightningStrikeTargets(rarity) : 0);
+                            spent ? lightningStrikeTargets(rarity) : 0,
+                            registry.petal(configIndex).elementalHit());
             if (spent && trigger == PetalTrigger::Collision && world.isAlive(petal)) {
                 world.add<Dead>(petal, Dead{player});
             }
@@ -3174,10 +3178,12 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
                                       !input->current.defending();
                 if (!extended) return;
             }
+            // On the strength ladder like a bomb's blast. It used to be a flat
+            // 100 at every tier below Admin, so a high tier's leaf paid ever
+            // more of its flower's health for a blast that scratched nothing.
             explodePetal(world, player, at, stats.size * adminReachScale(rarity),
-                         kBloodLeafBlastDamage *
-                             (rarity == Rarity::Admin ? petalStrengthScale(rarity) : 1.0),
-                         nowMillis, registry.petal(configIndex).elementalHit());
+                         blastDamage(world, player, kBloodLeafBlastDamage, rarity), nowMillis,
+                         registry.petal(configIndex).elementalHit());
             healFromBehaviour(world, player, -1.0, rarity, nowMillis);
             return;
         }
@@ -3200,7 +3206,8 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
         case PetalBehaviourKind::Bomb:
             if (trigger == PetalTrigger::Spawn || trigger == PetalTrigger::Interval) return;
             explodePetal(world, player, at, stats.size * adminReachScale(rarity),
-                         blastDamage(world, player, kBombBlastDamage, rarity), nowMillis);
+                         blastDamage(world, player, kBombBlastDamage, rarity), nowMillis,
+                         registry.petal(configIndex).elementalHit());
             // Consumed by its own blast, which is what puts the slot on its
             // reload; the break effect above is guarded against firing again.
             if (trigger == PetalTrigger::Collision && world.isAlive(petal)) {
@@ -3228,7 +3235,8 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
         case PetalBehaviourKind::TestExplosive:
             if (trigger == PetalTrigger::Collision) return;
             explodePetal(world, player, at, stats.size * adminReachScale(rarity),
-                         blastDamage(world, player, kTestExplosiveBlastDamage, rarity), nowMillis);
+                         blastDamage(world, player, kTestExplosiveBlastDamage, rarity), nowMillis,
+                         registry.petal(configIndex).elementalHit());
             return;
     }
 }
@@ -3273,7 +3281,8 @@ void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double r
 }
 
 void PetalSystem::strikeLightning(World& world, Entity player, Vec2 at, double damage,
-                                  Rarity rarity, bool glitch, int maxTargets) {
+                                  Rarity rarity, bool glitch, int maxTargets,
+                                  ElementalHit elemental) {
     // A strike is a petal hitting something, so it is paid at the PETAL rate --
     // the steep effect table getDamageMultiplier() puts a puff, a pulse and a
     // shot on, not the gentle stat table a body slam takes. The reference hands
@@ -3293,7 +3302,7 @@ void PetalSystem::strikeLightning(World& world, Entity player, Vec2 at, double d
         damage > 0.0 ? damage : kLightningFallbackDamage * petalStrengthScale(rarity);
     const double radius = kLightningRadius * adminReachScale(rarity);
     if (maxTargets <= 0) {
-        emitDamageBurst(world, player, at, radius, base * scale, true, glitch);
+        emitDamageBurst(world, player, at, radius, base * scale, true, glitch, {}, elemental);
         reportLightning(world, player, at, radius, glitch);
         return;
     }
@@ -3307,7 +3316,8 @@ void PetalSystem::strikeLightning(World& world, Entity player, Vec2 at, double d
     collectStrikeTargets(world, realm, at, radius, maxTargets, chosen);
     if (chosen.empty()) return;
     reportLightning(world, player, at, radius, glitch, &chosen);
-    emitDamageBurst(world, player, at, radius, base * scale, true, glitch, std::move(chosen));
+    emitDamageBurst(world, player, at, radius, base * scale, true, glitch, std::move(chosen),
+                    elemental);
 }
 
 void PetalSystem::collectStrikeTargets(World& world, Realm realm, Vec2 at, double radius,
@@ -3384,11 +3394,24 @@ void PetalSystem::reportLightning(World& world, Entity player, Vec2 at, double r
 
 void PetalSystem::explodePetal(World& world, Entity player, Vec2 at, double petalSize,
                                double damage, double nowMillis, ElementalHit elemental) {
-    if (nowMillis - lastExplosionMillis_ < kExplosionThrottleMillis) return;
-    lastExplosionMillis_ = nowMillis;
-
+    // Every blast lands its damage. It used to be one explosion per tick for
+    // the whole server, so a bomb that went off beside another was spent on
+    // nothing -- a ring of bombs lost most of its blasts. What stays throttled
+    // is what costs: the drawn explosion and its shove, one per flower per
+    // tick and kMaxDrawnExplosionsPerTick in all.
     const double radius = petalSize * kExplosionRadiusPerSize;
     emitDamageBurst(world, player, at, radius, damage, false, false, {}, elemental);
+
+    if (nowMillis != explodedTickMillis_) {
+        explodedTickMillis_ = nowMillis;
+        explodedThisTick_.clear();
+    }
+    if (explodedThisTick_.size() >= kMaxDrawnExplosionsPerTick ||
+        std::find(explodedThisTick_.begin(), explodedThisTick_.end(), player) !=
+            explodedThisTick_.end()) {
+        return;
+    }
+    explodedThisTick_.push_back(player);
 
     // The burst is an unreplicated field, so without this the blast lands its
     // numbers and nothing else: the event is the explosion the client draws.
@@ -3555,6 +3578,7 @@ void PetalSystem::applyRaindropAura(World& world, const ContentRegistry& registr
 
     double bestDamage = 0;
     double bestRadius = 0;
+    ElementalHit elemental;
     for (int i = 0; i < kLoadoutActiveSlots; ++i) {
         // A reloading raindrop projects nothing, as an on-cooldown one does not
         // in the reference.
@@ -3562,6 +3586,7 @@ void PetalSystem::applyRaindropAura(World& world, const ContentRegistry& registr
         const EquippedPetal slot = equippedPetal(registry, *loadout, i);
         if (slot.empty()) continue;
         if (registry.petal(slot.configIndex).id != "raindrop") continue;
+        elemental = registry.petal(slot.configIndex).elementalHit();
         // Maximised INDEPENDENTLY: a wide common raindrop next to a narrow
         // mythic one projects the common's reach at the mythic's damage.
         bestDamage = std::max(bestDamage,
@@ -3576,7 +3601,8 @@ void PetalSystem::applyRaindropAura(World& world, const ContentRegistry& registr
     // this line may depend on the flower's columns staying put.
     state.raindropReadyAtMillis = nowMillis + kRaindropAuraDamageIntervalMillis;
     emitDamageBurst(world, player, transform->position, bestRadius,
-                    bestDamage * aggregate.modifiers.petalDamageScale);
+                    bestDamage * aggregate.modifiers.petalDamageScale, false, false, {},
+                    elemental);
 }
 
 void PetalSystem::strikeWornLightning(World& world, const ContentRegistry& registry,
@@ -3596,11 +3622,13 @@ void PetalSystem::strikeWornLightning(World& world, const ContentRegistry& regis
     // common's.
     Rarity tier = Rarity::Common;
     bool worn = false;
+    ElementalHit elemental;
     for (int i = 0; i < kLoadoutActiveSlots; ++i) {
         const EquippedPetal slot = equippedPetal(registry, *loadout, i);
         if (slot.empty()) continue;
         if (registry.petal(slot.configIndex).id != "lightning_cutter") continue;
         worn = true;
+        elemental = registry.petal(slot.configIndex).elementalHit();
         damage = std::max(damage, registry.petalStats(slot.configIndex, slot.rarity).damage);
         // Maximised independently of the damage, as the raindrop aura maximises
         // its reach: two cutters are one strike, and it is thrown at the best
@@ -3612,7 +3640,7 @@ void PetalSystem::strikeWornLightning(World& world, const ContentRegistry& regis
     // Armed before the strike: emitting creates an entity, and nothing after
     // this line may depend on the flower's columns staying put.
     state->nextLightningMillis = nowMillis + kLightningCutterIntervalMillis;
-    strikeLightning(world, player, transform->position, damage, tier);
+    strikeLightning(world, player, transform->position, damage, tier, false, 0, elemental);
 }
 
 void PetalSystem::strikeBatteries(World& world, const ContentRegistry& registry, Entity player,
@@ -3659,12 +3687,13 @@ void PetalSystem::strikeBatteries(World& world, const ContentRegistry& registry,
         const std::uint8_t subIndex = instance->subIndex;
         instance->nextChargeMillis = nowMillis + kBatteryStrikeIntervalMillis;
         const bool flat = --instance->charges == 0;
+        const ElementalHit elemental = registry.petal(instance->configIndex).elementalHit();
 
         const double strike =
             (stats.damage > 0.0 ? stats.damage
                                 : kLightningFallbackDamage * petalStrengthScale(batteryRarity)) *
             kBatteryStrikeScale;
-        strikeLightning(world, player, at, strike, batteryRarity);
+        strikeLightning(world, player, at, strike, batteryRarity, false, 0, elemental);
         // The last charge retires the petal. spendPetal finds no Health on it
         // and takes the by-hand path: off the ring now, back on the slot's own
         // cooldown, holding three again.
@@ -3719,6 +3748,7 @@ void PetalSystem::dischargeCapacitors(World& world, const ContentRegistry& regis
         const Rarity rarity = instance->rarity;
         const PetalStats stats = registry.petalStats(instance->configIndex, rarity);
         const Vec2 at = transform->position;
+        const ElementalHit elemental = registry.petal(instance->configIndex).elementalHit();
 
         const bool touching = touchesGridMob(world, transform->realm, at, stats.radius);
         if (touching) instance->contactMillis += dt * 1000.0;
@@ -3734,7 +3764,8 @@ void PetalSystem::dischargeCapacitors(World& world, const ContentRegistry& regis
         const double charge =
             std::min(instance->contactMillis * kCapacitorChargePerMillis, kCapacitorMaxCharge);
         instance->contactMillis = 0.0;
-        strikeLightning(world, player, at, charge * petalStrengthScale(rarity), rarity);
+        strikeLightning(world, player, at, charge * petalStrengthScale(rarity), rarity, false, 0,
+                        elemental);
     }
 }
 
@@ -3816,7 +3847,16 @@ double PetalSystem::compassBearing(World& world, const ContentRegistry& registry
     } else if (compass.compassAimsAtPoint) {
         toward = compass.compassPoint - at;
     }
-    if (toward.lengthSq() < 1e-9) return spinNeedle(compass, nowMillis);
+    if (toward.lengthSq() < 1e-9) {
+        // Nothing to find: a plain compass holds still where it last pointed
+        // (user's rule, 2026-12-02 -- it used to spin at random); a glitch
+        // compass keeps its spin.
+        if (!glitch) {
+            compass.compassSpinning = false;
+            return compass.facingAngle;
+        }
+        return spinNeedle(compass, nowMillis);
+    }
     compass.compassSpinning = false;
     return wrapAngle(toward.angle() + wobble);
 }
@@ -4441,7 +4481,7 @@ void PetalSystem::crackFlowerPetal(World& world, const ContentRegistry& registry
     if (state == nullptr) return;
     // Apex is clamped here rather than left to the summon's own apex rule,
     // which would turn the three this petal promises into nine. Universal
-    // with it, its sqrt(2) carried as strength.
+    // with it, its 3x carried as strength.
     const Rarity petRarity = ladderRarity(rarity) == Rarity::Apex ? Rarity::Eternal : rarity;
     recallPetsOfType(world, *state, slot, mobIndex);
     // At the PETAL, not at the flower: the squad lands on the mob that broke

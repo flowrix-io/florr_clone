@@ -76,7 +76,13 @@ cpp/
                   its hash; constants.h rarity realm.h npc.h difficulty.h;
                   tiled_map terrain map_elements -- the .tmj reader, the
                   collision it builds out of each tile's authored shapes,
-                  the annotations; spatial -- the broadphase; skin_format
+                  the annotations; worldgen generated_map -- the
+                  procedural world (a port of worldgen.html) and the
+                  ENDLESS realm a `generated` manifest entry is, baked a
+                  48-tile chunk at a time where someone goes (Terrain holds
+                  the chunks; the spawner makes bands of the sections near
+                  flowers); spatial -- the broadphase (an endless realm's
+                  layer wraps); skin_format
                   skin_likeness -- player skins, and when two are the same
                   picture (publish refusal, the start-up fold); chat_images ...
   server/         headless authoritative simulation: game_server (the tick;
@@ -1189,16 +1195,28 @@ page has no directory to install into.
    from: every file copied over, none ever deleted, and `inventory.json`,
    `node_modules`, `db_backups`, `cert.crt` and `cert.key` at the top level
    never touched. Safe while the server runs, because Node read the build into
-   memory at start-up.
+   memory at start-up. The client's files (`index.html`, `bundle.js`,
+   `bundle.wasm`, their `.bin` copies, the icon) are the exception: the
+   static handler reads those from disk per request, so overlaid now they
+   would hand every page loaded before the restart a client the running
+   server refuses at the handshake. They go to `.client-pending/` instead,
+   with a `SERVER` stamp (the new `server.js`'s SHA-256) written last.
 4. A restart is scheduled — a minute out unless told otherwise — and the
-   restart is what loads the new server.
+   restart is what loads the new server. Before its listener opens, that
+   server moves the pending client into place
+   (`autoupdate::installPendingClient`, from `server/main.cpp`), if the stamp
+   names it; a pending client without a stamp, or beside a `server.js` copied
+   in by hand since, is discarded.
 
 Because the overlay never deletes, a box keeps whatever a later `dist/`
 dropped — the compiled TypeScript that used to sit there, for one. That is
 harmless: the static handler serves only the web build's own names (Serving
-the client). The page's files are read from disk per request, so the next page
-load gets the new client even before the restart, and an open page that the
-restarted server refuses reloads itself once (Networking).
+the client). Until the restart, pages get the old client, which matches the
+old server; an open page that the restarted server refuses reloads itself once
+(Networking). A page that is still refused after its reload, or that the server
+refuses for speaking a NEWER protocol, is newer than the server it reached and
+redials every five seconds until the restart lands
+(`NetClient::waitForServerRestart`).
 
 **The server's exit code says whether it wants to come back.** An ordinary
 shutdown — SIGINT or SIGTERM, which is what Ctrl-C, `pm2 stop` and

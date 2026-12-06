@@ -12,6 +12,7 @@
 #include "shared/core/json.h"
 #include "shared/core/text.h"
 #include "shared/net/protocol.h"
+#include "shared/game/worldgen.h"
 
 namespace flix {
 namespace {
@@ -1630,6 +1631,10 @@ std::string darkenHex(const std::string& hex) {
 /// nothing at all still does not hand out free pets.
 inline constexpr double kEggStarsPerXp = 10.0;
 inline constexpr double kMinEggPrice = 10.0;
+/// A generated egg's secondary reload: how often it hatches once on the ring.
+inline constexpr double kEggHatchMillis = 500.0;
+/// Cactus extra health: the common figure grows this much a tier, uncapped.
+inline constexpr double kCactusHealthGrowth = 1.5;
 
 /// One synthesised `<mob>_egg`, exactly as src/petals.ts:784-820 builds it.
 ///
@@ -1653,6 +1658,10 @@ PetalConfig eggPetal(const std::string& mobId, const MobConfig& mob,
     p.health = 10.0;
     p.size = 1.0;
     p.cooldownMillis = 5000.0;
+    // The secondary reload -- how long the egg waits on the ring before its
+    // pet hatches again -- is half a second, not the full five-second reload
+    // (user's rule, 2026-12-02).
+    p.petSummonIntervalScale = kEggHatchMillis / p.cooldownMillis;
     p.count = 1;
     // The one price nobody can write down, because the petal itself is not
     // written down -- so it is derived from what the mob is WORTH. The mob's
@@ -1721,6 +1730,17 @@ void ContentRegistry::foldMapsIntoHash(const std::string& dataDir) {
     std::string parseError;
     if (!Json::parse(manifestText, manifest, parseError) || !manifest.contains("maps")) return;
     for (const Json& entry : manifest["maps"].items()) {
+        // A GENERATED map has no file: the manifest's bytes above already say
+        // its seed and size, and what those bake into is the generator's code,
+        // so its version is what is folded. The tileset it paints with is
+        // folded too, as any map's is: the same staged tileset.tsj.
+        if (entry.isObject() && entry.contains("generated")) {
+            hash_ = net::contentHash("worldgen v" + std::to_string(worldgen::kWorldGenVersion), hash_);
+            std::string tilesetText;
+            readFile(joinPath(dataDir, "tileset.tsj"), tilesetText);
+            hash_ = net::contentHash(tilesetText, hash_);
+            continue;
+        }
         const std::string file = entry.isObject() ? entry["file"].asString() : entry.asString();
         if (file.empty()) continue;
         std::string mapText;
@@ -2104,12 +2124,17 @@ MobStats buildMobStats(const MobConfig& c, Rarity r) {
 
 PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     // Universal reads everything below at apex, `tier`, except health and
-    // damage, which take `strength` -- apex's times sqrt(2). Projectile
+    // damage, which take `strength` -- apex's times 3. Projectile
     // reflection is an explicit exception: its curves use the actual rarity,
     // with optional reload reductions for individually named tiers.
     const Rarity graded = clampRarity(rarityIndex(r));
     const Rarity tier = ladderRarity(graded);
-    const double strength = petalStrengthScale(graded == Rarity::Admin ? Rarity::Universal : graded);
+    // Admin starts from apex times kAdminStrengthBoost / 25 -- what universal
+    // was before it became 3x -- and the Admin block at the end multiplies
+    // its damage and health by 25, landing on kAdminStrengthBoost exactly.
+    const double strength = graded == Rarity::Admin
+                                ? petalStatScale(Rarity::Apex) * (kAdminStrengthBoost / 25.0)
+                                : petalStrengthScale(graded);
     const double stat = petalStatScale(tier);
     const double heal = petalHealScale(tier);
     const double modifier = petalModifierScale(tier);
@@ -2307,6 +2332,12 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
 
     s.modifiers = c.modifiers;
     s.modifiers.maxHealth = scaledMultiplier(c.modifiers.maxHealth, modifier);
+    // Cactus: its extra health grows 1.5x a tier from the common figure, with
+    // no cap -- +30% at common, ~+1150% at apex (user's rule, 2026-12-02).
+    if (c.id == "cactus" && c.modifiers.maxHealth > 1.0) {
+        s.modifiers.maxHealth =
+            1.0 + (c.modifiers.maxHealth - 1.0) * std::pow(kCactusHealthGrowth, rarityIndex(tier));
+    }
     // Relic: florr's Flower Health, +10% a tier on a flat step (+20% at
     // uncommon, florr's lowest, to +70% at ultra) rather than the passive
     // curve above.
@@ -2395,8 +2426,8 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
         s.extraPets += buff.extraPets;
         s.healsOwnPets = s.healsOwnPets || buff.healsOwnPets;
     }
-    // Admin starts with universal combat strength and apex utility, then
-    // boosts the useful effects. Apply AFTER all named-petal overrides so
+    // Admin starts with its own combat strength (see `strength`) and apex
+    // utility, then boosts the useful effects. Apply AFTER all named-petal overrides so
     // special petals receive the same treatment as ordinary ones.
     if (graded == Rarity::Admin) {
         constexpr double boost = 10.0;

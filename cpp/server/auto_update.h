@@ -18,7 +18,13 @@
 //      database, the second holds that host's own install of the optional
 //      WebTransport packages (@fails-components/webtransport and its native
 //      QUIC backend). db_backups/, cert.crt and cert.key are left alone too.
-//   5. Schedule a restart, which is what actually loads the new build.
+//      The client's files (the page, bundle.js, bundle.wasm and their .bin
+//      copies) are held back in .client-pending: the running server serves
+//      them from disk, and a new page talking to the old server is refused
+//      at the handshake until the restart.
+//   5. Schedule a restart, which is what actually loads the new build. The
+//      server that starts puts the held-back client in place before it opens
+//      its port (installPendingClient).
 //
 // Only the Node build can do any of this, and that is not a limitation: the
 // zipball carries `dist/server.js` and `dist/server.wasm`, which is exactly
@@ -50,6 +56,13 @@ std::string defaultUrl();
 /// Starts an install. False when one is already running, or when this build
 /// cannot install.
 bool start(const std::string& url);
+
+/// Moves a client held back by an earlier install into the web root, if it
+/// was installed with the server that is now starting. Called once, before
+/// the listener opens. Returns the number of files moved, 0 when there was
+/// nothing to do and -1 when a pending client belonged to another build and
+/// was discarded.
+int installPendingClient();
 
 /// Progress lines produced since the last call, oldest first. Drained by the
 /// server once a tick and forwarded to whoever asked for the update.

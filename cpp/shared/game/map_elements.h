@@ -21,6 +21,7 @@
 // id is the index that ties them together.
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,7 @@
 #include "shared/game/components.h"
 #include "shared/game/constants.h"
 #include "shared/game/difficulty.h"
+#include "shared/game/generated_map.h"
 #include "shared/game/rarity.h"
 #include "shared/game/realm.h"
 #include "shared/game/tiled_map.h"
@@ -363,6 +365,17 @@ public:
     /// being read a second time somewhere else.
     const std::string& sourcePath() const { return sourcePath_; }
 
+    /// The world of an ENDLESS realm (shared/game/generated_map.h), or null
+    /// for a map read from a file. Such a map has no file and no tile layers:
+    /// its width and height are the realm's (kEndlessTiles), its one element
+    /// is its door, and its ground is the world's chunks, which the terrain,
+    /// the renderer and the spawner each ask the world for.
+    GeneratedWorld* endless() const { return endless_.get(); }
+    const std::shared_ptr<GeneratedWorld>& endlessWorld() const { return endless_; }
+    const GeneratedMapSpec* generated() const;
+    /// Makes this the endless realm `world` bakes.
+    void setEndless(std::shared_ptr<GeneratedWorld> world);
+
     /// What this map is called on screen, from its `displayName` property.
     /// Empty falls back to the id. The minimap's caption is its one reader
     /// (App::drawMinimap); the spawn picker labels doors by their own `label`
@@ -531,6 +544,7 @@ private:
     std::string templateId_;
     bool prestige_ = false;
     std::string sourcePath_;
+    std::shared_ptr<GeneratedWorld> endless_;
     std::string displayName_;
     std::string biome_;
     std::string defaultMobGroup_;

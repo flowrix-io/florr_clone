@@ -27,6 +27,8 @@
 #include <cstdint>
 #include <vector>
 
+#include <cmath>
+
 #include "shared/core/entity.h"
 #include "shared/core/types.h"
 #include "shared/game/constants.h"
@@ -134,9 +136,16 @@ public:
     /// allocating.
     std::size_t reservedEntries() const;
 
-    /// Cell coordinates for a point in a realm, clamped into that layer.
-    int cellX(Realm realm, double x) const { return cellIndex(x, invCellSize_, layer(realm).cols); }
-    int cellY(Realm realm, double y) const { return cellIndex(y, invCellSize_, layer(realm).rows); }
+    /// Cell coordinates for a point in a realm, clamped into that layer -- or,
+    /// on a WRAPPED layer, not clamped at all: bucketAt() folds them.
+    int cellX(Realm realm, double x) const {
+        const Layer& l = layer(realm);
+        return l.wrap ? wrappedCell(x, invCellSize_) : cellIndex(x, invCellSize_, l.cols);
+    }
+    int cellY(Realm realm, double y) const {
+        const Layer& l = layer(realm);
+        return l.wrap ? wrappedCell(y, invCellSize_) : cellIndex(y, invCellSize_, l.rows);
+    }
 
 private:
     /// Hard cap per axis. A caller asking for a one-unit cell over the whole
@@ -144,6 +153,7 @@ private:
     static constexpr int kMaxAxisCells = 512;
 
     static int cellIndex(double offset, double invCellSize, int axisCells);
+    static int wrappedCell(double offset, double invCellSize);
 
     /// One realm's buckets.
     struct Layer {
@@ -161,10 +171,34 @@ private:
         /// stamp_ is.
         mutable std::vector<std::uint32_t> fineEpoch;
         mutable std::vector<std::uint32_t> fineSlot;
+        /// An ENDLESS realm's layer (shared/game/generated_map.h), far wider
+        /// than kMaxAxisCells cells could cover at any useful size: its cells
+        /// repeat every cols x rows, so two places that far apart share a
+        /// bucket. Each is still found -- every reader tests what a bucket
+        /// hands it -- and the bodies of one endless realm are only ever a few
+        /// clusters round its flowers.
+        bool wrap = false;
 
         std::size_t bucketAt(int cx, int cy) const {
+            if (wrap) {
+                cx %= cols;
+                if (cx < 0) cx += cols;
+                cy %= rows;
+                if (cy < 0) cy += rows;
+            }
             return static_cast<std::size_t>(cy) * static_cast<std::size_t>(cols) +
                    static_cast<std::size_t>(cx);
+        }
+        /// The last cell a walk from `from` to `to` should visit: on a wrapped
+        /// layer never a whole lap, which would visit a bucket twice.
+        int walkEnd(int from, int to, int axis) const {
+            return wrap && to - from >= axis ? from + axis - 1 : to;
+        }
+        /// An offset from a cell's corner, folded onto the lap the corner is
+        /// on: on a wrapped layer a body filed a lap away sits in the same
+        /// bucket at the same place in it.
+        double sameLap(double offset, double lapSpan) const {
+            return wrap ? offset - lapSpan * std::round(offset / lapSpan) : offset;
         }
     };
 

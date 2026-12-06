@@ -450,6 +450,67 @@ TEST(spawn_places_a_mob_and_killall_clears_only_non_trial_mobs) {
     CHECK(sawText(client, "pets left intact"));
 }
 
+TEST(admin_apex_lists_apex_mobs_alive_and_players_in_the_trial_grounds) {
+    Harness h("cmd-apex", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "trialist", "password7");
+        // The Trial Grounds open only once the secret room is found.
+        Database db;
+        std::string error;
+        db.load(path, error);
+        const Account* account = db.findUser("trialist");
+        if (account == nullptr) return;
+        db.progress(account->id).extra["trialGrounds"]["unlocked"] = true;
+        db.markDirty();
+        db.save();
+    });
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient boss;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    boss.joinGame(1920, 1080, {}, "Boss");
+    CHECK(h.stepUntil({&boss}, [&] { return boss.status() == NetClient::Status::Playing; }, 200));
+
+    // Nothing to report yet.
+    std::uint64_t mark = boss.chatSequence();
+    CHECK(say(h, boss, "/admin apex"));
+    h.step(2, {&boss});
+    CHECK(sawTextSince(boss, mark, "No apex mobs alive."));
+    CHECK(sawTextSince(boss, mark, "Nobody is in the Trial Grounds."));
+
+    NetClient trialist;
+    CHECK(loginAs(h, trialist, "trialist", "password7"));
+    trialist.joinGame(1920, 1080, std::string(kTrialsSpawnChoice) + ":1", "trialist", false);
+    CHECK(h.stepUntil({&boss, &trialist},
+                      [&] { return trialist.status() == NetClient::Status::Playing; }, 200));
+
+    // A fresh server's apex clocks are cooling down, so the console refuses
+    // an apex: two rare bees, and one of them made apex in place.
+    CHECK(say(h, boss, "/admin spawn bee rare 2"));
+    h.step(2, {&boss, &trialist});
+    const std::uint16_t bee = content().mobIndex("bee");
+    int promoted = 0;
+    Query<MobTag, MobType> bees{h.server.world()};
+    bees.each([&](Entity, MobTag&, MobType& type) {
+        if (promoted == 0 && type.configIndex == bee && type.rarity == Rarity::Rare) {
+            type.rarity = Rarity::Apex;
+            ++promoted;
+        }
+    });
+    CHECK_EQ(promoted, 1);
+
+    mark = boss.chatSequence();
+    CHECK(say(h, boss, "/admin trials"));
+    h.step(2, {&boss, &trialist});
+    // The apex bee, once; the rare one is not listed.
+    CHECK(sawTextSince(boss, mark, "Apex mobs alive (1):"));
+    CHECK(sawTextSince(boss, mark, "Apex Bee - "));
+    CHECK(sawTextSince(boss, mark, "% health"));
+    CHECK(!sawTextSince(boss, mark, "Rare Bee"));
+    CHECK(sawTextSince(boss, mark, "In the Trial Grounds (1):"));
+    CHECK(sawTextSince(boss, mark, "trialist - floor 1 (Common), chamber 1/3, waiting to start"));
+}
+
 TEST(a_magician_casts_its_wands_and_pays_only_for_itself_through_the_real_server_loop) {
     // The shipped mob, with its wand and drops as the test's own petals: the
     // ring is under test here, whatever the shipped wand's numbers come to.
@@ -3752,12 +3813,18 @@ TEST(a_fire_ant_hole_springs_on_a_flower_and_falls_with_its_brood) {
     CHECK(broodSize > 0);
 
     // Down well clear of the flower first.
-    adminSpawnAt(client, "fire_ant_hole", "common", world.get<Transform>(body).position + Vec2{600, 0});
+    const Transform placed = world.get<Transform>(body);
+    adminSpawnAt(client, "fire_ant_hole", "common", placed.position + Vec2{600, 0});
     Entity hole = NULL_ENTITY;
     CHECK(h.stepUntil({&client}, [&] {
-        Query<MobTag, MobType> mobs{world};
-        mobs.each([&](Entity e, MobTag&, MobType& type) {
-            if (hole == NULL_ENTITY && type.configIndex == holeType) hole = e;
+        // The one just spawned: a bot elsewhere keeps the ambient holes of
+        // its own map awake too.
+        Query<MobTag, MobType, Transform> mobs{world};
+        mobs.each([&](Entity e, MobTag&, MobType& type, Transform& at) {
+            if (hole == NULL_ENTITY && type.configIndex == holeType && at.realm == placed.realm &&
+                distance(at.position, placed.position + Vec2{600, 0}) < 200) {
+                hole = e;
+            }
         });
         return hole != NULL_ENTITY;
     }, 120));
@@ -4968,7 +5035,7 @@ TEST(players_online_counts_signed_in_people) {
     }));
 }
 
-TEST(a_worn_compass_spins_and_then_points_its_clients_needle_at_an_apex) {
+TEST(a_worn_compass_holds_still_and_then_points_its_clients_needle_at_an_apex) {
     // The whole path a compass's needle takes: the server aims it, the
     // snapshot carries it, and the client's own view is what gets drawn.
     Harness h("cmd-compass-needle", [](const std::string& path) {
@@ -5002,7 +5069,8 @@ TEST(a_worn_compass_spins_and_then_points_its_clients_needle_at_an_apex) {
     if (needle() == nullptr) return;
 
     // Whatever else the realm holds, an apex is something only this test puts
-    // there -- so for now the needle has nothing to find, and spins.
+    // there -- so for now the needle has nothing to find, and holds still
+    // (user's rule, 2026-12-02; it used to spin).
     h.step(20, {&client});
     double turned = 0.0;
     double last = needle()->targetAngle;
@@ -5012,7 +5080,7 @@ TEST(a_worn_compass_spins_and_then_points_its_clients_needle_at_an_apex) {
         turned += std::abs(wrapAngle(needle()->targetAngle - last));
         last = needle()->targetAngle;
     }
-    CHECK(turned > 0.3);
+    CHECK(turned < 0.05);
 
     // An admin's apex is refused while the biome's clock is cooling, and every
     // clock is dealt within one apex cooldown of the first pass.

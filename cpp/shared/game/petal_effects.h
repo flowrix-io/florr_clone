@@ -62,8 +62,8 @@ inline constexpr double kExplosionRadiusPerSize = 120.0;
 inline constexpr double kBombBlastDamage = 30.0;
 inline constexpr double kTestExplosiveBlastDamage = 50.0;
 
-/// A blood leaf's burst: flat below Admin (Admin climbs the strength ladder).
-inline constexpr double kBloodLeafBlastDamage = 100.0;
+/// A blood leaf's burst at common; it climbs the strength ladder like a bomb's.
+inline constexpr double kBloodLeafBlastDamage = 70.0;
 
 /// A scripted heal is a steeper curve than a burst petal's. `stats.heal`
 /// already carries its rarity; a script's literal does not, so the reference

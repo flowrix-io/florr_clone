@@ -1,0 +1,27 @@
+<svg xml:space="preserve" viewBox="0 0 256 256">
+	<!-- The Infinite's title-screen backdrop: the whole rainbow once along the diagonal, tiling seamlessly. -->
+	<path fill="#ef9c80" d="M0 0 L0 0 L21.33 0 L0 21.33 L0 0z"/>
+	<path fill="#efd380" d="M21.33 0 L42.67 0 L0 42.67 L0 21.33z"/>
+	<path fill="#d3ef80" d="M42.67 0 L64 0 L0 64 L0 42.67z"/>
+	<path fill="#9cef80" d="M64 0 L85.33 0 L0 85.33 L0 64z"/>
+	<path fill="#80ef9c" d="M85.33 0 L106.67 0 L0 106.67 L0 85.33z"/>
+	<path fill="#80efd3" d="M106.67 0 L128 0 L0 128 L0 106.67z"/>
+	<path fill="#80d3ef" d="M128 0 L149.33 0 L0 149.33 L0 128z"/>
+	<path fill="#809cef" d="M149.33 0 L170.67 0 L0 170.67 L0 149.33z"/>
+	<path fill="#9c80ef" d="M170.67 0 L192 0 L0 192 L0 170.67z"/>
+	<path fill="#d380ef" d="M192 0 L213.33 0 L0 213.33 L0 192z"/>
+	<path fill="#ef80d3" d="M213.33 0 L234.67 0 L0 234.67 L0 213.33z"/>
+	<path fill="#ef809c" d="M234.67 0 L256 0 L256 0 L0 256 L0 256 L0 234.67z"/>
+	<path fill="#ef9c80" d="M256 0 L256 0 L256 21.33 L21.33 256 L0 256 L0 256z"/>
+	<path fill="#efd380" d="M256 21.33 L256 42.67 L42.67 256 L21.33 256z"/>
+	<path fill="#d3ef80" d="M256 42.67 L256 64 L64 256 L42.67 256z"/>
+	<path fill="#9cef80" d="M256 64 L256 85.33 L85.33 256 L64 256z"/>
+	<path fill="#80ef9c" d="M256 85.33 L256 106.67 L106.67 256 L85.33 256z"/>
+	<path fill="#80efd3" d="M256 106.67 L256 128 L128 256 L106.67 256z"/>
+	<path fill="#80d3ef" d="M256 128 L256 149.33 L149.33 256 L128 256z"/>
+	<path fill="#809cef" d="M256 149.33 L256 170.67 L170.67 256 L149.33 256z"/>
+	<path fill="#9c80ef" d="M256 170.67 L256 192 L192 256 L170.67 256z"/>
+	<path fill="#d380ef" d="M256 192 L256 213.33 L213.33 256 L192 256z"/>
+	<path fill="#ef80d3" d="M256 213.33 L256 234.67 L234.67 256 L213.33 256z"/>
+	<path fill="#ef809c" d="M256 234.67 L256 256 L256 256 L256 256 L234.67 256z"/>
+</svg>

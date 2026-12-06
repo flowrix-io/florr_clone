@@ -54,14 +54,6 @@ constexpr std::array<ReactionRule, 9> kReactionRules{{
     {Element::Overload, (1u << 5) - 1, 3.5},
 }};
 
-Element effectiveElement(Element element, DamageKind kind) {
-    if (element != Element::None) return element;
-    if (kind == DamageKind::Lightning) return Element::Electro;
-    if (kind == DamageKind::Poison) return Element::Toxo;
-    if (kind == DamageKind::Glitch) return Element::Glitch;
-    return Element::None;
-}
-
 Element reactToHit(World& world, Entity target, Entity player, Entity source, Element element,
                    bool application, double now, double& amount) {
     if (element == Element::Glitch) {
@@ -847,7 +839,9 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
         if (sharingColonyHit_ || reactionTick ||
             !(world.has<MobTag>(victim) || world.has<PlayerTag>(victim) ||
               world.has<NpcTag>(victim))) return;
-        const Element base = effectiveElement(element, kind);
+        // Only what petals.json says: a hit's element is its petal's
+        // `element`, never guessed from the kind of damage it does.
+        const Element base = element;
         if (base == Element::None) return;
         const Entity player = creditedPlayer(world, source);
         if (player == NULL_ENTITY) return;
@@ -1880,9 +1874,10 @@ void CombatSystem::applyPoison(World& world, Entity victim, Entity source, doubl
     const Entity credited = creditedPlayer(world, source);
     const Entity attribution = credited != NULL_ENTITY ? credited : source;
 
-    // Ordinary poison and explicit Toxo use the same existing per-player
-    // stack. An authored non-poison element keeps its own rate and type.
-    const ElementalHit periodic = elemental.damage == Element::Toxo ? ElementalHit{} : elemental;
+    // A Toxo petal's poison ticks at its own rate, unscaled: Toxo is what
+    // poison already is. Any other authored element keeps its scale.
+    const ElementalHit periodic =
+        elemental.damage == Element::Toxo ? ElementalHit{Element::Toxo} : elemental;
     if (elemental.damage != Element::None && credited != NULL_ENTITY && !world.has<Dead>(victim) &&
         canDamage(world, source, victim)) {
         // Blue Iris and Iris can contribute on contact even with zero direct damage.
@@ -1904,19 +1899,21 @@ void CombatSystem::applyPoison(World& world, Entity victim, Entity source, doubl
         return;
     }
 
+    // Every bite is its own stack (Afflictions::poisonStacks): poison on a mob
+    // adds up rather than refreshing. Past the cap the bite with the least
+    // damage left in it -- the new one included -- is the one that goes.
     afflictions.pruneStacks(nowMillis);
-    if (PoisonStack* existing = afflictions.stackFrom(attribution, periodic.damage)) {
-        // gardn's outlast rule: a fresh bite takes over only when it would
-        // last longer, and then it carries its own rate in with it. Without
-        // the guard a short weak poison stomps a long strong one; without the
-        // rate coming along, a long weak one silently keeps the strong rate.
-        if (existing->untilMillis < untilMillis) {
-            existing->perSecond = perSecond;
-            existing->untilMillis = untilMillis;
-            existing->elemental = periodic;
-        }
+    const PoisonStack bite{attribution, perSecond, untilMillis, periodic};
+    if (afflictions.poisonStacks.size() < kMaxPoisonStacks) {
+        afflictions.poisonStacks.push_back(bite);
     } else {
-        afflictions.poisonStacks.push_back({attribution, perSecond, untilMillis, periodic});
+        const auto left = [nowMillis](const PoisonStack& stack) {
+            return stack.perSecond * (stack.untilMillis - nowMillis);
+        };
+        auto weakest = std::min_element(
+            afflictions.poisonStacks.begin(), afflictions.poisonStacks.end(),
+            [&](const PoisonStack& a, const PoisonStack& b) { return left(a) < left(b); });
+        if (left(*weakest) < left(bite)) *weakest = bite;
     }
     summarisePoison(afflictions, nowMillis);
 }
@@ -2333,15 +2330,29 @@ void CombatSystem::tickAfflictions(World& world, double nowMillis, double dt) {
             afflictions.armorShred = 0.0;
             afflictions.armorShredUntilMillis = 0;
         }
-        // A mob holds one stack per poisoning player and EVERY one of them
-        // ticks, so three flowers running blue_iris on the same boss deal
-        // three times the damage and each is credited its own share. A single
-        // slot would keep only the strongest, which loses the other two their
-        // XP and loot ranking as well as their damage.
+        // A mob holds one stack per bite and EVERY one of them ticks, each
+        // credited to whoever laid it. One tick entry per SOURCE, not per
+        // stack: a ring of irises lays dozens of stacks, and they all land on
+        // the same ledger line anyway.
         if (!afflictions.poisonStacks.empty()) {
             afflictions.pruneStacks(nowMillis);
+            const std::size_t first = poison_.size();
             for (const PoisonStack& stack : afflictions.poisonStacks) {
-                if (stack.perSecond > 0.0) {
+                if (stack.perSecond <= 0.0) continue;
+                bool merged = false;
+                for (std::size_t i = first; i < poison_.size(); ++i) {
+                    // One line per source AND element: an authored element
+                    // keeps its own scale and reaction, so it cannot be
+                    // folded into the same player's plain poison.
+                    if (poison_[i].source == stack.source &&
+                        poison_[i].elemental.damage == stack.elemental.damage &&
+                        poison_[i].elemental.scale == stack.elemental.scale) {
+                        poison_[i].amount += stack.perSecond * dt;
+                        merged = true;
+                        break;
+                    }
+                }
+                if (!merged) {
                     poison_.push_back({e, stack.source, stack.perSecond * dt, stack.elemental});
                 }
             }
@@ -2355,7 +2366,8 @@ void CombatSystem::tickAfflictions(World& world, double nowMillis, double dt) {
             // flower's path -- a mob never reaches this branch.
             double dps = afflictions.poisonPerSecond;
             if (const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(e)) {
-                if (afflictions.poisonElement.damage == Element::None) {
+                if (afflictions.poisonElement.damage == Element::None ||
+                    afflictions.poisonElement.damage == Element::Toxo) {
                     dps = std::max(0.0, dps - modifiers->poisonArmor);
                 }
             }
@@ -2382,11 +2394,7 @@ void CombatSystem::tickAfflictions(World& world, double nowMillis, double dt) {
         // for every cause, and the reference has never tinted one of them.
         const DamageKind kind = world.has<PlayerTag>(tick.victim) ? DamageKind::Periodic
                                                                   : DamageKind::Poison;
-        ElementalHit element = tick.elemental;
-        if (element.damage == Element::None && creditedPlayer(world, source) != NULL_ENTITY) {
-            element.damage = Element::Toxo;
-        }
-        applyDamage(world, tick.victim, source, tick.amount, nowMillis, kind, element);
+        applyDamage(world, tick.victim, source, tick.amount, nowMillis, kind, tick.elemental);
     }
 }
 
@@ -2617,7 +2625,8 @@ void CombatSystem::tickGroundEffects(World& world, const SpatialGrid& grid,
                 const double amount = field.damagePerHit * strength *
                                       (flower ? kRadiationFlowerDamageScale : 1.0);
                 if (amount > 0.0) {
-                    applyDamage(world, victim, field.effect, amount, nowMillis, DamageKind::Direct);
+                    applyDamage(world, victim, field.effect, amount, nowMillis, DamageKind::Direct,
+                                field.elemental);
                 }
                 continue;
             }
@@ -2661,7 +2670,7 @@ void CombatSystem::tickGroundEffects(World& world, const SpatialGrid& grid,
                 }
             } else if (field.damagePerSecond > 0.0) {
                 applyDamage(world, victim, field.effect, field.damagePerSecond * dt, nowMillis,
-                            DamageKind::Periodic);
+                            DamageKind::Periodic, field.elemental);
             }
             // Refreshed every tick while inside, so the linger is the tail
             // after walking out rather than the length of the debuff.

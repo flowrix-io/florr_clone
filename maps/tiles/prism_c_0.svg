@@ -1,0 +1,11 @@
+<svg xml:space="preserve" viewBox="0 0 256 256">
+	<!-- The Infinite's crystal wall, corner-Wang set Prism (generated_map.cpp). -->
+	<path fill="#ece6ff" d="M0 0H256V256H0Z"/>
+	<path fill="#f8f5ff" d="M24 30 L70 18 L52 66Z"/>
+	<path fill="#ddd3fb" d="M150 22 L200 40 L170 78Z"/>
+	<path fill="#e4f2ff" d="M30 150 L76 120 L88 178Z"/>
+	<path fill="#fbe3f6" d="M180 160 L232 140 L214 200Z"/>
+	<path fill="#f8f5ff" d="M96 214 L140 190 L150 240Z"/>
+	<path fill="#e4f2ff" d="M214 60 L240 84 L208 104Z"/>
+	<path fill="#fbe3f6" d="M100 70 L118 96 L84 104Z"/>
+</svg>

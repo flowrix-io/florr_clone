@@ -69,7 +69,8 @@ inline constexpr double kMobCollisionCellSize = 512.0;
 
 /// Coordinates past this make cell-range loops non-terminating, so a body
 /// carrying one sits the pass out entirely.
-inline constexpr double kMaxSaneWorldCoord = 1e9;
+/// Past the far edge of an endless realm (about +-2.7e11).
+inline constexpr double kMaxSaneWorldCoord = 1e12;
 
 // -- integration safety rails -------------------------------------------------
 //

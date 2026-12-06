@@ -1,0 +1,1452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Infinite Cellular World</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: #07131b;
+    color: #dcebf3;
+    font-family: system-ui, sans-serif;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: grab;
+    touch-action: none;
+  }
+  canvas.dragging { cursor: grabbing; }
+  .panel {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    z-index: 2;
+    width: 260px;
+    max-height: calc(100vh - 60px);
+    overflow-y: auto;
+    padding: 15px;
+    border: 1px solid #344c59;
+    border-radius: 12px;
+    background: #101f29ee;
+    box-shadow: 0 8px 30px #0006;
+    backdrop-filter: blur(12px);
+  }
+  h2 { margin: 0 0 5px; font-size: 16px; }
+  .sub { color: #91a9b7; font-size: 11px; margin-bottom: 15px; }
+  label {
+    display: flex;
+    justify-content: space-between;
+    margin: 12px 0 5px;
+    font-size: 12px;
+    color: #c5d5df;
+  }
+  label.check { justify-content: flex-start; gap: 7px; cursor: pointer; }
+  input[type="text"] {
+    width: 100%;
+    padding: 9px;
+    color: white;
+    background: #07151e;
+    border: 1px solid #405765;
+    border-radius: 6px;
+  }
+  input[type="checkbox"] { accent-color: #8ed6ec; margin: 0; }
+  button {
+    padding: 9px;
+    border-radius: 6px;
+    border: 1px solid #526c79;
+    color: white;
+    background: #263d4a;
+    cursor: pointer;
+  }
+  button:hover { background: #365566; }
+  .buttons { display: flex; gap: 7px; margin-top: 14px; }
+  .buttons button { flex: 1; font-size: 12px; }
+  .stats {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid #344c59;
+    font-size: 11px;
+    color: #9bb1be;
+    line-height: 1.8;
+  }
+  .stats b { color: #e4f1f8; font-weight: 600; }
+  .legend {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #344c59;
+    font-size: 11px;
+    color: #8da5b2;
+    line-height: 1.9;
+  }
+  .legend div { display: flex; align-items: center; gap: 7px; }
+  .legend i {
+    width: 11px;
+    height: 11px;
+    border-radius: 2px;
+    border: 1px solid #0008;
+    flex: none;
+  }
+  .legend span { color: #61798a; }
+  .legend .here { color: #ffffff; font-weight: 600; }
+  .help {
+    position: fixed;
+    bottom: 14px;
+    left: 16px;
+    font-size: 11px;
+    color: #8da5b2;
+    pointer-events: none;
+    text-shadow: 0 1px 2px #000a;
+  }
+  .crosshair {
+    position: fixed;
+    right: 18px;
+    top: 18px;
+    color: #78919f;
+    font-size: 11px;
+    text-align: right;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<div class="panel">
+  <h2>Infinite Cellular World</h2>
+  <div class="sub">Procedural map viewer · v2.0</div>
+
+  <label>World seed</label>
+  <input id="seed" type="text" value="organic-world-001">
+
+  <label class="check">
+    <input id="connectors" type="checkbox">
+    Highlight carved connections
+  </label>
+
+  <div class="buttons">
+    <button id="generate">New world</button>
+    <button id="home">Reset view</button>
+  </div>
+
+  <div class="stats">
+    <div>Cursor: <span id="position">0, 0</span></div>
+    <div>Biome: <b id="biome">-</b></div>
+    <div>Zoom: <span id="zoom">100%</span></div>
+    <div>Chunks loaded: <span id="chunks">0</span></div>
+    <div>Generation: Cellular Automata</div>
+    <div>Every open cell is connected</div>
+  </div>
+
+  <div class="legend" id="legend"></div>
+</div>
+
+<div class="help">
+  Drag to explore · Scroll to zoom · Touch supported
+</div>
+<div class="crosshair">INFINITE PROCEDURAL TERRAIN</div>
+
+<canvas id="map"></canvas>
+
+<script>
+"use strict";
+
+// =====================================================================
+// GENERATOR BEGIN
+//
+// Everything between the GENERATOR markers is pure (no DOM).
+//
+// The game runs this generator too: cpp/shared/game/worldgen.cpp is a
+// cell-for-cell port of it, and the `generated` entry in maps/maps.json is
+// its seed's world as the endless Infinite realm, baked chunk by chunk where
+// players go (cpp/shared/game/generated_map.cpp; this page's (0,0) is the
+// realm's middle). Change one, change the other, and
+// re-take the fingerprints in cpp/tests/worldgen_tests.cpp.
+//
+// The world is an infinite grid of cells, made CHUNK x CHUNK at a time.
+// Every chunk is a function of the seed and its own global coordinates, so
+// chunks line up exactly whatever order they are generated in.
+//
+// All of it is cellular automata, run as a pyramid: a coarse lattice is
+// seeded at random and smoothed, then each level is upsampled onto a finer
+// lattice, a few cells are flipped at random, and it is smoothed again. Big
+// smooth shapes come from the coarse levels, organic edges from the fine
+// ones. Each level is computed over the chunk plus a halo as wide as its
+// iteration count, which is exactly what the automaton needs to give a
+// chunk's cells the same values its neighbours would compute for them.
+//
+//   - Biomes: a multi-state majority automaton (each cell takes the most
+//     common state around it) lays out the regions; another splits the Ant
+//     Hell regions into the map's three kinds of nest.
+//   - Terrain: every biome runs its own automata, modelled on its map in
+//     maps/ (see TERRAIN).
+//   - Connectivity: inside each chunk every open region is joined up with
+//     the cheapest tunnels (tiny sealed pockets are filled instead), so a
+//     chunk is one open region. Neighbouring chunks meet wherever open
+//     cells face each other across their border; where a border is solid
+//     all along, a crossing is cut at its thinnest point, on enough borders
+//     to link every chunk (see crossing). Both chunks read the same
+//     automaton cells around a border, so they always agree. So every open
+//     cell in the world is reachable from every other.
+// =====================================================================
+
+const CHUNK = 48;
+
+// Cell values. Everything but WALL is open.
+const FLOOR = 0;
+const WALL = 1;
+const TUNNEL = 2;  // wall cut away to join regions up
+
+// What a wall is made of, for drawing.
+const KIND_WALL = 0, KIND_WATER = 1, KIND_CHIP = 2;
+
+const GARDEN = 0, DESERT = 1, OCEAN = 2, COMPUTER = 3,
+      ANT_HELL = 4, FIRE_ANT_HELL = 5, TERMITE = 6,
+      SEWERS = 7, INFINITE = 8;
+
+// Colours are the maps' own tiles (maps/tiles/*.svg).
+const BIOMES = [
+  { id: "garden", name: "Plains", like: "garden.tmj", map: "#1fad64",
+    floor: ["#1fad64", "#1c9e5b"], wall: "#4f3422", wallEdge: "#69462e",
+    water: "#3f91cc", waterEdge: "#6aaedc", bridge: "#6e4b1a", minPocket: 12, tunnel: 2 },
+  { id: "desert", name: "Desert", like: "desert.tmj", map: "#f3e2be",
+    floor: ["#f3e2be", "#ecdcb8"], wall: "#4f3422", wallEdge: "#69462e",
+    water: "#3f91cc", waterEdge: "#6aaedc", bridge: "#6e4b1a", minPocket: 16, tunnel: 2 },
+  { id: "ocean", name: "Ocean", like: "ocean.tmj", map: "#779cb0",
+    floor: ["#88b0c9", "#779cb0"], wall: "#4f3422", wallEdge: "#69462e",
+    minPocket: 12, tunnel: 2 },
+  { id: "computer", name: "Computer", like: "computer.tmj", map: "#00c800",
+    floor: ["#000000", "#050805"], wall: "#00ff00", wallEdge: "#00ff00",
+    water: "#00d0ff", waterEdge: "#00d0ff",
+    chip: "#1f2a35", chipPin: "#d4a017", minPocket: 10, tunnel: 1 },
+  { id: "ant_hell", name: "Ant Hell", like: "ant_hell.tmj", map: "#a0623c",
+    floor: ["#a0623c", "#956743"], wall: "#4f3422", wallEdge: "#69462e",
+    minPocket: 10, tunnel: 2 },
+  { id: "fire_ant_hell", name: "Fire Ant Hell", like: "ant_hell.tmj", map: "#c0492b",
+    floor: ["#b5502f", "#a8482b"], wall: "#3d1f17", wallEdge: "#5c2c1e",
+    minPocket: 6, tunnel: 3 },
+  { id: "termite", name: "Termite Mound", like: "ant_hell.tmj", map: "#c09a5c",
+    floor: ["#c09a5c", "#b48e52"], wall: "#5a4128", wallEdge: "#755535",
+    minPocket: 6, tunnel: 2 },
+  // Walkable ground is grating (drawn as grate plates); walls are sewage
+  // (water) or dirt.
+  { id: "sewers", name: "Sewers", like: "sewers.tmj", map: "#666633",
+    floor: ["#752f08", "#752f08"], wall: "#4f3422", wallEdge: "#69462e",
+    water: "#666633", waterEdge: "#7a7a40", bridge: "#752f08", grate: true,
+    minPocket: 8, tunnel: 3 },
+  // The rainbow biome: prism plains between stone pillars. Its floor is
+  // drawn as diagonal rainbow stripes (see cellColour); the game paints
+  // maps/tiles/rainbow_c_*.svg.
+  { id: "infinite", name: "Infinite", like: "(generated only)", map: "#ff7ad9",
+    floor: ["#ff8a8a", "#ff8a8a"], wall: "#7b7f8c", wallEdge: "#a3a7b4",
+    rainbow: true, minPocket: 8, tunnel: 2 },
+];
+
+// -------------------------------------
+// Hashing
+// -------------------------------------
+
+function stringHash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function hash2(x, y, seed) {
+  let h = seed ^ Math.imul(x | 0, 0x27d4eb2d);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h ^= Math.imul(y | 0, 0x165667b1);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+function rand2(x, y, seed) {
+  return hash2(x, y, seed) / 4294967296;
+}
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function mod(a, n) {
+  return ((a % n) + n) % n;
+}
+
+// -------------------------------------
+// Cellular automata
+// -------------------------------------
+
+// Life-like rule over the 8 neighbours: an open cell becomes wall with at
+// least `birth` wall neighbours, a wall stays with at least `survive`.
+// Rim cells keep their values; the halo absorbs them.
+function stepBinary(g, w, h, birth, survive, iters) {
+  let a = g, b = new Uint8Array(w * h);
+  for (let it = 0; it < iters; it++) {
+    b.set(a);
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        const n =
+          a[i - w - 1] + a[i - w] + a[i - w + 1] +
+          a[i - 1] + a[i + 1] +
+          a[i + w - 1] + a[i + w] + a[i + w + 1];
+        b[i] = a[i] ? (n >= survive ? 1 : 0) : (n >= birth ? 1 : 0);
+      }
+    }
+    const t = a; a = b; b = t;
+  }
+  return a;
+}
+
+// Multi-state majority rule: each cell takes the most common state in its
+// 3x3 block, keeping its own on a tie.
+function stepMajority(g, w, h, K, iters) {
+  let a = g, b = new Uint8Array(w * h);
+  const cnt = new Uint8Array(K);
+  for (let it = 0; it < iters; it++) {
+    b.set(a);
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        cnt.fill(0);
+        cnt[a[i - w - 1]]++; cnt[a[i - w]]++; cnt[a[i - w + 1]]++;
+        cnt[a[i - 1]]++; cnt[a[i]]++; cnt[a[i + 1]]++;
+        cnt[a[i + w - 1]]++; cnt[a[i + w]]++; cnt[a[i + w + 1]]++;
+        let best = a[i], bc = cnt[best];
+        for (let s = 0; s < K; s++) if (cnt[s] > bc) { best = s; bc = cnt[s]; }
+        b[i] = best;
+      }
+    }
+    const t = a; a = b; b = t;
+  }
+  return a;
+}
+
+// Values of pyramid level i over the rect [X0, X0+W) x [Y0, Y0+H), in that
+// level's own lattice coordinates.
+function field(levels, i, X0, Y0, W, H) {
+  const L = levels[i];
+  const halo = L.iters;
+  const ex = X0 - halo, ey = Y0 - halo, ew = W + 2 * halo, eh = H + 2 * halo;
+  let g = new Uint8Array(ew * eh);
+  if (i === 0) {
+    for (let y = 0; y < eh; y++)
+      for (let x = 0; x < ew; x++) g[y * ew + x] = L.init(ex + x, ey + y);
+  } else {
+    // Upsample from the coarser level. With jitter, each cell reads the
+    // parent cell under a point nudged by up to half a parent cell, so
+    // borders come out ragged and the smoothing below turns them organic
+    // instead of keeping the coarse lattice's straight edges.
+    const r = levels[i - 1].scale / L.scale;
+    const j = L.jitter ? Math.floor(r / 2) : 0;
+    const px0 = Math.floor((ex - j) / r), py0 = Math.floor((ey - j) / r);
+    const pw = Math.floor((ex + ew - 1 + j) / r) - px0 + 1;
+    const ph = Math.floor((ey + eh - 1 + j) / r) - py0 + 1;
+    const p = field(levels, i - 1, px0, py0, pw, ph);
+    for (let y = 0; y < eh; y++) {
+      const Y = ey + y;
+      for (let x = 0; x < ew; x++) {
+        const X = ex + x;
+        let sx = X, sy = Y;
+        if (j) {
+          const hh = hash2(X, Y, L.jitter);
+          sx += ((hh & 3) % 3 - 1) * j;
+          sy += (((hh >>> 2) & 3) % 3 - 1) * j;
+        }
+        const v = p[(Math.floor(sy / r) - py0) * pw + Math.floor(sx / r) - px0];
+        g[y * ew + x] = L.refine ? L.refine(v, X, Y) : v;
+      }
+    }
+  }
+  if (L.iters) g = L.step(g, ew, eh, L.iters);
+  if (!halo) return g;
+  const out = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) out.set(g.subarray((y + halo) * ew + halo, (y + halo) * ew + halo + W), y * W);
+  return out;
+}
+
+// A whole pyramid sampled over a rect of world cells (the last level has
+// scale 1).
+function sample(levels, wx0, wy0, w, h) {
+  return field(levels, levels.length - 1, wx0, wy0, w, h);
+}
+
+// Distance (in steps over 8 neighbours, so Chebyshev) from each cell to the
+// nearest cell whose value differs from one of its 4 neighbours. Exact for
+// cells at least maxD + 1 inside the grid; capped at maxD + 1.
+function edgeDistance(F, w, h, maxD) {
+  const d = new Uint8Array(w * h).fill(maxD + 1);
+  let frontier = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x, v = F[i];
+      if ((x > 0 && F[i - 1] !== v) || (x < w - 1 && F[i + 1] !== v) ||
+          (y > 0 && F[i - w] !== v) || (y < h - 1 && F[i + w] !== v)) {
+        d[i] = 0;
+        frontier.push(i);
+      }
+    }
+  }
+  for (let k = 1; k <= maxD && frontier.length; k++) {
+    const next = [];
+    for (const i of frontier) {
+      const x = i % w, y = (i / w) | 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const j = ny * w + nx;
+          if (d[j] > k) { d[j] = k; next.push(j); }
+        }
+      }
+    }
+    frontier = next;
+  }
+  return d;
+}
+
+// -------------------------------------
+// The world
+// -------------------------------------
+
+function createGenerator(options) {
+  const seed = stringHash(String(options.seed));
+  const sub = k => hash2(k, 0x51ed, seed);
+  const chunks = new Map();
+
+  // spec: coarse to fine,
+  //   [{ scale, p (top only), flip, iters, birth, survive, square }]
+  // `square` turns the jitter off, keeping the lattice's straight edges.
+  function binary(k, spec) {
+    const s = sub(k);
+    return spec.map((L, i) => ({
+      scale: L.scale,
+      iters: L.iters ?? 2,
+      jitter: L.square ? 0 : (s + i * 104729) | 1,
+      init: (X, Y) => (rand2(X, Y, s) < L.p ? 1 : 0),
+      refine: L.flip ? (v, X, Y) => (rand2(X, Y, (s + i * 7919) | 0) < L.flip ? v ^ 1 : v) : null,
+      step: (g, w, h, n) => stepBinary(g, w, h, L.birth ?? 5, L.survive ?? 4, n),
+    }));
+  }
+
+  // States 0..weights.length-1, drawn with the given weights.
+  function multi(k, weights, spec) {
+    const s = sub(k), K = weights.length;
+    const total = weights.reduce((a, b) => a + b, 0);
+    const pick = r => {
+      let acc = 0;
+      for (let i = 0; i < K; i++) { acc += weights[i] / total; if (r < acc) return i; }
+      return K - 1;
+    };
+    return spec.map((L, i) => ({
+      scale: L.scale,
+      iters: L.iters ?? 1,
+      jitter: L.square ? 0 : (s + i * 104729) | 1,
+      init: (X, Y) => pick(rand2(X, Y, s)),
+      refine: L.flip ? (v, X, Y) => {
+        const hh = hash2(X, Y, (s + i * 7919) | 0);
+        return (hh & 0xffff) / 65536 < L.flip ? pick((hh >>> 16) / 65536) : v;
+      } : null,
+      step: (g, w, h, n) => stepMajority(g, w, h, K, n),
+    }));
+  }
+
+  // ---- Biome layout ----
+
+  // Garden, Desert, Ocean, Computer, Ant Hell (any of the three kinds),
+  // Sewers, Infinite (a little rarer than the rest).
+  const MACRO = [GARDEN, DESERT, OCEAN, COMPUTER, ANT_HELL, SEWERS, INFINITE];
+  const biomeLevels = multi(1, [1, 1, 1, 1, 1, 1, 0.6], [
+    { scale: 128, iters: 1 },
+    { scale: 64, flip: 0.1, iters: 1 },
+    { scale: 32, flip: 0.08, iters: 2 },
+    { scale: 16, flip: 0.06, iters: 1 },
+    { scale: 8, flip: 0.05, iters: 1 },
+    { scale: 4, flip: 0.04, iters: 1 },
+    { scale: 2, flip: 0.03, iters: 1 },
+    { scale: 1, flip: 0.02, iters: 2 },
+  ]);
+  // Ant Hell, Fire Ant Hell or Termite Mound, inside Ant Hell regions.
+  const antLevels = multi(2, [1, 1, 1], [
+    { scale: 64, iters: 1 },
+    { scale: 32, flip: 0.1, iters: 1 },
+    { scale: 16, flip: 0.08, iters: 2 },
+    { scale: 8, flip: 0.06, iters: 2 },
+    { scale: 4, flip: 0.04, iters: 2 },
+    { scale: 2, flip: 0.03, iters: 2 },
+    { scale: 1, flip: 0.02, iters: 2 },
+  ]);
+
+  // ---- Terrain: each biome's own automata ----
+  // TERRAIN[b](x0, y0, w, h) -> { wall, kind } over that rect of world
+  // cells: wall is 1/0, kind is a KIND_* per cell (or null).
+
+  // garden.tmj: about half wall, in broad winding banks of dirt and water
+  // around rolling open meadows.
+  const gardenWalls = binary(10, [
+    { scale: 4, p: 0.5, iters: 2 },
+    { scale: 2, flip: 0.03, iters: 2 },
+    { scale: 1, iters: 3 },
+  ]);
+  // Which banks are water rather than dirt.
+  const waterLevels = binary(11, [
+    { scale: 32, p: 0.4, iters: 1 },
+    { scale: 16, flip: 0.05, iters: 2 },
+    { scale: 8, flip: 0.04, iters: 2 },
+    { scale: 4, flip: 0.03, iters: 2 },
+    { scale: 2, iters: 2 },
+    { scale: 1, iters: 2 },
+  ]);
+
+  // desert.tmj: the same idea at twice the size and a little more wall:
+  // fewer, much larger rooms, joined by broad corridors.
+  const desertWalls = binary(20, [
+    { scale: 8, p: 0.52, iters: 2 },
+    { scale: 4, flip: 0.02, iters: 2 },
+    { scale: 2, iters: 2 },
+    { scale: 1, iters: 3 },
+  ]);
+  const oasisLevels = binary(21, [
+    { scale: 32, p: 0.3, iters: 1 },
+    { scale: 16, flip: 0.04, iters: 2 },
+    { scale: 8, flip: 0.03, iters: 2 },
+    { scale: 4, iters: 2 },
+    { scale: 2, iters: 2 },
+    { scale: 1, iters: 2 },
+  ]);
+
+  // ocean.tmj: a reef cut by long winding trenches. The trenches follow the
+  // edges of a large smooth automaton field; across some stretches they
+  // repeat in parallel bands, and here and there one opens into a basin.
+  const oceanContour = binary(30, [
+    { scale: 8, p: 0.5, iters: 2 },
+    { scale: 4, flip: 0.03, iters: 2 },
+    { scale: 2, iters: 2 },
+    { scale: 1, iters: 2 },
+  ]);
+  const oceanBands = binary(31, [
+    { scale: 32, p: 0.4, iters: 1 },
+    { scale: 16, flip: 0.05, iters: 2 },
+    { scale: 8, flip: 0.04, iters: 2 },
+    { scale: 4, iters: 2 },
+    { scale: 2, iters: 1 },
+    { scale: 1, iters: 1 },
+  ]);
+  const oceanBasins = binary(32, [
+    { scale: 16, p: 0.38, iters: 1 },
+    { scale: 8, flip: 0.04, iters: 2 },
+    { scale: 4, flip: 0.03, iters: 2 },
+    { scale: 2, iters: 2 },
+    { scale: 1, iters: 2 },
+  ]);
+
+  // computer.tmj: a circuit board. Rectangular districts (a majority
+  // automaton on a 4-cell lattice, never jittered, so its edges stay
+  // square) are outlined with one-cell traces and filled with one of the
+  // map's patterns: bare board, bus lines either way, pad grids, or a few
+  // nested outlines. As in computer.tmj, some of the patterns are laid in
+  // water instead of board: a bus or a nest of outlines in roughly one
+  // 64-cell block in three -- big enough that a district is nearly always
+  // all one or the other, and 256 cells long along a bus, so its lines do
+  // not change part-way (the outlines round the districts stay board).
+  const districtLevels = multi(40, [1.3, 1, 1, 0.6, 1], [
+    { scale: 16, iters: 1, square: true },
+    { scale: 8, flip: 0.3, iters: 1, square: true },
+    { scale: 4, flip: 0.15, iters: 1, square: true },
+    { scale: 1, iters: 0, square: true },
+  ]);
+
+  // ant_hell.tmj's three nests:
+  //   Ant Hell      - big round chambers in solid earth
+  //   Fire Ant Hell - branching cracks two to four cells wide
+  //   Termite Mound - many small round cells
+  const antChambers = binary(50, [
+    { scale: 8, p: 0.57, iters: 1 },
+    { scale: 4, flip: 0.03, iters: 2 },
+    { scale: 2, iters: 2 },
+    { scale: 1, iters: 3 },
+  ]);
+  const fireCracks = multi(51, [1, 1, 1, 1, 1, 1, 1, 1], [
+    { scale: 32, iters: 1 },
+    { scale: 16, flip: 0.2, iters: 1 },
+    { scale: 8, flip: 0.15, iters: 1 },
+    { scale: 4, flip: 0.1, iters: 1 },
+    { scale: 2, flip: 0.06, iters: 1 },
+    { scale: 1, flip: 0.04, iters: 1 },
+  ]);
+  const termiteCells = binary(52, [
+    { scale: 2, p: 0.64, iters: 2 },
+    { scale: 1, iters: 3 },
+  ]);
+
+  // The Infinite: wide open prism plains, scattered with round stone
+  // pillars and the odd long ridge.
+  const prismWalls = binary(90, [
+    { scale: 8, p: 0.4, iters: 2 },
+    { scale: 4, flip: 0.05, iters: 2 },
+    { scale: 2, flip: 0.02, iters: 2 },
+    { scale: 1, iters: 2 },
+  ]);
+
+  const TERRAIN = [];
+
+  TERRAIN[INFINITE] = (x0, y0, w, h) => ({
+    wall: sample(prismWalls, x0, y0, w, h), kind: null,
+  });
+
+  TERRAIN[GARDEN] = (x0, y0, w, h) => {
+    const water = sample(waterLevels, x0, y0, w, h);
+    return {
+      wall: sample(gardenWalls, x0, y0, w, h),
+      kind: water.map(v => (v ? KIND_WATER : KIND_WALL)),
+    };
+  };
+
+  TERRAIN[DESERT] = (x0, y0, w, h) => {
+    const water = sample(oasisLevels, x0, y0, w, h);
+    return {
+      wall: sample(desertWalls, x0, y0, w, h),
+      kind: water.map(v => (v ? KIND_WATER : KIND_WALL)),
+    };
+  };
+
+  TERRAIN[OCEAN] = (x0, y0, w, h) => {
+    const P = 16, W = w + 2 * P, H = h + 2 * P;
+    const F = sample(oceanContour, x0 - P, y0 - P, W, H);
+    const d = edgeDistance(F, W, H, P - 1);
+    const bands = sample(oceanBands, x0, y0, w, h);
+    const basin = sample(oceanBasins, x0, y0, w, h);
+    const wall = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x, dd = d[(y + P) * W + x + P];
+        const trench = dd <= 2 || (bands[i] && dd <= 14 && dd % 6 <= 1);
+        wall[i] = trench || basin[i] ? 0 : 1;
+      }
+    }
+    return { wall, kind: null };
+  };
+
+  const circuitWater = sub(41);
+  TERRAIN[COMPUTER] = (x0, y0, w, h) => {
+    const P = 10, W = w + 2 * P, H = h + 2 * P;
+    const D = sample(districtLevels, x0 - P, y0 - P, W, H);
+    const d = edgeDistance(D, W, H, P - 1);
+    const wall = new Uint8Array(w * h);
+    const kind = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const j = (y + P) * W + x + P, s = D[j], dd = d[j];
+        const gx = x0 + x, gy = y0 + y;
+        let v;
+        if (D[j + 1] !== s || D[j + W] !== s) v = 1;          // outline trace
+        else if (dd < 2) v = 0;                              // lane inside it
+        else if (s === 1) v = mod(gy, 2) === 0 ? 1 : 0;      // horizontal bus
+        else if (s === 2) v = mod(gx, 2) === 0 ? 1 : 0;      // vertical bus
+        else if (s === 3) v = mod(gx, 2) + mod(gy, 2) === 0 ? 1 : 0;  // pads
+        else if (s === 4) v = dd <= 6 && dd % 2 === 0 ? 1 : 0;  // nested outlines
+        else v = 0;
+        wall[y * w + x] = v;
+        // A bus or a nest, in water where its block says so.
+        if (v && (s === 1 || s === 2 || s === 4) && D[j + 1] === s && D[j + W] === s &&
+            rand2(Math.floor(gx / (s === 1 ? 256 : 64)), Math.floor(gy / (s === 2 ? 256 : 64)), circuitWater) < 0.35) {
+          kind[y * w + x] = KIND_WATER;
+        }
+      }
+    }
+    return { wall, kind };
+  };
+
+  TERRAIN[ANT_HELL] = (x0, y0, w, h) => ({
+    wall: sample(antChambers, x0, y0, w, h), kind: null,
+  });
+
+  TERRAIN[FIRE_ANT_HELL] = (x0, y0, w, h) => {
+    const P = 2, W = w + 2 * P, H = h + 2 * P;
+    const S = sample(fireCracks, x0 - P, y0 - P, W, H);
+    // A crack where two regions meet, on both sides of the line, so two
+    // cells wide; unless both regions are among the quiet states, which
+    // leaves solid stretches and dead ends between the cracks.
+    const crack = new Uint8Array(W * H);
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const j = y * W + x, s = S[j];
+        const to = t => t !== s && (s < 5 || t < 5);
+        crack[j] = to(S[j - 1]) || to(S[j + 1]) || to(S[j - W]) || to(S[j + W]) ? 1 : 0;
+      }
+    }
+    // Then widen along about half of their length (decided in 4-cell
+    // blocks, so a crack swells and narrows rather than fraying): cracks run
+    // two to four cells wide.
+    const wall = new Uint8Array(w * h);
+    const sw = sub(53);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const j = (y + P) * W + x + P;
+        const near = crack[j - 1] || crack[j + 1] || crack[j - W] || crack[j + W];
+        const open = crack[j] || (near && rand2((x0 + x) >> 2, (y0 + y) >> 2, sw) < 0.5);
+        wall[y * w + x] = open ? 0 : 1;
+      }
+    }
+    return { wall, kind: null };
+  };
+
+  TERRAIN[TERMITE] = (x0, y0, w, h) => ({
+    wall: sample(termiteCells, x0, y0, w, h), kind: null,
+  });
+
+  // sewers.tmj: sewage everywhere, crossed by grate walkways three cells
+  // wide. Sewers never bend: every walkway is a straight horizontal or
+  // vertical run, and they meet only in square turns, T-junctions and
+  // crossings. Clumps of dirt sit in the sewage, and here and there is a
+  // big grate platform.
+  //
+  // The walkways lie on the lines of a 12-cell grid. Along each line, a
+  // one-dimensional majority automaton decides which segments carry one,
+  // so they come in long runs with gaps between.
+  const SEWER_GRID = 12;
+  const segSeedH = sub(83), segSeedV = sub(84), deckSeed = sub(85);
+  const sewerDirt = binary(81, [
+    { scale: 8, p: 0.42, iters: 2 },
+    { scale: 4, flip: 0.04, iters: 2 },
+    { scale: 2, iters: 2 },
+    { scale: 1, iters: 2 },
+  ]);
+
+  // Whether coordinate g is within the 3-cell band of a sewer grid line.
+  const onSewerLine = g => Math.abs(mod(g + 1, SEWER_GRID) - 1) <= 1;
+
+  // Segments m0 .. m0+n-1 of grid line `line`: 1 where a walkway runs.
+  function segments(line, m0, n, seed) {
+    const halo = 2, len = n + 2 * halo;
+    let a = new Uint8Array(len);
+    for (let i = 0; i < len; i++) a[i] = rand2(line, m0 - halo + i, seed) < 0.42 ? 1 : 0;
+    for (let it = 0; it < halo; it++) {
+      const b = a.slice();
+      for (let i = 1; i < len - 1; i++) b[i] = a[i - 1] + a[i] + a[i + 1] >= 2 ? 1 : 0;
+      a = b;
+    }
+    return a.subarray(halo, halo + n);
+  }
+
+  TERRAIN[SEWERS] = (x0, y0, w, h) => {
+    const W = w, H = h, gx0 = x0, gy0 = y0, S = SEWER_GRID;
+
+    // The segments of every grid line crossing the rect.
+    const m0x = Math.floor((gx0 - 1) / S), nx = Math.floor((gx0 + W) / S) - m0x + 1;
+    const m0y = Math.floor((gy0 - 1) / S), ny = Math.floor((gy0 + H) / S) - m0y + 1;
+    const rows = new Map(), cols = new Map();
+    const row = k => rows.get(k) || rows.set(k, segments(k, m0x, nx, segSeedH)).get(k);
+    const col = k => cols.get(k) || cols.set(k, segments(k, m0y, ny, segSeedV)).get(k);
+
+    const dirt = sample(sewerDirt, x0, y0, w, h);
+    const wall = new Uint8Array(w * h);
+    const kind = new Uint8Array(w * h);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const wx = gx0 + x, wy = gy0 + y, j = y * W + x;
+        // Within a cell of a grid line, on a segment of it that is on
+        // (cells at a grid node belong to the segments on both sides).
+        const ky = Math.round(wy / S), kx = Math.round(wx / S);
+        let walkway = false;
+        if (Math.abs(wy - ky * S) <= 1) {
+          const r = row(ky);
+          walkway = r[Math.floor((wx - 1) / S) - m0x] === 1 || r[Math.floor((wx + 1) / S) - m0x] === 1;
+        }
+        if (!walkway && Math.abs(wx - kx * S) <= 1) {
+          const c = col(kx);
+          walkway = c[Math.floor((wy - 1) / S) - m0y] === 1 || c[Math.floor((wy + 1) / S) - m0y] === 1;
+        }
+        // A platform: now and then a whole 2x2 block of the grid is decked.
+        const deck = rand2(Math.floor(wx / (2 * S)), Math.floor(wy / (2 * S)), deckSeed) < 0.05;
+        wall[j] = walkway || deck ? 0 : 1;
+        kind[j] = dirt[j] ? KIND_WALL : KIND_WATER;
+      }
+    }
+    return { wall, kind };
+  };
+
+  // Biome, wall and kind of every cell over a rect, straight from the
+  // automata (before any joining).
+  function raw(x0, y0, w, h) {
+    const n = w * h;
+    const macro = sample(biomeLevels, x0, y0, w, h);
+    let ant = null;
+    const biome = new Uint8Array(n);
+    const present = new Set();
+    for (let i = 0; i < n; i++) {
+      let b = MACRO[macro[i]];
+      if (b === ANT_HELL) {
+        ant = ant || sample(antLevels, x0, y0, w, h);
+        b = ANT_HELL + ant[i];
+      }
+      biome[i] = b;
+      present.add(b);
+    }
+    const wall = new Uint8Array(n);
+    const kind = new Uint8Array(n);
+    for (const b of present) {
+      const t = TERRAIN[b](x0, y0, w, h);
+      for (let i = 0; i < n; i++) {
+        if (biome[i] !== b) continue;
+        wall[i] = t.wall[i];
+        if (t.kind) kind[i] = t.kind[i];
+      }
+    }
+    return { biome, wall, kind };
+  }
+
+  // ---- Crossings: where neighbouring chunks are sure to meet ----
+  //
+  // Each chunk ends up as one open region (see connectChunk), so two
+  // neighbours are joined as soon as any cell on one side of their border is
+  // open next to an open cell on the other. Most borders have such a pair
+  // naturally. For the rest a crossing is cut, but only on the borders of a
+  // connected "comb" (every north-south border, and the east-west ones on
+  // every third row of chunks), which is all connectivity needs. Both chunks
+  // read the same automaton cells around a border, so they reach the same
+  // decision about it.
+
+  const RING = 8;  // how far each chunk looks into its neighbours
+  const crossHash = sub(60);
+
+  // Border between chunk (cx, cy) and its east (vertical = true) or south
+  // neighbour. at(d, k) reads the raw wall at depth d across the border at
+  // position k: d = 0 is the first cell past the border on the far side,
+  // d = -1 the last cell on the near side, and so on.
+  // Returns the position to cut at, or -1 when nothing needs cutting.
+  function crossing(at, cx, cy, vertical) {
+    for (let k = 0; k < CHUNK; k++) if (!at(-1, k) && !at(0, k)) return -1;
+    const required = vertical ? mod(cy, 3) === 0 : true;
+    if (!required) return -1;
+    // Cut where the wall across the border is thinnest.
+    let best = -1, bestScore = Infinity;
+    for (let k = 2; k < CHUNK - 2; k++) {
+      let near = 0, far = 0;
+      while (near < RING && at(-1 - near, k)) near++;
+      while (far < RING && at(far, k)) far++;
+      const score = near + far + rand2(k, vertical ? cx : cy, crossHash ^ (vertical ? cy : cx * 31)) * 0.5;
+      if (score < bestScore) { bestScore = score; best = k; }
+    }
+    return best;
+  }
+
+  // ---- Joining every region of a chunk ----
+
+  const N = CHUNK * CHUNK;
+  const comp = new Int32Array(N);
+  const stack = new Int32Array(N);
+  const dist = new Float64Array(N);
+  const parent = new Int32Array(N);
+  const heapI = new Int32Array(N * 8);
+  const heapD = new Float64Array(N * 8);
+
+  function labelComponents(cells) {
+    comp.fill(-1);
+    const sizes = [], touchesBorder = [];
+    for (let i = 0; i < N; i++) {
+      if (cells[i] === WALL || comp[i] !== -1) continue;
+      const id = sizes.length;
+      let sp = 0, size = 0, border = false;
+      stack[sp++] = i;
+      comp[i] = id;
+      while (sp) {
+        const j = stack[--sp];
+        size++;
+        const x = j % CHUNK, y = (j / CHUNK) | 0;
+        if (x === 0 || y === 0 || x === CHUNK - 1 || y === CHUNK - 1) border = true;
+        if (x > 0 && cells[j - 1] !== WALL && comp[j - 1] === -1) { comp[j - 1] = id; stack[sp++] = j - 1; }
+        if (x < CHUNK - 1 && cells[j + 1] !== WALL && comp[j + 1] === -1) { comp[j + 1] = id; stack[sp++] = j + 1; }
+        if (y > 0 && cells[j - CHUNK] !== WALL && comp[j - CHUNK] === -1) { comp[j - CHUNK] = id; stack[sp++] = j - CHUNK; }
+        if (y < CHUNK - 1 && cells[j + CHUNK] !== WALL && comp[j + CHUNK] === -1) { comp[j + CHUNK] = id; stack[sp++] = j + CHUNK; }
+      }
+      sizes.push(size);
+      touchesBorder.push(border);
+    }
+    return { count: sizes.length, sizes, touchesBorder };
+  }
+
+  function carve(cells, i) {
+    if (cells[i] === WALL) cells[i] = TUNNEL;
+  }
+
+  // Join every open region of the chunk into one.
+  // cost[i]: what cutting through wall cell i costs.
+  function connectChunk(cells, biome, kind, cost, cx, cy) {
+    for (let pass = 0; pass < 4; pass++) {
+      const { count, sizes, touchesBorder } = labelComponents(cells);
+      if (count <= 1) return;
+
+      // The largest region that reaches the border is the root.
+      let root = -1;
+      for (let c = 0; c < count; c++) {
+        if (touchesBorder[c] && (root < 0 || sizes[c] > sizes[root])) root = c;
+      }
+      if (root < 0) root = 0;
+
+      // Pockets sealed inside the chunk and too small to matter are filled
+      // (in Computer they become chips). Pockets on the border may run on
+      // into the next chunk, so those are always joined instead.
+      if (pass === 0) {
+        const fill = new Int8Array(count).fill(-1);
+        let others = false;
+        for (let i = 0; i < N; i++) {
+          const c = comp[i];
+          if (c < 0 || c === root) continue;
+          if (fill[c] < 0) {
+            fill[c] = !touchesBorder[c] && sizes[c] < BIOMES[biome[i]].minPocket ? 1 : 0;
+          }
+          if (fill[c]) {
+            cells[i] = WALL;
+            kind[i] = biome[i] === COMPUTER ? KIND_CHIP : kind[i];
+            comp[i] = -1;
+          } else {
+            others = true;
+          }
+        }
+        if (!others) return;
+      }
+
+      // Dijkstra out of the root region: open ground is free, wall costs
+      // cost[i]. A tunnel follows the cheapest route, which meanders with the
+      // cost field and passes through other pockets (joining them) on the way.
+      dist.fill(Infinity);
+      parent.fill(-1);
+      let size = 0;
+      const push = (i, d) => {
+        let k = size++;
+        while (k > 0) {
+          const p = (k - 1) >> 1;
+          if (heapD[p] <= d) break;
+          heapD[k] = heapD[p]; heapI[k] = heapI[p]; k = p;
+        }
+        heapD[k] = d; heapI[k] = i;
+      };
+      const pop = () => {
+        const top = heapI[0];
+        const lastD = heapD[--size], lastI = heapI[size];
+        let k = 0;
+        for (;;) {
+          let c = 2 * k + 1;
+          if (c >= size) break;
+          if (c + 1 < size && heapD[c + 1] < heapD[c]) c++;
+          if (heapD[c] >= lastD) break;
+          heapD[k] = heapD[c]; heapI[k] = heapI[c]; k = c;
+        }
+        heapD[k] = lastD; heapI[k] = lastI;
+        return top;
+      };
+      for (let i = 0; i < N; i++) {
+        if (comp[i] === root) { dist[i] = 0; push(i, 0); }
+      }
+      while (size) {
+        const dj = heapD[0], j = pop();
+        if (dj > dist[j]) continue;
+        const x = j % CHUNK, y = (j / CHUNK) | 0;
+        for (let k = 0; k < 4; k++) {
+          let n;
+          if (k === 0) { if (x === 0) continue; n = j - 1; }
+          else if (k === 1) { if (x === CHUNK - 1) continue; n = j + 1; }
+          else if (k === 2) { if (y === 0) continue; n = j - CHUNK; }
+          else { if (y === CHUNK - 1) continue; n = j + CHUNK; }
+          const nd = dj + (cells[n] === WALL ? cost[n] : 0);
+          if (nd < dist[n]) {
+            dist[n] = nd;
+            parent[n] = j;
+            push(n, nd);
+          }
+        }
+      }
+
+      const best = new Int32Array(count).fill(-1);
+      for (let i = 0; i < N; i++) {
+        const c = comp[i];
+        if (c < 0 || c === root) continue;
+        if (best[c] < 0 || dist[i] < dist[best[c]]) best[c] = i;
+      }
+      for (let c = 0; c < count; c++) {
+        let j = best[c];
+        while (j >= 0) {
+          const p = parent[j];
+          if (cells[j] === WALL) {
+            carve(cells, j);
+            const width = BIOMES[biome[j]].tunnel;
+            const x = j % CHUNK, y = (j / CHUNK) | 0;
+            const horizontal = Math.abs(p - j) === 1;
+            if (p >= 0 && biome[j] === SEWERS &&
+                onSewerLine(horizontal ? cy * CHUNK + y : cx * CHUNK + x)) {
+              // Along a sewer grid line: open the line's whole cross-section,
+              // so the cut is a straight walkway like any other.
+              const g = horizontal ? cy * CHUNK + y : cx * CHUNK + x;
+              const line = Math.round(g / SEWER_GRID) * SEWER_GRID;
+              for (let a = line - 1; a <= line + 1; a++) {
+                const l = a - (horizontal ? cy : cx) * CHUNK;
+                if (l < 0 || l >= CHUNK) continue;
+                carve(cells, horizontal ? l * CHUNK + x : y * CHUNK + l);
+              }
+            } else if (p >= 0 && width > 1) {
+              // Widen to the biome's tunnel width, across the direction of travel.
+              for (let k = 1; k < width; k++) {
+                if (horizontal) { if (y + k < CHUNK) carve(cells, j + k * CHUNK); }
+                else if (x + k < CHUNK) carve(cells, j + k);
+              }
+            }
+          }
+          j = p;
+        }
+      }
+    }
+  }
+
+  // ---- Chunks ----
+
+  function generateChunk(cx, cy) {
+    // The raw automata over the chunk plus a ring around it, so the
+    // crossings can see into the neighbours.
+    const E = CHUNK + 2 * RING;
+    const r = raw(cx * CHUNK - RING, cy * CHUNK - RING, E, E);
+    const wallAt = (x, y) => r.wall[(y + RING) * E + x + RING];  // chunk-local
+
+    const cells = new Uint8Array(N), biome = new Uint8Array(N), kind = new Uint8Array(N);
+    const cost = new Float64Array(N);
+    const costSeed = sub(65);
+    for (let y = 0; y < CHUNK; y++) {
+      for (let x = 0; x < CHUNK; x++) {
+        const i = y * CHUNK + x, j = (y + RING) * E + x + RING;
+        cells[i] = r.wall[j] ? WALL : FLOOR;
+        biome[i] = r.biome[j];
+        kind[i] = r.kind[j];
+        // Blotchy costs make tunnels wander. Sewers never bend: off the
+        // walkway grid a tunnel is all but forbidden, so joins run along
+        // grid lines and only turn where two lines cross. Hugging the chunk
+        // edge costs extra so tunnels do not trace it.
+        const gx = cx * CHUNK + x, gy = cy * CHUNK + y;
+        const edge = Math.min(x, y, CHUNK - 1 - x, CHUNK - 1 - y);
+        let shape;
+        if (biome[i] === SEWERS) {
+          shape = onSewerLine(gx) || onSewerLine(gy) ? 0 : 60;
+        } else {
+          shape = 2.5 * rand2(gx >> 2, gy >> 2, costSeed);
+        }
+        cost[i] = 1 + shape + (edge < 3 ? 3 - edge : 0);
+      }
+    }
+
+    // Cut the crossings this chunk is responsible for (its side of them).
+    const cuts = [
+      // east: depth d past the border is column CHUNK + d
+      [crossing((d, k) => wallAt(CHUNK + d, k), cx, cy, true), k => k * CHUNK + CHUNK - 1],
+      // west: the east border of the chunk to the west, seen from here
+      [crossing((d, k) => wallAt(-1 - d, k), cx - 1, cy, true), k => k * CHUNK],
+      // south and north likewise
+      [crossing((d, k) => wallAt(k, CHUNK + d), cx, cy, false), k => (CHUNK - 1) * CHUNK + k],
+      [crossing((d, k) => wallAt(k, -1 - d), cx, cy - 1, false), k => k],
+    ];
+    for (const [k, index] of cuts) {
+      if (k >= 0 && cells[index(k)] === WALL) cells[index(k)] = TUNNEL;
+    }
+
+    connectChunk(cells, biome, kind, cost, cx, cy);
+    return { cx, cy, cells, biome, kind };
+  }
+
+  function chunk(cx, cy) {
+    const key = cx + "," + cy;
+    let c = chunks.get(key);
+    if (!c) {
+      c = generateChunk(cx, cy);
+      chunks.set(key, c);
+    }
+    return c;
+  }
+
+  function peek(wx, wy) {
+    const cx = Math.floor(wx / CHUNK), cy = Math.floor(wy / CHUNK);
+    const c = chunks.get(cx + "," + cy);
+    return c ? [c, (wy - cy * CHUNK) * CHUNK + (wx - cx * CHUNK)] : null;
+  }
+
+  function cellAt(wx, wy) {
+    const cx = Math.floor(wx / CHUNK), cy = Math.floor(wy / CHUNK);
+    return chunk(cx, cy).cells[(wy - cy * CHUNK) * CHUNK + (wx - cx * CHUNK)];
+  }
+
+  function prune(keep) {
+    for (const [key, c] of chunks) {
+      if (!keep(c.cx, c.cy)) chunks.delete(key);
+    }
+  }
+
+  return {
+    chunk, peek, cellAt, prune,
+    get size() { return chunks.size; },
+    detailSeed: sub(70),
+  };
+}
+
+// =====================================================================
+// GENERATOR END
+// =====================================================================
+
+(() => {
+  const canvas = document.getElementById("map");
+  const ctx = canvas.getContext("2d");
+
+  const seedInput = document.getElementById("seed");
+  const connectorsInput = document.getElementById("connectors");
+  const positionDisplay = document.getElementById("position");
+  const biomeDisplay = document.getElementById("biome");
+  const zoomDisplay = document.getElementById("zoom");
+  const chunksDisplay = document.getElementById("chunks");
+  const legend = document.getElementById("legend");
+
+  const BASE_CELL = 8;   // screen px per cell at 100%
+  const PX = 6;          // texture px per cell when zoomed in
+  const HOME_ZOOM = 0.4; // wide enough to see a few biomes
+
+  let gen = createGenerator({ seed: "organic-world-001" });
+  let cameraX = 0, cameraY = 0;
+  let zoom = HOME_ZOOM;
+  let cellSize = BASE_CELL * zoom;
+  let mouseX = -1, mouseY = -1;
+  let highlight = false;
+  let dirty = true;
+
+  const texNear = new Map();
+  const texFar = new Map();
+
+  let dragging = false;
+  let lastX = 0, lastY = 0;
+
+  // -------------------------------------
+  // COLOURS
+  // -------------------------------------
+
+  function rgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  const PAL = BIOMES.map(b => ({
+    floor: b.floor.map(rgb),
+    wall: rgb(b.wall), wallEdge: rgb(b.wallEdge),
+    water: rgb(b.water || b.wall), waterEdge: rgb(b.waterEdge || b.wallEdge),
+    bridge: rgb(b.bridge || b.floor[0]),
+    chip: rgb(b.chip || b.wall), chipPin: rgb(b.chipPin || b.wallEdge),
+    rainbow: !!b.rainbow,
+  }));
+
+  // The Infinite's floor: the hue turns 30 degrees per cell along the
+  // diagonal, as the game's rainbow_c_*.svg tiles do (each spans 60 degrees
+  // corner to corner, so neighbouring tiles meet in the same colour).
+  const RAINBOW = [];
+  for (let k = 0; k < 12; k++) {
+    const h = ((k * 30 + 30) % 360) / 60, c = 0.62, x = c * (1 - Math.abs(h % 2 - 1)), m = 0.78 - c / 2;
+    const [r, g, b] = h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x]
+      : h < 4 ? [0, x, c] : h < 5 ? [x, 0, c] : [c, 0, x];
+    RAINBOW.push([(r + m) * 255, (g + m) * 255, (b + m) * 255]);
+  }
+  const MAGENTA = [255, 64, 210];
+  const GRATE_FRAME = rgb("#333333");
+
+  function put(d, o, c, f) {
+    const r = c[0] * f, g = c[1] * f, b = c[2] * f;
+    d[o] = r > 255 ? 255 : r;
+    d[o + 1] = g > 255 ? 255 : g;
+    d[o + 2] = b > 255 ? 255 : b;
+    d[o + 3] = 255;
+  }
+
+  function tint(c, over, a) {
+    return [c[0] + (over[0] - c[0]) * a, c[1] + (over[1] - c[1]) * a, c[2] + (over[2] - c[2]) * a];
+  }
+
+  // -------------------------------------
+  // CHUNK TEXTURES
+  // -------------------------------------
+
+  function cellNear(c, lx, ly) {
+    if (lx >= 0 && ly >= 0 && lx < CHUNK && ly < CHUNK) return c.cells[ly * CHUNK + lx];
+    return gen.cellAt(c.cx * CHUNK + lx, c.cy * CHUNK + ly);
+  }
+
+  // The colour a cell is drawn in, before any detail.
+  function cellColour(c, i, P, gx, gy) {
+    const v = c.cells[i], k = c.kind[i];
+    let col;
+    if (v === WALL) col = k === KIND_WATER ? P.water : k === KIND_CHIP ? P.chip : P.wall;
+    else if (v !== FLOOR && k === KIND_WATER) col = P.bridge;  // a bridge over water
+    else col = P.rainbow ? RAINBOW[mod(gx + gy, 12)] : P.floor[(gx + gy) & 1];
+    return highlight && v === TUNNEL ? tint(col, MAGENTA, 0.6) : col;
+  }
+
+  function buildFar(c) {
+    const tex = document.createElement("canvas");
+    tex.width = tex.height = CHUNK;
+    const tctx = tex.getContext("2d");
+    const img = tctx.createImageData(CHUNK, CHUNK);
+    for (let i = 0; i < CHUNK * CHUNK; i++) {
+      const gx = c.cx * CHUNK + (i % CHUNK), gy = c.cy * CHUNK + ((i / CHUNK) | 0);
+      put(img.data, i * 4, cellColour(c, i, PAL[c.biome[i]], gx, gy), 1);
+    }
+    tctx.putImageData(img, 0, 0);
+    return tex;
+  }
+
+  function buildNear(c) {
+    const W = CHUNK * PX;
+    const tex = document.createElement("canvas");
+    tex.width = tex.height = W;
+    const tctx = tex.getContext("2d");
+    const img = tctx.createImageData(W, W);
+    const d = img.data;
+    const seedD = gen.detailSeed;
+
+    for (let ly = 0; ly < CHUNK; ly++) {
+      for (let lx = 0; lx < CHUNK; lx++) {
+        const i = ly * CHUNK + lx, v = c.cells[i], k = c.kind[i];
+        const b = c.biome[i], P = PAL[b];
+        const gx = c.cx * CHUNK + lx, gy = c.cy * CHUNK + ly;
+        const base = cellColour(c, i, P, gx, gy);
+        const computer = b === COMPUTER;
+        // Open sides of a wall get a lighter rim.
+        const up = cellNear(c, lx, ly - 1) !== WALL, dn = cellNear(c, lx, ly + 1) !== WALL;
+        const lf = cellNear(c, lx - 1, ly) !== WALL, rt = cellNear(c, lx + 1, ly) !== WALL;
+        const rim = k === KIND_WATER ? P.waterEdge : P.wallEdge;
+        const across = !up && !dn;  // a bridge running left-right
+        const grate = v !== WALL && BIOMES[b].grate;
+        const frame = highlight && v === TUNNEL ? tint(GRATE_FRAME, MAGENTA, 0.6) : GRATE_FRAME;
+
+        for (let py = 0; py < PX; py++) {
+          for (let px = 0; px < PX; px++) {
+            let col = base;
+            let f = computer ? 1 : 1 + ((hash2(gx * PX + px, gy * PX + py, seedD) & 255) / 255 - 0.5) * 0.06;
+            if (v === WALL) {
+              if (k === KIND_CHIP) {
+                // A microchip: dark body with gold pins round the edge.
+                const edge = px === 0 || py === 0 || px === PX - 1 || py === PX - 1;
+                if (edge && (px + py) % 2 === 0) col = P.chipPin;
+              } else if (!computer &&
+                ((up && py === 0) || (dn && py === PX - 1) || (lf && px === 0) || (rt && px === PX - 1))) {
+                col = rim;
+              }
+            } else if (grate) {
+              // A grate plate: dark frame, rusty plate, two rows of slots.
+              if (px === 0 || py === 0) col = frame;
+              else if ((py === 2 || py === 4) && px >= 1 && px <= 4) f *= 0.62;
+            } else if (v !== FLOOR && k === KIND_WATER) {
+              if ((across ? px : py) % 3 === 2) f *= 0.8;  // planks
+            }
+            put(d, ((ly * PX + py) * W + lx * PX + px) * 4, col, f);
+          }
+        }
+      }
+    }
+    tctx.putImageData(img, 0, 0);
+    return tex;
+  }
+
+  // -------------------------------------
+  // DRAWING
+  // -------------------------------------
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(innerWidth * dpr);
+    canvas.height = Math.floor(innerHeight * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    dirty = true;
+  }
+
+  function draw() {
+    const w = innerWidth, h = innerHeight;
+    cellSize = BASE_CELL * zoom;
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = "#07131b";
+    ctx.fillRect(0, 0, w, h);
+
+    const near = cellSize >= 3;
+    const cache = near ? texNear : texFar;
+
+    const minCX = Math.floor((cameraX - w / (2 * cellSize)) / CHUNK);
+    const maxCX = Math.floor((cameraX + w / (2 * cellSize)) / CHUNK);
+    const minCY = Math.floor((cameraY - h / (2 * cellSize)) / CHUNK);
+    const maxCY = Math.floor((cameraY + h / (2 * cellSize)) / CHUNK);
+
+    const visible = [];
+    for (let cy = minCY; cy <= maxCY; cy++)
+      for (let cx = minCX; cx <= maxCX; cx++) visible.push([cx, cy]);
+    const midX = cameraX / CHUNK - 0.5, midY = cameraY / CHUNK - 0.5;
+    visible.sort((a, b) =>
+      Math.hypot(a[0] - midX, a[1] - midY) - Math.hypot(b[0] - midX, b[1] - midY));
+
+    // Generate what is missing, nearest first, a frame's budget at a time.
+    const start = performance.now();
+    let missing = false;
+    for (const [cx, cy] of visible) {
+      const key = cx + "," + cy;
+      if (cache.has(key)) continue;
+      if (performance.now() - start > 12) { missing = true; break; }
+      const c = gen.chunk(cx, cy);
+      cache.set(key, near ? buildNear(c) : buildFar(c));
+    }
+
+    for (const [cx, cy] of visible) {
+      const key = cx + "," + cy;
+      const tex = cache.get(key) || (near ? texFar : texNear).get(key);
+      if (!tex) continue;
+      const x0 = Math.round(w / 2 + (cx * CHUNK - cameraX) * cellSize);
+      const y0 = Math.round(h / 2 + (cy * CHUNK - cameraY) * cellSize);
+      const x1 = Math.round(w / 2 + ((cx + 1) * CHUNK - cameraX) * cellSize);
+      const y1 = Math.round(h / 2 + ((cy + 1) * CHUNK - cameraY) * cellSize);
+      ctx.drawImage(tex, x0, y0, x1 - x0, y1 - y0);
+    }
+
+    // Keep the caches bounded around the view.
+    const inRange = (cx, cy, pad) =>
+      cx >= minCX - pad && cx <= maxCX + pad && cy >= minCY - pad && cy <= maxCY + pad;
+    for (const [map, limit] of [[texNear, 120], [texFar, 900]]) {
+      if (map.size <= limit) continue;
+      for (const key of map.keys()) {
+        const [cx, cy] = key.split(",").map(Number);
+        if (!inRange(cx, cy, 2)) map.delete(key);
+      }
+    }
+    if (gen.size > 2500) gen.prune((cx, cy) => inRange(cx, cy, 4));
+
+    updateHud();
+    return missing;
+  }
+
+  function updateHud() {
+    zoomDisplay.textContent = Math.round(zoom * 100) + "%";
+    chunksDisplay.textContent = gen.size;
+    if (mouseX < 0) return;
+    const wx = Math.floor(cameraX + (mouseX - innerWidth / 2) / cellSize);
+    const wy = Math.floor(cameraY + (mouseY - innerHeight / 2) / cellSize);
+    positionDisplay.textContent = wx + ", " + wy;
+    const at = gen.peek(wx, wy);
+    const b = at ? at[0].biome[at[1]] : -1;
+    biomeDisplay.textContent = b >= 0 ? BIOMES[b].name : "-";
+    for (const el of legend.children) el.classList.toggle("here", Number(el.dataset.biome) === b);
+  }
+
+  function buildLegend() {
+    BIOMES.forEach((b, i) => {
+      const el = document.createElement("div");
+      el.dataset.biome = i;
+      const sw = document.createElement("i");
+      sw.style.background = b.map;
+      const like = document.createElement("span");
+      like.textContent = "like " + b.like;
+      el.append(sw, b.name, like);
+      legend.append(el);
+    });
+  }
+
+  function frame() {
+    if (dirty) dirty = draw();
+    requestAnimationFrame(frame);
+  }
+
+  function clearTextures() {
+    texNear.clear();
+    texFar.clear();
+    dirty = true;
+  }
+
+  // -------------------------------------
+  // NAVIGATION
+  // -------------------------------------
+
+  canvas.addEventListener("pointerdown", e => {
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    canvas.classList.add("dragging");
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener("pointermove", e => {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+    if (dragging) {
+      cameraX -= (e.clientX - lastX) / cellSize;
+      cameraY -= (e.clientY - lastY) / cellSize;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    }
+    dirty = true;
+  });
+
+  function stopDrag() {
+    dragging = false;
+    canvas.classList.remove("dragging");
+  }
+
+  canvas.addEventListener("pointerup", stopDrag);
+  canvas.addEventListener("pointercancel", stopDrag);
+
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    const oldSize = cellSize;
+    const nextZoom = clamp(zoom * Math.exp(-e.deltaY * 0.001), 0.18, 5);
+
+    // Zoom toward the cursor.
+    const beforeX = cameraX + (e.clientX - innerWidth / 2) / oldSize;
+    const beforeY = cameraY + (e.clientY - innerHeight / 2) / oldSize;
+    zoom = nextZoom;
+    cellSize = BASE_CELL * zoom;
+    cameraX = beforeX - (e.clientX - innerWidth / 2) / cellSize;
+    cameraY = beforeY - (e.clientY - innerHeight / 2) / cellSize;
+    dirty = true;
+  }, { passive: false });
+
+  // -------------------------------------
+  // CONTROLS
+  // -------------------------------------
+
+  connectorsInput.addEventListener("change", () => {
+    highlight = connectorsInput.checked;
+    clearTextures();
+  });
+
+  document.getElementById("generate").addEventListener("click", () => {
+    gen = createGenerator({ seed: seedInput.value.trim() || "new-world" });
+    cameraX = 0;
+    cameraY = 0;
+    zoom = HOME_ZOOM;
+    clearTextures();
+  });
+
+  document.getElementById("home").addEventListener("click", () => {
+    cameraX = 0;
+    cameraY = 0;
+    zoom = HOME_ZOOM;
+    dirty = true;
+  });
+
+  window.addEventListener("resize", resize);
+
+  // A view can be linked to: worldgen.html#x,y,zoom
+  const [hx, hy, hz] = location.hash.slice(1).split(",").map(Number);
+  if (Number.isFinite(hx) && Number.isFinite(hy)) {
+    cameraX = hx;
+    cameraY = hy;
+    if (Number.isFinite(hz)) zoom = clamp(hz, 0.18, 5);
+  }
+
+  buildLegend();
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -127,7 +127,27 @@ EM_JS(void, flix_update_start, (const char* urlPtr), {
       // server machine and never from the game: an archive carrying one must
       // not be a way to set it.
       const preserved = new Set(['inventory.json', 'admin_db_key.txt', 'node_modules',
-                                 'db_backups', 'cert.key', 'cert.crt']);
+                                 'db_backups', 'cert.key', 'cert.crt', '.client-pending']);
+      // The files the listener hands to browsers (web_channel.cpp's
+      // servedFiles). The server module can be replaced under the running
+      // process, which has it loaded already; these cannot, because the web
+      // root is read from disk on every request and is this same directory.
+      // Overlaid now, a page loaded between the install and the restart would
+      // be the NEW client talking to the OLD server, and the handshake refuses
+      // it -- protocol or content hash -- with nothing a reload can fix until
+      // the restart. So they wait in .client-pending, and the server that
+      // starts next moves them into place before it opens its port
+      // (installPendingClient). Until then the old page is served, and it
+      // matches the server that is still running.
+      const clientFiles = new Set(['index.html', 'bundle.html', 'bundle.js', 'bundle.js.bin',
+                                   'bundle.wasm', 'bundle.wasm.bin', 'favicon.ico',
+                                   'offline.html', 'offline-asmjs.html']);
+      const pending = path.join(runtimeDir, '.client-pending');
+      // A pending client from an earlier install that never restarted belongs
+      // to the server this one replaces.
+      fs.rmSync(pending, { recursive: true, force: true });
+      fs.mkdirSync(pending);
+      let held = 0;
       const overlay = (from, to, depth) => {
         let copied = 0;
         for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
@@ -137,6 +157,11 @@ EM_JS(void, flix_update_start, (const char* urlPtr), {
           // set aside unread at the restart this update ends in.
           if (depth === 0 && (preserved.has(entry.name) || entry.name.startsWith('inventory.json'))) continue;
           const source = path.join(from, entry.name);
+          if (depth === 0 && entry.isFile() && clientFiles.has(entry.name)) {
+            fs.copyFileSync(source, path.join(pending, entry.name));
+            held++;
+            continue;
+          }
           const target = path.join(to, entry.name);
           if (entry.isDirectory()) {
             fs.mkdirSync(target, { recursive: true });
@@ -150,13 +175,22 @@ EM_JS(void, flix_update_start, (const char* urlPtr), {
       };
       // Safe for the running server itself: Node read server.js into memory at
       // startup and never looks at it again, and the wasm module is already
-      // loaded. Not for the client: the web root is read from disk on every
-      // request and is this same directory unless --web-root says otherwise, so
-      // a page loaded between now and the restart is already the new client,
-      // talking to the old server until the restart brings the new one up.
+      // loaded. The client's files go to .client-pending instead (above).
       const copied = overlay(build, runtimeDir, 0);
+      // Last, so a pending client is only ever taken whole: the stamp names
+      // the server it was built with, and the next start installs it only
+      // beside that server -- not beside a build somebody copied in by hand
+      // after this, which carries its own client.
+      if (held > 0) {
+        const serverHash = require('crypto').createHash('sha256')
+            .update(fs.readFileSync(path.join(runtimeDir, 'server.js'))).digest('hex');
+        fs.writeFileSync(path.join(pending, 'SERVER'), serverHash);
+      } else {
+        fs.rmSync(pending, { recursive: true, force: true });
+      }
       say('[UPDATE] Step 4/4: installed ' + copied + ' files into ' + runtimeDir +
-          ' (inventory.json and node_modules preserved).');
+          ' (inventory.json and node_modules preserved). The ' + held + ' client file(s) ' +
+          'go live at the restart: until then this server keeps serving its own client.');
       state.outcome = 1;
       state.status = 'Update installed; restart pending.';
     } catch (error) {
@@ -171,6 +205,46 @@ EM_JS(void, flix_update_start, (const char* urlPtr), {
       }
     }
   })();
+});
+
+// The other half of the held-back client: run by the server that starts
+// next, before its listener opens, so the first page it serves is the one
+// built with it. Returns how many files it moved into place; -1 when the
+// pending client belongs to another server build and was thrown away.
+EM_JS(int, flix_update_install_pending_client, (), {
+  if (typeof process === 'undefined' || !process.versions || !process.versions.node) return 0;
+  const fs = require('fs');
+  const path = require('path');
+  const runtimeDir = typeof __dirname === 'string' ? __dirname
+                                                   : path.dirname(process.argv[1]);
+  const pending = path.join(runtimeDir, '.client-pending');
+  if (!fs.existsSync(pending)) return 0;
+  try {
+    const stampFile = path.join(pending, 'SERVER');
+    const stamp = fs.existsSync(stampFile) ? fs.readFileSync(stampFile, 'utf8').trim() : '';
+    const serverHash = require('crypto').createHash('sha256')
+        .update(fs.readFileSync(path.join(runtimeDir, 'server.js'))).digest('hex');
+    if (stamp !== serverHash) {
+      // Half-written (no stamp), or this server.js is not the one the update
+      // installed: its own client is already beside it.
+      console.log('[UPDATE] discarding a held-back client that was not built with this server');
+      fs.rmSync(pending, { recursive: true, force: true });
+      return -1;
+    }
+    // The page last: it is what names the rest.
+    const names = fs.readdirSync(pending).filter((name) => name !== 'SERVER');
+    names.sort((a, b) => (a.endsWith('.html') ? 1 : 0) - (b.endsWith('.html') ? 1 : 0));
+    for (const name of names) {
+      fs.renameSync(path.join(pending, name), path.join(runtimeDir, name));
+    }
+    fs.rmSync(pending, { recursive: true, force: true });
+    console.log('[UPDATE] installed ' + names.length + ' client file(s) held back for this build');
+    return names.length;
+  } catch (error) {
+    console.log('[UPDATE] could not install the held-back client: ' +
+                (error && error.message ? error.message : String(error)));
+    return 0;
+  }
 });
 
 // Whether this module runs under Node, which is the only runtime with a
@@ -219,6 +293,7 @@ EM_JS(void, flix_update_default_url, (char* out, int capacity), {
 });
 
 bool supported() { return flix_update_host_is_node() != 0; }
+int installPendingClient() { return flix_update_install_pending_client(); }
 bool inProgress() { return flix_update_running() != 0; }
 
 std::string lastStatus() {
@@ -281,6 +356,7 @@ std::string defaultUrl() {
 }
 
 bool start(const std::string&) { return false; }
+int installPendingClient() { return 0; }
 std::vector<std::string> drainLog() { return {}; }
 Outcome takeOutcome() { return Outcome::None; }
 

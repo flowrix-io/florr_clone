@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 106; // Elemental damage numbers.
+inline constexpr std::uint16_t kProtocolVersion = 109; // Elemental damage numbers on f64 positions.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -272,7 +272,8 @@ enum class ClientMessage : std::uint8_t {
                         ///< earned, its 9-star bonus. Answered with
                         ///< TrialRewardClaimed. (Version 92.)
     StartTrialChamber,  ///< u8 chamber, u8 phase -- starts the prepared chamber
-                        ///< or continues from its results. (Version 104.)
+                        ///< belonging to this session's private Trial Grounds
+                        ///< run. (Version 104.)
     GuildSetOfficer,    ///< str username, u8 officer -- 1 makes the member an
                         ///< officer, 0 takes it away. Leader only. (Version 95.)
     Attach,             ///< str ticket -- sent after Hello (whose trailing u8 is 1 on
@@ -549,9 +550,10 @@ enum class ServerMessage : std::uint8_t {
     SkinsFetched,   ///< u16 count, { CustomSkin }*, u16 missing, { str skinId }*
                     ///< -- the answer to FetchSkins: the skins asked for that
                     ///< exist, and the ids that do not. (Version 90.)
-    TrialProgress, ///< u32 season, u32 refreshSeconds, u8 discovered/unlocked/buff,
+    TrialProgress, ///< u32 season, u8 discovered/unlocked/buff,
                    ///< then 20 * { u8 cleared, u8 bestStars, u8 claimable }.
-                   ///< (Version 91; claimable, version 92.)
+                   ///< (Version 91; claimable, version 92; the u32
+                   ///< refreshSeconds after season removed, version 106.)
     TrialState,    ///< u8 phase/floor/chamber/challenge/stars/deaths/biome/buff,
                    ///< f32 elapsed/threeStar/failure/reviveRemaining. (Version 91.)
                    ///< f32 radius, u8 killed, u8 total (the chamber's mobs

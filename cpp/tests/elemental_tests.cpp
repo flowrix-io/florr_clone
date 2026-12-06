@@ -219,7 +219,9 @@ TEST(elemental_venom_requires_two_applications_not_one_poison_and_its_ticks) {
     fight.combat.applyPoison(fight.world, fight.target, fight.flower, 100, 3000, 1020, {Element::Toxo});
     fight.events.clear();
     fight.combat.beginTick(fight.world, 1770, 0.75, fight.events);
-    CHECK_NEAR(fight.world.get<Health>(fight.target).current, 9900 - 75 * 1.25 - 10.5, 1e-8);
+    // Each bite is its own stack, so both tick, as one line (one source, one
+    // element), converted by Venom; then Venom's own pulse.
+    CHECK_NEAR(fight.world.get<Health>(fight.target).current, 9900 - 2 * 75 * 1.25 - 10.5, 1e-8);
     CHECK_EQ(fight.events.events().size(), std::size_t{2});
     for (const auto& event : fight.events.events()) {
         CHECK_EQ(event.otherNetId, static_cast<unsigned>(Element::Venom));

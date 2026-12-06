@@ -48,8 +48,10 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "shared/core/types.h"
@@ -62,6 +64,7 @@
 namespace flix {
 
 class TiledMap;
+class GeneratedWorld;
 
 /// The character of one of the nine sections: what it is called, and the
 /// colour of its ground. The maze paints its floor in the ground of the
@@ -471,7 +474,9 @@ public:
     /// which is what keeps a body inside a map whatever its dimensions are.
     Tile atTile(int tx, int ty, Realm realm = Realm::Overworld) const {
         const Grid& g = grid(realm);
-        if (tx < 0 || ty < 0 || tx >= g.cols || ty >= g.rows) return Tile::Solid;
+        if (!g.contains(tx, ty)) return Tile::Solid;
+        // An endless realm's grid has its dimensions and no tiles: its chunks do.
+        if (g.tiles.empty()) return endlessTile(tx, ty, realm);
         return static_cast<Tile>(
             g.tiles[static_cast<std::size_t>(ty) * static_cast<std::size_t>(g.cols) +
                     static_cast<std::size_t>(tx)]);
@@ -485,6 +490,13 @@ public:
     /// any realm no map was staged for.
     int tileCols(Realm realm = Realm::Overworld) const { return grid(realm).cols; }
     int tileRows(Realm realm = Realm::Overworld) const { return grid(realm).rows; }
+    /// The first tile on each axis: 0 for every realm but an endless one, whose
+    /// tiles run as far negative as positive (shared/game/generated_map.h).
+    int tileMinX(Realm realm = Realm::Overworld) const { return grid(realm).x0; }
+    int tileMinY(Realm realm = Realm::Overworld) const { return grid(realm).y0; }
+    /// The last tile on each axis.
+    int tileMaxX(Realm realm = Realm::Overworld) const { return grid(realm).x0 + grid(realm).cols - 1; }
+    int tileMaxY(Realm realm = Realm::Overworld) const { return grid(realm).y0 + grid(realm).rows - 1; }
 
     /// Whether a point is inside something solid, in the given realm.
     ///
@@ -506,12 +518,18 @@ public:
 
     // -- realm geometry -------------------------------------------------------
 
-    /// The rectangle a realm's coordinates span, from (0, 0).
+    /// The size of the rectangle a realm's coordinates span.
     ///
     /// A member rather than a static now: the arena and the maze are fixed
     /// shapes the class can answer for on its own, but a world map's extent is
     /// whatever the file said, so the answer belongs to the loaded Terrain.
+    /// Measured from realmBounds()'s corner, which is (0, 0) for every realm
+    /// but an endless one.
     Vec2 realmExtent(Realm realm) const;
+
+    /// The rectangle itself. An endless realm's is centred on (0, 0) and runs
+    /// about 2^30 tiles each way (shared/game/generated_map.h).
+    Rect realmBounds(Realm realm) const;
 
     /// The longer axis of realmExtent(). What the broadphase sizes a square
     /// layer to.
@@ -637,6 +655,30 @@ public:
     /// when everything within the search bound is solid.
     bool nearestOpenTile(Vec2 p, int& outTx, int& outTy, Realm realm = Realm::Overworld) const;
 
+    // -- endless realms -----------------------------------------------------
+    //
+    // An ENDLESS realm (shared/game/generated_map.h) has no grid of its own:
+    // it is kEndlessTiles on a side, centred on (0, 0), held as 48x48-tile
+    // chunks its world bakes
+    // when they are first asked about. Every query above answers it exactly as
+    // it answers a map -- each cell's own authored shapes -- through the chunk
+    // the cell is in. A chunk nobody has streamed in is baked on the spot;
+    // streamChunks() is what keeps that off the hot path and memory bounded.
+
+    /// Makes `realm` endless, its chunks baked by `world`; null makes it an
+    /// empty realm again. Drops whatever grid or chunks it held.
+    void setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world);
+    bool isEndless(Realm realm) const;
+    const std::shared_ptr<GeneratedWorld>& endlessWorld(Realm realm) const;
+
+    /// Forgets the resident chunks further than `keepChunks` (on either axis)
+    /// from every point in `around`, then bakes up to `budget` of the missing
+    /// ones within `radiusChunks` of them, nearest first. Returns how many it
+    /// baked. Nothing for a realm that is not endless.
+    int streamChunks(Realm realm, const std::vector<Vec2>& around, int radiusChunks, int keepChunks,
+                     int budget);
+    int residentChunkCount(Realm realm) const;
+
     // -- statistics ---------------------------------------------------------
 
     /// Open tile count, for tests and map statistics.
@@ -682,7 +724,8 @@ public:
     }
 
 private:
-    static constexpr int kTileCoordLimit = 1 << 20;
+    // Wide enough for an endless realm's (shared/game/generated_map.h).
+    static constexpr int kTileCoordLimit = 1 << 30;
 
     /// Beyond four tiles a circle spans more geometry than a push-out can
     /// meaningfully resolve, and the scan cost grows quadratically. Nothing in
@@ -793,6 +836,13 @@ private:
     struct Grid {
         int cols = 0;
         int rows = 0;
+        /// The first tile on each axis: negative for an endless realm only.
+        int x0 = 0;
+        int y0 = 0;
+        bool contains(int tx, int ty) const {
+            return static_cast<std::int64_t>(tx) - x0 >= 0 && static_cast<std::int64_t>(tx) - x0 < cols &&
+                   static_cast<std::int64_t>(ty) - y0 >= 0 && static_cast<std::int64_t>(ty) - y0 < rows;
+        }
         std::vector<std::uint8_t> tiles;
         /// Where spawnPoint() stands, as a tile index: the open cell nearest
         /// the middle of the map.
@@ -846,6 +896,34 @@ private:
     std::optional<ShapeCollision> findCollision(Vec2 position, double radius, Realm realm) const;
 
     int index(const Grid& g, int tx, int ty) const { return ty * g.cols + tx; }
+
+    /// The shape store answering for cell (tx, ty), and the cell's index in
+    /// it; a null store when the cell is on whole-cell collision.
+    struct CellShapes {
+        const ShapeGrid* store = nullptr;
+        std::size_t cell = 0;
+    };
+    CellShapes cellShapes(int tx, int ty, Realm realm) const;
+
+    /// Files `map`'s authored shapes into `store`, sized to the map.
+    static void buildShapeGrid(const TiledMap& map, ShapeGrid& store);
+
+    /// One chunk of an endless realm: a map's grid and shape store, 48 square.
+    struct EndlessChunk {
+        Grid grid;
+        ShapeGrid shapes;
+    };
+    struct Endless {
+        std::shared_ptr<GeneratedWorld> world;
+        std::unordered_map<std::uint64_t, std::unique_ptr<EndlessChunk>> chunks;
+        /// The chunk the last lookup found: nearly every run of queries is
+        /// about one place.
+        std::uint64_t lastKey = ~0ull;
+        const EndlessChunk* last = nullptr;
+    };
+    /// The chunk holding tile (tx, ty), baked if it was not; null off the realm.
+    const EndlessChunk* endlessChunk(Realm realm, int tx, int ty) const;
+    Tile endlessTile(int tx, int ty, Realm realm) const;
     bool passableIndex(const Grid& g, int i) const {
         return !tileBlocks(static_cast<Tile>(g.tiles[static_cast<std::size_t>(i)]));
     }
@@ -862,6 +940,9 @@ private:
     /// One shape store per realm, empty until a map is loaded into it. The
     /// maze and the arena never have one -- they are geometry of their own.
     std::array<ShapeGrid, kMaxRealms> shapes_;
+    /// Per realm: its chunks, when it is endless. Mutable because a query is
+    /// what bakes a chunk nobody streamed in.
+    mutable std::array<Endless, kMaxRealms> endless_;
 };
 
 // ---------------------------------------------------------------------------

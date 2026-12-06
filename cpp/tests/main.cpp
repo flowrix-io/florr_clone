@@ -458,9 +458,9 @@ TEST(universal_sits_above_the_ladder_and_nothing_climbs_to_it) {
     CHECK_EQ(oracleCraftCost(Rarity::Universal), 0);
     CHECK_NEAR(dropUpgradeChance(Rarity::Apex), 0.0, 1e-12);
 
-    // sqrt(2) on health and damage, and apex on every other curve.
+    // 3x on health and damage, and apex on every other curve.
     CHECK_NEAR(petalStrengthScale(Rarity::Universal) / petalStrengthScale(Rarity::Apex),
-               std::sqrt(2.0), 1e-12);
+               3.0, 1e-12);
     for (int i = 0; i < kLadderRarityCount; ++i) {
         const Rarity r = static_cast<Rarity>(i);
         CHECK_NEAR(petalStrengthScale(r), petalStatScale(r), 1e-9);
