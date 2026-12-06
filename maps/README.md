@@ -119,6 +119,11 @@ What a chunk holds:
   sewers' grate walkways, and the rainbow **Infinite**: open prism
   plains (`rainbow_c_0`..`11`, the hue turning along the diagonal) between prism
   crystal walls.
+- **Area names.** Every section is an area with a name of its own, made from
+  its key in its biome's own vocabulary — "Verdant Glade", "Coradell Reef",
+  "The Dunes of Korvalen", "Thessa's Mainframe", "The Molten Furnace" — the
+  same on every client and every bake. In the Infinite the caption under the
+  minimap names the area the flower is standing in rather than the map.
 - **Sections.** The biome layout is cut into zones about 32 tiles across, and
   each section — one biome in one zone — is **one spawn band at one whole-tier
   difficulty**, the rarity rolled from the section's own key and **nothing to
@@ -1249,6 +1254,8 @@ derived from the file rather than pinned, because the author is still drawing)
   chunks bake and meet, mobs spawn, and the client's position and walls are
   the server's to a fraction of a unit.
 - `an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded`.
+- `endless_areas_have_their_own_generated_names` — every area named in its
+  biome's words, the same in a world started afresh, most of them unique.
 - `endless_river_crossings_are_planked_dry_and_reach_the_bank` — every planked
   tile is walkable and not water, has the river drawn under it, and is joined
   through planks to dry land.

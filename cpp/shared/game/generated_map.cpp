@@ -353,6 +353,96 @@ constexpr int kZoneReach = kZone + 2;
 constexpr std::array<double, 7> kOrdinaryTierWeights{{30, 22, 17, 12, 9, 6, 4}};   // common .. ultra
 constexpr std::array<double, 5> kInfiniteTierWeights{{25, 25, 20, 15, 15}};       // epic .. super
 
+// ---- Area names -------------------------------------------------------------
+//
+// Every section is an AREA with a name of its own, made from its key: the same
+// name wherever and whenever it is baked, on every client. A place word in its
+// biome's own vocabulary, so the name says where you are, put together with a
+// descriptive word or an invented proper name in one of a few patterns:
+// "Verdant Glade", "Coradell Reef", "The Dunes of Korvalen", "Thessa's
+// Mainframe", "The Molten Furnace".
+
+struct AreaWords {
+    std::array<const char*, 8> places;
+    std::array<const char*, 6> describing;
+};
+constexpr std::array<AreaWords, kBiomeCount> kAreaWords{{
+    {{{"Plains", "Fields", "Garden", "Greens", "Grassland", "Hollow", "Downs", "Meadow"}},
+     {{"Verdant", "Blooming", "Sunlit", "Mossy", "Clover", "Dewy"}}},
+    {{{"Dunes", "Sands", "Wastes", "Flats", "Barrens", "Expanse", "Mesa", "Oasis"}},
+     {{"Scorched", "Shifting", "Golden", "Sunbaked", "Dusty", "Endless"}}},
+    {{{"Reef", "Shallows", "Lagoon", "Shoals", "Deeps", "Strait", "Atoll", "Coast"}},
+     {{"Sunken", "Coral", "Tidal", "Brackish", "Misty", "Azure"}}},
+    {{{"Mainframe", "Circuit", "Grid", "Array", "Network", "Core", "Motherboard", "Datastream"}},
+     {{"Binary", "Glitched", "Humming", "Overclocked", "Static", "Encrypted"}}},
+    {{{"Burrows", "Tunnels", "Colony", "Warrens", "Nest", "Chambers", "Hive", "Depths"}},
+     {{"Crawling", "Winding", "Teeming", "Earthen", "Shadowed", "Burrowed"}}},
+    {{{"Embers", "Furnace", "Cinders", "Crucible", "Kiln", "Forge", "Hearth", "Ashes"}},
+     {{"Burning", "Smoldering", "Molten", "Blazing", "Ashen", "Seared"}}},
+    {{{"Mound", "Spires", "Galleries", "Earthworks", "Towers", "Hives", "Combs", "Pillars"}},
+     {{"Gnawed", "Hollowed", "Crumbling", "Towering", "Riddled", "Sunbaked"}}},
+    {{{"Drains", "Culverts", "Sluice", "Outflow", "Cisterns", "Gutters", "Pipes", "Channels"}},
+     {{"Murky", "Rusted", "Dripping", "Foul", "Echoing", "Slimy"}}},
+    {{{"Prism", "Spectrum", "Expanse", "Aurora", "Kaleidoscope", "Radiance", "Horizon", "Refraction"}},
+     {{"Shimmering", "Radiant", "Iridescent", "Boundless", "Chromatic", "Dazzling"}}},
+}};
+/// Said of any biome, beside its own words.
+constexpr std::array<const char*, 8> kAnyDescribing{
+    {"Whispering", "Forgotten", "Hidden", "Silent", "Lost", "Ancient", "Wandering", "Distant"}};
+constexpr std::array<const char*, 32> kNameStarts{
+    {"El", "Al", "Ma", "Ja", "Ca", "Li", "Lu", "Em", "Ev", "Ad", "An", "Ar", "Au", "A", "Be", "Br",
+     "Ch", "Cl", "Co", "Da", "De", "Ed", "Es", "Et", "Ga", "Gr", "Ha", "He", "Is", "Jo", "Ju", "Ka"}};
+constexpr std::array<const char*, 8> kNameJoins{{"li", "ri", "na", "la", "le", "ni", "ti", "mi"}};
+constexpr std::array<const char*, 20> kNameEnds{
+    {"a", "na", "la", "ia", "ra", "ey", "o", "y", "lie", "rie", "ah", "en", "an", "on",
+     "son", "ton", "in", "yn", "yan", "er"}};
+constexpr std::array<const char*, 32> kLocationNameStarts{
+    {"Ma", "Ka", "Sa", "Ta", "Na", "Ra", "Am", "An", "Ar", "Da", "Di", "Fa", "Ha", "Hi", "In", "Ja",
+     "Ji", "Ke", "Ki", "La", "Le", "Lu", "Me", "Mi", "Mo", "Ni", "No", "Om", "Pa", "Re", "Ro", "Su"}};
+constexpr std::array<const char*, 32> kLocationNameJoins{
+    {"ri", "na", "la", "ra", "mi", "ni", "ta", "ka", "sa", "ya", "va", "da", "ma", "no", "ro", "to",
+     "ki", "si", "zi", "sha", "li", "di", "ha", "ja", "ku", "mu", "nu", "ru", "su", "te", "ti", "vi"}};
+constexpr std::array<const char*, 32> kLocationNameEnds{
+    {"a", "o", "i", "ra", "na", "la", "ta", "ka", "ya", "ma", "sa", "ri", "ni", "li", "ki", "mi",
+     "ro", "to", "no", "lo", "ko", "do", "an", "in", "en", "ar", "ir", "al", "el", "im", "am", "os"}};
+
+std::string areaName(int biome, std::uint64_t key, std::uint32_t seed) {
+    // A fresh draw per choice, all from the key.
+    std::uint32_t h = hash2(static_cast<std::int32_t>(static_cast<std::uint32_t>(key)),
+                            static_cast<std::int32_t>(static_cast<std::uint32_t>(key >> 32)), seed ^ 0xa4ea5u);
+    const auto draw = [&](std::size_t n) {
+        h = hash2(static_cast<std::int32_t>(h), 0x7a3e, seed);
+        return static_cast<std::size_t>(h % n);
+    };
+    const AreaWords& words = kAreaWords[static_cast<std::size_t>(std::clamp(biome, 0, kBiomeCount - 1))];
+    const std::string place = words.places[draw(words.places.size())];
+    const auto describing = [&]() -> std::string {
+        // Two in three of the biome's own, else one said of anywhere.
+        return draw(3) < 2 ? words.describing[draw(words.describing.size())]
+                           : kAnyDescribing[draw(kAnyDescribing.size())];
+    };
+    const auto proper = [&]() {
+        std::string name = kNameStarts[draw(kNameStarts.size())];
+        if (draw(2) == 0) name += kNameJoins[draw(kNameJoins.size())];
+        name += kNameEnds[draw(kNameEnds.size())];
+        return name;
+    };
+    const auto country = [&]() {
+        std::string name = kLocationNameStarts[draw(kLocationNameStarts.size())];
+        name += kLocationNameJoins[draw(kLocationNameJoins.size())];
+        name += kLocationNameEnds[draw(kLocationNameEnds.size())];
+        return name;
+    };
+    switch (draw(8)) {
+        case 0: case 1: case 2: return describing() + " " + place + " (" + country() + ")";         // Verdant Glade
+        case 3: case 4: return country() + " " + place;                      // Coradell Reef
+        case 5: return "The " + place + " of " + country();                  // The Dunes of Korvalen
+        case 6: return proper() + "'s " + place;                            // Thessa's Mainframe
+        case 7: return proper() + " " + describing() + " " + place;   // Kelwyn's Molten Furnace
+        default: return "The " + describing() + " " + place;              // The Molten Furnace
+    }
+}
+
 template <std::size_t N>
 int weightedPick(const std::array<double, N>& weights, double roll) {
     double total = 0;
@@ -852,7 +942,7 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
             s.tier = rarityIndex(Rarity::Common) + weightedPick(kOrdinaryTierWeights, roll);
         }
         s.difficulty = difficultyForTierValue(static_cast<double>(s.tier));
-        s.name = std::string(biomeInfo(b).name) + " " + rarityName(clampRarity(s.tier)) + " section";
+        s.name = areaName(b, s.key, raritySeed_);
         s.mobs = biomeInfo(b).mobs;
 
         // The outline: every loop in one ring, each joined to the first by a

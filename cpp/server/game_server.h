@@ -130,7 +130,7 @@ struct ServerConfig {
     std::string bindHost;
     std::string dataDir = "data";
     std::string databasePath = "inventory.json";
-    std::uint64_t worldSeed = 0x5EED10;
+    std::uint64_t worldSeed = 0x464C4F5752495831;
     /// TLS material, used only by the emscripten build. With it the listener
     /// serves https and offers WebTransport alongside WebSocket; without it,
     /// plain http and WebSocket only -- WebTransport is secure-context only

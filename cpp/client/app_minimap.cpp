@@ -579,8 +579,13 @@ void App::drawMinimap(Canvas& canvas) {
         caption.size = 14.0;
         caption.align = Align::Centre;
         caption.baseline = Baseline::Alphabetic;
-        const std::string captionText =
-            named->displayName().empty() ? named->id() : named->displayName();
+        std::string captionText = named->displayName().empty() ? named->id() : named->displayName();
+        // An endless realm is many areas, each named by the world: the one
+        // the flower stands in.
+        if (GeneratedWorld* endless = named->endless()) {
+            const GeneratedSection area = endless->sectionAt(net_.view().selfDrawnPosition());
+            if (!area.name.empty()) captionText = area.name;
+        }
         text(canvas, captionText, x + kMinimapSize * 0.5, y + kMinimapSize + 18.0, caption);
     }
 }

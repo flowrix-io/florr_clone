@@ -60,6 +60,9 @@
 // difficulty, growing its biome's mob group (the Infinite grows every group).
 // The sections tile the world, so every point is in exactly one; the spawner
 // makes bands of the ones near someone and retires them when nobody is.
+// Each is an AREA with a name of its own, made from its key in its biome's
+// vocabulary ("Verdant Glade", "The Dunes of Korvalen"); the minimap caption
+// names the area the flower stands in.
 //
 // ONE DOOR, on open plain, desert or reef ground nearest the generator's
 // origin, in a section that is common.
@@ -153,7 +156,7 @@ struct GeneratedSection {
     int biome = 0;           ///< worldgen::Biome
     int tier = 0;            ///< rarityIndex
     double difficulty = 0;   ///< difficultyForTierValue(tier)
-    std::string name;        ///< "<Biome> <Rarity> section"
+    std::string name;        ///< the area's own name, made from its key ("Verdant Glade")
     std::string mobs;        ///< the band's `mobs` distribution
     std::vector<Vec2> polygon;   ///< realm coordinates; holes joined by bridges
     Rect bounds;

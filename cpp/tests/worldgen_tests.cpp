@@ -21,6 +21,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -818,4 +819,61 @@ TEST(endless_circuit_board_is_square_traces_some_of_them_water) {
     CHECK(green > 100);
     CHECK(water > 20);
     CHECK_EQ(wrong, 0);
+}
+
+// Every area of the Infinite has a name of its own, made from its key: the same
+// name in a world started afresh, in its biome's own vocabulary, and different
+// from area to area.
+TEST(endless_areas_have_their_own_generated_names) {
+    auto world = shippedWorld();
+    auto again = shippedWorld();
+    CHECK(world != nullptr && again != nullptr);
+    if (!world || !again) return;
+    const std::array<std::vector<std::string>, worldgen::kBiomeCount> places{{
+        {"Meadow", "Fields", "Glade", "Greens", "Pastures", "Hollow", "Downs", "Lea"},
+        {"Dunes", "Sands", "Wastes", "Flats", "Barrens", "Expanse", "Mesa", "Oasis"},
+        {"Reef", "Shallows", "Lagoon", "Shoals", "Deeps", "Strait", "Atoll", "Coast"},
+        {"Mainframe", "Circuit", "Grid", "Array", "Network", "Core", "Motherboard", "Datastream"},
+        {"Burrows", "Tunnels", "Colony", "Warrens", "Nest", "Chambers", "Hive", "Depths"},
+        {"Embers", "Furnace", "Cinders", "Crucible", "Kiln", "Forge", "Hearth", "Ashes"},
+        {"Mound", "Spires", "Galleries", "Earthworks", "Towers", "Hives", "Combs", "Pillars"},
+        {"Drains", "Culverts", "Sluice", "Outflow", "Cisterns", "Gutters", "Pipes", "Channels"},
+        {"Prism", "Spectrum", "Expanse", "Aurora", "Kaleidoscope", "Radiance", "Horizon", "Refraction"},
+    }};
+    std::map<std::uint64_t, GeneratedSection> seen, fresh;
+    const Vec2 door = world->door();
+    const double step = 24 * kTileSize;
+    for (int j = -20; j <= 20; ++j)
+        for (int i = -20; i <= 20; ++i) {
+            const Vec2 at{door.x + i * step, door.y + j * step};
+            for (const GeneratedSection& s : world->sectionsNear(at, step)) seen.emplace(s.key, s);
+            // Asked in the opposite order, of a world started afresh.
+            const Vec2 mirrored{door.x - i * step, door.y - j * step};
+            for (const GeneratedSection& s : again->sectionsNear(mirrored, step)) fresh.emplace(s.key, s);
+        }
+    std::set<std::string> names;
+    int offBiome = 0, changed = 0, placeholder = 0;
+    for (const auto& [key, s] : seen) {
+        CHECK(!s.name.empty());
+        names.insert(s.name);
+        if (s.name.find("section") != std::string::npos) ++placeholder;
+        bool says = false;
+        for (const std::string& place : places[static_cast<std::size_t>(s.biome)])
+            if (s.name.find(place) != std::string::npos) says = true;
+        if (!says) ++offBiome;
+        // The same area in a fresh world has the same name.
+        const auto other = fresh.find(key);
+        if (other != fresh.end() && other->second.name != s.name) ++changed;
+    }
+    std::printf("  %zu areas, %zu names, e.g. \"%s\", \"%s\", \"%s\"\n", seen.size(), names.size(),
+                seen.begin()->second.name.c_str(), std::next(seen.begin(), 1)->second.name.c_str(),
+                std::next(seen.begin(), 2)->second.name.c_str());
+    CHECK(seen.size() > 100);
+    // Most areas their own; a common "Verdant Glade" turns up again far away.
+    CHECK(names.size() * 10 >= seen.size() * 8);
+    CHECK_EQ(offBiome, 0);
+    CHECK_EQ(changed, 0);
+    CHECK_EQ(placeholder, 0);
+    // The door's own area, named like any other.
+    CHECK(!world->sectionAt(door + Vec2{1.0, 1.0}).name.empty());
 }
