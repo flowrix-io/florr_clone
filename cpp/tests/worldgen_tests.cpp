@@ -26,6 +26,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -279,67 +280,124 @@ TEST(endless_terrain_answers_from_its_chunks_and_lets_them_go) {
     CHECK(terrain.residentChunkCount(Realm::Overworld) >= 9);
 }
 
-// "Each section has one rarity, up to super in the Infinite": every section
-// is a whole tier; the Infinite's run epic..super and reach super; the rest
-// stop at ultra; the door's is common; every biome of the page turns up; and
-// the sections tile the ground, one over every point.
-TEST(endless_sections_are_one_rarity_each_and_only_the_infinite_reaches_super) {
+// Every section is one band, its difficulty read off one smooth field: a whole
+// number from 0 to 130 that rises and falls from zone to zone, about half a
+// tier a zone and never more than three -- rather than a rarity
+// rolled per zone, common beside ultra. The door's zone is common and the
+// ground eases up from it; far out, the field still spans easy to hard. Every
+// biome of the page turns up, and the sections tile the ground, one over
+// every point.
+TEST(endless_sections_rise_and_fall_smoothly_up_to_difficulty_130) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
     if (!world) return;
     const Vec2 door = world->door();
-    std::unordered_map<std::uint64_t, GeneratedSection> seen;
     const double step = 32 * kTileSize;
-    for (int j = -12; j <= 12; ++j)
-        for (int i = -12; i <= 12; ++i)
-            for (const GeneratedSection& s : world->sectionsNear({door.x + i * step, door.y + j * step}, step))
-                seen.emplace(s.key, s);
-    std::set<int> biomes;
-    int supers = 0, tooHigh = 0, notWhole = 0;
-    for (const auto& [key, s] : seen) {
-        biomes.insert(s.biome);
-        if (std::fabs(tierValueForDifficulty(s.difficulty) - s.tier) > 1e-6) ++notWhole;
-        if (s.biome == worldgen::Infinite) {
-            if (s.tier < rarityIndex(Rarity::Epic) || s.tier > rarityIndex(Rarity::Super)) ++tooHigh;
-            if (s.tier == rarityIndex(Rarity::Super)) ++supers;
-        } else if (s.tier > rarityIndex(Rarity::Ultra)) {
-            ++tooHigh;
+    const auto gather = [&](Vec2 middle, int reach) {
+        std::unordered_map<std::uint64_t, GeneratedSection> out;
+        for (int j = -reach; j <= reach; ++j)
+            for (int i = -reach; i <= reach; ++i)
+                for (const GeneratedSection& s : world->sectionsNear({middle.x + i * step, middle.y + j * step}, step))
+                    out.emplace(s.key, s);
+        return out;
+    };
+    // A section's zone, from its key (sectionKey: 28 bits a zone axis).
+    const auto zoneOf = [](std::uint64_t key) {
+        const auto axis = [](std::uint64_t bits) {
+            return static_cast<int>(static_cast<std::int32_t>(static_cast<std::uint32_t>(bits << 4)) >> 4);
+        };
+        return std::pair{axis((key >> 36) & 0xfffffffu), axis((key >> 8) & 0xfffffffu)};
+    };
+    // The steepest step between a zone's section and the same biome's in the
+    // zone beside it, and the spread of the window.
+    struct Survey { double low = 1e9, high = -1e9, steepest = 0, median = 0; int pairs = 0, outOfRange = 0, notWhole = 0, misTiered = 0; };
+    const auto survey = [&](const std::unordered_map<std::uint64_t, GeneratedSection>& sections) {
+        Survey out;
+        std::map<std::tuple<int, int, int>, double> byZone;
+        for (const auto& [key, s] : sections) {
+            const auto [zi, zj] = zoneOf(key);
+            byZone[{zi, zj, s.biome}] = s.difficulty;
+            out.low = std::min(out.low, s.difficulty);
+            out.high = std::max(out.high, s.difficulty);
+            if (s.difficulty < 0 || s.difficulty > 130) ++out.outOfRange;
+            if (s.difficulty != std::round(s.difficulty)) ++out.notWhole;
+            if (s.tier != rarityIndex(dominantTierForDifficulty(s.difficulty))) ++out.misTiered;
+            CHECK(s.polygon.size() >= 4);
         }
-        CHECK(s.polygon.size() >= 4);
-    }
-    CHECK_EQ(notWhole, 0);
-    CHECK_EQ(tooHigh, 0);
-    CHECK(supers > 0);
+        std::vector<double> steps;
+        for (const auto& [at, d] : byZone) {
+            const auto [zi, zj, b] = at;
+            for (const auto& [di, dj] : {std::pair{1, 0}, {0, 1}}) {
+                const auto next = byZone.find({zi + di, zj + dj, b});
+                if (next == byZone.end()) continue;
+                ++out.pairs;
+                out.steepest = std::max(out.steepest, std::fabs(next->second - d));
+                steps.push_back(std::fabs(next->second - d));
+            }
+        }
+        if (!steps.empty()) {
+            std::sort(steps.begin(), steps.end());
+            out.median = steps[steps.size() / 2];
+        }
+        return out;
+    };
+
+    const auto near = gather(door, 12);
+    const Survey home = survey(near);
+    std::printf("  round the door: %zu sections, difficulty %.0f..%.0f, steps %.0f typical, %.0f at most, over %d pairs\n",
+                near.size(), home.low, home.high, home.median, home.steepest, home.pairs);
+    CHECK_EQ(home.outOfRange, 0);
+    CHECK_EQ(home.notWhole, 0);
+    CHECK_EQ(home.misTiered, 0);
+    CHECK(home.pairs > 200);
+    // About half a tier a zone, three at the very most: no common beside an
+    // ultra.
+    CHECK(home.median >= 5);
+    CHECK(home.median <= 12);
+    CHECK(home.steepest <= 55);
+    CHECK(home.high >= 80);
+    std::set<int> biomes;
+    for (const auto& [key, s] : near) biomes.insert(s.biome);
     if (static_cast<int>(biomes.size()) != worldgen::kBiomeCount)
         std::printf("  %d of %d biomes within reach of the door\n", static_cast<int>(biomes.size()),
                     worldgen::kBiomeCount);
     CHECK_EQ(static_cast<int>(biomes.size()), worldgen::kBiomeCount);
 
-    // Nothing about the rarities is distance: a stretch of the world 10^6
-    // tiles out spreads over the same tiers the door's neighbourhood does.
-    const auto spread = [&](Vec2 middle) {
-        std::set<int> ordinary, infinite;
-        for (int j = -12; j <= 12; ++j)
-            for (int i = -12; i <= 12; ++i)
-                for (const GeneratedSection& s : world->sectionsNear({middle.x + i * step, middle.y + j * step}, step))
-                    (s.biome == worldgen::Infinite ? infinite : ordinary).insert(s.tier);
-        return std::pair{ordinary, infinite};
-    };
-    const auto farAway = spread({door.x + 1e6 * kTileSize, door.y - 1e6 * kTileSize});
-    for (const auto& tiers : {farAway.first}) {
-        CHECK(tiers.count(rarityIndex(Rarity::Common)) == 1);
-        CHECK(tiers.count(rarityIndex(Rarity::Ultra)) == 1);
-        CHECK(*tiers.rbegin() <= rarityIndex(Rarity::Ultra));
-    }
-    CHECK(farAway.second.count(rarityIndex(Rarity::Super)) == 1);
-    CHECK(*farAway.second.begin() >= rarityIndex(Rarity::Epic));
-    std::set<int> nearOrdinary;
-    for (const auto& [key, s] : seen)
-        if (s.biome != worldgen::Infinite) nearOrdinary.insert(s.tier);
-    CHECK(nearOrdinary.count(rarityIndex(Rarity::Ultra)) == 1);
+    // Far out the field is the same kind of ground, still smooth.
+    const auto far = gather({door.x + 1e6 * kTileSize, door.y - 1e6 * kTileSize}, 16);
+    const Survey away = survey(far);
+    std::printf("  10^6 tiles out: %zu sections, difficulty %.0f..%.0f, steps %.0f typical, %.0f at most\n",
+                far.size(), away.low, away.high, away.median, away.steepest);
+    CHECK_EQ(away.outOfRange, 0);
+    CHECK(away.median >= 5);
+    CHECK(away.median <= 12);
+    CHECK(away.steepest <= 55);
 
+    // Over a wide stretch, sampled sparsely: easy ground and hard, and some
+    // of it at the top, 130.
+    {
+        int easy = 0, top = 0, hard = 0, total = 0;
+        for (int j = 0; j < 120; ++j)
+            for (int i = 0; i < 120; ++i) {
+                const GeneratedSection s =
+                    world->sectionAt({door.x + 5e5 * kTileSize + i * 7 * step, door.y + j * 7 * step});
+                if (s.key == 0) continue;
+                ++total;
+                if (s.difficulty <= 20) ++easy;
+                if (s.difficulty >= 100) ++hard;
+                if (s.difficulty >= 130) ++top;
+            }
+        std::printf("  far and wide: %.1f%% easy (20 or less), %.1f%% hard (100 or more), %.1f%% at 130\n",
+                    100.0 * easy / total, 100.0 * hard / total, 100.0 * top / total);
+        CHECK(total > 10000);
+        CHECK(easy * 20 >= total);   // 5% or more
+        CHECK(hard * 10 >= total);   // 10% or more
+        CHECK(top * 100 >= total);   // 1% or more
+        CHECK(top * 10 <= total);    // but the top is a summit, not a plateau
+    }
     const GeneratedSection atDoor = world->sectionAt(door + Vec2{1.0, 1.0});
     CHECK(atDoor.key != 0);
+    CHECK_EQ(atDoor.difficulty, 0.0);
     CHECK_EQ(atDoor.tier, rarityIndex(Rarity::Common));
 
     // Every point in a window round the door, off the lattice lines, is in
@@ -661,38 +719,49 @@ TEST(an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded) {
         return true;
     }, 120));
 
-    // Into a super section of the Infinite a while: its supers spawn, every
-    // one of them quiet, and none turns out an eternal or an apex.
+    // Into the hardest section round the door a while -- difficulty 120 or
+    // more: its supers spawn, every one of them quiet, and none turns out an
+    // eternal or an apex.
     GeneratedWorld* endless = h.server.worldMaps().forRealm(realm)->endless();
+    GeneratedSection hardest;
+    for (int ring = 1; ring < 40; ++ring)
+        for (const GeneratedSection& section :
+             endless->sectionsNear(endless->door() + Vec2{ring * 64.0 * kTileSize, 0}, 64 * kTileSize))
+            if (section.difficulty > hardest.difficulty) hardest = section;
+    CHECK(hardest.difficulty >= 120);
     Vec2 inside;
     bool found = false;
-    for (int ring = 1; ring < 40 && !found; ++ring) {
-        for (const GeneratedSection& section :
-             endless->sectionsNear(endless->door() + Vec2{ring * 64.0 * kTileSize, 0}, 64 * kTileSize)) {
-            if (section.biome != worldgen::Infinite || section.tier != rarityIndex(Rarity::Super)) continue;
-            for (double y = section.bounds.y; y < section.bounds.bottom() && !found; y += 97)
-                for (double x = section.bounds.x; x < section.bounds.right() && !found; x += 89)
-                    if (endless->sectionAt({x, y}).key == section.key &&
-                        !h.server.terrain().blocked({x, y}, realm)) {
-                        inside = {x, y};
-                        found = true;
-                    }
-            if (found) break;
-        }
-    }
+    for (double y = hardest.bounds.y; y < hardest.bounds.bottom() && !found; y += 97)
+        for (double x = hardest.bounds.x; x < hardest.bounds.right() && !found; x += 89)
+            if (endless->sectionAt({x, y}).key == hardest.key && !h.server.terrain().blocked({x, y}, realm)) {
+                inside = {x, y};
+                found = true;
+            }
     CHECK(found);
     people.each([&](Entity, PlayerTag&, Transform& t) { t.position = inside; });
+    // A tenth of its spawns are supers at the top (difficulty.h weights ultra
+    // up), so give it until it has grown a few.
+    const auto superCount = [&] {
+        int n = 0;
+        mobs.each([&](Entity, MobTag&, MobType& type, Transform& at) {
+            if (at.realm == realm && type.rarity == Rarity::Super) ++n;
+        });
+        return n;
+    };
     h.step(300, {&client});
+    h.stepUntil({&client}, [&] { return superCount() >= 2; }, 3000);
     int stock = 0, loud = 0, eternal = 0;
     mobs.each([&](Entity e, MobTag&, MobType& type, Transform& at) {
         if (at.realm != realm) return;
         if (type.rarity == Rarity::Super) {
             ++stock;
-            if (!world.has<QuietBoss>(e)) ++loud;
+            // A centipede's beads are never announced nor mourned: the head
+            // is the animal.
+            if (!world.has<QuietBoss>(e) && !shippedContent().mob(type.configIndex).chainBody) ++loud;
         }
         if (rarityIndex(type.rarity) > rarityIndex(Rarity::Super)) ++eternal;
     });
-    std::printf("  %d supers in the Infinite's super section\n", stock);
+    std::printf("  %d supers in the Infinite's hardest section (difficulty %.0f)\n", stock, hardest.difficulty);
     CHECK(stock > 0);
     CHECK_EQ(loud, 0);
     CHECK_EQ(eternal, 0);

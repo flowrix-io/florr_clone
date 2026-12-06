@@ -55,13 +55,18 @@
 //
 // THE SECTIONS (sectionsNear). The biome layout, read on a 4-tile lattice, is
 // cut into zones -- the cells of a jittered lattice of seeds about 32 tiles
-// apart -- and each biome inside one zone is a section with ONE rarity, rolled
-// from its own key and nothing to do with distance: common to ultra in the
-// ordinary biomes, epic to super in the Infinite, and common in the door's own
-// zone outside the Infinite. The Infinite's supers are stock, as a prestige
-// twin's are (SpawnZone::supersAreStock). A section
-// is a spawn band (a polygon, holes and all) at that rarity's whole-tier
-// difficulty, growing its biome's mob group (the Infinite grows every group).
+// apart -- and each biome inside one zone is a section with ONE difficulty, a
+// whole number from 0 to 130 read off one smooth field over the whole realm:
+// fractal Perlin noise sampled at the zone's seed (zoneDifficulty). So the
+// ground rises and falls steadily, about half a tier from zone to zone, in
+// hills of hard ground and valleys of easy, and each band is a blend of the
+// two tiers either side of its difficulty -- up to about 90% ultra and 10%
+// super at the top. The Infinite sits a little harder than the ground beside
+// it. Round the door the field eases down to common. Only this realm reads
+// the field; drawn maps keep their own bands. Supers here are stock, as a
+// prestige twin's are (SpawnZone::supersAreStock). A section is a spawn band
+// (a polygon, holes and all) at that difficulty, growing its biome's mob
+// group (the Infinite grows every group).
 // The sections tile the world, so every point is in exactly one; the spawner
 // makes bands of the ones near someone and retires them when nobody is.
 // Each is an AREA with a name of its own, made from its key in its biome's
@@ -69,7 +74,7 @@
 // names the area the flower stands in.
 //
 // ONE DOOR, on open plain, desert or reef ground nearest the generator's
-// origin, in a section that is common.
+// origin, where the difficulty field is eased down to common.
 
 #include <cstdint>
 #include <list>
@@ -158,7 +163,7 @@ struct GeneratedCorners {
 struct GeneratedSection {
     std::uint64_t key = 0;   ///< stable across bakes: the zone and the biome; never 0
     int biome = 0;           ///< worldgen::Biome
-    int tier = 0;            ///< rarityIndex
+    int tier = 0;            ///< rarityIndex of the tier its difficulty mostly spawns
     double difficulty = 0;   ///< difficultyForTierValue(tier)
     std::string name;        ///< the area's own name, made from its key ("Verdant Glade")
     std::string mobs;        ///< the band's `mobs` distribution
@@ -255,6 +260,9 @@ private:
     void zoneOf(int bx, int by, int& i, int& j) const;
     /// Seed (i, j)'s position, in blocks.
     Vec2 zoneSeed(int i, int j) const;
+    /// The difficulty of biome `biome`'s section of zone (i, j): the realm's
+    /// smooth field at the zone's seed, eased in round the door.
+    double zoneDifficulty(int i, int j, int biome) const;
     const std::vector<GeneratedSection>& zoneSections(int i, int j);
 
     GeneratedMapSpec spec_;
@@ -264,7 +272,7 @@ private:
     Json tilesetRef_;       ///< the tileset, embedded in every chunk's document
     Vec2 door_;
     int doorZoneI_ = 0, doorZoneJ_ = 0;
-    std::uint32_t variantSeed_ = 0, zoneSeed_ = 0, zoneJitter_ = 0, raritySeed_ = 0;
+    std::uint32_t variantSeed_ = 0, zoneSeed_ = 0, zoneJitter_ = 0, raritySeed_ = 0, difficultySeed_ = 0;
 
     GeneratedLru<std::shared_ptr<const TiledMap>> baked_;
     GeneratedLru<std::shared_ptr<const worldgen::Chunk>> genChunks_;

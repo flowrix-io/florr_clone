@@ -39,7 +39,7 @@ namespace flix::worldgen {
 /// Bump whenever a change here, or in generated_map.cpp, changes what a seed
 /// produces. Folded into the content hash (ContentRegistry), so a client
 /// built with one generator cannot join a server running another.
-inline constexpr int kWorldGenVersion = 8;  // Sewer decks, board and bridges joined where the cells are.
+inline constexpr int kWorldGenVersion = 8;  // Ground joined where the cells are; smooth difficulty field.
 
 inline constexpr int kChunk = 48;
 
@@ -67,7 +67,7 @@ enum Biome : std::uint8_t {
     Termite,
     Sewers,
     /// The rainbow biome: open prism plains between stone pillars, every mob
-    /// group there is, and the only ground that reaches super.
+    /// group there is, a little harder than the ground round it.
     Infinite,
     kBiomeCount,
 };

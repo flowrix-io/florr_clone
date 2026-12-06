@@ -482,11 +482,75 @@ constexpr int kZone = 8;             // blocks between zone seeds (32 tiles)
 /// and the nudge is under a block, so a zone's blocks lie within a lattice
 /// cell and a block of its own.
 constexpr int kZoneReach = kZone + 2;
-/// How often each rarity is a section's, by the roll its key draws: the
-/// ordinary biomes common to ultra, falling off with the tier; the Infinite
-/// epic to super. Nothing about where the section is enters into it.
-constexpr std::array<double, 7> kOrdinaryTierWeights{{30, 22, 17, 12, 9, 6, 4}};   // common .. ultra
-constexpr std::array<double, 5> kInfiniteTierWeights{{25, 25, 20, 15, 15}};       // epic .. super
+
+// ---- Difficulty -------------------------------------------------------------
+//
+// A section's difficulty is read off one smooth field laid over the whole
+// realm -- fractal Perlin noise, sampled at its zone's seed -- so it rises and
+// falls gradually from zone to zone, hills of hard ground and valleys of easy,
+// rather than every zone rolling a rarity of its own beside its neighbour's.
+// It is a whole number from 0 (all common) to kEndlessTopDifficulty, so a
+// section is a blend of the two tiers either side of it (difficulty.h) rather
+// than one tier: about 90% ultra and 10% super at the top (the spawner leans
+// toward ultra, spawnTierWeight). Only the endless
+// realm's sections read it; drawn maps keep the difficulties they were drawn
+// with.
+
+/// The hardest a section of the endless realm gets.
+constexpr double kEndlessTopDifficulty = 130.0;
+/// The field's broadest swell, in zones from hill to hill (about 256 tiles):
+/// the ground changes about half a tier a zone, so a flower walking a few
+/// zones on finds the rarities round it moving.
+constexpr double kDifficultyWavelengthZones = 8.0;
+/// Octaves of detail over it, each half the size and kDifficultyGain the
+/// height. A gain under a half keeps the detail from steepening the slopes:
+/// an octave's slope is its height times its frequency.
+constexpr int kDifficultyOctaves = 3;
+constexpr double kDifficultyGain = 0.35;
+/// How sharply the field's -1..1 is stretched over 0..top: the octaves' sum
+/// gathers round the middle, so it is spread out until both ends are reached
+/// over a fair share of the ground.
+constexpr double kDifficultyContrast = 2.3;
+/// The rainbow Infinite sits this much harder than the ground beside it
+/// (still no harder than the top).
+constexpr double kInfiniteDifficultyBonus = 15.0;
+/// Round the door the field is eased down to nothing: common within the
+/// first of these (in zones), its own value from the second on.
+constexpr double kDoorCalmZones = 1.5;
+constexpr double kDoorRampZones = 8.0;
+
+/// Perlin gradient noise at (x, y), about -0.7..0.7: a gradient at each
+/// lattice point, one of eight directions by its hash, blended with the
+/// quintic fade. Arithmetic only, so client and server read the same field.
+double perlin(double x, double y, std::uint32_t seed) {
+    static constexpr double kD = 0.70710678118654752;
+    static constexpr std::array<std::array<double, 2>, 8> kGradients{
+        {{{1, 0}}, {{-1, 0}}, {{0, 1}}, {{0, -1}}, {{kD, kD}}, {{-kD, kD}}, {{kD, -kD}}, {{-kD, -kD}}}};
+    const double fx = std::floor(x), fy = std::floor(y);
+    const int ix = static_cast<int>(fx), iy = static_cast<int>(fy);
+    const double dx = x - fx, dy = y - fy;
+    const auto dot = [&](int cx, int cy) {
+        const auto& g = kGradients[hash2(ix + cx, iy + cy, seed) & 7u];
+        return g[0] * (dx - cx) + g[1] * (dy - cy);
+    };
+    const auto fade = [](double t) { return t * t * t * (t * (t * 6.0 - 15.0) + 10.0); };
+    const double u = fade(dx), v = fade(dy);
+    const double top = dot(0, 0) + u * (dot(1, 0) - dot(0, 0));
+    const double bottom = dot(0, 1) + u * (dot(1, 1) - dot(0, 1));
+    return top + v * (bottom - top);
+}
+
+/// Fractal (fBm) Perlin noise at (x, y), normalised to about -1..1.
+double fractalNoise(double x, double y, std::uint32_t seed) {
+    double sum = 0.0, amplitude = 1.0, total = 0.0, frequency = 1.0;
+    for (int octave = 0; octave < kDifficultyOctaves; ++octave) {
+        sum += amplitude * perlin(x * frequency, y * frequency, hash2(octave, 0x0c7a, seed));
+        total += amplitude;
+        amplitude *= kDifficultyGain;
+        frequency *= 2.0;
+    }
+    return sum / (total * 0.7);
+}
 
 // ---- Area names -------------------------------------------------------------
 //
@@ -578,18 +642,6 @@ std::string areaName(int biome, std::uint64_t key, std::uint32_t seed) {
     }
 }
 
-template <std::size_t N>
-int weightedPick(const std::array<double, N>& weights, double roll) {
-    double total = 0;
-    for (double w : weights) total += w;
-    double at = roll * total;
-    for (std::size_t i = 0; i < N; ++i) {
-        if (at < weights[i]) return static_cast<int>(i);
-        at -= weights[i];
-    }
-    return static_cast<int>(N) - 1;
-}
-
 int floorDiv(int a, int b) { return a / b - ((a % b != 0) && ((a < 0) != (b < 0)) ? 1 : 0); }
 
 std::uint64_t pairKey(int x, int y) {
@@ -666,6 +718,7 @@ std::shared_ptr<GeneratedWorld> GeneratedWorld::create(const GeneratedMapSpec& s
     world->raritySeed_ = world->gen_->sub(301);
     world->zoneSeed_ = world->gen_->sub(302);
     world->zoneJitter_ = world->gen_->sub(303);
+    world->difficultySeed_ = world->gen_->sub(304);
 
     // ---- The tileset: read once, embedded in every chunk ----
     const std::string tilesetPath = dataDir + "/tileset.tsj";
@@ -1022,6 +1075,21 @@ void GeneratedWorld::zoneOf(int bx, int by, int& outI, int& outJ) const {
     }
 }
 
+double GeneratedWorld::zoneDifficulty(int zi, int zj, int biome) const {
+    // In zones, from the zone's seed.
+    const Vec2 seed = zoneSeed(zi, zj);
+    const double x = seed.x / kZone, y = seed.y / kZone;
+    const double noise = fractalNoise(x / kDifficultyWavelengthZones, y / kDifficultyWavelengthZones, difficultySeed_);
+    double d = kEndlessTopDifficulty * std::clamp(0.5 + 0.5 * kDifficultyContrast * noise, 0.0, 1.0);
+    if (biome == Infinite) d = std::min(kEndlessTopDifficulty, d + kInfiniteDifficultyBonus);
+    // Eased in round the door: smoothstep from the calm to the ramp's end.
+    const Vec2 door = zoneSeed(doorZoneI_, doorZoneJ_);
+    const double away = std::hypot(seed.x - door.x, seed.y - door.y) / kZone;
+    const double t = std::clamp((away - kDoorCalmZones) / (kDoorRampZones - kDoorCalmZones), 0.0, 1.0);
+    d *= t * t * (3.0 - 2.0 * t);
+    return std::round(d);
+}
+
 const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj) {
     const std::uint64_t zoneKey = pairKey(zi, zj);
     if (const auto* had = zones_.find(zoneKey)) return *had;
@@ -1063,22 +1131,12 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
         s.key = sectionKey(zi, zj, b);
         s.biome = b;
 
-        // One rarity, rolled from the section's own key -- the same wherever
-        // and whenever it is baked, and nothing to do with how far it is from
-        // anywhere. The ordinary biomes stop at ultra; the Infinite runs epic
-        // to super. The one exception is the door's own zone, common outside
-        // the Infinite, so a flower walking in is not met by ultras.
-        const double roll = rand2(zi * kBiomeCount + b, zj, raritySeed_);
-        s.name = areaName(b, s.key, raritySeed_);
-        if (b == Infinite) {
-            s.tier = rarityIndex(Rarity::Epic) + weightedPick(kInfiniteTierWeights, roll);
-        } else if (doorZone) {
-            s.tier = rarityIndex(Rarity::Common);
-            s.name = "Infinite Beginnings";
-        } else {
-            s.tier = rarityIndex(Rarity::Common) + weightedPick(kOrdinaryTierWeights, roll);
-        }
-        s.difficulty = difficultyForTierValue(static_cast<double>(s.tier));
+        // Its difficulty, off the field at its zone's seed -- the same
+        // wherever and whenever it is baked. The door's own zone is named for
+        // the beginning, and the field round it eases to common.
+        s.name = doorZone && b != Infinite ? "Infinite Beginnings" : areaName(b, s.key, raritySeed_);
+        s.difficulty = zoneDifficulty(zi, zj, b);
+        s.tier = rarityIndex(dominantTierForDifficulty(s.difficulty));
         s.mobs = biomeInfo(b).mobs;
 
         // The outline: every loop in one ring, each joined to the first by a
