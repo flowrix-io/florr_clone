@@ -106,11 +106,146 @@ std::uint8_t terrainOf(bool open, int biome, int kind) {
     return kDirt;
 }
 
-/// How far a chunk's corners reach past it for the diagonal passes: each pass
-/// reads one corner further, and the passes must settle the chunk's own
+/// How far a chunk's corners reach past it for the passes below: each pass
+/// reads a corner or two further, and the passes must settle the chunk's own
 /// corners from cells every bake of every neighbour sees alike.
 constexpr int kDiagonalPasses = 2;
-constexpr int kCornerMargin = kDiagonalPasses + 1;
+/// joinGround: one pass over the edges, then these over the corners; each
+/// reads and writes within two corners of where it decides.
+constexpr int kJoinCornerPasses = 2;
+constexpr int kJoinReach = 2 * (1 + kJoinCornerPasses);
+/// markBridges reads two corners further on.
+constexpr int kBridgeReach = 2;
+constexpr int kCornerMargin = kJoinReach + kDiagonalPasses + kBridgeReach;
+
+/// Whether an open generator cell is a bridge corner: a tunnel the generator
+/// cut through a river of the plains or the desert, which the page draws as
+/// planks over the water.
+bool bridgeCell(int biome, int kind) { return kind == KindWater && (biome == Garden || biome == Desert); }
+
+/// Makes the ground join wherever the generator's cells do.
+///
+/// Almost everywhere a cell is a tile CORNER, and two open corners side by
+/// side always leave room to walk between them, which is what the generator's
+/// joining counts on. Three kinds of tile break that:
+///   - a sewer tile is sewage -- solid -- unless all four of its corners are
+///     open and a grate deck covers it;
+///   - a circuit-board tile is a whole square, solid when its own (top-left)
+///     cell is wall;
+///   - a bridge corner is the river, walkable only on a tile planked over
+///     (markBridges: three corners open).
+/// There, open corners side by side join nothing unless a walkable tile lies
+/// along them, and two walkable tiles meeting only at a corner leave a gap no
+/// wider than a point: a sewer platform touching a walkway at its corner, a
+/// tunnel's elbow (a tunnel is widened to one side only), a one-cell crossing
+/// between chunks, a tunnel run in from the next biome, a walkway running into
+/// the board, a one-cell tunnel over a river. Each of those cut the world off,
+/// or left a flower squeezing through the point where two solid squares touch.
+///
+/// So, opening corners (the safe direction, as in openDiagonals; a river
+/// corner opened is planked over, as the generator's own crossings are):
+///   - every pair of open corners side by side gets a tile along it walkable
+///     at both, whichever needs fewer corners opened (the lower or right one
+///     on a tie);
+///   - round an open corner of the sewers or a bridge, tiles walkable at it
+///     across the corner from each other get one of the two between them made
+///     walkable (the board's own traces meet across corners by design).
+/// Each pass reads the corners as they were when it started, as
+/// openDiagonals' do, so a corner's fate depends only on cells within reach.
+void joinGround(GeneratedCorners& c) {
+    const int n = c.side;           // corners a side
+    const int tiles = n - 1;        // tiles a side
+    const auto biome = [&](int x, int y) { return c.biome[c.at(x, y)]; };
+    const auto corners = [&](int x, int y) {
+        return std::array<std::size_t, 4>{{c.at(x, y), c.at(x + 1, y), c.at(x + 1, y + 1), c.at(x, y + 1)}};
+    };
+    const auto bridge = [&](std::size_t i) { return (c.bridge[i] & kBridgeCorner) != 0; };
+    const auto closed = [&](int x, int y) {
+        int k = 0;
+        for (std::size_t i : corners(x, y)) k += c.open[i] ? 0 : 1;
+        return k;
+    };
+    const auto bridged = [&](int x, int y) {
+        for (std::size_t i : corners(x, y))
+            if (c.open[i] && bridge(i)) return true;
+        return false;
+    };
+    // Whether tile (x, y) can be walked on round its open corner i.
+    const auto walkableAt = [&](int x, int y, std::size_t i) {
+        if (biome(x, y) == Computer) return c.open[c.at(x, y)] != 0;
+        if (biome(x, y) == Sewers) return closed(x, y) == 0;
+        return !bridge(i) || closed(x, y) <= 1;
+    };
+    // How many corners open() opens to make tile (x, y) walkable round them
+    // all: a bridge is planked over all four, though three would do.
+    const auto cost = [&](int x, int y) {
+        if (biome(x, y) == Computer) return c.open[c.at(x, y)] ? 0 : 1;
+        if (biome(x, y) == Sewers) return closed(x, y);
+        return bridged(x, y) ? closed(x, y) : 0;
+    };
+    std::vector<std::size_t> opens;
+    const auto open = [&](int x, int y) {
+        if (biome(x, y) == Computer) {
+            opens.push_back(c.at(x, y));
+            return;
+        }
+        for (std::size_t i : corners(x, y))
+            if (!c.open[i]) opens.push_back(i);
+    };
+    const auto apply = [&] {
+        for (std::size_t i : opens) {
+            if (c.open[i]) continue;
+            c.open[i] = 1;
+            if (bridgeCell(c.biome[i], c.kind[i])) c.bridge[i] |= kBridgeCorner;
+        }
+        opens.clear();
+    };
+    const auto inside = [&](int x, int y) { return x >= 0 && y >= 0 && x < tiles && y < tiles; };
+
+    // Along every pair of open corners i, j side by side: tiles a and b lie
+    // either side of the pair, b below or right of it.
+    const auto along = [&](std::size_t i, std::size_t j, int ax, int ay, int bx, int by) {
+        const bool hasA = inside(ax, ay), hasB = inside(bx, by);
+        if (!hasA && !hasB) return;
+        const auto walkable = [&](int x, int y) { return walkableAt(x, y, i) && walkableAt(x, y, j); };
+        if ((hasA && walkable(ax, ay)) || (hasB && walkable(bx, by))) return;
+        if (hasB && (!hasA || cost(bx, by) <= cost(ax, ay))) open(bx, by);
+        else open(ax, ay);
+    };
+    for (int y = 0; y < n; ++y) {
+        for (int x = 0; x < n; ++x) {
+            const std::size_t i = c.at(x, y);
+            if (!c.open[i]) continue;
+            if (x + 1 < n && c.open[c.at(x + 1, y)]) along(i, c.at(x + 1, y), x, y - 1, x, y);
+            if (y + 1 < n && c.open[c.at(x, y + 1)]) along(i, c.at(x, y + 1), x - 1, y, x, y);
+        }
+    }
+    apply();
+
+    // Round every open corner: tiles walkable at it across the corner from
+    // each other, with neither between them walkable, get one between them
+    // opened (the one needing fewer corners; the upper one on a tie).
+    for (int pass = 0; pass < kJoinCornerPasses; ++pass) {
+        for (int y = 1; y < tiles; ++y) {
+            for (int x = 1; x < tiles; ++x) {
+                const std::size_t i = c.at(x, y);
+                if (!c.open[i]) continue;
+                const bool tl = walkableAt(x - 1, y - 1, i), tr = walkableAt(x, y - 1, i);
+                const bool br = walkableAt(x, y, i), bl = walkableAt(x - 1, y, i);
+                // The two tiles between, the upper first.
+                int ux, uy, lx, ly;
+                if (tl && br && !tr && !bl) { ux = x; uy = y - 1; lx = x - 1; ly = y; }
+                else if (tr && bl && !tl && !br) { ux = x - 1; uy = y - 1; lx = x; ly = y; }
+                else continue;
+                if (!bridge(i) && biome(ux, uy) != Sewers && biome(lx, ly) != Sewers) continue;
+                if (cost(ux, uy) <= cost(lx, ly)) open(ux, uy);
+                else open(lx, ly);
+            }
+        }
+        if (opens.empty()) break;
+        apply();
+    }
+}
 
 /// Opens one corner of every tile whose corners hold one Wang terrain on a
 /// diagonal only: the tileset has no piece for two opposite corners. Opening
@@ -654,10 +789,10 @@ GeneratedCorners GeneratedWorld::corners(int cx, int cy) {
             c.kind[i] = at.kind;
             // The page draws a tunnel through water as planks in the two
             // biomes it gives a bridge colour, and as floor everywhere else.
-            if (at.cell == Tunnel && at.kind == KindWater && (at.biome == Garden || at.biome == Desert))
-                c.bridge[i] = kBridgeCorner;
+            if (at.cell == Tunnel && bridgeCell(at.biome, at.kind)) c.bridge[i] = kBridgeCorner;
         }
     }
+    joinGround(c);
     openDiagonals(c);
     markBridges(c);
     // Trim the margin: what is left is exactly the chunk's own 49 x 49.

@@ -8,6 +8,7 @@
 
 #include "server_harness.h"
 #include "server/systems/spawning.h"
+#include "shared/game/constants.h"
 #include "shared/game/difficulty.h"
 #include "shared/game/generated_map.h"
 #include "shared/game/map_elements.h"
@@ -18,6 +19,7 @@
 #include "test_data.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -876,4 +878,121 @@ TEST(endless_areas_have_their_own_generated_names) {
     CHECK_EQ(placeholder, 0);
     // The door's own area, named like any other.
     CHECK(!world->sectionAt(door + Vec2{1.0, 1.0}).name.empty());
+}
+
+// The generator joins every open cell of the world to every other, counting
+// two open cells side by side as joined. On the ground that holds: a cell is a
+// tile corner and bank pieces leave room round it. But a sewer tile is sewage
+// unless a deck covers all four corners, a circuit-board tile is solid when its
+// own cell is wall, and a river corner is water unless planks cover its tile;
+// so there the baked ground must be made to join where the cells do, or two
+// decks meeting at a corner cut the world off, or leave a flower squeezing
+// through the point where two solid squares touch. Each window below held one
+// before: a sewer platform touching a walkway at its corner, a tunnel's elbow
+// in the sewers, a walkway running into the board, and a one-cell tunnel over
+// a river on a chunk's edge row.
+TEST(endless_ground_is_walkable_wherever_the_generator_joins_it) {
+    auto world = shippedWorld();
+    CHECK(world != nullptr);
+    if (!world) return;
+    Terrain terrain;
+    terrain.setEndlessWorld(Realm::Overworld, world);
+    const worldgen::Generator gen("infinite-640");
+    constexpr int kPer = 16;                       // samples a tile
+    constexpr double kStep = kTileSize / kPer;
+    const double radius = playerRadiusForLevel(1);
+    const std::array<std::pair<int, int>, 4> spots{{{816, 240}, {1018, 323}, {517, 595}, {-765, -97}}};
+    int links = 0, broken = 0, stranded = 0;
+    for (const auto& [px, py] : spots) {
+        const int t0x = px - 24, t0y = py - 24, tiles = 48;
+        const int n = tiles * kPer;
+        const std::size_t N = static_cast<std::size_t>(n) * n;
+        // Clearance: how far each sample is from anything solid (chamfer).
+        std::vector<float> d(N);
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x)
+                d[static_cast<std::size_t>(y) * n + x] =
+                    terrain.blocked({t0x * kTileSize + (x + 0.5) * kStep, t0y * kTileSize + (y + 0.5) * kStep},
+                                    Realm::Overworld) ? 0.0f : 1e9f;
+        const float a = static_cast<float>(kStep), b = static_cast<float>(kStep * std::sqrt(2.0));
+        const auto relax = [&](int x, int y, int dx, int dy, float w) {
+            const int nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= n || ny >= n) return;
+            float& v = d[static_cast<std::size_t>(y) * n + x];
+            v = std::min(v, d[static_cast<std::size_t>(ny) * n + nx] + w);
+        };
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x) {
+                relax(x, y, -1, 0, a); relax(x, y, 0, -1, a); relax(x, y, -1, -1, b); relax(x, y, 1, -1, b);
+            }
+        for (int y = n - 1; y >= 0; --y)
+            for (int x = n - 1; x >= 0; --x) {
+                relax(x, y, 1, 0, a); relax(x, y, 0, 1, a); relax(x, y, 1, 1, b); relax(x, y, -1, 1, b);
+            }
+        // Where a flower's centre can go, in connected pieces.
+        std::vector<int> piece(N, -1);
+        int pieces = 0;
+        for (std::size_t s = 0; s < N; ++s) {
+            if (piece[s] >= 0 || d[s] < radius) continue;
+            std::vector<std::size_t> todo{s};
+            piece[s] = pieces;
+            while (!todo.empty()) {
+                const std::size_t j = todo.back();
+                todo.pop_back();
+                const int x = static_cast<int>(j % n), y = static_cast<int>(j / n);
+                for (const auto& [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    const int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
+                    const std::size_t k = static_cast<std::size_t>(ny) * n + nx;
+                    if (piece[k] >= 0 || d[k] < radius) continue;
+                    piece[k] = pieces;
+                    todo.push_back(k);
+                }
+            }
+            ++pieces;
+        }
+        const worldgen::Region r = gen.region(t0x, t0y, tiles, tiles);
+        const auto cellAt = [&](int x, int y) { return static_cast<std::size_t>(y - t0y) * r.w + (x - t0x); };
+        // The piece a cell's ground is in: the nearest one within half a tile
+        // of its corner (of its tile's centre, on the board).
+        const auto pieceOf = [&](int gx, int gy) {
+            const bool board = r.biome[cellAt(gx, gy)] == worldgen::Computer;
+            const int sx = (gx - t0x) * kPer + (board ? kPer / 2 : 0);
+            const int sy = (gy - t0y) * kPer + (board ? kPer / 2 : 0);
+            int best = -1, bestD = 1 << 30;
+            for (int dy = -kPer / 2; dy <= kPer / 2; ++dy)
+                for (int dx = -kPer / 2; dx <= kPer / 2; ++dx) {
+                    const int x = sx + dx, y = sy + dy;
+                    if (x < 0 || y < 0 || x >= n || y >= n) continue;
+                    const int p = piece[static_cast<std::size_t>(y) * n + x];
+                    if (p >= 0 && dx * dx + dy * dy < bestD) { bestD = dx * dx + dy * dy; best = p; }
+                }
+            return best;
+        };
+        // Clear of the window's edge, where a path may leave it.
+        for (int gy = t0y + 2; gy < t0y + tiles - 3; ++gy) {
+            for (int gx = t0x + 2; gx < t0x + tiles - 3; ++gx) {
+                if (r.cells[cellAt(gx, gy)] == worldgen::Wall) continue;
+                const int here = pieceOf(gx, gy);
+                if (here < 0) {
+                    std::printf("  no room for a flower at the open cell %d,%d\n", gx, gy);
+                    ++stranded;
+                    continue;
+                }
+                for (const auto& [dx, dy] : {std::pair{1, 0}, {0, 1}}) {
+                    if (r.cells[cellAt(gx + dx, gy + dy)] == worldgen::Wall) continue;
+                    ++links;
+                    const int there = pieceOf(gx + dx, gy + dy);
+                    if (there >= 0 && there != here) {
+                        if (broken < 8) std::printf("  cells %d,%d and %d,%d are joined but walled apart\n",
+                                                    gx, gy, gx + dx, gy + dy);
+                        ++broken;
+                    }
+                }
+            }
+        }
+    }
+    CHECK(links > 1000);
+    CHECK_EQ(broken, 0);
+    CHECK_EQ(stranded, 0);
 }

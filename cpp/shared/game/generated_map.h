@@ -36,6 +36,10 @@
 //     generator laid that pattern in water (layer "computer_water"). A corner pair the tileset has no piece for (two opposite
 //     corners) is opened, in a fixed number of passes that read only a few
 //     cells around it, so a chunk bakes the same whatever is baked beside it.
+//     Before that, the same way, corners are opened wherever the sewers'
+//     decks, the board's squares or a river's planks would wall apart two
+//     cells the generator joined (joinGround), so every open cell is walked
+//     to as the generator promises, never squeezed through a point.
 //     A microchip is a prop on the board. The sewers are the exception, built
 //     as sewers.tmj is: sewage floor, grate decks over the walkways (a
 //     negate_collision layer) and the grate set's railings round them.
