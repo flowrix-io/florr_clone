@@ -271,6 +271,19 @@ function rand2(x, y, seed) {
   return hash2(x, y, seed) / 4294967296;
 }
 
+// Value noise at (x, y), -1..1: a random value at each lattice point, blended
+// across the square with smoothstep. Smooth, and nothing but arithmetic, so
+// the game's port reads the same numbers.
+function smoothNoise(x, y, seed) {
+  const fx = Math.floor(x), fy = Math.floor(y);
+  const tx = x - fx, ty = y - fy;
+  const u = tx * tx * (3 - 2 * tx), v = ty * ty * (3 - 2 * ty);
+  const a = rand2(fx, fy, seed), b = rand2(fx + 1, fy, seed);
+  const c = rand2(fx, fy + 1, seed), d = rand2(fx + 1, fy + 1, seed);
+  const top = a + (b - a) * u, bottom = c + (d - c) * u;
+  return 2 * (top + (bottom - top) * v) - 1;
+}
+
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -773,22 +786,59 @@ function createGenerator(options) {
     return { wall, kind };
   };
 
+  // ---- Meandering borders ----
+  // The majority automaton settles the biome layout's borders into straight
+  // lines and clean diagonals. So every cell reads the layout at a point
+  // pushed aside by a smooth field -- a broad swell and a finer ripple, up to
+  // WARP cells in all -- and the borders wander.
+  const WARP = 32;
+  const CLEAN = 2;
+  const warpSeedX = sub(7), warpSeedY = sub(8);
+  const warp = (x, y, s) =>
+    24 * smoothNoise(x / 96, y / 96, s) + 8 * smoothNoise(x / 32, y / 32, (s ^ 0x5bd1e995) >>> 0);
+
   // Biome, wall and kind of every cell over a rect, straight from the
   // automata (before any joining).
   function raw(x0, y0, w, h) {
     const n = w * h;
-    const macro = sample(biomeLevels, x0, y0, w, h);
+    // The layout as each cell of the rect -- and of a CLEAN-cell halo round
+    // it -- reads it through the warp, then cleaned: rounding the push to
+    // whole cells can strand a speck of one biome inside another, which a
+    // couple of rounds of the layout's own majority rule wash out.
+    const ew = w + 2 * CLEAN, eh = h + 2 * CLEAN;
+    const P = WARP + CLEAN, pw = w + 2 * P, ph = h + 2 * P;
+    const macro = sample(biomeLevels, x0 - P, y0 - P, pw, ph);
+    const from = new Int32Array(ew * eh);
+    let warped = new Uint8Array(ew * eh);
+    let anyAnt = false;
+    for (let y = 0; y < eh; y++) {
+      for (let x = 0; x < ew; x++) {
+        const gx = x0 - CLEAN + x, gy = y0 - CLEAN + y;
+        const k = (y + WARP + Math.round(warp(gx, gy, warpSeedY))) * pw +
+                  (x + WARP + Math.round(warp(gx, gy, warpSeedX)));
+        from[y * ew + x] = k;
+        warped[y * ew + x] = macro[k];
+        if (MACRO[macro[k]] === ANT_HELL) anyAnt = true;
+      }
+    }
+    warped = stepMajority(warped, ew, eh, MACRO.length, CLEAN);
     let ant = null;
+    if (anyAnt) {
+      const nests = sample(antLevels, x0 - P, y0 - P, pw, ph);
+      ant = new Uint8Array(ew * eh);
+      for (let i = 0; i < ew * eh; i++) ant[i] = nests[from[i]];
+      ant = stepMajority(ant, ew, eh, 3, CLEAN);
+    }
     const biome = new Uint8Array(n);
     const present = new Set();
-    for (let i = 0; i < n; i++) {
-      let b = MACRO[macro[i]];
-      if (b === ANT_HELL) {
-        ant = ant || sample(antLevels, x0, y0, w, h);
-        b = ANT_HELL + ant[i];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const k = (y + CLEAN) * ew + x + CLEAN;
+        let b = MACRO[warped[k]];
+        if (b === ANT_HELL) b = ANT_HELL + ant[k];
+        biome[y * w + x] = b;
+        present.add(b);
       }
-      biome[i] = b;
-      present.add(b);
     }
     const wall = new Uint8Array(n);
     const kind = new Uint8Array(n);
@@ -875,6 +925,46 @@ function createGenerator(options) {
 
   function carve(cells, i) {
     if (cells[i] === WALL) cells[i] = TUNNEL;
+  }
+
+  // Cuts a tunnel along a path as a smooth band rather than a staircase of
+  // square turns: the cells' centres are averaged over SMOOTH steps each way
+  // (fewer near the ends, so the ends stay on the cells they join), and every
+  // wall cell within the biome's half tunnel width of that curve -- never
+  // less than a cell -- is opened. The curve moves at most a cell a step and
+  // is stamped every quarter step, and a disc of radius 1 holds a 4-connected
+  // set of cell centres, so the band is unbroken end to end.
+  const SMOOTH = 3;
+  function roundCut(cells, biome, path) {
+    const n = path.length;
+    const qx = new Float64Array(n), qy = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const w = Math.min(SMOOTH, i, n - 1 - i);
+      let sx = 0, sy = 0;
+      for (let k = i - w; k <= i + w; k++) {
+        sx += path[k] % CHUNK;
+        sy += (path[k] / CHUNK) | 0;
+      }
+      qx[i] = sx / (2 * w + 1);
+      qy[i] = sy / (2 * w + 1);
+    }
+    const stamp = (x, y) => {
+      const r = Math.max(1, BIOMES[biome[Math.round(y) * CHUNK + Math.round(x)]].tunnel / 2);
+      const x0 = Math.max(0, Math.ceil(x - r)), x1 = Math.min(CHUNK - 1, Math.floor(x + r));
+      const y0 = Math.max(0, Math.ceil(y - r)), y1 = Math.min(CHUNK - 1, Math.floor(y + r));
+      for (let cy = y0; cy <= y1; cy++) {
+        for (let cx = x0; cx <= x1; cx++) {
+          if ((cx - x) * (cx - x) + (cy - y) * (cy - y) <= r * r) carve(cells, cy * CHUNK + cx);
+        }
+      }
+    };
+    for (let i = 0; i + 1 < n; i++) {
+      for (let s = 0; s < 4; s++) {
+        const t = s * 0.25;
+        stamp(qx[i] + (qx[i + 1] - qx[i]) * t, qy[i] + (qy[i + 1] - qy[i]) * t);
+      }
+    }
+    if (n > 0) stamp(qx[n - 1], qy[n - 1]);
   }
 
   // Join every open region of the chunk into one.
@@ -972,6 +1062,19 @@ function createGenerator(options) {
         if (best[c] < 0 || dist[i] < dist[best[c]]) best[c] = i;
       }
       for (let c = 0; c < count; c++) {
+        // The cheapest path back to the root, from its far end.
+        const path = [];
+        for (let j = best[c]; j >= 0; j = parent[j]) path.push(j);
+        // Through the sewers or the board it is cut square, as they are
+        // built; anywhere else, as a winding band.
+        let square = false;
+        for (const j of path) {
+          if (cells[j] === WALL && (biome[j] === SEWERS || biome[j] === COMPUTER)) square = true;
+        }
+        if (!square) {
+          roundCut(cells, biome, path);
+          continue;
+        }
         let j = best[c];
         while (j >= 0) {
           const p = parent[j];
@@ -1023,7 +1126,8 @@ function createGenerator(options) {
         cells[i] = r.wall[j] ? WALL : FLOOR;
         biome[i] = r.biome[j];
         kind[i] = r.kind[j];
-        // Blotchy costs make tunnels wander. Sewers never bend: off the
+        // Rolling costs make tunnels wind along their valleys rather than
+        // run straight and turn square. Sewers never bend: off the
         // walkway grid a tunnel is all but forbidden, so joins run along
         // grid lines and only turn where two lines cross. Hugging the chunk
         // edge costs extra so tunnels do not trace it.
@@ -1033,7 +1137,8 @@ function createGenerator(options) {
         if (biome[i] === SEWERS) {
           shape = onSewerLine(gx) || onSewerLine(gy) ? 0 : 60;
         } else {
-          shape = 2.5 * rand2(gx >> 2, gy >> 2, costSeed);
+          const v = 0.5 + 0.5 * smoothNoise(gx / 4, gy / 4, costSeed);
+          shape = 12 * v * v;
         }
         cost[i] = 1 + shape + (edge < 3 ? 3 - edge : 0);
       }

@@ -39,7 +39,7 @@ namespace flix::worldgen {
 /// Bump whenever a change here, or in generated_map.cpp, changes what a seed
 /// produces. Folded into the content hash (ContentRegistry), so a client
 /// built with one generator cannot join a server running another.
-inline constexpr int kWorldGenVersion = 9;  // Closer garden: its meadows broken up as garden.tmj's are.
+inline constexpr int kWorldGenVersion = 10;  // Meandering biome borders and winding tunnels.
 
 inline constexpr int kChunk = 48;
 

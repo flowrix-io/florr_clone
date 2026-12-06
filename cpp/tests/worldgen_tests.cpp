@@ -88,13 +88,14 @@ bool sameLayers(const TiledMap& a, const TiledMap& b) {
 TEST(worldgen_matches_the_viewer_page_cell_for_cell) {
     struct Case { const char* seed; int cx; int cy; std::uint32_t print; };
     const Case cases[] = {
-        {"organic-world-001", 0, 0, 0xccfc969eu},
-        {"organic-world-001", -2, 1, 0xe47d70c9u},
-        {"organic-world-001", 4, -5, 0xe79a69e2u},   // computer, desert
-        {"infinite-640", -2, 2, 0x94d83b96u},        // the ant nests, the Infinite
-        {"infinite-640", 1, 2, 0x46cdf2a6u},         // fire ants, ocean, termites, computer (water)
-        {"infinite-640", -2, -2, 0x769f81aeu},       // sewers
-        {"infinite-640", -1, -2, 0x50aa6f4du},       // garden
+        {"organic-world-001", 0, 0, 0xeb33349eu},
+        {"organic-world-001", -2, 1, 0xad6086d4u},
+        {"organic-world-001", 4, -5, 0xc65ae0c5u},   // computer, desert
+        {"infinite-640", -5, 0, 0x5d0f50f1u},        // the ant nests, fire ants, the Infinite
+        {"infinite-640", -3, 3, 0xd01743f4u},        // the Infinite
+        {"infinite-640", 1, 4, 0xe278b045u},         // computer (water), ocean, fire ants, termites
+        {"infinite-640", -3, -3, 0x4b191addu},       // sewers
+        {"infinite-640", 1, 0, 0xa95bbe64u},         // garden
     };
     for (const Case& c : cases) {
         const worldgen::Generator gen(c.seed);
