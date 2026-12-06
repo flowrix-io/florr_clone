@@ -831,7 +831,8 @@ constexpr ChangelogEntry kChangelog[] = {
         "New petal: Water Stick",
         "New petal: Glitch Stick",
         "Certain petals now have elemental types",
-        "Elemental types deal extra damage, and can stack even stronger"
+        "Elemental types deal extra damage, and can stack even stronger",
+        "Reduced bur armor reduction to 1/2 of its previous value",
       }
     }
 };
