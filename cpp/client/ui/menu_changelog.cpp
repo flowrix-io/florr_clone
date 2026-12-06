@@ -820,7 +820,7 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Compass no longer spins when there's no Apex in your biome",
         "  Server default port changed from 3000 to 2096"
       }
-    }
+    },
 };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
