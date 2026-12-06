@@ -488,12 +488,12 @@ function createGenerator(options) {
   // TERRAIN[b](x0, y0, w, h) -> { wall, kind } over that rect of world
   // cells: wall is 1/0, kind is a KIND_* per cell (or null).
 
-  // garden.tmj: about half wall, in broad winding banks of dirt and water
-  // around rolling open meadows.
+  // garden.tmj: a little over half wall, in winding banks of dirt and water
+  // that break the meadows up into paths and glades -- about as far from a
+  // wall as garden.tmj's ground is, rather than wide open plains.
   const gardenWalls = binary(10, [
-    { scale: 4, p: 0.5, iters: 2 },
-    { scale: 2, flip: 0.03, iters: 2 },
-    { scale: 1, iters: 3 },
+    { scale: 3, p: 0.51, iters: 2 },
+    { scale: 1, flip: 0.04, iters: 3 },
   ]);
   // Which banks are water rather than dirt.
   const waterLevels = binary(11, [

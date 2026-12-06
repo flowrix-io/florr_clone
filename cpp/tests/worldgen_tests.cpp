@@ -94,7 +94,7 @@ TEST(worldgen_matches_the_viewer_page_cell_for_cell) {
         {"infinite-640", -2, 2, 0x94d83b96u},        // the ant nests, the Infinite
         {"infinite-640", 1, 2, 0x46cdf2a6u},         // fire ants, ocean, termites, computer (water)
         {"infinite-640", -2, -2, 0x769f81aeu},       // sewers
-        {"infinite-640", -1, -2, 0xf5a536d6u},       // garden
+        {"infinite-640", -1, -2, 0x50aa6f4du},       // garden
     };
     for (const Case& c : cases) {
         const worldgen::Generator gen(c.seed);
@@ -268,7 +268,8 @@ TEST(endless_terrain_answers_from_its_chunks_and_lets_them_go) {
     CHECK(!terrain.blocked(door, Realm::Overworld));
     CHECK(terrain.spawnPoint(Realm::Overworld).x == door.x);
     // Past the realm's edge is wall.
-    CHECK(terrain.blocked({-10.0, door.y}, Realm::Overworld));
+    CHECK(terrain.blocked({-(kEndlessReachTiles + 10.0) * kTileSize, door.y}, Realm::Overworld));
+    CHECK(terrain.blocked({door.x, (kEndlessReachTiles + 10.0) * kTileSize}, Realm::Overworld));
     // Streaming bakes round the point and forgets what is far.
     terrain.streamChunks(Realm::Overworld, {door}, 1, 2, 100);
     CHECK_EQ(terrain.residentChunkCount(Realm::Overworld), 9);
@@ -493,8 +494,9 @@ TEST(a_flower_in_the_infinite_is_surrounded_by_its_sections_mobs) {
     // baked, its sections become bands and grow mobs, and the ticks it takes
     // stay cheap.
     Vec2 far{at.x + 300 * kTileSize, at.y};
-    for (int k = 0; k < 400 && h.server.terrain().blocked(far, realm); ++k)
-        far = {at.x + 300 * kTileSize + (k % 20) * 128.0, at.y + (k / 20) * 128.0};
+    int farTx = 0, farTy = 0;
+    CHECK(h.server.terrain().nearestOpenTile(far, farTx, farTy, realm));
+    far = Terrain::tileCenter(farTx, farTy);
     CHECK(!h.server.terrain().blocked(far, realm));
     people.each([&](Entity, PlayerTag&, Transform& t) { t.position = far; });
     const auto start = std::chrono::steady_clock::now();

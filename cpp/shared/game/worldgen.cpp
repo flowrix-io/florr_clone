@@ -373,9 +373,11 @@ struct Generator::Impl {
                            {2, 2, 0, 0.03},
                            {1, 2, 0, 0.02}});
 
-        // garden.tmj: about half wall, in broad winding banks of dirt and
-        // water around rolling open meadows.
-        gardenWalls = binary(10, {{4, 2, 0.5}, {2, 2, 0, 0.03}, {1, 3}});
+        // garden.tmj: a little over half wall, in winding banks of dirt and
+        // water that break the meadows up into paths and glades -- about as
+        // far from a wall as garden.tmj's ground is, rather than wide open
+        // plains.
+        gardenWalls = binary(10, {{3, 2, 0.51}, {1, 3, 0, 0.04}});
         waterLevels = binary(11, {{32, 1, 0.4},
                                   {16, 2, 0, 0.05},
                                   {8, 2, 0, 0.04},
