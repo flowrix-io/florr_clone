@@ -868,6 +868,12 @@ struct AuraCooldowns {
 // Mobs
 // ---------------------------------------------------------------------------
 
+struct MobSpawnOptions {
+    double sizeScale = 1.0;
+    double speedScale = 1.0;
+    bool invisible = false;
+};
+
 struct MobType {
     std::uint16_t configIndex = 0;
     Rarity rarity = Rarity::Common;
@@ -877,6 +883,7 @@ struct MobType {
     /// resolves both in one function (src/mobs.ts getEnemySizeScale) and
     /// everything downstream multiplies by exactly that.
     double sizeJitter = 1.0;
+    MobSpawnOptions spawnOptions;
 };
 
 enum class AiKind : std::uint8_t {

@@ -766,7 +766,7 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
         const double iconX = bar.plateX + bar.plateWidth;
         const double iconY = barY + kBarHeight * 0.5;
         const Vec2 away = boss.position - eye;
-        if (away.x * away.x + away.y * away.y > 1.0) {
+        if (!boss.isInvisibleMobPart() && away.x * away.x + away.y * away.y > 1.0) {
             squadArrow(canvas, iconX, iconY, std::atan2(away.y, away.x), kIconScale);
         }
         const double commonRadius = content().mobStats(boss.typeIndex, Rarity::Common).radius;

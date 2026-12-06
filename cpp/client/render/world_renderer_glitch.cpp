@@ -152,7 +152,7 @@ void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& 
                                   drawFlowerBody(target, *flower, timeSeconds);
                               }});
         } else if (entity.kind == net::EntityKind::Mob || entity.kind == net::EntityKind::Npc) {
-            if (hiddenByOptions(entity) || !onScreen(at, entity.radius)) continue;
+            if (hiddenInWorld(entity) || !onScreen(at, entity.radius)) continue;
             // The fields drawEntity fills that the pose and painter read.
             MobDraw mob;
             mob.netId = entity.netId;

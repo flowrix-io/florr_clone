@@ -14,6 +14,14 @@
 namespace flix {
 namespace {
 
+double spawnRadius(double radius, double visualScale, double sizeScale, double realmSize) {
+    if (sizeScale == 1.0) return radius;
+    // At unit zoom the smallest deliberate spawn is one pixel across. The
+    // upper bound lets a giant cover the map without unbounded grid/render work.
+    const double minimum = 0.5 / (visualScale > 0.0 ? visualScale : 1.0);
+    return std::clamp(radius * sizeScale, minimum, std::max(minimum, realmSize));
+}
+
 /// Mobs that are never put to sleep and never recycled: they stay live
 /// entities wherever they stand, however long nobody looks at them.
 ///
@@ -586,13 +594,13 @@ void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
 Entity SpawnSystem::spawnMob(World& world, const Terrain& terrain, const ContentRegistry& content,
                              std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
                              double nowMillis, Rng& rng, bool clockGated,
-                             std::optional<double> facing) {
+                             std::optional<double> facing, MobSpawnOptions options) {
     // No band owns a mob somebody else asked for -- the arena, the maze, a
     // script, an operator's console -- so it is counted against no band's
     // target and is recycled the old way rather than going back to a record
     // there is no band to hold.
     return spawnMobAt(world, terrain, content, mobIndex, rarity, position, realm, nowMillis, rng, 0,
-                      kInvalidIndex, facing, clockGated);
+                      kInvalidIndex, facing, clockGated, options);
 }
 
 Entity SpawnSystem::convertMob(World& world, const Terrain& terrain, const ContentRegistry& content,
@@ -611,6 +619,7 @@ Entity SpawnSystem::convertMob(World& world, const Terrain& terrain, const Conte
 
     // Copied out first: the create below relocates the rows these live in.
     const Rarity rarity = type->rarity;
+    const MobSpawnOptions options = type->spawnOptions;
     const Transform place = *transform;
     const Health before = *wounds;
     const Motion* motion = world.tryGet<Motion>(mob);
@@ -636,7 +645,7 @@ Entity SpawnSystem::convertMob(World& world, const Terrain& terrain, const Conte
     const std::size_t announced = bossSpawns.size();
     const Entity turned =
         spawnMobAt(world, terrain, content, into, rarity, place.position, place.realm, nowMillis,
-                   rng, 0, kInvalidIndex, place.angle, false);
+                   rng, 0, kInvalidIndex, place.angle, false, options);
     if (turned == NULL_ENTITY) return NULL_ENTITY;
     bossSpawns.resize(announced);
     // Gone in the same breath, so nothing after -- a census, the cull of a
@@ -922,7 +931,8 @@ bool SpawnSystem::randomBandPoint(const Terrain& terrain, Realm realm, Rng& rng,
 Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const ContentRegistry& content,
                                std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
                                double nowMillis, Rng& rng, int depth, std::uint16_t zone,
-                               std::optional<double> facing, bool clockGated) {
+                               std::optional<double> facing, bool clockGated,
+                               MobSpawnOptions options) {
     if (mobIndex >= content.mobCount()) return NULL_ENTITY;
 
     const MobConfig& config = content.mob(mobIndex);
@@ -954,7 +964,8 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     const MobStats stats = content.mobStats(mobIndex, rarity);
 
     const double jitter = rollSizeJitter(config, rarity, rng);
-    const double radius = stats.radius * jitter;
+    const double radius = spawnRadius(stats.radius * jitter, config.visualScale, options.sizeScale,
+                                      terrain.realmSize(realm));
 
     // A mob meets walls as a point, so any open spot will do; resolveCircle
     // is for the callers -- a nest, a script, a summon -- that hand over a
@@ -974,7 +985,9 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     // Mass is area, but it is the TIER's area: the reference derives mass from
     // the config size and the rarity step alone, so a mob that rolled a big
     // body is no harder to knock back than one that rolled a small one.
-    world.add<Body>(e, Body{radius, stats.mass});
+    const double mass = options.sizeScale == 1.0 ? stats.mass
+        : stats.mass * bodyMassForRadius(radius) / bodyMassForRadius(stats.radius * jitter);
+    world.add<Body>(e, Body{radius, mass});
     world.add<Knockback>(e);
     world.add<Faction>(e, Faction{Team::Hostiles, false});
     // The waves disc's eternals and apexes are many times as tough as a wild one.
@@ -997,7 +1010,10 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     }
     world.add<HitCooldowns>(e);
     world.add<Afflictions>(e);
-    world.add<MobType>(e, MobType{mobIndex, rarity, jitter});
+    const double sizeJitter = options.sizeScale != 1.0 && stats.radius > 0.0
+                                  ? radius / stats.radius
+                                  : jitter;
+    world.add<MobType>(e, MobType{mobIndex, rarity, sizeJitter, options});
     if (const double undead = mobUndeadMillis(config, rarity); undead > 0.0) {
         world.add<RisesUndead>(e, RisesUndead{undead});
     }
@@ -1105,7 +1121,7 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     // still arrives whole rather than as a floating head.
     if (chainHead) {
         spawnBodyChain(world, terrain, content, e, config, rarity, at, realm, angle, nowMillis, rng,
-                       depth + 1);
+                       depth + 1, options);
     }
     // Here with the other creates, and never above: every one of these
     // relocates the rows the adds at the top of this function were writing
@@ -1137,11 +1153,13 @@ void SpawnSystem::spawnBodyChain(World& world, const Terrain& terrain,
                                  const ContentRegistry& content, Entity head,
                                  const MobConfig& config, Rarity rarity, Vec2 headPosition,
                                  Realm realm, double headAngle, double nowMillis, Rng& rng,
-                                 int depth) {
+                                 int depth, MobSpawnOptions options) {
     // The body's own stats at the HEAD's tier: a mythic centipede is one long
     // mythic animal, not a big head towing a string of common beads.
     const MobStats bodyStats = content.mobStats(config.segmentBodyIndex, rarity);
     if (!(bodyStats.radius > 0.0)) return;
+    const double segmentRadius = spawnRadius(bodyStats.radius,
+        content.mob(config.segmentBodyIndex).visualScale, options.sizeScale, terrain.realmSize(realm));
     // The first bead is spaced off the head's own body, the rest off a bead.
     const Body* headBody = world.tryGet<Body>(head);
     double leaderRadius = headBody != nullptr ? headBody->radius : bodyStats.radius;
@@ -1156,14 +1174,15 @@ void SpawnSystem::spawnBodyChain(World& world, const Terrain& terrain,
     Vec2 at = headPosition;
     for (int i = 1; i <= config.segmentCount; ++i) {
         if (census_.mobs >= mobCap) break;
-        const double spacing = config.segmentSpacing(leaderRadius, bodyStats.radius);
-        leaderRadius = bodyStats.radius;
+        const double spacing = config.segmentSpacing(leaderRadius, segmentRadius);
+        leaderRadius = segmentRadius;
         at = at + back * spacing;
         // Segments belong to the animal, not to the band: the head is the one
         // thing the band counted, and the chain is rebuilt from scratch every
         // time that head comes back to life.
         const Entity segment = spawnMobAt(world, terrain, content, config.segmentBodyIndex, rarity,
-                                          at, realm, nowMillis, rng, depth, kInvalidIndex);
+                                          at, realm, nowMillis, rng, depth, kInvalidIndex,
+                                          std::nullopt, true, options);
         if (segment == NULL_ENTITY) break;
 
         BodySegment link;
@@ -1209,7 +1228,7 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
         const Body* body = world.tryGet<Body>(e);
         const double drawnRadius = (body != nullptr ? body->radius : 0.0) * config.visualScale;
 
-        if (config.remainsMillis > 0.0 && drawnRadius > 0.0) {
+        if (!type->spawnOptions.invisible && config.remainsMillis > 0.0 && drawnRadius > 0.0) {
             const Entity shell = world.create();
             world.add<Transform>(shell, Transform{at, angle, realm});
             world.add<MobRemains>(shell, MobRemains{drawnRadius});

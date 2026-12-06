@@ -138,7 +138,8 @@ void drawSparkleGrain(Canvas& canvas, const Camera& camera, const EffectParticle
 
 } // namespace
 
-bool WorldRenderer::hiddenByOptions(const RemoteEntity& entity) const {
+bool WorldRenderer::hiddenInWorld(const RemoteEntity& entity) const {
+    if (entity.isInvisibleMobPart()) return true;
     if ((entity.spawnFlags & net::SpawnForeign) == 0) return false;
     // A pet, or a shot one fired: the pet switch answers for both, so hiding
     // the pets does not leave their volleys flying out of nothing.
@@ -562,14 +563,17 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         // shake -- the obvious `owner.position - owner.targetPosition`
         // fixup subtracts a value that stair-steps at the snapshot rate.
         Vec2 at = entity.isSelf() ? selfDrawn : entity.position;
-        if (hiddenByOptions(entity)) {
-            // A pet drawn before the switch went on keeps the shadow it was
-            // last drawn in; dropping it stops that pet's death animation
-            // playing where nothing had been drawn for a while.
+        if (hiddenInWorld(entity)) {
+            // Hidden mobs should not leave a visible death animation.
             if (entity.kind == net::EntityKind::Mob) mobShadows_.erase(entity.netId);
             return;
         }
-        if (!onScreen(at, entity.radius)) return;
+        double extent = entity.radius;
+        if (entity.kind == net::EntityKind::Mob && content_ &&
+            entity.typeIndex < content_->mobCount()) {
+            extent *= std::max(1.0, content_->mob(entity.typeIndex).visualScale);
+        }
+        if (!onScreen(at, extent)) return;
 
         if (entity.kind == net::EntityKind::Drop) ++timing_.itemCount;
         drawEntity(canvas, entity, camera, at, timeSeconds);

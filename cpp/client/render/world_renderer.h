@@ -366,9 +366,8 @@ public:
     };
     Options options;
 
-    /// Whether `options` leaves this entity out of the picture: its body, its
-    /// plate, its hitbox, its shimmer and the numbers hits on it throw.
-    bool hiddenByOptions(const RemoteEntity& entity) const;
+    /// Whether the entity is invisible or hidden by the viewer's options.
+    bool hiddenInWorld(const RemoteEntity& entity) const;
 
     /// Cap on live effects. A crowded fight can generate hundreds of damage
     /// numbers a second, and past a point they are noise that costs frame time.

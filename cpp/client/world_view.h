@@ -213,6 +213,10 @@ struct RemoteEntity {
     /// A Petal record that is a seat on a MOB's ring rather than one of a
     /// flower's own: drawn turned outward and sized from `radius`.
     bool isRingPetal() const { return (spawnFlags & net::SpawnRingPetal) != 0; }
+    bool isInvisibleMobPart() const {
+        return (kind == net::EntityKind::Mob || isRingPetal()) &&
+               (state & net::StateMobInvisible) != 0;
+    }
     /// A Petal record that is a loose body on the ground (wax): smoothed in
     /// the world rather than in its owner's frame, sized from `radius`, and
     /// drawn on the ground layer.

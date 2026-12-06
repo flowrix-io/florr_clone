@@ -20,6 +20,7 @@
 #include "server/bot_identity.h"
 #include "server/chat_moderation.h"
 #include "server/db.h"
+#include "server/systems/combat.h"
 #include "server/systems/spawning.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/terrain.h"
@@ -448,6 +449,112 @@ TEST(spawn_places_a_mob_and_killall_clears_only_non_trial_mobs) {
     CHECK_EQ(liveMobs(), 1);
     CHECK(h.server.world().isAlive(protectedTrialMob));
     CHECK(sawText(client, "pets left intact"));
+}
+
+TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
+    Harness h("cmd-spawn-options", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient client;
+    CHECK(loginAs(h, client, "boss", "password7"));
+    client.joinGame(1920, 1080, {}, "Boss");
+    CHECK(h.stepUntil({&client}, [&] { return client.selfPlaced(); }, 200));
+
+    World& world = h.server.world();
+    const auto bee = content().mobIndex("bee");
+    Query<MobType> mobs{world};
+
+    CHECK(say(h, client, "/admin spawn bee rare 1 stack size=0 invisible=false"));
+    Entity tiny = NULL_ENTITY;
+    mobs.each([&](Entity e, MobType& type) {
+        if (type.configIndex == bee && type.spawnOptions.sizeScale == 0.0) tiny = e;
+    });
+    CHECK(tiny != NULL_ENTITY);
+    if (tiny != NULL_ENTITY) {
+        CHECK(!world.has<Intangible>(tiny));
+        CHECK_NEAR(world.get<Body>(tiny).radius * 2.0 * content().mob(bee).visualScale,
+                   1.0, 1e-9);
+        world.destroy(tiny);
+    }
+    CHECK(say(h, client, "/admin spawn bee common speed=-1"));
+    CHECK(sawText(client, "Invalid speed multiplier"));
+
+    CHECK(say(h, client, "/admin spawn bee super size=2 speed=0 invisible=true"));
+    Entity boss = NULL_ENTITY;
+    mobs.each([&](Entity e, MobType& type) {
+        if (type.configIndex == bee && type.spawnOptions.invisible) boss = e;
+    });
+    CHECK(boss != NULL_ENTITY);
+    if (boss == NULL_ENTITY) return;
+    CHECK_EQ(world.get<MobType>(boss).spawnOptions.speedScale, 0.0);
+    CHECK(!world.has<Intangible>(boss));
+    CHECK(world.has<ContactDamage>(boss));
+    const double radius = content().mobStats(bee, Rarity::Super).radius * 2.0;
+    CHECK_NEAR(world.get<Body>(boss).radius, radius, 1e-9);
+    CHECK(h.stepUntil({&client}, [&] {
+        const auto* id = world.tryGet<NetId>(boss);
+        if (!id) return false;
+        const auto& entities = client.view().entities();
+        const auto found = entities.find(id->value);
+        if (found == entities.end()) return false;
+        const RemoteEntity& received = found->second;
+        CHECK_NEAR(received.radius, radius, 0.01);
+        CHECK_EQ(received.rarity, Rarity::Super);
+        CHECK(received.healthFraction > 0.0);
+        return received.isInvisibleMobPart();
+    }));
+
+    const Entity player = onlyPlayer(world);
+    CHECK(player != NULL_ENTITY);
+    if (player == NULL_ENTITY) return;
+    const double initialHealth = world.get<Health>(player).max;
+    world.get<Health>(player) = Health{initialHealth, initialHealth};
+    world.get<ContactDamage>(boss).amount = initialHealth * 0.5;
+    world.get<Transform>(player).position = world.get<Transform>(boss).position;
+    CHECK(h.stepUntil({&client}, [&] {
+        const auto& health = world.get<Health>(player);
+        return health.current < initialHealth && health.hitCooldownUntilMillis > h.clock;
+    }, 5));
+
+    CombatSystem combat;
+    EventQueue combatEvents;
+    combat.beginTick(world, h.clock, 0.0, combatEvents);
+    const std::uint32_t bossId = world.get<NetId>(boss).value;
+    const double bossHealth = world.get<Health>(boss).current;
+    const double armor = world.get<Armor>(boss).amount;
+    CHECK(combat.applyDamage(world, boss, player, armor + bossHealth * 0.5, h.clock).applied > 0.0);
+    CHECK(combat.applyDamage(world, boss, player, armor + bossHealth, h.clock).killed);
+    CHECK(world.has<Dead>(boss));
+    CHECK(std::none_of(combatEvents.events().begin(), combatEvents.events().end(),
+                       [&](const WireEvent& event) {
+        return event.kind == net::EventKind::Damage && event.netId == bossId;
+    }));
+
+    world.get<Health>(player).invulnerableUntilMillis = h.clock + 30000.0;
+    CHECK(say(h, client, "/admin spawn dandelion epic invisible=true"));
+    const auto dandelion = content().mobIndex("dandelion");
+    Entity ringMob = NULL_ENTITY;
+    mobs.each([&](Entity e, MobType& type) {
+        if (type.configIndex == dandelion && type.spawnOptions.invisible) ringMob = e;
+    });
+    CHECK(ringMob != NULL_ENTITY);
+    if (ringMob != NULL_ENTITY) {
+        const auto* ring = world.tryGet<MobPetalRing>(ringMob);
+        CHECK(ring != nullptr && !ring->seats.empty());
+        if (ring != nullptr && !ring->seats.empty()) {
+            const Entity seed = ring->seats.front();
+            CHECK(world.has<ContactDamage>(seed));
+            CHECK(h.stepUntil({&client}, [&] {
+                const auto* id = world.tryGet<NetId>(seed);
+                if (!id) return false;
+                const auto& entities = client.view().entities();
+                const auto found = entities.find(id->value);
+                return found != entities.end() && found->second.isRingPetal() &&
+                       found->second.isInvisibleMobPart();
+            }));
+        }
+    }
 }
 
 TEST(admin_apex_lists_apex_mobs_alive_and_players_in_the_trial_grounds) {

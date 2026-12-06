@@ -474,6 +474,7 @@ private:
         Realm realm;
         bool drop;     ///< carries a DropItem, whose claims are per viewer
         bool market;   ///< a market NPC, streamed from any distance
+        double customMobReach = 0.0; ///< scaled mobs can overlap a view from outside its bounds
     };
     void indexWorld(World& world, double nowMillis);
 

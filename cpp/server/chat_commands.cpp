@@ -2588,6 +2588,7 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
             out("  No x/y spawns on you (or randomly if run from the server console).");
             out("  amount: how many to spawn (default 1, max 500). stack piles them on");
             out("  one spot; the default (unstacked) spreads them via mob collision.");
+            out("  Optional: size=<multiplier> speed=<multiplier> invisible=true|false.");
             out("  Examples:");
             out("    spawn bee rare");
             out("    spawn bee rare 10                (10 bees, spread apart)");
@@ -2601,6 +2602,36 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
             out("Valid rarities: common, uncommon, rare, epic, legendary, mythic, ultra, super, "
                 "unique, apex (universal spawns as apex)");
             return;
+        }
+
+        MobSpawnOptions options;
+        std::vector<std::string> args(words.begin(), words.begin() + 3);
+        for (std::size_t i = 3; i < words.size(); ++i) {
+            const std::string& word = words[i];
+            const std::size_t equals = word.find('=');
+            if (equals == std::string::npos) {
+                args.push_back(word);
+                continue;
+            }
+            const std::string key = lowerCase(word.substr(0, equals));
+            const std::string value = word.substr(equals + 1);
+            if (key == "size" || key == "speed") {
+                double& scale = key == "size" ? options.sizeScale : options.speedScale;
+                if (!parseNumber(value, scale) || scale < 0.0) {
+                    out("Invalid " + key + " multiplier. Enter a finite number of zero or more.");
+                    return;
+                }
+            } else if (key == "invisible") {
+                const std::string flag = lowerCase(value);
+                if (flag != "true" && flag != "false") {
+                    out("Invalid invisible value. Enter true or false.");
+                    return;
+                }
+                options.invisible = flag == "true";
+            } else {
+                out("Unknown spawn option \"" + key + "\".");
+                return;
+            }
         }
 
         // A bad mob type or rarity is a console diagnostic and nothing else,
@@ -2628,10 +2659,10 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
         double y = 0;
         bool hasCoords = false;
         std::size_t amountAt = 3;
-        if (words.size() >= 5 && !isStackFlag(words[4]) && parseNumber(words[3], x) &&
-            parseNumber(words[4], y)) {
+        if (args.size() >= 5 && !isStackFlag(args[4]) && parseNumber(args[3], x) &&
+            parseNumber(args[4], y)) {
             if (!saneCoordinateIn(*terrain_, spawnRealm, x, y)) {
-                out("Coordinates out of range: (" + words[3] + ", " + words[4] +
+                out("Coordinates out of range: (" + args[3] + ", " + args[4] +
                     "). Your realm spans " + realmExtentText(*terrain_, spawnRealm) + ".");
                 return;
             }
@@ -2642,20 +2673,20 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
         int count = 1;
         bool stack = false;
         std::size_t stackAt = amountAt + 1;
-        if (amountAt < words.size() && !isStackFlag(words[amountAt])) {
-            if (!parseInteger(words[amountAt], count) || count < 1) {
-                out("Invalid amount \"" + words[amountAt] +
+        if (amountAt < args.size() && !isStackFlag(args[amountAt])) {
+            if (!parseInteger(args[amountAt], count) || count < 1) {
+                out("Invalid amount \"" + args[amountAt] +
                     "\". Amount must be a positive whole number.");
                 return;
             }
         } else {
             stackAt = amountAt;
         }
-        if (stackAt < words.size()) {
-            if (isStackWord(words[stackAt])) {
+        if (stackAt < args.size()) {
+            if (isStackWord(args[stackAt])) {
                 stack = true;
-            } else if (!isUnstackWord(words[stackAt])) {
-                out("Unknown option \"" + words[stackAt] + "\". Expected \"stack\" or \"unstack\".");
+            } else if (!isUnstackWord(args[stackAt])) {
+                out("Unknown option \"" + args[stackAt] + "\". Expected \"stack\" or \"unstack\".");
                 return;
             }
         }
@@ -2667,7 +2698,7 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
         // command, and on a random legal point when that player has no body --
         // a console command run from the title screen still has to put the mob
         // somewhere the world will accept.
-        std::string where = hasCoords ? " at (" + words[3] + ", " + words[4] + ")" : std::string();
+        std::string where = hasCoords ? " at (" + args[3] + ", " + args[4] + ")" : std::string();
         bool placed = hasCoords;
         if (!placed && session.playing() && world_.isAlive(session.entity)) {
             if (const Transform* transform = world_.tryGet<Transform>(session.entity)) {
@@ -2728,7 +2759,8 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
                 // tick() on a clock of its own they do not, and an operator's
                 // spawn was being recycled by the very next census.
                 if (spawning_->spawnMob(world_, *terrain_, content(), mobIndex, rarity, at,
-                                        spawnRealm, clockMillis_, rng_) != NULL_ENTITY) {
+                                        spawnRealm, clockMillis_, rng_, true, std::nullopt,
+                                        options) != NULL_ENTITY) {
                     placedAny = true;
                 }
             }

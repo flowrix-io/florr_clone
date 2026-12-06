@@ -1808,7 +1808,7 @@ TEST(another_players_petals_pets_and_shots_are_marked_as_theirs) {
     // And the renderer reads the flags the way the two switches say.
     WorldRenderer renderer;
     const auto hidden = [&](Entity e) {
-        return renderer.hiddenByOptions(client.entities().at(netIdOf(f.world, e)));
+        return renderer.hiddenInWorld(client.entities().at(netIdOf(f.world, e)));
     };
     CHECK(!hidden(herPetal) && !hidden(herPet));
 

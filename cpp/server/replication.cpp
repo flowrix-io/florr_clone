@@ -95,6 +95,11 @@ std::uint8_t computeEntityState(World& world, Entity e, double nowMillis) {
         if (input->current.attacking()) state |= net::StateAttacking;
         if (input->current.defending()) state |= net::StateDefending;
     }
+    const MobRingPetal* ringPetal = world.tryGet<MobRingPetal>(e);
+    const MobType* mob = world.tryGet<MobType>(ringPetal ? ringPetal->mob : e);
+    if (mob && mob->spawnOptions.invisible) {
+        state |= net::StateMobInvisible;
+    }
     if (const MobAi* ai = world.tryGet<MobAi>(e)) {
         // A mending mob holds its target only to run from it, and a starfish
         // spinning as if it were hunting would say the opposite. So does a
@@ -191,10 +196,17 @@ PlayerVisualState computePlayerVisuals(World& world, Entity e, double nowMillis)
 void Replicator::indexWorld(World& world, double nowMillis) {
     index_.clear();
     Query<NetId, Replicated, Transform> replicated{world};
-    replicated.each([&](Entity e, NetId& id, Replicated&, Transform& transform) {
-        index_.push_back(Indexed{e, transform.position, id.value, transform.realm,
-                                 world.has<DropItem>(e),
-                                 false});
+    replicated.each([&](Entity e, NetId& id, Replicated& record, Transform& transform) {
+        Indexed entry{e, transform.position, id.value, transform.realm, world.has<DropItem>(e),
+                      false};
+        if (record.kind == net::EntityKind::Mob) {
+            const MobType* mob = world.tryGet<MobType>(e);
+            if (mob && mob->spawnOptions.sizeScale > 1.0 && mob->configIndex < content().mobCount()) {
+                entry.customMobReach = replicatedRadius(world, e) *
+                    std::max(1.0, content().mob(mob->configIndex).visualScale);
+            }
+        }
+        index_.push_back(entry);
     });
     // By (realm, netId), sorted as one packed integer per entity -- realm,
     // net id, then where the entry sits -- and gathered after: the sort was a
@@ -258,7 +270,7 @@ void Replicator::fileIndex() {
         bool any = false;
         for (; end < index_.size() && index_[end].realm == realm; ++end) {
             const Vec2 p = index_[end].position;
-            if (index_[end].market || !fileable(p)) continue;
+            if (index_[end].market || index_[end].customMobReach > 0.0 || !fileable(p)) continue;
             if (!any) {
                 minX = maxX = p.x;
                 minY = maxY = p.y;
@@ -291,7 +303,7 @@ void Replicator::fileIndex() {
         }
         for (std::size_t at = begin; at < end; ++at) {
             const Vec2 p = index_[at].position;
-            if (index_[at].market || !fileable(p)) {
+            if (index_[at].market || index_[at].customMobReach > 0.0 || !fileable(p)) {
                 looseItems_.push_back(static_cast<std::uint32_t>(at));
                 continue;
             }
@@ -441,10 +453,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
     const double reachX = reach.x;
     const double reachY = reach.y;
 
-    const auto outsideView = [&](Vec2 at) {
+    const auto outsideView = [&](Vec2 at, double extent = 0.0) {
         const double dx = at.x - centre.x;
         const double dy = at.y - centre.y;
-        return (dx < 0 ? -dx : dx) >= reachX || (dy < 0 ? -dy : dy) >= reachY;
+        return (dx < 0 ? -dx : dx) >= reachX + extent || (dy < 0 ? -dy : dy) >= reachY + extent;
     };
     // The inner box, on the same axes: inside it an entity is drawn, or close
     // enough to being drawn that it has to be current. Built the same way, so
@@ -548,7 +560,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
     if (scanRun) {
         for (auto it = runBegin; it != runEnd; ++it) {
             const Indexed& entry = *it;
-            if (entry.entity != viewer && outsideView(entry.position) && !entry.market &&
+            if (entry.entity != viewer && outsideView(entry.position, entry.customMobReach) &&
+                !entry.market &&
                 !(frame.alwaysVisible != nullptr &&
                   std::find(frame.alwaysVisible->begin(), frame.alwaysVisible->end(),
                             entry.entity) != frame.alwaysVisible->end())) {
@@ -572,7 +585,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
         // rest of the loose entries.
         for (const std::uint32_t at : looseItems_) {
             const Indexed& entry = index_[at];
-            if (entry.realm == realm && (entry.market || !outsideView(entry.position))) {
+            if (entry.realm == realm &&
+                (entry.market || !outsideView(entry.position, entry.customMobReach))) {
                 gathered_.push_back(at);
             }
         }
