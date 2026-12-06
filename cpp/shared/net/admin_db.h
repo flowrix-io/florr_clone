@@ -114,6 +114,10 @@ inline constexpr std::size_t kAdminDbMaxText = 480 * 1024;
 /// needs no escaping.
 using AdminDbPath = std::vector<std::string>;
 
+/// Orders the inventory in an account document (or its progress or inventory node).
+/// Keeps the saved key spellings and leaves any unknown buckets after the rarity tiers.
+bool orderAdminDbInventory(Json& value, const AdminDbPath& path);
+
 void writeAdminDbPath(ByteWriter&, const AdminDbPath&);
 AdminDbPath readAdminDbPath(ByteReader&);
 

@@ -1258,6 +1258,8 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
             command("god [on|off|toggle] - Make yourself invulnerable");
             command("kill &lt;username&gt; - Kill a player's flower (or a bot); they respawn "
                     "as usual");
+            command("kill all - Kill every eligible player in the world");
+            command("revive &lt;username|all&gt; - Revive fallen players where they are");
             command("kick &lt;username&gt; - Send a player back to the title screen");
             command("phase [on|off|toggle] - Pass through walls");
             command("control &lt;username&gt; - Steer another player's flower with your own "
@@ -1302,6 +1304,9 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
             command("guild_list");
             command("guild_info &lt;guild name&gt;");
             command("guild_force_join &lt;guild name&gt; &lt;username&gt;");
+            if (adminMay(session, AdminPower::RenameGuilds)) {
+                command("guild rename &lt;old tag&gt; &lt;new tag&gt; - Change a guild tag (owner and tier 1)");
+            }
             command("fixnpc");
             if (gateway_) {
                 command("shards - Which server simulates which biome, and how busy each is");
@@ -3048,11 +3053,84 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
     // own tier or above, ban_admin's rule, nor a full admin from a grant,
     // mute's: a console lent for one life cannot throw its lender out.
 
+    if (verb == "revive") {
+        if (words.size() != 2) {
+            out("Usage: revive <username|all>");
+            return;
+        }
+        const auto revive = [&](Session& target) {
+            if (!target.playing() || !world_.has<Dead>(target.entity)) return false;
+            standUpWaveFlower(target, clockMillis_);
+            const int slot = trialRealmIndex(target.trialRealm);
+            if (slot >= 0) {
+                TrialRun& trial = trials_[static_cast<std::size_t>(slot)];
+                if (trial.owner == target.connection) {
+                    trial.deathCounted = false;
+                    trial.reviveAtMillis = 0.0;
+                }
+            }
+            return true;
+        };
+        if (lowerCase(words[1]) == "all") {
+            int revived = 0;
+            for (auto& entry : sessions_) {
+                if (revive(entry.second)) ++revived;
+            }
+            const std::string count = plural(revived, "player", "players");
+            audit("revived " + count);
+            out("Revived " + count + ".");
+            return;
+        }
+        Session* target = sessionForUser(words[1]);
+        if (target == nullptr || !target->playing()) {
+            out("Player \"" + words[1] + "\" is not in the world.");
+            return;
+        }
+        if (!revive(*target)) {
+            out(target->username + "'s flower is not dead.");
+            return;
+        }
+        audit("revived " + target->username);
+        out("Revived " + target->username + ".");
+        return;
+    }
+
     if (verb == "kill" || verb == "kick") {
         const bool kicking = verb == "kick";
         if (words.size() != 2) {
             out(kicking ? "Usage: kick <username>  (sends them back to the title screen)"
-                        : "Usage: kill <username>  (kills their flower; they respawn as usual)");
+                        : "Usage: kill <username|all>  (kills their flower; they respawn as usual)");
+            return;
+        }
+        const auto dropBodies = [&](const std::array<Entity, 2>& bodies, Session* player) {
+            bool felled = false;
+            for (const Entity body : bodies) {
+                if (!isStanding(world_, body)) continue;
+                if (Health* health = world_.tryGet<Health>(body)) health->current = 0;
+                world_.add<Dead>(body);
+                felled = true;
+            }
+            if (felled && player != nullptr) {
+                if (net::Connection* peer = listener_.find(player->connection)) {
+                    sendNotice(*peer, net::NoticeSeverity::Bad, "An admin killed your flower.");
+                }
+            }
+            return felled;
+        };
+        if (!kicking && lowerCase(words[1]) == "all") {
+            int killed = 0;
+            for (auto& entry : sessions_) {
+                Session& player = entry.second;
+                if (!player.playing()) continue;
+                if (&player != &session && effectiveAdmin(player) &&
+                    ((!session.admin && player.admin) || adminTier(player) <= adminTier(session))) {
+                    continue;
+                }
+                if (dropBodies(bodiesOf(player), &player)) ++killed;
+            }
+            const std::string count = plural(killed, "player", "players");
+            audit("killed " + count);
+            out("Killed " + count + ".");
             return;
         }
         CommandTarget target;
@@ -3108,23 +3186,11 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
         // Both halves of a split flower, or the player would simply carry on
         // in the half left standing. Health straight to zero, past god mode
         // and respawn protection alike: that is what the command is for.
-        int felled = 0;
         const std::array<Entity, 2> bodies =
             victim != nullptr ? bodiesOf(*victim) : std::array<Entity, 2>{target.entity, NULL_ENTITY};
-        for (const Entity body : bodies) {
-            if (!isStanding(world_, body)) continue;
-            if (Health* health = world_.tryGet<Health>(body)) health->current = 0;
-            world_.add<Dead>(body);
-            ++felled;
-        }
-        if (felled == 0) {
+        if (!dropBodies(bodies, victim)) {
             out(target.name + "'s flower is already dead.");
             return;
-        }
-        if (victim != nullptr) {
-            if (net::Connection* peer = listener_.find(victim->connection)) {
-                sendNotice(*peer, net::NoticeSeverity::Bad, "An admin killed your flower.");
-            }
         }
         audit("killed " + target.name);
         out("Killed " + target.name + ".");
@@ -4178,6 +4244,45 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
     }
 
     // -- guilds ------------------------------------------------------------
+
+    if (verb == "guild" && words.size() >= 2 && lowerCase(words[1]) == "rename") {
+        if (lacks(AdminPower::RenameGuilds)) return;
+        if (words.size() != 4) {
+            out("Usage: guild rename <old tag> <new tag>");
+            return;
+        }
+        const std::string previous = normalizeGuildName(words[2]);
+        const std::string next = normalizeGuildName(words[3]);
+        if (!validGuildName(next, 3)) {
+            out("A guild tag must have 3 to 5 letters or digits.");
+            return;
+        }
+        const Json& stored = database_.storedTable("guilds");
+        if (!stored[previous].isObject()) {
+            out("Guild [" + previous + "] not found.");
+            return;
+        }
+        if (stored.contains(next)) {
+            out("Guild [" + next + "] already exists.");
+            return;
+        }
+        Json renamed = stored[previous];
+        const std::string displayName = guildDisplayName(renamed);
+        renamed["displayName"] = displayName.empty() ? previous : displayName;
+        renamed["name"] = next;
+        Json& guilds = database_.rawTable("guilds");
+        guilds.set(next, std::move(renamed));
+        guilds.erase(previous);
+        for (auto& entry : guildInvites_) {
+            if (entry.second.guildName == previous) entry.second.guildName = next;
+        }
+        database_.markDirty();
+        refreshGuildBodies();
+        broadcastGuildRoster(database_.storedTable("guilds")[next]);
+        audit("renamed guild [" + previous + "] to [" + next + "]");
+        out("Renamed guild [" + previous + "] to [" + next + "].");
+        return;
+    }
 
     if (verb == "guild_list" || verb == "list_guilds") {
         const Json& guilds = database_.storedTable("guilds");

@@ -1067,7 +1067,9 @@ bool GameServer::gwRouteChat(Session& session, net::Connection& connection, Byte
         // The maze is every process's, this one's included: it is what a
         // joining client is told to build.
         const std::string command = lowerCase(words[0]);
-        return command != "change-maze" && command != "change_maze";
+        const bool bulkPlayerAction = (command == "kill" || command == "revive") &&
+                                      words.size() == 2 && lowerCase(words[1]) == "all";
+        return !bulkPlayerAction && command != "change-maze" && command != "change_maze";
     }
     (void)connection;
     return false;
@@ -1091,7 +1093,8 @@ int GameServer::gwServerForCommand(Session& session, const std::vector<std::stri
              "invulnerable", "phase"})) {
         return e.slot;
     }
-    if (any({"teleport", "tp", "corrupt", "kill", "kick"})) {
+    if (any({"kill", "revive"}) && words.size() == 2 && lowerCase(words[1]) == "all") return -1;
+    if (any({"teleport", "tp", "corrupt", "kill", "kick", "revive"})) {
         if (words.size() < 2) return e.slot;
         const int slot = serverOf(words[1]);
         // Nobody by that name: a bot, perhaps, and only its server knows.

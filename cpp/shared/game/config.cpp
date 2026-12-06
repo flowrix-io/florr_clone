@@ -2263,7 +2263,9 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     if (petalConvertsOverheal(c)) s.overhealShield = 0.05 * (rarityIndex(tier) + 1);
     // Basil: florr's Heal Bonus, 20% at common and 5% more a tier -- 45% at
     // mythic and 50% at ultra, the two tiers florr makes it at.
-    if (petalBoostsHealing(c)) s.healBonus = 0.2 + 0.05 * rarityIndex(tier);
+    const double basilBonus = 0.2 + 0.05 * rarityIndex(tier);
+    if (petalBoostsHealing(c)) s.healBonus = basilBonus;
+    if (c.id == "magic_basil") s.manaRestoreBonus = basilBonus;
     // Golden leaf: florr's Reload -2.5% at common and 2.5% more a tier.
     if (petalCutsReload(c)) s.reloadCut = 0.025 * (rarityIndex(tier) + 1);
     // Disc: florr's Collision Damage Resistance, 1 - 0.91^(tier+1) -- one more
@@ -2453,6 +2455,7 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
         s.webRadius *= boost;
         s.attractionForce *= boost;
         s.healBonus *= boost;
+        s.manaRestoreBonus *= boost;
         s.overhealShield *= boost;
         s.undeadMillis *= boost;
         s.unrevivableMillis *= 0.5;

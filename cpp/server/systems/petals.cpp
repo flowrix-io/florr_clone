@@ -494,6 +494,9 @@ void restoreMana(World& world, Entity player, double amount) {
     if (!(amount > 0.0)) return;
     ManaPool* pool = world.tryGet<ManaPool>(player);
     if (pool == nullptr || pool->max <= 0.0) return;
+    if (const auto* modifiers = world.tryGet<PlayerModifiers>(player)) {
+        amount *= 1.0 + modifiers->manaRestoreBonus;
+    }
     pool->current = std::min(pool->max, pool->current + amount);
 }
 
@@ -1709,9 +1712,11 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
     int yinYangs = 0;
     double aggroCut = 1.0;
     double aggroBoost = 1.0;
-    // Every worn basil's bonus, folded harmonically after the loop.
+    // Health and mana bonuses stack separately, each folded after the loop.
     std::array<double, kLoadoutActiveSlots> healBonuses{};
     std::size_t healBonusCount = 0;
+    std::array<double, kLoadoutActiveSlots> manaBonuses{};
+    std::size_t manaBonusCount = 0;
 
     if (const Loadout* loadout = world.tryGet<Loadout>(player)) {
         // Storage grants nothing: the browser breaks out of this same sum at
@@ -1841,6 +1846,7 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
                 std::max(aggregate.modifiers.overhealShield, stats.overhealShield);
             // Basil, worn like the amulet, but it stacks: see the fold below.
             if (stats.healBonus > 0.0) healBonuses[healBonusCount++] = stats.healBonus;
+            if (stats.manaRestoreBonus > 0.0) manaBonuses[manaBonusCount++] = stats.manaRestoreBonus;
             // Disc, worn like the rubber and maximised like the amulet: it does
             // not stack (user's rule), so a second disc is a spare and the
             // best one alone sets the cut.
@@ -1909,11 +1915,18 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
     // Basils stack harmonically (user's rule): best first, and the n-th best
     // adds 1/n of its bonus -- so each one more is worth having, and a bar
     // full of them still grows by less every time.
-    const auto healEnd = healBonuses.begin() + static_cast<std::ptrdiff_t>(healBonusCount);
-    std::sort(healBonuses.begin(), healEnd, [](double a, double b) { return a > b; });
-    for (std::size_t i = 0; i < healBonusCount; ++i) {
-        aggregate.modifiers.healBonus += healBonuses[i] / static_cast<double>(i + 1);
-    }
+    const auto harmonicBonus = [](auto& bonuses, std::size_t count) {
+        const auto end = bonuses.begin() + static_cast<std::ptrdiff_t>(count);
+        std::sort(bonuses.begin(), end, std::greater<double>{});
+        double total = 0.0;
+        for (std::size_t i = 0; i < count; ++i) {
+            total += bonuses[i] / static_cast<double>(i + 1);
+        }
+        return total;
+    };
+    aggregate.modifiers.healBonus = harmonicBonus(healBonuses, healBonusCount);
+    aggregate.modifiers.manaRestoreBonus = harmonicBonus(manaBonuses, manaBonusCount);
+    aggregate.modifiers.passiveManaPerSecond *= 1.0 + aggregate.modifiers.manaRestoreBonus;
 
     // Talents multiply what the loadout already produces, so they are applied
     // to the finished aggregate: a tree bonus is one factor over the whole

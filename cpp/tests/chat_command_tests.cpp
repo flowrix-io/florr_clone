@@ -1200,6 +1200,43 @@ TEST(kill_drops_a_flower_and_kick_sends_it_to_the_title_screen) {
     CHECK(sawText(boss, "already dead"));
 }
 
+TEST(admin_kill_all_and_revive_reach_playing_players) {
+    Harness h("cmd-kill-revive", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true, 1);
+        seedUser(path, "peer", "password7", true, 1);
+        seedUser(path, "alice", "password7");
+        seedUser(path, "bob", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient boss, peer, alice, bob;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(loginAs(h, peer, "peer", "password7"));
+    CHECK(loginAs(h, alice, "alice", "password7"));
+    CHECK(loginAs(h, bob, "bob", "password7"));
+    peer.joinGame(1920, 1080, {}, "Peer");
+    alice.joinGame(1920, 1080, {}, "Alice");
+    bob.joinGame(1920, 1080, {}, "Bob");
+    const std::vector<NetClient*> clients{&boss, &peer, &alice, &bob};
+    CHECK(h.stepUntil(clients, [&] {
+        return peer.status() == NetClient::Status::Playing &&
+               alice.status() == NetClient::Status::Playing &&
+               bob.status() == NetClient::Status::Playing;
+    }, 200));
+
+    CHECK(say(h, boss, "/admin kill all"));
+    CHECK(sawText(boss, "Killed 2 players."));
+    CHECK(h.stepUntil(clients, [&] { return alice.dead() && bob.dead(); }, 120));
+    CHECK(!peer.dead());
+    CHECK(say(h, boss, "/admin revive alice"));
+    CHECK(h.stepUntil(clients, [&] { return !alice.dead(); }, 120));
+    CHECK(bob.dead());
+    CHECK(say(h, boss, "/admin kill alice"));
+    CHECK(h.stepUntil(clients, [&] { return alice.dead(); }, 120));
+    CHECK(say(h, boss, "/admin revive all"));
+    CHECK(sawText(boss, "Revived 2 players."));
+    CHECK(h.stepUntil(clients, [&] { return !alice.dead() && !bob.dead(); }, 120));
+}
+
 TEST(mute_stops_chat_but_not_commands) {
     Harness h("cmd-mute", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -3359,6 +3396,40 @@ TEST(guild_commands_reach_the_same_logic_as_the_guild_panel) {
     const ChatLine* joined = lineReading(leader, "member has joined the guild.");
     CHECK(joined != nullptr && joined->channel == net::ChatChannel::Guild &&
           joined->author.empty());
+}
+
+TEST(admin_guild_rename_allows_tier_one_and_the_owner_and_keeps_the_roster) {
+    Harness h("cmd-guild-tag", [](const std::string& path) {
+        seedUser(path, "owner", "password7", true, kOwnerAdminTier);
+        seedUser(path, "one", "password7", true, 1);
+        seedUser(path, "two", "password7", true, 2);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient owner, one, two;
+    CHECK(loginAs(h, owner, "owner", "password7"));
+    CHECK(loginAs(h, one, "one", "password7"));
+    CHECK(loginAs(h, two, "two", "password7"));
+    CHECK(say(h, owner, "/guild-create ABC12 Garden Club"));
+    CHECK(say(h, owner, "/guild-invite two"));
+    CHECK(say(h, two, "/admin guild rename ABC12 BAD"));
+    CHECK(sawText(two, "Tier 2 admins cannot rename guild tags"));
+    CHECK(say(h, one, "/admin guild rename ABC12 XX"));
+    CHECK(sawText(one, "3 to 5 letters or digits"));
+    CHECK(say(h, one, "/admin guild rename ABC12 ivy"));
+    CHECK(sawText(one, "Renamed guild [ABC12] to [IVY]"));
+    CHECK(say(h, two, "/guild-accept"));
+    CHECK(say(h, owner, "/admin guild rename ivy BUDS"));
+    CHECK(sawText(owner, "Renamed guild [IVY] to [BUDS]"));
+    const Json& guilds = h.server.database().storedTable("guilds");
+    CHECK(!guilds.contains("ABC12"));
+    CHECK(!guilds.contains("IVY"));
+    CHECK(!guilds.contains("BAD"));
+    CHECK_EQ(guilds["BUDS"]["name"].asString(), std::string("BUDS"));
+    CHECK_EQ(guilds["BUDS"]["displayName"].asString(), std::string("Garden Club"));
+    CHECK_EQ(guilds["BUDS"]["memberUsernames"].size(), std::size_t{2});
+    CHECK(h.stepUntil({&owner, &one, &two}, [&] {
+        return owner.guild().tag == "BUDS" && two.guild().tag == "BUDS";
+    }, 120));
 }
 
 TEST(a_whisper_reaches_one_player_and_echoes_to_the_sender) {

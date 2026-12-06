@@ -38,13 +38,11 @@ inline std::string normalizeGuildName(const std::string& raw) {
     return name;
 }
 
-/// Exactly five A-Z or 0-9, which is what makes the name short enough to hang
-/// under a nameplate as a tag.
-inline bool validGuildName(const std::string& name) {
-    if (name.size() != 5) return false;
+/// A-Z or 0-9 for the tag under a nameplate. New guilds require five characters.
+inline bool validGuildName(const std::string& name, std::size_t minLength = 5) {
+    if (name.size() < minLength || name.size() > 5) return false;
     for (const char c : name) {
-        const auto byte = static_cast<unsigned char>(c);
-        if (!std::isupper(byte) && !std::isdigit(byte)) return false;
+        if (!(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9')) return false;
     }
     return true;
 }

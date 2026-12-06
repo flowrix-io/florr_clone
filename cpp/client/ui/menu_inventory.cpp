@@ -641,6 +641,11 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         bonus.labelColor = kStatHeal;
         lines.push_back(bonus);
     }
+    if (stats.manaRestoreBonus > 0.0) {
+        TooltipLine bonus{"Mana Recovery: +" + percentNumber(stats.manaRestoreBonus) + "%", 12.0};
+        bonus.labelColor = kStatMana;
+        lines.push_back(bonus);
+    }
 
     // What a healing petal is worth, in the two shapes healing comes in. A
     // petal that is used up to heal -- a rose flying home to the flower --

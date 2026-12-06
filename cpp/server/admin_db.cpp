@@ -294,6 +294,7 @@ Json accountDocument(const Account& account, const PlayerRecord* record) {
     Json doc = Json::object();
     doc["account"] = std::move(shown);
     doc["progress"] = record != nullptr ? playerRecordJson(*record) : Json::object();
+    net::orderAdminDbInventory(doc, {});
     return doc;
 }
 
@@ -777,6 +778,7 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
             refuse(error);
             return;
         }
+        net::orderAdminDbInventory(row, {"progress"});
         record = parsePlayerRecord(row);
         after = playerRecordJson(record);
     }

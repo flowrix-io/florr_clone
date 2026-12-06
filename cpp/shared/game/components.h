@@ -760,6 +760,7 @@ struct PlayerModifiers {
     /// pool itself (ManaPool) is written from these two.
     double maxMana = 0.0;
     double passiveManaPerSecond = 0.0;
+    double manaRestoreBonus = 0.0; ///< Magic Basil's harmonic bonus to mana recovery
     bool infiniteMana = false; // Server-resolved Admin Orb equipped.
     /// Flat poison DPS absorbed. Multiple lotus petals use the strongest one,
     /// rather than stacking.

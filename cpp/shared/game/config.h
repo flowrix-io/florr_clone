@@ -1338,6 +1338,7 @@ struct PetalStats {
     /// the heal: basil's +20% at common and 5% more a tier. Zero for every
     /// other petal.
     double healBonus = 0;
+    double manaRestoreBonus = 0; ///< Magic Basil's bonus to mana recovery
     /// The share a golden leaf takes off the reload of every petal on its
     /// bar, itself included: 2.5% a tier. Zero for every other petal. See
     /// barReloadCut.

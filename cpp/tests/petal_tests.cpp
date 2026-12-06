@@ -100,6 +100,7 @@ const char* const kPetalsJson = R"JSON({
   "rubber":   {"name":"Rubber","damage":1,"health":30,"size":1.2,"cooldown":2500,"count":1,"color":"#EEEEEE"},
   "amulet":   {"name":"Amulet","damage":0,"health":10,"size":1,"cooldown":2000,"count":1,"defendOnly":true,"color":"#FF94C9"},
   "basil":    {"name":"Basil","damage":5,"health":15,"size":1.3,"cooldown":2500,"count":1,"defendOnly":true,"ignoresMobs":true,"color":"#319E40"},
+  "magic_basil":{"name":"Magic Basil","damage":5,"health":15,"size":1.3,"cooldown":2500,"count":1,"defendOnly":true,"ignoresMobs":true,"color":"#42E3F5"},
   "disc":     {"name":"Disc","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"equipFlags":"Disc","noPhysics":true,"color":"#111111"},
   "bandage":  {"name":"Bandage","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"noPhysics":true,"color":"#E5DAA1"},
   "golden_leaf":{"name":"Golden Leaf","damage":1,"health":100,"size":1.2,"cooldown":200,"count":1,"color":"#EBEB34"},
@@ -3601,6 +3602,34 @@ TEST(a_magic_leaf_refills_the_pool_per_second_and_stops_at_the_ceiling) {
     // And it stops at the ceiling rather than banking past it.
     rig.tick(600);
     CHECK_NEAR(rig.world.get<ManaPool>(rig.player).current, 100.0, 1e-9);
+}
+
+TEST(magic_basil_boosts_passive_and_burst_mana_without_boosting_health) {
+    if (!contentLoaded()) return;
+    Rig passive;
+    passive.equip(0, "vessel");
+    passive.equip(1, "magicleaf");
+    passive.equip(2, "magic_basil", Rarity::Mythic);
+    passive.equip(3, "magic_basil", Rarity::Ultra);
+    passive.settleEquips();
+    const double bonus = 0.5 + 0.45 / 2.0;
+    CHECK_NEAR(passive.modifiers().manaRestoreBonus, bonus, 1e-9);
+    CHECK_NEAR(passive.modifiers().healBonus, 0.0, 1e-9);
+    passive.world.get<ManaPool>(passive.player).current = 0.0;
+    constexpr int ticks = 20;
+    passive.tick(ticks);
+    const auto& pool = passive.world.get<ManaPool>(passive.player);
+    CHECK_NEAR(pool.current, ticks * net::kTickSeconds * 5.0 * (1.0 + bonus), 1e-9);
+    CHECK_NEAR(pool.max, 100.0, 1e-9);
+
+    Rig burst;
+    burst.equip(0, "vessel");
+    burst.equip(1, "orb");
+    burst.equip(2, "magic_basil", Rarity::Ultra);
+    burst.settleEquips();
+    burst.world.get<ManaPool>(burst.player).current = 50.0;
+    CHECK(burst.tickUntil([&] { return burst.slot(1).broken; }, 100));
+    CHECK_NEAR(burst.world.get<ManaPool>(burst.player).current, 65.0, 1e-9);
 }
 
 TEST(an_orb_charges_homes_and_restores_mana_only_while_the_pool_is_short) {
