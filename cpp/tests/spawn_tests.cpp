@@ -197,12 +197,25 @@ TEST(the_shipped_catalogue_loads_and_resolves_its_defaults) {
     for (const MapData& world : maps.maps()) {
         // None of these is written in any shipped .tmj: they are the fallbacks.
         CHECK(!world.id().empty());
+        // An endless realm is generated, not drawn: no file, no fixed grid.
+        // Its own tests are in worldgen_tests.cpp.
+        if (world.endless() != nullptr) continue;
+        // A room -- a map with no door offered in the menu, reached only
+        // through a pad (the trials' secret room) -- is a corner of the biome
+        // it opens from, not a world of its own.
+        bool offered = false;
+        for (const MapElement* spawn : world.playerSpawns()) offered = offered || spawn->pickable;
+        const bool room = !offered;
         // Except a map loaded as instance copies (`copies` in the manifest):
         // a dungeon belongs to the biome its entrance stands in, and says so,
         // or a squad would be split up at its door.
         if (maps.copiesOf(world.templateId()).size() > 1) {
             CHECK(!world.biome().empty());
             CHECK(world.biome() != world.id());
+        } else if (room) {
+            // Its own biome (the pyramid, through the desert's portal) or the
+            // one it opens from (the trials' secret room, in the garden).
+            CHECK(!world.biome().empty());
         } else if (world.prestige()) {
             // A prestige twin is the plain map under another id, and its
             // biome and mobs are the plain map's (shared/game/prestige.h).
@@ -229,8 +242,13 @@ TEST(the_shipped_catalogue_loads_and_resolves_its_defaults) {
         // Big enough to be a world, and no SHAPE pinned: a map is whatever
         // rectangle the author sized the canvas to, and two maps in one
         // catalogue need not be the same size as each other (see terrain.h).
-        CHECK(world.width() >= 32);
-        CHECK(world.height() >= 32);
+        // A room (above) is as small as its author drew it.
+        if (!room) {
+            CHECK(world.width() >= 32);
+            CHECK(world.height() >= 32);
+        }
+        CHECK(world.width() >= 1);
+        CHECK(world.height() >= 1);
         CHECK(!world.artFiles().empty());
 
         // The layer count is NOT pinned: the author adds and removes layers as
@@ -366,7 +384,9 @@ TEST(every_shipped_door_is_named_by_its_label_and_is_offered) {
         for (const MapElement* spawn : world->playerSpawns()) {
             ++doorCount;
             CHECK(!spawn->spawnId.empty());
-            CHECK(!spawn->label.empty());
+            // A door offered in the menu carries the name its author gave it;
+            // one that is not falls back to its map's name (checked below).
+            if (spawn->pickable) CHECK(!spawn->label.empty());
             // Unique across the catalogue -- except between the copies of an
             // instanced map, which are one place loaded several times: those
             // doors are told apart by their map-qualified ids.
@@ -376,7 +396,8 @@ TEST(every_shipped_door_is_named_by_its_label_and_is_offered) {
             const SpawnChoice* door = maps.door(id);
             CHECK(door != nullptr);
             if (door == nullptr) continue;
-            CHECK_EQ(door->label, spawn->label);
+            CHECK(!door->label.empty());
+            if (!spawn->label.empty()) CHECK_EQ(door->label, spawn->label);
             CHECK_EQ(door->biome, world->biome());
             CHECK(door->realm == worldRealm(i));
             CHECK_EQ(door->pickable, spawn->pickable);

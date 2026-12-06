@@ -69,7 +69,7 @@ TEST(a_word_hidden_in_markup_is_found) {
     // A web client draws the link's text and a native one drops it, so this
     // is "fuzzck" to one and "fuck" to the other.
     CHECK(blocked("fu<a href=\"https://florr.io/\">zz</a>ck"));
-    CHECK(blocked("look <img src=\"https://i.imgur.com/a.png\">shit"));
+    CHECK(blocked("look <img src=\"https://i.giphy.com/a.png\">shit"));
     // Words in a tag's attributes are not drawn.
     CHECK(!blocked("<span style=\"color: red\" title=\"shit\">hi</span>"));
 }
@@ -184,8 +184,8 @@ TEST(a_repeat_is_the_same_drawn_line_whatever_its_dress) {
     CHECK(chatRepeatKey(":)") != chatRepeatKey("?"));
     CHECK_EQ(chatRepeatKey(":)"), chatRepeatKey(" :) "));
     // Pictures by address.
-    CHECK(chatRepeatKey("<img src=\"https://i.imgur.com/a.png\">") !=
-          chatRepeatKey("<img src=\"https://i.imgur.com/b.png\">"));
+    CHECK(chatRepeatKey("<img src=\"https://i.giphy.com/a.png\">") !=
+          chatRepeatKey("<img src=\"https://i.giphy.com/b.png\">"));
 }
 
 TEST(a_line_that_is_mostly_one_stretch_over_and_over_floods) {
@@ -216,7 +216,7 @@ TEST(a_line_of_nothing_but_dropped_markup_draws_nothing) {
     CHECK(chatLineDrawsNothing("<!-- only a comment -->"));
     CHECK(!chatLineDrawsNothing("hi"));
     CHECK(!chatLineDrawsNothing(":)"));
-    CHECK(!chatLineDrawsNothing("<img src=\"https://i.imgur.com/a.png\">"));
+    CHECK(!chatLineDrawsNothing("<img src=\"https://i.giphy.com/a.png\">"));
 }
 
 TEST(a_line_that_would_start_a_row_of_its_own_breaks_rows) {

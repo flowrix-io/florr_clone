@@ -2493,7 +2493,10 @@ TEST(every_biome_gets_its_own_boss_clocks_scattered_over_one_cooldown) {
     sim.tick({});
 
     std::set<std::string> biomes;
-    for (const MapData& map : shippedMaps().maps()) biomes.insert(map.biome());
+    // An endless realm keeps no clock: its supers are stock (spawning.cpp).
+    for (const MapData& map : shippedMaps().maps()) {
+        if (map.endless() == nullptr) biomes.insert(map.biome());
+    }
     const auto& clocks = sim.spawner.bossClocks();
     CHECK(biomes.size() > 1);
     CHECK_EQ(clocks.size(), biomes.size());

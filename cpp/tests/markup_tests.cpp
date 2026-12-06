@@ -148,7 +148,7 @@ TEST(markup_img_is_a_span_of_its_own) {
         CHECK_EQ(span.image, std::string("https://media.tenor.com/y.gif?a=1&b=2"));
     }
     CHECK_EQ(images, 1);
-    CHECK_EQ(markupPlainText("<img src=\"https://i.imgur.com/y.png\">shown"), std::string("[image]shown"));
+    CHECK_EQ(markupPlainText("<img src=\"https://i.giphy.com/y.png\">shown"), std::string("[image]shown"));
     // A host off the list is not shown at all, not even as a placeholder.
     CHECK_EQ(markupPlainText("<img src=\"https://x.example/y.png\">shown"), std::string("shown"));
 }

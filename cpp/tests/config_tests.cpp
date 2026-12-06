@@ -618,21 +618,25 @@ TEST(projectile_reflection_damage_cap_climbs_the_petal_damage_ladder) {
     const auto prism = actual.petalIndex("prism_mirror");
     CHECK(prism != kInvalidIndex);
     if (prism == kInvalidIndex) return;
-    CHECK_NEAR(actual.petal(prism).projectileReflection.damageCap, 40.0, 1e-9);
+    CHECK_NEAR(actual.petal(prism).projectileReflection.damageCap, 70.0, 1e-9);
     for (int tier = 0; tier < kRarityCount; ++tier) {
         const Rarity rarity = static_cast<Rarity>(tier);
-        // Admin's petal damage is Universal's (buildPetalStats), so is its cap.
-        const double expected = 40.0 * petalStrengthScale(
-            rarity == Rarity::Admin ? Rarity::Universal : rarity);
+        // The cap climbs with the petal's base strength (buildPetalStats). For
+        // Admin that is apex x kAdminStrengthBoost / 25 -- the Admin block's
+        // 25x lands on damage and health, not on the cap -- which is where
+        // universal was before it became 3x apex.
+        const double scale = rarity == Rarity::Admin
+                                 ? petalStatScale(Rarity::Apex) * (kAdminStrengthBoost / 25.0)
+                                 : petalStrengthScale(rarity);
         CHECK_NEAR(r.petalStats(r.petalIndex("capped"), rarity).reflectionDamageCap,
-                   expected, 1e-6);
-        CHECK_NEAR(actual.petalStats(prism, rarity).reflectionDamageCap, expected, 1e-6);
+                   40.0 * scale, 1e-6);
+        CHECK_NEAR(actual.petalStats(prism, rarity).reflectionDamageCap, 70.0 * scale, 1e-6);
         CHECK_NEAR(r.petalStats(r.petalIndex("uncapped"), rarity).reflectionDamageCap, 0.0, 1e-9);
         CHECK_NEAR(r.petalStats(r.petalIndex("plain"), rarity).reflectionDamageCap, 0.0, 1e-9);
     }
-    CHECK_NEAR(actual.petalStats(prism, Rarity::Common).reflectionDamageCap, 40.0, 1e-9);
-    CHECK_NEAR(actual.petalStats(prism, Rarity::Uncommon).reflectionDamageCap, 120.0, 1e-9);
-    CHECK_NEAR(actual.petalStats(prism, Rarity::Apex).reflectionDamageCap, 787320.0, 1e-6);
+    CHECK_NEAR(actual.petalStats(prism, Rarity::Common).reflectionDamageCap, 70.0, 1e-9);
+    CHECK_NEAR(actual.petalStats(prism, Rarity::Uncommon).reflectionDamageCap, 210.0, 1e-9);
+    CHECK_NEAR(actual.petalStats(prism, Rarity::Apex).reflectionDamageCap, 1377810.0, 1e-6);
     CHECK(!warned(r, "damageCap"));
 }
 
@@ -1294,9 +1298,10 @@ TEST(a_rolled_summon_draws_every_mob_whose_egg_can_drop) {
             std::find(pool.begin(), pool.end(), r.petal(egg).petMobIndex) != pool.end();
         CHECK(drawn == !mob.noEggDrop);
     }
+    // NPCs whose eggs drop (oracle, trader, hel_casino) are drawn like any
+    // other mob: their eggs are in the pool by design.
     for (const std::uint16_t index : pool) {
         CHECK(!r.mob(index).chainBody);
-        CHECK(!r.mob(index).npc.present);
     }
 }
 
@@ -1804,9 +1809,8 @@ TEST(the_shipped_square_stands_in_for_one_mob_in_100000_and_one_super_in_10000) 
     CHECK(mob.replaceBiomes.empty());
     CHECK(mob.replacesIn("anywhere at all"));
     // The stand-in rule is the only way one reaches the map: in no group, so no
-    // band's group roll produces it, and no egg, which would put it in the shop.
+    // band's group roll produces it. It does lay an egg (data/mobs.json).
     CHECK(mob.groups.empty());
-    CHECK(mob.noEggDrop);
     // gardn's: 20 health, 10 damage, a radius of 40.
     CHECK_NEAR(r.mobStats(square, Rarity::Common).radius, 40.0, 0.01);
     CHECK_EQ(r.mobStats(square, Rarity::Common).speed, 0.0);

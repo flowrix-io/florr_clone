@@ -652,9 +652,14 @@ TEST(a_flower_billions_of_units_out_stands_exactly_where_the_server_says) {
     people.each([&](Entity, PlayerTag&, Transform& t) { realm = t.realm; door = t.position; });
 
     for (const Vec2 offset : {Vec2{1e10, -4e9}, Vec2{-1e10, 1e10}, Vec2{-2.6e11, -2.6e11}}) {
+        // The nearest open tile: walls there can run wider than any fixed
+        // grid of probes.
         Vec2 far = door + offset;
-        for (int k = 0; k < 400 && h.server.terrain().blocked(far, realm); ++k)
-            far = door + offset + Vec2{(k % 20) * 128.0, (k / 20) * 128.0};
+        int tx = 0, ty = 0;
+        if (h.server.terrain().blocked(far, realm) &&
+            h.server.terrain().nearestOpenTile(far, tx, ty, realm)) {
+            far = Terrain::tileCenter(tx, ty);
+        }
         CHECK(!h.server.terrain().blocked(far, realm));
         far.x += 0.3125;   // a fraction no f32 out here could carry
         people.each([&](Entity, PlayerTag&, Transform& t) { t.position = far; });

@@ -129,7 +129,7 @@ bool chatImageUrlAllowed(const std::string& url) {
 }
 
 std::string chatImageHostSummary() {
-    return "tenor.com, giphy.com, imgur.com, ...";
+    return "tenor.com, giphy.com, klipy.com, ...";
 }
 
 ChatImageFilter filterChatImages(const std::string& text) {

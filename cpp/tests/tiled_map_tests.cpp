@@ -1038,7 +1038,9 @@ TEST(the_shipped_map_collides_with_authored_shapes_everywhere) {
     CHECK(sawPartialTile);
 }
 
-TEST(outside_the_map_repeats_solid_blocks) {
+// Past a map's edge the frame is left black: the boundary wall is not
+// repeated out there (dropped to keep the antennae zoom smooth).
+TEST(outside_the_map_is_black) {
     WorldMaps maps;
     Terrain terrain;
     std::string error;
@@ -1059,13 +1061,13 @@ TEST(outside_the_map_repeats_solid_blocks) {
     const auto pixels = canvas.getImageData(0, 0, 256, 256);
     CHECK(pixels.size() == 256u * 256u * 4u);
     if (pixels.size() != 256u * 256u * 4u) return;
-    CHECK(pixels[0] > 60 && pixels[1] > 60 && pixels[2] > 60);
+    CHECK(pixels[0] == 0 && pixels[1] == 0 && pixels[2] == 0);
     CHECK_EQ(pixels[3], std::uint8_t(255));
     const std::size_t last = pixels.size() - 4;
     CHECK(pixels[last] + pixels[last + 1] + pixels[last + 2] > 0);
 }
 
-TEST(outside_every_biome_and_instance_has_blocks_on_every_side) {
+TEST(outside_every_biome_and_instance_is_opaque_black_on_every_side) {
     WorldMaps maps;
     Terrain terrain;
     std::string error;
@@ -1078,6 +1080,8 @@ TEST(outside_every_biome_and_instance_has_blocks_on_every_side) {
     renderer.setWorldMaps(&maps);
     for (std::size_t i = 0; i < maps.maps().size(); ++i) {
         const auto& map = maps.maps()[i];
+        // An endless map has no outside to look at.
+        if (map.endless() != nullptr) continue;
         const double width = map.width() * kTileSize, height = map.height() * kTileSize;
         WorldView view;
         view.setRealm(worldRealm(static_cast<int>(i)));
@@ -1091,14 +1095,14 @@ TEST(outside_every_biome_and_instance_has_blocks_on_every_side) {
             const auto pixels = canvas.getImageData(0, 0, 32, 32);
             CHECK_EQ(pixels.size(), 32u * 32u * 4u);
             for (std::size_t p = 0; p + 3 < pixels.size(); p += 4) {
-                CHECK(pixels[p] + pixels[p+1] + pixels[p+2] > 0);
+                CHECK_EQ(pixels[p] + pixels[p+1] + pixels[p+2], 0);
                 CHECK_EQ(pixels[p+3], std::uint8_t(255));
             }
         }
     }
 }
 
-TEST(outside_the_admin_arena_repeats_walls_and_its_floor_stops_at_the_edge) {
+TEST(outside_the_admin_arena_is_black_and_its_floor_stops_at_the_edge) {
     Terrain terrain;
     CHECK(terrain.setTiles(std::vector<std::uint8_t>(16 * 16, static_cast<std::uint8_t>(Tile::Open)),
                            16, 16, kAdminArenaRealm));
@@ -1112,7 +1116,8 @@ TEST(outside_the_admin_arena_repeats_walls_and_its_floor_stops_at_the_edge) {
     const auto pixels = canvas.getImageData(0, 0, 256, 256);
     CHECK(pixels.size() == 256u * 256u * 4u);
     if (pixels.size() != 256u * 256u * 4u) return;
-    CHECK(pixels[0] > 60 && pixels[1] > 60 && pixels[2] > 60);
+    CHECK(pixels[0] == 0 && pixels[1] == 0 && pixels[2] == 0);
+    CHECK_EQ(pixels[3], std::uint8_t(255));
     // No sprites here, so the map shows its floor colour.
     const std::uint32_t floor = kAdminArenaThemes[terrain.adminArena.floor].color;
     const std::size_t last = pixels.size() - 4;

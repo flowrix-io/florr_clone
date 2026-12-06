@@ -2204,7 +2204,7 @@ TEST(the_server_owner_is_tier_one_that_manages_tier_one) {
     // The permanent grant helper leaves an owner the owner.
     CHECK(h.server.grantAdmin(owner.sessionToken()));
     CHECK_EQ(tierOf("owner"), kOwnerAdminTier);
-    CHECK(h.stepUntil(all, [&] { return sawText(owner, "You are now an admin."); }, 60));
+    CHECK(h.stepUntil(all, [&] { return sawText(owner, "Admin enabled for this local account."); }, 60));
     CHECK(say(h, owner, "/admin ban_admin peer"));
     CHECK(sawText(owner, "Banned peer (tier 1) from admin permissions (offline)."));
 

@@ -14,11 +14,11 @@ using flix::filterChatImages;
 TEST(chat_images_listed_hosts_and_their_subdomains_pass) {
     CHECK(chatImageUrlAllowed("https://media.tenor.com/abc/cat.gif"));
     CHECK(chatImageUrlAllowed("https://tenor.com/view/x.gif"));
-    CHECK(chatImageUrlAllowed("https://i.imgur.com/abc.png"));
+    CHECK(chatImageUrlAllowed("https://i.giphy.com/abc.png"));
     CHECK(chatImageUrlAllowed("https://media.giphy.com/media/x/giphy.gif"));
     CHECK(chatImageUrlAllowed("HTTPS://MEDIA.TENOR.COM/a.gif"));
     CHECK(chatImageUrlAllowed("https://media.tenor.com:443/a.gif"));
-    CHECK(chatImageUrlAllowed("https://i.imgur.com"));
+    CHECK(chatImageUrlAllowed("https://i.giphy.com"));
 }
 
 TEST(chat_images_other_hosts_are_refused) {
@@ -68,10 +68,10 @@ TEST(chat_images_filter_keeps_listed_pictures_and_text) {
 
 TEST(chat_images_filter_cuts_unlisted_pictures) {
     const auto filtered = filterChatImages(
-        "a<img src=\"https://evil.example/x.png\">b<IMG SRC='https://i.imgur.com/y.png'>c"
+        "a<img src=\"https://evil.example/x.png\">b<IMG SRC='https://i.giphy.com/y.png'>c"
         "<img src=https://grabify.link/z.png alt=\"x > y\">d<img>e");
     CHECK_EQ(filtered.removed, 3);
-    CHECK_EQ(filtered.text, std::string("ab<IMG SRC='https://i.imgur.com/y.png'>cde"));
+    CHECK_EQ(filtered.text, std::string("ab<IMG SRC='https://i.giphy.com/y.png'>cde"));
 }
 
 TEST(chat_images_filter_reads_entities_in_src) {

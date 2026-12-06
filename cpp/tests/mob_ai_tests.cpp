@@ -3560,7 +3560,7 @@ TEST(an_unprovoked_shell_neither_moves_nor_turns_watched_or_not) {
     }
 }
 
-TEST(a_provoked_shell_jumps_fifty_units_at_its_target_then_rests_a_second) {
+TEST(a_provoked_shell_jumps_its_distance_at_its_target_then_rests_a_second) {
     CHECK(contentReady());
     Sim sim;
     const Entity shell = sim.spawnMob("shell", kOrigin);
@@ -3568,7 +3568,7 @@ TEST(a_provoked_shell_jumps_fifty_units_at_its_target_then_rests_a_second) {
     sim.hurt(shell, player);
 
     // Takes off on the tick it is provoked, straight at the flower, and
-    // lands fifty units on.
+    // lands its jump distance (200, data/mobs.json) on.
     sim.tick();
     CHECK_EQ(sim.brainOf(shell).target, player);
     CHECK(sim.velocityOf(shell).x > 0.0);
@@ -3580,7 +3580,7 @@ TEST(a_provoked_shell_jumps_fifty_units_at_its_target_then_rests_a_second) {
         ++air;
     }
     CHECK_NEAR((air - 1) * net::kTickMillis, kMobJumpMillis, net::kTickMillis);
-    CHECK_NEAR(sim.positionOf(shell).x, kOrigin.x + 50.0, 1e-6);
+    CHECK_NEAR(sim.positionOf(shell).x, kOrigin.x + 200.0, 1e-6);
     CHECK_NEAR(sim.positionOf(shell).y, kOrigin.y, 1e-6);
 
     // On the ground for a second, turning to follow the flower but going
@@ -3599,10 +3599,12 @@ TEST(a_provoked_shell_jumps_fifty_units_at_its_target_then_rests_a_second) {
     CHECK_NEAR((air - 1 + ground) * net::kTickMillis, kMobJumpMillis + 1000.0,
                net::kTickMillis);
 
-    // And that jump goes where the flower went.
-    sim.tick(30);
+    // And that jump goes where the flower went: followed to its landing, and
+    // no further -- a 200-unit jump lands near enough the flower to set off
+    // the next once the pause is up.
+    for (int t = 0; t < 30 && sim.velocityOf(shell).lengthSq() > 0.0; ++t) sim.tick();
     CHECK_NEAR(sim.positionOf(shell).x, landed.x, 1e-6);
-    CHECK_NEAR(sim.positionOf(shell).y, landed.y + 50.0, 1e-6);
+    CHECK_NEAR(sim.positionOf(shell).y, landed.y + 200.0, 1e-6);
 }
 
 TEST(a_shell_that_loses_its_target_mid_jump_lands_and_holds_still) {
@@ -3617,11 +3619,11 @@ TEST(a_shell_that_loses_its_target_mid_jump_lands_and_holds_still) {
     sim.tick(60);
     CHECK_EQ(sim.brainOf(shell).target, NULL_ENTITY);
     CHECK_NEAR(sim.positionOf(shell).x, kOrigin.x, 1e-6);
-    CHECK_NEAR(sim.positionOf(shell).y, kOrigin.y + 50.0, 1e-6);
+    CHECK_NEAR(sim.positionOf(shell).y, kOrigin.y + 200.0, 1e-6);
     const double angle = sim.angleOf(shell);
     CHECK(std::sin(angle) > 0.999);
     sim.tick(120);
-    CHECK_NEAR(sim.positionOf(shell).y, kOrigin.y + 50.0, 1e-6);
+    CHECK_NEAR(sim.positionOf(shell).y, kOrigin.y + 200.0, 1e-6);
     CHECK_NEAR(sim.angleOf(shell), angle, 1e-12);
 }
 
@@ -3636,7 +3638,7 @@ TEST(a_webbed_shell_jumps_short_in_proportion) {
     sim.world.add<Afflictions>(shell, afflictions);
     sim.hurt(shell, player);
     sim.tick(15);
-    CHECK_NEAR(sim.positionOf(shell).x, kOrigin.x + 25.0, 1e-6);
+    CHECK_NEAR(sim.positionOf(shell).x, kOrigin.x + 100.0, 1e-6);
 }
 
 // ---------------------------------------------------------------------------

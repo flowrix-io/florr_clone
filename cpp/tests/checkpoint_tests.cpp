@@ -95,6 +95,11 @@ TEST(infinite_checkpoints_place_teleport_cool_down_and_remove) {
     CHECK(world != nullptr);
     if (world == nullptr || !h.server.terrain().isEndless(realm)) return;
     const Vec2 door = body->position;
+    // The flower is moved onto ground of difficulty 45+ and left there a
+    // second; whatever lives there must not end a test about checkpoints by
+    // killing it ("Not while dead").
+    Query<PlayerTag, Health> flowers{h.server.world()};
+    flowers.each([](Entity, PlayerTag&, Health& health) { health.invulnerableUntilMillis = 1e300; });
 
     // Nothing yet.
     CHECK(ask(h, client, CheckpointOp::List));
