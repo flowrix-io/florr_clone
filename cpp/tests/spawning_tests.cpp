@@ -4224,9 +4224,9 @@ TEST(the_drop_table_links_cleanly_against_the_shipped_content) {
             CHECK_NEAR(rows.front().probability, 1.0, 1e-12);
         }
         for (std::size_t k = 0; k < lines.size(); ++k) {
-            // A `random` line names no petal of its own.
+            // A `random` or `elemental_stick` line names no petal of its own.
             const std::string item = lines[k]["itemType"].asString();
-            const bool named = item != "random";
+            const bool named = item != "random" && item != kElementalStickDropId;
             CHECK_EQ(rows[first + k].petalIndex, named ? shipped().petalIndex(item) : kNoPetal);
         }
     }

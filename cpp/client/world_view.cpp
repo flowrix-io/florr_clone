@@ -391,12 +391,11 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         e.position = reader.position();
         e.radius = reader.f32();
         e.flag = reader.u8();
-        // Damage and Lightning carry tails; see EventKind. A frame that ends
-        // inside one hands back zeroes and trips the reader's ok() flag,
-        // which the check below turns into a rejected snapshot -- the tail
-        // must be consumed either way, or its bytes would be read as the next
-        // event's header.
-        if (e.kind == net::EventKind::Damage) e.reaction = reader.u8();
+        // Lightning is the only kind carrying a tail; see EventKind. A frame
+        // that ends inside it hands back zeroes and trips the reader's ok()
+        // flag, which the check below turns into a rejected snapshot -- the
+        // tail must be consumed either way, or its bytes would be read as the
+        // next event's header.
         if (e.kind == net::EventKind::Lightning) {
             const std::uint8_t targets = reader.u8();
             e.points.reserve(targets);

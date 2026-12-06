@@ -2576,10 +2576,11 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 const Entity puff = emitGroundEffect(
                     world, player, transform->position, GroundEffectKind::Poison,
                     stats.size * kPollenRadiusPerSize * adminReachScale(instance->rarity), 0.0,
-                    1.0, instance->rarity, lifetimeSeconds, damage, lifetimeSeconds * 1000.0,
-                    instance->configIndex);
-                if (puff != NULL_ENTITY && health > 0.0) {
-                    world.get<GroundEffect>(puff).health = health;
+                    1.0, instance->rarity, lifetimeSeconds, damage, lifetimeSeconds * 1000.0);
+                if (puff != NULL_ENTITY) {
+                    GroundEffect& field = world.get<GroundEffect>(puff);
+                    field.elemental = config.elementalHit();
+                    if (health > 0.0) field.health = health;
                 }
                 world.add<Dead>(petal, Dead{player});
                 continue;
@@ -2840,8 +2841,9 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             }
             const Entity cloud = emitGroundEffect(world, player, at, GroundEffectKind::Radiation,
                                                   config.radiation.radius * adminReachScale(rarity), 0.0, 1.0, rarity,
-                                                  interval / 1000.0, pulse, interval, configIndex);
+                                                  interval / 1000.0, pulse, interval);
             if (GroundEffect* field = world.tryGet<GroundEffect>(cloud)) {
+                field->elemental = config.elementalHit();
                 // The same boosted pulse is what the wearer is poisoned
                 // against: a stronger uranium is stronger both ways.
                 //
@@ -3060,18 +3062,16 @@ bool PetalSystem::fireProjectiles(World& world, Entity player, Entity petal,
 Entity PetalSystem::emitGroundEffect(World& world, Entity player, Vec2 at, GroundEffectKind kind,
                                      double radius, double damagePerSecond, double slowFactor,
                                      Rarity rarity, double lifetimeSeconds,
-                                     double damagePerHit, double damageIntervalMillis,
-                                     std::uint16_t petalConfigIndex) {
+                                     double damagePerHit, double damageIntervalMillis) {
     if (radius <= 0.0 || lifetimeSeconds <= 0.0) return NULL_ENTITY;
     const Transform* ownerAt = world.tryGet<Transform>(player);
     const Entity effect = world.create();
     world.add<GroundEffectTag>(effect);
     world.add<Transform>(effect,
                          Transform{at, 0.0, ownerAt != nullptr ? ownerAt->realm : Realm::Overworld});
-    GroundEffect field{kind, player, radius, damagePerSecond, slowFactor, rarity, damagePerHit,
-                       damageIntervalMillis};
-    field.petalConfigIndex = petalConfigIndex;
-    world.add<GroundEffect>(effect, field);
+    world.add<GroundEffect>(effect, GroundEffect{kind, player, radius, damagePerSecond,
+                                                 slowFactor, rarity, damagePerHit,
+                                                 damageIntervalMillis});
     world.add<Lifetime>(effect, Lifetime{lifetimeSeconds});
 
     Replicated replicated;
@@ -3162,7 +3162,8 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
             // are drawn green.
             strikeLightning(world, player, at, stats.damage, rarity,
                             registry.isGlitchForm(configIndex),
-                            spent ? lightningStrikeTargets(rarity) : 0);
+                            spent ? lightningStrikeTargets(rarity) : 0,
+                            registry.petal(configIndex).elementalHit());
             if (spent && trigger == PetalTrigger::Collision && world.isAlive(petal)) {
                 world.add<Dead>(petal, Dead{player});
             }
@@ -3183,7 +3184,8 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
             // 100 at every tier below Admin, so a high tier's leaf paid ever
             // more of its flower's health for a blast that scratched nothing.
             explodePetal(world, player, at, stats.size * adminReachScale(rarity),
-                         blastDamage(world, player, kBloodLeafBlastDamage, rarity), nowMillis, configIndex);
+                         blastDamage(world, player, kBloodLeafBlastDamage, rarity), nowMillis,
+                         registry.petal(configIndex).elementalHit());
             healFromBehaviour(world, player, -1.0, rarity, nowMillis);
             return;
         }
@@ -3206,7 +3208,8 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
         case PetalBehaviourKind::Bomb:
             if (trigger == PetalTrigger::Spawn || trigger == PetalTrigger::Interval) return;
             explodePetal(world, player, at, stats.size * adminReachScale(rarity),
-                         blastDamage(world, player, kBombBlastDamage, rarity), nowMillis, configIndex);
+                         blastDamage(world, player, kBombBlastDamage, rarity), nowMillis,
+                         registry.petal(configIndex).elementalHit());
             // Consumed by its own blast, which is what puts the slot on its
             // reload; the break effect above is guarded against firing again.
             if (trigger == PetalTrigger::Collision && world.isAlive(petal)) {
@@ -3234,15 +3237,15 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
         case PetalBehaviourKind::TestExplosive:
             if (trigger == PetalTrigger::Collision) return;
             explodePetal(world, player, at, stats.size * adminReachScale(rarity),
-                         blastDamage(world, player, kTestExplosiveBlastDamage, rarity), nowMillis, configIndex);
+                         blastDamage(world, player, kTestExplosiveBlastDamage, rarity), nowMillis,
+                         registry.petal(configIndex).elementalHit());
             return;
     }
 }
 
 void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double radius,
                                   double damage, bool lightning, bool glitch,
-                                  std::vector<Entity> targets,
-                                  std::uint16_t petalConfigIndex) {
+                                  std::vector<Entity> targets, ElementalHit elemental) {
     if (radius <= 0.0 || damage <= 0.0) return;
     // An instantaneous area hit, expressed as a damage field that lives for a
     // single tick.
@@ -3266,10 +3269,10 @@ void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double r
     world.add<GroundEffectTag>(burst);
     world.add<Transform>(burst,
                          Transform{at, 0.0, ownerAt != nullptr ? ownerAt->realm : Realm::Overworld});
-    GroundEffect field{GroundEffectKind::Poison, player, radius, 0.0, 1.0, Rarity::Common,
-                       damage, 0.0};
-    field.petalConfigIndex = petalConfigIndex;
-    world.add<GroundEffect>(burst, field);
+    GroundEffect effect{GroundEffectKind::Poison, player, radius, 0.0,
+                        1.0, Rarity::Common, damage, 0.0};
+    effect.elemental = elemental;
+    world.add<GroundEffect>(burst, effect);
     world.add<Lifetime>(burst, Lifetime{net::kTickSeconds * 1.5});
     // Nothing about the field changes -- same reach rule, same rim rule, same
     // one chip per victim. The tag says only that the number combat reports for
@@ -3280,7 +3283,8 @@ void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double r
 }
 
 void PetalSystem::strikeLightning(World& world, Entity player, Vec2 at, double damage,
-                                  Rarity rarity, bool glitch, int maxTargets) {
+                                  Rarity rarity, bool glitch, int maxTargets,
+                                  ElementalHit elemental) {
     // A strike is a petal hitting something, so it is paid at the PETAL rate --
     // the steep effect table getDamageMultiplier() puts a puff, a pulse and a
     // shot on, not the gentle stat table a body slam takes. The reference hands
@@ -3300,7 +3304,7 @@ void PetalSystem::strikeLightning(World& world, Entity player, Vec2 at, double d
         damage > 0.0 ? damage : kLightningFallbackDamage * petalStrengthScale(rarity);
     const double radius = kLightningRadius * adminReachScale(rarity);
     if (maxTargets <= 0) {
-        emitDamageBurst(world, player, at, radius, base * scale, true, glitch);
+        emitDamageBurst(world, player, at, radius, base * scale, true, glitch, {}, elemental);
         reportLightning(world, player, at, radius, glitch);
         return;
     }
@@ -3314,7 +3318,8 @@ void PetalSystem::strikeLightning(World& world, Entity player, Vec2 at, double d
     collectStrikeTargets(world, realm, at, radius, maxTargets, chosen);
     if (chosen.empty()) return;
     reportLightning(world, player, at, radius, glitch, &chosen);
-    emitDamageBurst(world, player, at, radius, base * scale, true, glitch, std::move(chosen));
+    emitDamageBurst(world, player, at, radius, base * scale, true, glitch, std::move(chosen),
+                    elemental);
 }
 
 void PetalSystem::collectStrikeTargets(World& world, Realm realm, Vec2 at, double radius,
@@ -3390,14 +3395,14 @@ void PetalSystem::reportLightning(World& world, Entity player, Vec2 at, double r
 }
 
 void PetalSystem::explodePetal(World& world, Entity player, Vec2 at, double petalSize,
-                               double damage, double nowMillis, std::uint16_t petalConfigIndex) {
+                               double damage, double nowMillis, ElementalHit elemental) {
     // Every blast lands its damage. It used to be one explosion per tick for
     // the whole server, so a bomb that went off beside another was spent on
     // nothing -- a ring of bombs lost most of its blasts. What stays throttled
     // is what costs: the drawn explosion and its shove, one per flower per
     // tick and kMaxDrawnExplosionsPerTick in all.
     const double radius = petalSize * kExplosionRadiusPerSize;
-    emitDamageBurst(world, player, at, radius, damage, false, false, {}, petalConfigIndex);
+    emitDamageBurst(world, player, at, radius, damage, false, false, {}, elemental);
 
     if (nowMillis != explodedTickMillis_) {
         explodedTickMillis_ = nowMillis;
@@ -3575,6 +3580,7 @@ void PetalSystem::applyRaindropAura(World& world, const ContentRegistry& registr
 
     double bestDamage = 0;
     double bestRadius = 0;
+    ElementalHit elemental;
     for (int i = 0; i < kLoadoutActiveSlots; ++i) {
         // A reloading raindrop projects nothing, as an on-cooldown one does not
         // in the reference.
@@ -3582,6 +3588,7 @@ void PetalSystem::applyRaindropAura(World& world, const ContentRegistry& registr
         const EquippedPetal slot = equippedPetal(registry, *loadout, i);
         if (slot.empty()) continue;
         if (registry.petal(slot.configIndex).id != "raindrop") continue;
+        elemental = registry.petal(slot.configIndex).elementalHit();
         // Maximised INDEPENDENTLY: a wide common raindrop next to a narrow
         // mythic one projects the common's reach at the mythic's damage.
         bestDamage = std::max(bestDamage,
@@ -3597,7 +3604,7 @@ void PetalSystem::applyRaindropAura(World& world, const ContentRegistry& registr
     state.raindropReadyAtMillis = nowMillis + kRaindropAuraDamageIntervalMillis;
     emitDamageBurst(world, player, transform->position, bestRadius,
                     bestDamage * aggregate.modifiers.petalDamageScale, false, false, {},
-                    registry.petalIndex("raindrop"));
+                    elemental);
 }
 
 void PetalSystem::strikeWornLightning(World& world, const ContentRegistry& registry,
@@ -3617,11 +3624,13 @@ void PetalSystem::strikeWornLightning(World& world, const ContentRegistry& regis
     // common's.
     Rarity tier = Rarity::Common;
     bool worn = false;
+    ElementalHit elemental;
     for (int i = 0; i < kLoadoutActiveSlots; ++i) {
         const EquippedPetal slot = equippedPetal(registry, *loadout, i);
         if (slot.empty()) continue;
         if (registry.petal(slot.configIndex).id != "lightning_cutter") continue;
         worn = true;
+        elemental = registry.petal(slot.configIndex).elementalHit();
         damage = std::max(damage, registry.petalStats(slot.configIndex, slot.rarity).damage);
         // Maximised independently of the damage, as the raindrop aura maximises
         // its reach: two cutters are one strike, and it is thrown at the best
@@ -3633,7 +3642,7 @@ void PetalSystem::strikeWornLightning(World& world, const ContentRegistry& regis
     // Armed before the strike: emitting creates an entity, and nothing after
     // this line may depend on the flower's columns staying put.
     state->nextLightningMillis = nowMillis + kLightningCutterIntervalMillis;
-    strikeLightning(world, player, transform->position, damage, tier);
+    strikeLightning(world, player, transform->position, damage, tier, false, 0, elemental);
 }
 
 void PetalSystem::strikeBatteries(World& world, const ContentRegistry& registry, Entity player,
@@ -3680,12 +3689,13 @@ void PetalSystem::strikeBatteries(World& world, const ContentRegistry& registry,
         const std::uint8_t subIndex = instance->subIndex;
         instance->nextChargeMillis = nowMillis + kBatteryStrikeIntervalMillis;
         const bool flat = --instance->charges == 0;
+        const ElementalHit elemental = registry.petal(instance->configIndex).elementalHit();
 
         const double strike =
             (stats.damage > 0.0 ? stats.damage
                                 : kLightningFallbackDamage * petalStrengthScale(batteryRarity)) *
             kBatteryStrikeScale;
-        strikeLightning(world, player, at, strike, batteryRarity);
+        strikeLightning(world, player, at, strike, batteryRarity, false, 0, elemental);
         // The last charge retires the petal. spendPetal finds no Health on it
         // and takes the by-hand path: off the ring now, back on the slot's own
         // cooldown, holding three again.
@@ -3740,6 +3750,7 @@ void PetalSystem::dischargeCapacitors(World& world, const ContentRegistry& regis
         const Rarity rarity = instance->rarity;
         const PetalStats stats = registry.petalStats(instance->configIndex, rarity);
         const Vec2 at = transform->position;
+        const ElementalHit elemental = registry.petal(instance->configIndex).elementalHit();
 
         const bool touching = touchesGridMob(world, transform->realm, at, stats.radius);
         if (touching) instance->contactMillis += dt * 1000.0;
@@ -3755,7 +3766,8 @@ void PetalSystem::dischargeCapacitors(World& world, const ContentRegistry& regis
         const double charge =
             std::min(instance->contactMillis * kCapacitorChargePerMillis, kCapacitorMaxCharge);
         instance->contactMillis = 0.0;
-        strikeLightning(world, player, at, charge * petalStrengthScale(rarity), rarity);
+        strikeLightning(world, player, at, charge * petalStrengthScale(rarity), rarity, false, 0,
+                        elemental);
     }
 }
 

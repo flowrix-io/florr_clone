@@ -125,6 +125,10 @@ enum class ControlAction : std::uint8_t {
     /// a binding by this enum's number, so a row inserted mid-list would hand
     /// every later row's saved key to its neighbour.
     SwapLoadoutRows,
+    /// Empties every target dummy's DPS window, so the next reading is the
+    /// loadout being tested now and not the last ten seconds of the previous
+    /// one.
+    ClearDummyDps,
     Count,
 };
 
@@ -1690,6 +1694,10 @@ public:
         return requested;
     }
 
+    /// Set when the Clear dummy DPS key was pressed in game, read and cleared
+    /// like the requests above: the DPS log lives in the world renderer.
+    bool takeDummyDpsClearRequest() { return std::exchange(dummyDpsClearRequested_, false); }
+
     /// Whether Settings offers its local Admin row. Off unless the app says
     /// otherwise, so a client with no way to grant one draws no button.
     void setAdminGrantOffered(bool offered) { adminGrantOffered_ = offered; }
@@ -1925,6 +1933,7 @@ private:
     bool logoutRequested_ = false;
     bool adminGrantOffered_ = false;
     bool adminGrantRequested_ = false;
+    bool dummyDpsClearRequested_ = false;
     /// What the badge on the notifications button draws. Recomputed by
     /// render(), which is the only entry point holding a NetClient -- the
     /// login screen's strip has no account and so never badges anything.

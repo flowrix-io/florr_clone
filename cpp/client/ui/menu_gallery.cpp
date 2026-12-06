@@ -216,6 +216,10 @@ struct DropDef {
     /// kInvalidIndex for anything that is not a petal, which is exactly the
     /// set of drops the browser build has no icon for either.
     std::uint16_t petalIndex = kInvalidIndex;
+    /// What an `elemental_stick` row may become (petalIsElementalStick), as
+    /// the server draws it. Empty for every other row. The card cycles
+    /// through them, since the row is one drop that is any of them.
+    std::vector<std::uint16_t> pool;
 };
 
 /// The staged content directory.
@@ -308,6 +312,11 @@ std::vector<std::vector<DropDef>> loadDropTables() {
             def.probability = entry["probability"].asDouble(0.0);
             def.maxQuantity = entry["maxQuantity"].asInt(1);
             def.petalIndex = content().petalIndex(def.itemType);
+            if (def.itemType == kElementalStickDropId) {
+                for (const std::uint16_t petal : content().petalDisplayOrder()) {
+                    if (petalIsElementalStick(content().petal(petal))) def.pool.push_back(petal);
+                }
+            }
             byMob[index].push_back(std::move(def));
         }
     }
@@ -431,6 +440,12 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
         // (petalComesAt), so there is no chance to quote.
         if (drop.petalIndex != kInvalidIndex &&
             !petalComesAt(content().petal(drop.petalIndex), static_cast<Rarity>(column))) {
+            return;
+        }
+        if (!drop.pool.empty() &&
+            std::none_of(drop.pool.begin(), drop.pool.end(), [&](std::uint16_t petal) {
+                return petalComesAt(content().petal(petal), static_cast<Rarity>(column));
+            })) {
             return;
         }
 
@@ -574,6 +589,11 @@ void drawDropCard(Canvas& canvas, const SpriteCache& sprites, double cellX, doub
     // nameless card reads as one with its label missing.
     ItemTile tile;
     tile.petalIndex = cell.drop->petalIndex;
+    // An `elemental_stick` row is any one of the sticks: show each in turn.
+    if (!cell.drop->pool.empty()) {
+        const auto step = static_cast<std::size_t>(std::max(0.0, timeSeconds) / 0.8);
+        tile.petalIndex = cell.drop->pool[step % cell.drop->pool.size()];
+    }
     tile.rarity = rarity;
     const int count = std::max(1, cell.drop->maxQuantity) * copies;
     if (count > 1) tile.badge = "x" + std::to_string(count);

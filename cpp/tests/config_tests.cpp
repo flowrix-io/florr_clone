@@ -1883,7 +1883,8 @@ TEST(the_shipped_magician_stands_in_for_one_super_in_twenty_in_its_three_biomes)
     const std::uint32_t red = body >> 16, green = (body >> 8) & 0xFFu, blue = body & 0xFFu;
     CHECK(green < red && red < blue);
 
-    // It drops a divider and a magic wand, and nothing else.
+    // It drops a divider, a magic wand and one elemental stick, and nothing
+    // else.
     Json drops;
     std::string error;
     CHECK(Json::parseFile(testsupport::dataFile("mob_drops.json"), drops, error));
@@ -1891,7 +1892,7 @@ TEST(the_shipped_magician_stands_in_for_one_super_in_twenty_in_its_three_biomes)
     for (const Json& row : drops["magician"]["drops"].items()) {
         items.push_back(row["itemType"].asString());
     }
-    CHECK(items == (std::vector<std::string>{"divider", "magic_wand"}));
+    CHECK(items == (std::vector<std::string>{"divider", "magic_wand", "elemental_stick"}));
 }
 
 TEST(a_replace_biomes_list_says_where_a_stand_in_may_replace) {

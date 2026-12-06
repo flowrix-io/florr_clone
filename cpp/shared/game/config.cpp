@@ -12,6 +12,7 @@
 #include "shared/core/json.h"
 #include "shared/core/text.h"
 #include "shared/net/protocol.h"
+#include "shared/game/worldgen.h"
 
 namespace flix {
 namespace {
@@ -1434,6 +1435,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.cooldownMillis = ctx.range(src, "cooldown", kDefaultPetalReloadMillis, 0.0, kMaxCooldownMillis);
     p.count = ctx.integer(src, "count", 1, 0, 64);
     p.isAdminPetal = ctx.boolean(src, "isAdminPetal");
+    p.ownSource = ctx.boolean(src, "ownSource");
     p.minRarity = ctx.rarity(src, "minRarity");
     p.tradable = ctx.boolean(src, "tradable", true);
 
@@ -1495,13 +1497,19 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.passiveMana = ctx.range(src, "passiveMana", 0.0, 0.0, kMaxBaseStat);
     p.requiredMana = ctx.range(src, "requiredMana", 0.0, 0.0, kMaxBaseStat);
     p.lightningDamage = ctx.boolean(src, "lightningDamage");
-    {
-        const std::string element = ctx.text(src, "element");
-        if (!parseElement(element, p.element)) {
-            ctx.fail("element '" + element +
-                     "' is not one of fire, water, ice, lightning, poison, glitch, wind");
+    if (src.contains("element")) {
+        const std::string name = ctx.text(src, "element");
+        for (int i = static_cast<int>(ElementalDamage::Pyro);
+             i <= static_cast<int>(ElementalDamage::Glitch); ++i) {
+            const auto element = static_cast<ElementalDamage>(i);
+            if (name == elementalLabel(element).name ||
+                (element == ElementalDamage::Glitch && name == "Glitch")) {
+                p.element = element;
+            }
         }
+        if (p.element == ElementalDamage::None) ctx.warn("unknown petal element: " + name);
     }
+    p.elementalPower = ctx.range(src, "elementalPower", 1.0, 0.1, 4.0);
 
     if (src.contains("fixedDirection")) {
         p.hasFixedDirection = true;
@@ -1722,6 +1730,17 @@ void ContentRegistry::foldMapsIntoHash(const std::string& dataDir) {
     std::string parseError;
     if (!Json::parse(manifestText, manifest, parseError) || !manifest.contains("maps")) return;
     for (const Json& entry : manifest["maps"].items()) {
+        // A GENERATED map has no file: the manifest's bytes above already say
+        // its seed and size, and what those bake into is the generator's code,
+        // so its version is what is folded. The tileset it paints with is
+        // folded too, as any map's is: the same staged tileset.tsj.
+        if (entry.isObject() && entry.contains("generated")) {
+            hash_ = net::contentHash("worldgen v" + std::to_string(worldgen::kWorldGenVersion), hash_);
+            std::string tilesetText;
+            readFile(joinPath(dataDir, "tileset.tsj"), tilesetText);
+            hash_ = net::contentHash(tilesetText, hash_);
+            continue;
+        }
         const std::string file = entry.isObject() ? entry["file"].asString() : entry.asString();
         if (file.empty()) continue;
         std::string mapText;

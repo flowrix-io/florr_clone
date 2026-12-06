@@ -29,6 +29,7 @@
 #include "shared/core/world.h"
 #include "shared/game/components.h"
 #include "shared/game/config.h"
+#include "shared/game/generated_map.h"
 #include "fixture_content.h"   // the defaults a fixture petal is filled in with
 #include "test_data.h"   // dataDir(), and the scratch files every fixture here is written to
 
@@ -653,6 +654,14 @@ inline std::string stageShippedDataDir(const std::string& name, const std::strin
     std::vector<std::string> tilesets;
     bool edited = false;
     for (const Json& entry : manifest["maps"].items()) {
+        // A generated map has no file: it is baked from the manifest (copied
+        // above) and the tileset it paints with.
+        if (isGeneratedMapEntry(entry)) {
+            if (std::find(tilesets.begin(), tilesets.end(), "tileset.tsj") == tilesets.end()) {
+                tilesets.push_back("tileset.tsj");
+            }
+            continue;
+        }
         const std::string file = entry["file"].asString();
         Json map;
         if (file.empty() || !Json::parseFile(dataDir() + "/" + file, map, error)) {

@@ -109,6 +109,7 @@ const std::array<ControlMeta, kControlCount> kControls = {{
     {"Extend petals",         Key::Space,      MenuId::None},
     {"Retract petals",        Key::LeftShift,  MenuId::None},
     {"Swap loadout rows",     Key::R,          MenuId::None},
+    {"Clear dummy DPS",       Key::Delete,     MenuId::None},
 }};
 
 /// The two icon groups, which are NOT the same button at two positions.
@@ -983,6 +984,12 @@ bool MenuSystem::handleKeys(Window& window, bool adminCursorEnabled) {
         }
         if (boundPressed(settings_.controlKey(ControlAction::ToggleHitboxes))) {
             settings_.render.hitboxes = !settings_.render.hitboxes;
+            return true;
+        }
+        // Recorded, not acted on: the DPS log is the world renderer's, which
+        // the app owns and this does not.
+        if (boundPressed(settings_.controlKey(ControlAction::ClearDummyDps))) {
+            dummyDpsClearRequested_ = true;
             return true;
         }
     }

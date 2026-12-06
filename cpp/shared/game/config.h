@@ -24,8 +24,11 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
+
+#include "shared/game/elements.h"
 
 #include "shared/core/types.h"
 #include "shared/game/components.h"
@@ -947,6 +950,7 @@ struct PetalConfig {
     double price = 0;
 
     bool isAdminPetal = false;
+    bool ownSource = false;
     /// The lowest tier this petal comes at: nothing drops it, and the shop
     /// does not sell it, below this. One already held below it is still an
     /// item -- it crafts up like any other -- but its tier gives it nothing to
@@ -1098,9 +1102,12 @@ struct PetalConfig {
     /// lightning damage (DamageKind::Lightning), with no strike attached: the
     /// one victim touched, nothing chained. Blueberries.
     bool lightningDamage = false;
-    /// `"element"`: what this petal's hits leave on a victim, and so which
-    /// reactions it takes part in (shared/game/elements.h). None by default.
-    Element element = Element::None;
+    ElementalDamage element = ElementalDamage::None;
+    double elementalPower = 1.0;
+    ElementalHit elementalHit() const {
+        if (element == ElementalDamage::None) return {};
+        return {element, elementalPetalScale(requiredMana > 0.0) * elementalPower};
+    }
 
     /// Held at a fixed angle instead of orbiting. `has` distinguishes the
     /// petals pinned to 0 radians from the ones that simply orbit.
@@ -1693,7 +1700,24 @@ inline constexpr int kCrownMaxLoans = 25;
 /// player could otherwise reach it through has to leave out: the shop, the
 /// `random` drop rows, and the gallery's mirror of them.
 inline bool petalHasOwnSource(const PetalConfig& config) {
-    return petalIsSacrifice(config) || petalLendsBasic(config);
+    return config.ownSource || petalIsSacrifice(config) || petalLendsBasic(config);
+}
+
+/// The drop-row sentinel (mob_drops.json `itemType`) that hands out one
+/// elemental stick, drawn per copy from every petal petalIsElementalStick
+/// accepts. The magician's.
+inline constexpr const char* kElementalStickDropId = "elemental_stick";
+
+/// An `<element>_stick` -- fire_stick, water_stick, ... -- the petals an
+/// `elemental_stick` drop row may become. They carry an element and are
+/// ownSource, so that row is the one place a mob hands them out: a `random`
+/// row and the shop still never name them. The Magic Stick has an element
+/// too, but is an ordinary summoner and no ownSource petal, so it is not one.
+inline bool petalIsElementalStick(const PetalConfig& config) {
+    static constexpr std::string_view kSuffix = "_stick";
+    return config.ownSource && config.element != ElementalDamage::None &&
+           config.id.size() > kSuffix.size() &&
+           config.id.compare(config.id.size() - kSuffix.size(), kSuffix.size(), kSuffix) == 0;
 }
 
 /// Whether the world hands this petal out at this tier: at or above its

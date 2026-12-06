@@ -18,6 +18,7 @@
 #include "client/app.h"
 
 #include <algorithm>
+#include <limits>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -27,6 +28,7 @@
 #include "client/ui/draw.h"
 #include "shared/game/constants.h"
 #include "shared/game/difficulty.h"
+#include "shared/game/generated_map.h"
 #include "shared/game/terrain.h"
 
 namespace flix {
@@ -70,6 +72,37 @@ const char* mazeBiomeLabel(MazeBiome biome) {
     return "Maze";
 }
 
+/// Chunks across an endless realm's minimap window, the flower's own in the
+/// middle. Small enough that baking it as the flower crosses into the next
+/// chunk is no hitch.
+constexpr int kEndlessMinimapChunks = 3;
+
+/// The endless realm's minimap window round `me`: its first chunk. False in a
+/// realm that is not endless.
+bool endlessMinimapWindow(const WorldMaps& maps, Realm realm, Vec2 me, int& cx, int& cy) {
+    const MapData* map = maps.forRealm(realm);
+    if (map == nullptr || map->endless() == nullptr) return false;
+    const double chunkWorld = kEndlessChunkTiles * kTileSize;
+    const int first = -kEndlessReachChunks, last = kEndlessReachChunks - kEndlessMinimapChunks;
+    const auto chunkOf = [&](double at) {
+        return static_cast<int>(std::clamp(std::floor(at / chunkWorld), -1e9, 1e9));
+    };
+    cx = std::clamp(chunkOf(me.x) - kEndlessMinimapChunks / 2, first, last);
+    cy = std::clamp(chunkOf(me.y) - kEndlessMinimapChunks / 2, first, last);
+    return true;
+}
+
+/// The box's fit: the whole realm, or an endless realm's window.
+MinimapFit minimapFitFor(const Terrain& terrain, const WorldMaps& maps, Realm realm, Vec2 me) {
+    int cx = 0, cy = 0;
+    if (!endlessMinimapWindow(maps, realm, me, cx, cy)) return minimapFit(terrain.realmExtent(realm), kMinimapSize);
+    const double side = kEndlessMinimapChunks * kEndlessChunkTiles * kTileSize;
+    MinimapFit fit = minimapFit({side, side}, kMinimapSize);
+    fit.offsetX -= cx * kEndlessChunkTiles * kTileSize * fit.scale;
+    fit.offsetY -= cy * kEndlessChunkTiles * kTileSize * fit.scale;
+    return fit;
+}
+
 } // namespace
 
 const Canvas* App::minimapStatic(bool rarityGlow) {
@@ -89,13 +122,18 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
     const double density = window_.uiScale();
     const int cols = terrain.tileCols(realm);
     const int rows = terrain.tileRows(realm);
+    const Vec2 me = net_.view().selfDrawnPosition();
+    // Not a window any endless realm can have, now that they run negative.
+    int windowX = std::numeric_limits<int>::min(), windowY = std::numeric_limits<int>::min();
+    const bool endless = endlessMinimapWindow(worldMaps_, realm, me, windowX, windowY);
     if (minimapStatic_ && minimapStaticGlow_ && minimapRealm_ == realm && minimapCols_ == cols &&
-        minimapRows_ == rows && minimapDensity_ == density) {
+        minimapRows_ == rows && minimapDensity_ == density && minimapWindowX_ == windowX &&
+        minimapWindowY_ == windowY) {
         return rarityGlow ? minimapStaticGlow_.get() : minimapStatic_.get();
     }
 
     const Vec2 extent = terrain.realmExtent(realm);
-    const MinimapFit fit = minimapFit(extent, kMinimapSize);
+    const MinimapFit fit = minimapFitFor(terrain, worldMaps_, realm, me);
     const auto toBox = [&](Vec2 world) { return fit.toBox(world); };
 
     const int bakeSide =
@@ -124,10 +162,11 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
         // would show an open room the world draws black and the terrain treats as
         // solid. A square map has no bars; a map that is not square has exactly
         // one pair of them.
-        const double mapLeft = fit.offsetX;
-        const double mapTop = fit.offsetY;
-        const double mapWidth = extent.x * fit.scale;
-        const double mapHeight = extent.y * fit.scale;
+        // An endless realm's window is all ground, box to box.
+        const double mapLeft = endless ? 0.0 : fit.offsetX;
+        const double mapTop = endless ? 0.0 : fit.offsetY;
+        const double mapWidth = endless ? kMinimapSize : extent.x * fit.scale;
+        const double mapHeight = endless ? kMinimapSize : extent.y * fit.scale;
         setFill(map, kPaper, kOverlayPlateAlpha);
         map.fillRect(static_cast<float>(mapLeft), static_cast<float>(mapTop),
                      static_cast<float>(mapWidth), static_cast<float>(mapHeight));
@@ -149,7 +188,26 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
         // Spawn bands, under the walls, only while ALT is held. Their own palette,
         // not kRarityColors: MINIMAP_SPAWN_COLORS (minimap.ts:11-22) gives eternal a
         // violet and apex a cyan where the item tiers are white and magenta.
-        if (bands && annotations != nullptr) {
+        // An endless realm's bands are its sections, which the world knows
+        // and the map does not: every one round the window, in its rarity.
+        if (bands && endless) {
+            const double side = kEndlessMinimapChunks * kEndlessChunkTiles * kTileSize;
+            const Vec2 middle{(windowX * kEndlessChunkTiles) * kTileSize + side * 0.5,
+                              (windowY * kEndlessChunkTiles) * kTileSize + side * 0.5};
+            for (const GeneratedSection& section : annotations->endless()->sectionsNear(middle, side)) {
+                const Rarity tier = dominantTierForDifficulty(section.difficulty);
+                setFill(map, kMinimapSpawnColors[static_cast<std::size_t>(rarityIndex(tier))], 0.4);
+                map.beginPath();
+                for (std::size_t i = 0; i < section.polygon.size(); ++i) {
+                    const Vec2 point = toBox(section.polygon[i]);
+                    if (i == 0) map.moveTo(static_cast<float>(point.x), static_cast<float>(point.y));
+                    else map.lineTo(static_cast<float>(point.x), static_cast<float>(point.y));
+                }
+                map.closePath();
+                map.fill();
+            }
+        }
+        if (bands && annotations != nullptr && !endless) {
             for (const MapElement& element : annotations->elements()) {
                 // Difficulty BANDS only. A spawn object with no difficulty is a
                 // mob region -- a whole area, or a whole map, saying what lives
@@ -252,6 +310,7 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
         walls.fill(run);
         run.clear();
     };
+    const int windowTiles = kEndlessMinimapChunks * kEndlessChunkTiles;
     eachMinimapSolid(terrain, realm, [&](const MinimapSolid& solid) {
         if (!run.empty() && solid.water != runWater) fillRun();
         runWater = solid.water;
@@ -276,7 +335,8 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
             if (i == 0) run.moveTo(static_cast<float>(point.x), static_cast<float>(point.y));
             else run.lineTo(static_cast<float>(point.x), static_cast<float>(point.y));
         }
-    });
+    }, endless ? windowX * kEndlessChunkTiles : 0, endless ? windowY * kEndlessChunkTiles : 0,
+       endless ? windowTiles : -1, endless ? windowTiles : -1);
     // Fake walls: a `minimap_solid` layer's tiles, painted as the wall they
     // look like in the world -- their own shapes, turned as the cell turns
     // them -- so a secret passage does not show up here as an open channel.
@@ -366,6 +426,8 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
     minimapRealm_ = realm;
     minimapCols_ = cols;
     minimapRows_ = rows;
+    minimapWindowX_ = windowX;
+    minimapWindowY_ = windowY;
     minimapDensity_ = density;
     return rarityGlow ? minimapStaticGlow_.get() : minimapStatic_.get();
 }
@@ -406,8 +468,8 @@ void App::drawMinimap(Canvas& canvas) {
     // time, it says how big it is, and all of it belongs in the corner. A map
     // that is not square letterboxes rather than stretching; see minimap.h.
     const Realm realm = net_.view().realm();
-    const MinimapFit fit = minimapFit(net_.terrain().realmExtent(realm), kMinimapSize);
     const Vec2 me = net_.view().selfDrawnPosition();
+    const MinimapFit fit = minimapFitFor(net_.terrain(), worldMaps_, realm, me);
 
     if (const Canvas* baked = minimapStatic(altHeld)) {
         // Sized explicitly rather than left to drawCanvas's two-argument form:
@@ -517,8 +579,13 @@ void App::drawMinimap(Canvas& canvas) {
         caption.size = 14.0;
         caption.align = Align::Centre;
         caption.baseline = Baseline::Alphabetic;
-        const std::string captionText =
-            named->displayName().empty() ? named->id() : named->displayName();
+        std::string captionText = named->displayName().empty() ? named->id() : named->displayName();
+        // An endless realm is many areas, each named by the world: the one
+        // the flower stands in.
+        if (GeneratedWorld* endless = named->endless()) {
+            const GeneratedSection area = endless->sectionAt(net_.view().selfDrawnPosition());
+            if (!area.name.empty()) captionText = area.name;
+        }
         text(canvas, captionText, x + kMinimapSize * 0.5, y + kMinimapSize + 18.0, caption);
     }
 }

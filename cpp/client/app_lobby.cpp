@@ -479,6 +479,8 @@ const SvgDocument* App::titleBackground(const std::string& backdrop) {
         {"ocean", "ocean.svg"},   {"hel", "hel.svg"},       {"ant_hell", "ant_hell.svg"},
         {"sewers", "sewers.svg"}, {"jungle", "jungle.svg"}, {"computer", "computer.svg"},
         {"unknown", "unknown.svg"},
+        // The generated Infinite world's rainbow (maps/ground/infinite.svg).
+        {"infinite", "infinite.svg"},
         // The pyramid has no ground artwork of its own: its backdrop is its
         // floor tile, which is staged beside these. (A `pyramid.svg` here
         // would collide with the tile of that name -- everything stages flat.)

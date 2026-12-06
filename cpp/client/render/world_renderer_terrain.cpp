@@ -15,6 +15,8 @@
 #include "client/render/art_cache.h"
 #include "client/ui/draw.h"
 #include "shared/game/admin_arena.h"
+#include "shared/game/generated_map.h"
+#include "shared/game/tiled_map.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/terrain.h"
 
@@ -352,8 +354,8 @@ struct CellSpan {
 /// `side` is the grid's bake side (tileBakePixels) in user units. The direct
 /// path and the chunk cache both paint through here, so a baked chunk is the
 /// very picture the direct path would have drawn in its place.
-template <typename Corner>
-void paintTerrainCells(Canvas& canvas, const MapData& map,
+template <typename Map, typename Corner>
+void paintTerrainCells(Canvas& canvas, const Map& map,
                        const std::vector<const SvgDocument*>& art, CellSpan span, double side,
                        const Corner& corner) {
     const int cols = map.width();
@@ -688,6 +690,11 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
     canvas.fillRect(0, 0, static_cast<float>(camera.viewportWidth()),
                     static_cast<float>(camera.viewportHeight()));
 
+    if (map != nullptr && map->endless() != nullptr) {
+        drawEndlessTerrain(canvas, camera, *map);
+        return;
+    }
+
     // The PICTURE of a realm is its map file's tile layers, read off disk by
     // every client. The collision grid that arrives over the wire is the
     // server's answer to a different question and is never drawn: a cell looks
@@ -739,6 +746,86 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
         const Vec2 corner = camera.worldToScreen({tx * kTileSize, ty * kTileSize});
         return Vec2{snapToPixel(corner.x, toPixels), snapToPixel(corner.y, toPixels)};
     });
+}
+
+namespace {
+/// Chunks a frame may have the world bake that it has not yet: a bake is a
+/// few milliseconds, and a teleport puts several on screen at once. The rest
+/// stay black for the frame or two it takes.
+constexpr int kEndlessBakesPerFrame = 2;
+} // namespace
+
+void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, const MapData& realmMap) const {
+    GeneratedWorld* world = realmMap.endless();
+    if (endlessWorld_ != world) {
+        endlessWorld_ = world;
+        endlessChunks_.clear();
+        endlessArt_.clear();
+    }
+    const Rect visible = camera.visibleWorld(0);
+    const double chunkWorld = kEndlessChunkTiles * kTileSize;
+    const auto chunkOf = [&](double at) {
+        return static_cast<int>(std::clamp(std::floor(at / chunkWorld), -1e9, 1e9));
+    };
+    const int cx0 = std::max(-kEndlessReachChunks, chunkOf(visible.left()));
+    const int cy0 = std::max(-kEndlessReachChunks, chunkOf(visible.top()));
+    const int cx1 = std::min(kEndlessReachChunks - 1, chunkOf(visible.right()));
+    const int cy1 = std::min(kEndlessReachChunks - 1, chunkOf(visible.bottom()));
+
+    // Let go of what is well off screen; the world bakes it the same again.
+    for (auto it = endlessChunks_.begin(); it != endlessChunks_.end();) {
+        const int kx = static_cast<int>(static_cast<std::uint32_t>(it->first));
+        const int ky = static_cast<int>(static_cast<std::uint32_t>(it->first >> 32));
+        const bool near = kx >= cx0 - 1 && kx <= cx1 + 1 && ky >= cy0 - 1 && ky <= cy1 + 1;
+        it = near ? std::next(it) : endlessChunks_.erase(it);
+    }
+    if (cx1 < cx0 || cy1 < cy0) return;
+
+    // Nearest the middle of the view first, so the bake budget goes on what
+    // the player is looking at.
+    struct Want {
+        int cx, cy;
+        double d;
+    };
+    std::vector<Want> order;
+    const Vec2 middle{visible.x + visible.w * 0.5, visible.y + visible.h * 0.5};
+    for (int cy = cy0; cy <= cy1; ++cy)
+        for (int cx = cx0; cx <= cx1; ++cx)
+            order.push_back({cx, cy, distanceSq(middle, {(cx + 0.5) * chunkWorld, (cy + 0.5) * chunkWorld})});
+    std::sort(order.begin(), order.end(), [](const Want& a, const Want& b) { return a.d < b.d; });
+
+    const double toPixels = devicePixelsPerUnit(canvas);
+    const double side = tileBakePixels(kTileSize * camera.zoom() * toPixels) / toPixels;
+    int bakes = 0;
+    for (const Want& want : order) {
+        const std::uint64_t key = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(want.cy)) << 32) |
+                                  static_cast<std::uint32_t>(want.cx);
+        std::shared_ptr<const TiledMap>& held = endlessChunks_[key];
+        if (!held) held = world->bakedChunk(want.cx, want.cy);
+        if (!held) {
+            if (bakes >= kEndlessBakesPerFrame) continue;
+            held = world->chunk(want.cx, want.cy);
+            ++bakes;
+        }
+        const TiledMap& chunk = *held;
+        if (chunk.width() != kEndlessChunkTiles || chunk.height() != kEndlessChunkTiles) continue;
+        if (endlessArt_.empty()) {
+            endlessArt_.reserve(chunk.artFiles().size());
+            for (const std::string& file : chunk.artFiles())
+                endlessArt_.push_back(sprites_ ? sprites_->tileArt(file) : nullptr);
+        }
+        const int tx0 = want.cx * kEndlessChunkTiles, ty0 = want.cy * kEndlessChunkTiles;
+        CellSpan span;
+        span.x0 = std::max(0, static_cast<int>(std::floor(visible.left() / kTileSize)) - tx0);
+        span.y0 = std::max(0, static_cast<int>(std::floor(visible.top() / kTileSize)) - ty0);
+        span.x1 = std::min(kEndlessChunkTiles - 1, static_cast<int>(std::floor(visible.right() / kTileSize)) - tx0);
+        span.y1 = std::min(kEndlessChunkTiles - 1, static_cast<int>(std::floor(visible.bottom() / kTileSize)) - ty0);
+        if (span.x1 < span.x0 || span.y1 < span.y0) continue;
+        paintTerrainCells(canvas, chunk, endlessArt_, span, side, [&](int tx, int ty) {
+            const Vec2 corner = camera.worldToScreen({(tx0 + tx) * kTileSize, (ty0 + ty) * kTileSize});
+            return Vec2{snapToPixel(corner.x, toPixels), snapToPixel(corner.y, toPixels)};
+        });
+    }
 }
 
 void WorldRenderer::dropCanvasCaches() {

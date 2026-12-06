@@ -935,7 +935,11 @@ TEST(an_admin_assigns_biomes_and_the_assignment_outlives_the_server) {
         }
         return true;
     };
-    CHECK(c.stepUntil({&admin}, [&] { return all("B"); }));
+    // Until the reply, too: the gateway's own split may already have put all
+    // three on B, and then the first test passes before the command is read.
+    CHECK(c.stepUntil({&admin}, [&] {
+        return all("B") && heard(admin, "Assigned garden, desert, ocean to B");
+    }));
     CHECK(heard(admin, "Assigned garden, desert, ocean to B"));
     // It is the database's: copied with it, and read back by the next gateway.
     const Json& kept = c.gateway.database().storedTable("cluster");

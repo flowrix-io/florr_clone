@@ -531,6 +531,8 @@ void App::frame(double dt) {
     const double easeStep = framePeriod().advance(dt);
 
     pollNetwork();
+    // An endless realm's chunks the minimap read, let go behind the flower.
+    net_.trimEndlessTerrain(net_.view().selfDrawnPosition(), 2);
 
     // Before anything is updated OR painted: the auth form registers its
     // focused field from the update phase and the panels record their text
@@ -878,6 +880,7 @@ void App::frame(double dt) {
     // No inWorld guard: Settings' Log Out is offered on the title screen too,
     // and it is the one action that has to work from either of them.
     if (menus_.takeLogoutRequest()) logout();
+    if (menus_.takeDummyDpsClearRequest()) renderer_.clearDummyDps();
     // Nor here: the offline page's Admin toggle is drawn wherever the panel
     // is, and a signed-in session is all the grant needs. Nothing is sent --
     // the hook hands this client's session token to the server object in this

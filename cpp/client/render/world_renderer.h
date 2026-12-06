@@ -11,7 +11,6 @@
 #include <deque>
 #include <functional>
 #include <memory>
-#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -25,6 +24,7 @@
 #include "shared/game/waves.h"
 #include "shared/core/types.h"
 #include "shared/game/constants.h"
+#include "shared/game/elements.h"
 #include "shared/game/skin_format.h"
 // TileOrientation and tileOrientation(): the map format owns that transform
 // now, because the collision shapes are turned by the same one.
@@ -34,6 +34,7 @@ namespace flix {
 
 class ContentRegistry;
 class MapData;
+class TiledMap;
 class Terrain;
 class WorldMaps;
 struct MobConfig;
@@ -99,9 +100,7 @@ struct Effect {
     /// petal, a burst of disc-shaped grains. It has no body of its own -- only
     /// its particles are drawn. A drop's glitter is not one of these: its
     /// grains live in WorldRenderer::dropSparkles_.
-    /// `ReactionLabel` is the name of an element reaction popping over the
-    /// body whose hit started it ("Vaporize"), in the reaction's colour.
-    enum class Kind : std::uint8_t { DamageNumber, Explosion, Sparkle, ReactionLabel };
+    enum class Kind : std::uint8_t { DamageNumber, Explosion, Sparkle };
     Kind kind = Kind::DamageNumber;
     Vec2 position;
     Vec2 drift;
@@ -111,11 +110,10 @@ struct Effect {
     /// larger than a mob does.
     double textSize = 16.0;
     std::uint32_t color = 0xFFFFFFu;
+    ElementalDamage element = ElementalDamage::None;
     double ageSeconds = 0;
     double lifeSeconds = 1.0;
     std::vector<EffectParticle> particles;
-    /// ReactionLabel only: what it says.
-    std::string label;
 };
 
 /// One arm of a lightning strike: the jagged run from where the strike landed
@@ -222,6 +220,10 @@ public:
 
     /// Ages effects and retires expired ones.
     void update(double dt);
+
+    /// Forgets every target dummy's logged damage, so each reads DPS 0 until
+    /// it is hit again.
+    void clearDummyDps() { dummyDamage_.clear(); }
 
     /// The hit flash `netId` wears right now, premultiplied, for
     /// Canvas::setColorTint; alpha zero when it wears none. florr's: every
@@ -478,6 +480,9 @@ private:
     /// Resolves `map`'s art file names to compiled documents, once per map.
     /// Returns an empty span when there is nothing to paint with.
     const std::vector<const SvgDocument*>& artFor(const MapData& map) const;
+    /// An ENDLESS realm's ground (shared/game/generated_map.h): the world's
+    /// 48x48 chunks on screen, each painted straight from its Tiled document.
+    void drawEndlessTerrain(Canvas&, const Camera&, const MapData& realmMap) const;
     /// The maze realm: its biome's flat ground colour under rrolf-style walls,
     /// every corridor junction rounded by a quarter-circle fillet, and the
     /// void beyond its square left black. The maze has no map file and so no
@@ -739,6 +744,12 @@ private:
     /// nothing.
     mutable const MapData* artMap_ = nullptr;
     mutable std::vector<const SvgDocument*> art_;
+    /// The endless realm's chunks this renderer is holding -- the ones on
+    /// screen and a ring round them -- by chunk key, and the art their shared
+    /// tileset resolves to (every chunk embeds the same one).
+    mutable const void* endlessWorld_ = nullptr;
+    mutable std::unordered_map<std::uint64_t, std::shared_ptr<const TiledMap>> endlessChunks_;
+    mutable std::vector<const SvgDocument*> endlessArt_;
     std::vector<Effect> effects_;
 
     /// Lightning arms still flashing, kept apart from the effect pool for the

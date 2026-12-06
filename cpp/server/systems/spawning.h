@@ -57,6 +57,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "server/replication.h"
@@ -774,6 +775,8 @@ public:
     /// True when `realm` is a prestige twin, where no eternal or apex may
     /// stand by any path (spawnMobAt refuses one outright).
     bool prestigeRealm(Realm realm) const;
+    /// Whether `realm` is an endless realm (shared/game/generated_map.h).
+    bool endlessRealm(Realm realm) const;
 
     /// The centre of the band in `realm` whose roll runs luckiest: its
     /// difficulty's tier value plus the drift the luck it is charged to adds
@@ -878,6 +881,19 @@ private:
         /// Drawn on a prestige twin (shared/game/prestige.h): every roll
         /// comes out a tier higher, never past super, and is never upgraded.
         bool prestige = false;
+        /// A band of an ENDLESS realm (shared/game/generated_map.h), whose
+        /// supers are its stock, as a prestige twin's are: each one sleeps when
+        /// nobody is near like any band mob, is never announced (nor its
+        /// defeat), and is never upgraded -- the realm keeps no boss clock.
+        /// Unlike a twin, nothing is rolled a tier higher.
+        bool supersAreStock = false;
+        /// A section of an ENDLESS realm (shared/game/generated_map.h): its
+        /// GeneratedSection::key, or 0 for a band drawn on a map. Such a band
+        /// exists only while somebody is near it (refreshEndlessZones).
+        std::uint64_t endlessKey = 0;
+        /// An endless band's slot nobody is near any more: no outline, no
+        /// population, skipped by everything, waiting to be reused.
+        bool retired = false;
         /// This band's share of the world that is not simulated. Held HERE
         /// rather than in one flat list because both hot questions are per
         /// band: "is this band worth walking at all" is one rectangle test
@@ -1017,6 +1033,15 @@ private:
     double bossChanceAt(Realm realm, Vec2 at, std::uint16_t zone) const;
 
     void rebuildZones(const ContentRegistry& content);
+    /// Fills a band's resolved rows from its `mobs` rows, warning once about
+    /// a name the content does not define.
+    void resolveZoneRows(SpawnZone& zone, const std::vector<ZoneMobEntry>& rows, const std::string& mapId,
+                         const ContentRegistry& content);
+    /// The endless realms' bands: a band for every section near a viewer, and
+    /// the slots of the ones nobody is near any more (and that hold no live
+    /// mob) retired for reuse. After the census, which is what says a slot
+    /// holds no live mob.
+    void refreshEndlessZones(const ContentRegistry& content);
 
     /// The clock slot for `biome`, added unscattered if the biome is new.
     /// Survives a zone rebuild, so a reload does not reset anybody's wait.
@@ -1206,6 +1231,10 @@ private:
     /// once. Bands from EVERY staged map, each tagged with its realm, each
     /// holding its own share of the world's latent population.
     std::vector<SpawnZone> zones_;
+    /// The endless bands' slots in zones_, by section key, and the retired
+    /// slots free for the next one.
+    std::unordered_map<std::uint64_t, std::uint16_t> endlessSlots_;
+    std::vector<std::uint16_t> freeEndlessSlots_;
     /// The mob regions, in map order. Same shape as a band and rebuilt beside
     /// them, but kept apart because they own no population: a region says which
     /// ROSTER belongs to a patch of map, and a band standing on it with no

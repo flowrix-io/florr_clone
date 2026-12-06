@@ -823,6 +823,19 @@ constexpr ChangelogEntry kChangelog[] = {
     },
     {"December 5, 2026",
       {
+        "Added Infinite zone",
+        "New biome: Infinite",
+        "New petal: Fire Stick",
+        "New petal: Ice Stick",
+        "New petal: Lightning Stick",
+        "New petal: Water Stick",
+        "New petal: Glitch Stick",
+        "Certain petals now have elemental types",
+        "Elemental types deal extra damage, and can stack even stronger"
+      }
+    },
+    {"December 6, 2026",
+      {
         "Petal balance update #2 (all numbers are Common stats)",
         "Buffs:",
         "  Sawblade Damage: 90 -> 171",
@@ -868,7 +881,7 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Coin Damage: 15 -> 10.5",
         "  Glitch Lightning Damage: 13 -> 6.66",
         "  Bur Damage: 5 -> 2.03",
-        "  Bur Armor Reduction: 30 -> 13.2",
+        "  Bur Armor Reduction: 30 -> 16",
         "  Iris Poison: 12/s -> 4.93/s",
         "  Blue Iris Poison: 30/s -> 9.06/s",
         "  Gas Poison: 22/s -> 9.3/s",

@@ -12,13 +12,10 @@ namespace flix {
 
 namespace {
 
-/// A position as the client decodes it from ByteWriter::position: each axis
-/// through an f32. What Tracked holds, so that a FieldPositionDelta is
-/// measured from the very value the client will add it to.
-Vec2 wirePosition(Vec2 p) {
-    return {static_cast<double>(static_cast<float>(p.x)),
-            static_cast<double>(static_cast<float>(p.y))};
-}
+/// A position as the client decodes it from ByteWriter::position: the double
+/// itself. What Tracked holds, so that a FieldPositionDelta is measured from
+/// the very value the client will add it to.
+Vec2 wirePosition(Vec2 p) { return p; }
 
 /// FNV-1a over a skin id or a guild tag, for Tracked's change detection only.
 ///
@@ -238,7 +235,8 @@ constexpr double kIndexCellSize = 512.0;
 constexpr std::int64_t kMaxIndexCells = std::int64_t{1} << 18;
 /// Coordinates past this are left out of the cells and looked at by every
 /// build instead: no world is anywhere near it.
-constexpr double kMaxFiledCoord = 1.0e7;
+/// (An endless realm reaches about +-2.7e11: shared/game/generated_map.h.)
+constexpr double kMaxFiledCoord = 1.0e12;
 constexpr std::uint32_t kLooseCell = 0xFFFFFFFFu;
 
 bool fileable(Vec2 p) {
@@ -1098,11 +1096,9 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             out.position(event.position);
             out.f32(static_cast<float>(event.radius));
             out.u8(flag);
-            // The two kinds with a tail, written after the fixed fields so a
+            // The one kind with a tail. Written after the fixed fields, so a
             // reader that has already taken the kind byte knows whether to
-            // expect it: a Damage event's reaction byte, and a Lightning
-            // event's bolts, the one variable-length thing on this wire.
-            if (event.kind == net::EventKind::Damage) out.u8(event.reaction);
+            // expect it; nothing else on this wire is variable-length.
             if (event.kind == net::EventKind::Lightning) {
                 const std::size_t count =
                     std::min(event.points.size(), net::kMaxLightningTargets);

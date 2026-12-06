@@ -229,9 +229,6 @@ struct ViewEvent {
     Vec2 position;
     double radius = 0;
     std::uint8_t flag = 0;
-    /// Damage only: the Reaction the hit counts as, with kReactionTriggeredBit
-    /// on the hit that started it. See EventKind::Damage.
-    std::uint8_t reaction = 0;
     /// Lightning only: where each bolt ends. Empty for every other kind.
     std::vector<Vec2> points;
 };

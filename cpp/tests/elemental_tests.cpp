@@ -1,0 +1,360 @@
+#include "test.h"
+
+#include "server/replication.h"
+#include "server/systems/combat.h"
+#include "server/systems/loot.h"
+#include "server/systems/petals.h"
+#include "test_data.h"
+
+using namespace flix;
+
+namespace {
+using Element = ElementalDamage;
+
+struct ElementalFight {
+    World world;
+    CombatSystem combat;
+    EventQueue events;
+    Entity flower = world.create();
+    Entity target = world.create();
+
+    ElementalFight() {
+        world.add<PlayerTag>(flower);
+        world.add<Transform>(flower);
+        world.add<MobTag>(target);
+        world.add<Transform>(target);
+        world.add<Health>(target, Health{10000, 10000});
+        world.add<NetId>(target, NetId{42});
+        combat.beginTick(world, 0, 0, events);
+    }
+
+    void hit(Element input, double time, Element output, double damage, double scale = 1.0) {
+        events.clear();
+        CHECK_NEAR(combat.applyDamage(world, target, flower, 100.0, time, DamageKind::Direct,
+                                     {input, scale}).applied, damage, 1e-8);
+        if (damage <= 0.0) return;
+        CHECK_EQ(events.events().size(), std::size_t{1});
+        if (!events.events().empty()) {
+            CHECK_EQ(events.events().front().otherNetId, static_cast<unsigned>(output));
+        }
+    }
+};
+
+// Single stationary target in reach of every shot. Measures the output of the
+// real mana, reload, projectile and reaction paths without aim variance.
+struct ShootingBench {
+    static constexpr double kTargetHealth = 1e10;
+    const ContentRegistry& data = testsupport::shippedContent();
+    World world;
+    SpatialGrid grid;
+    CommandBuffer commands{world};
+    EventQueue events;
+    PetalSystem petals;
+    CombatSystem combat;
+    Entity flower = world.create();
+    Entity target = world.create();
+    double now = 1000;
+    std::array<int, static_cast<std::size_t>(Element::Count)> hits{};
+
+    ShootingBench(double armor) {
+        constexpr Vec2 centre{1000, 1000};
+        world.add<PlayerTag>(flower);
+        world.add<Transform>(flower, Transform{centre});
+        world.add<Body>(flower, Body{kPlayerBaseRadius, 1.0});
+        world.add<Motion>(flower);
+        world.add<Knockback>(flower);
+        world.add<Health>(flower, Health{1000, 1000});
+        world.add<Faction>(flower, Faction{Team::Players});
+        world.add<PlayerProgress>(flower);
+        world.add<PlayerInput>(flower);
+        world.add<PlayerModifiers>(flower);
+        world.add<PlayerLocation>(flower);
+        world.add<Loadout>(flower);
+        world.add<PetalRing>(flower);
+        world.add<MobTag>(target);
+        world.add<Transform>(target, Transform{centre});
+        world.add<Body>(target, Body{400.0, 10.0});
+        world.add<Health>(target, Health{kTargetHealth, kTargetHealth});
+        world.add<Armor>(target, Armor{armor});
+        world.add<Faction>(target, Faction{Team::Hostiles});
+        world.add<NetId>(target, NetId{42});
+        grid.insert(target, Realm::Overworld, centre, 400.0);
+    }
+
+    void equip(int slot, const char* name, Rarity rarity) {
+        const auto index = data.petalIndex(name);
+        CHECK(index != kInvalidIndex);
+        auto& item = world.get<Loadout>(flower).slots[slot];
+        item.configIndex = index;
+        item.rarity = rarity;
+    }
+
+    void run(int ticks, bool contact = false) {
+        world.get<PlayerInput>(flower).current.flags = net::InputAttack;
+        for (int i = 0; i < ticks; ++i) {
+            now += net::kTickMillis;
+            events.clear();
+            combat.beginTick(world, now, net::kTickSeconds, events);
+            petals.run(world, data, now, net::kTickSeconds, commands, nullptr, &events);
+            commands.flush();
+            if (contact) combat.runContactPhase(world, grid, data, now);
+            Query<Projectile, Transform, Motion>{world}.each(
+                [](Entity, Projectile& shot, Transform& at, Motion& motion) {
+                    shot.lastPosition = at.position;
+                    at.position += motion.velocity * net::kTickSeconds;
+                });
+            combat.runWorldPhase(world, grid, data, now, net::kTickSeconds);
+            for (const auto& event : events.events()) {
+                if (event.kind == net::EventKind::Damage && event.netId == 42 &&
+                    event.otherNetId < hits.size()) ++hits[event.otherNetId];
+            }
+            // Give each shot one pass on the bench so it can't hit again
+            // from the inside of this intentionally oversized target.
+            std::vector<Entity> spent;
+            Query<Projectile>{world}.collect(spent);
+            for (Entity shot : spent) world.destroy(shot);
+            spent.clear();
+            Query<Dead>{world}.collect(spent);
+            for (Entity entity : spent) world.destroy(entity);
+        }
+    }
+
+    double damage() { return kTargetHealth - world.get<Health>(target).current; }
+    int times(Element element) const { return hits[static_cast<std::size_t>(element)]; }
+};
+}
+
+TEST(elemental_pairs_convert_only_matching_damage_and_glitch_upgrades_live_reactions) {
+    for (const auto pyroFirst : {true, false}) {
+        ElementalFight fight;
+        const auto first = pyroFirst ? Element::Pyro : Element::Hydro;
+        const auto second = pyroFirst ? Element::Hydro : Element::Pyro;
+        fight.hit(Element::Glitch, 10, Element::Glitch, 100);
+        fight.hit(first, 20, first, 100);
+        fight.hit(second, 30, Element::Vaporize, 200);
+        fight.hit(Element::None, 40, Element::None, 100);
+        fight.hit(Element::Toxo, 50, Element::Toxo, 100);
+        fight.hit(Element::Glitch, 60, Element::Glitch, 100);
+        fight.hit(first, 70, Element::RapidVaporization, 250);
+        fight.hit(second, 7100, second, 100);
+    }
+    struct Pair {
+        Element first, second, reaction, upgraded;
+        double multiplier, upgradedMultiplier;
+    };
+    for (const auto& pair : std::array{
+             Pair{Element::Cryo, Element::Pyro, Element::Melt, Element::Melt, 1.5, 1.5},
+             Pair{Element::Hydro, Element::Cryo, Element::Freeze, Element::DeepFreeze, 1.2, 1.5},
+             Pair{Element::Cryo, Element::Electro, Element::Conduct, Element::Superconduct, 1.4, 1.9},
+             Pair{Element::Hydro, Element::Electro, Element::Charged, Element::Supercharged, 1.6, 2.1},
+         }) {
+        ElementalFight fight;
+        fight.hit(pair.first, 10, pair.first, 100);
+        fight.hit(pair.second, 20, pair.reaction, 100 * pair.multiplier);
+        fight.hit(Element::Glitch, 30, Element::Glitch, 100);
+        fight.hit(pair.second, 40, pair.upgraded, 100 * pair.upgradedMultiplier);
+    }
+}
+
+TEST(elemental_overload_needs_four_distinct_non_glitch_elements_and_bypasses_armor) {
+    ElementalFight fight;
+    fight.world.add<Armor>(fight.target, Armor{80});
+    fight.hit(Element::Pyro, 10, Element::Pyro, 100);
+    fight.hit(Element::Toxo, 20, Element::Toxo, 100);
+    fight.hit(Element::Electro, 30, Element::Electro, 100);
+    fight.hit(Element::Glitch, 40, Element::Glitch, 20);
+    fight.hit(Element::Toxo, 50, Element::Venom, 125);
+    fight.hit(Element::Cryo, 60, Element::Overload, 350);
+    fight.hit(Element::Hydro, 70, Element::Overload, 350);
+    fight.hit(Element::None, 80, Element::None, 20);
+    fight.hit(Element::Cryo, 5100, Element::Cryo, 20);
+}
+
+TEST(elemental_freeze_boosts_matching_hits_for_five_seconds) {
+    ElementalFight fight;
+    fight.hit(Element::Cryo, 100, Element::Cryo, 100);
+    fight.hit(Element::Hydro, 200, Element::Freeze, 120);
+    fight.hit(Element::Hydro, 5199, Element::Freeze, 120);
+    fight.hit(Element::Hydro, 5200, Element::Hydro, 100);
+}
+
+TEST(elemental_self_reactions_tick_without_applying_new_marks) {
+    struct Case { Element element, reaction; double scaledHit, pulse; };
+    for (const auto& test : std::array{
+             Case{Element::Pyro, Element::Burning, 125, 12},
+             Case{Element::Cryo, Element::ExtremeCold, 120, 10},
+             Case{Element::Toxo, Element::Venom, 125, 14},
+         }) {
+        ElementalFight fight;
+        fight.hit(test.element, 10, test.element, 100);
+        fight.hit(test.element, 20, test.reaction, test.scaledHit);
+        const double start = fight.world.get<Health>(fight.target).current;
+        for (int pulse = 1; pulse <= 6; ++pulse) {
+            fight.events.clear();
+            fight.combat.beginTick(fight.world, 20 + 750 * pulse, 0.0, fight.events);
+            CHECK_NEAR(start - fight.world.get<Health>(fight.target).current,
+                       test.pulse * pulse, 1e-8);
+        }
+        fight.combat.beginTick(fight.world, 5300, 0.0, fight.events);
+        CHECK_NEAR(start - fight.world.get<Health>(fight.target).current, 6 * test.pulse, 1e-8);
+        fight.hit(test.element, 5320, test.element, 100);
+    }
+}
+
+TEST(elemental_mana_petals_strengthen_the_same_armor_piercing_type) {
+    ElementalFight free;
+    ElementalFight paid;
+    free.world.add<Armor>(free.target, Armor{150});
+    paid.world.add<Armor>(paid.target, Armor{150});
+    free.hit(Element::Hydro, 10, Element::Hydro, 85, elementalPetalScale(false));
+    paid.hit(Element::Hydro, 10, Element::Hydro, 125, elementalPetalScale(true));
+    free.hit(Element::Cryo, 20, Element::Freeze, 0);
+}
+
+TEST(elemental_venom_requires_two_applications_not_one_poison_and_its_ticks) {
+    ElementalFight fight;
+    fight.combat.applyPoison(fight.world, fight.target, fight.flower, 100, 3000, 10, {Element::Toxo});
+    fight.combat.beginTick(fight.world, 1010, 1.0, fight.events);
+    CHECK_NEAR(fight.world.get<Health>(fight.target).current, 9900, 1e-8);
+    fight.combat.applyPoison(fight.world, fight.target, fight.flower, 100, 3000, 1020, {Element::Toxo});
+    fight.events.clear();
+    fight.combat.beginTick(fight.world, 1770, 0.75, fight.events);
+    // Each bite is its own stack, so both tick, as one line (one source, one
+    // element), converted by Venom; then Venom's own pulse.
+    CHECK_NEAR(fight.world.get<Health>(fight.target).current, 9900 - 2 * 75 * 1.25 - 10.5, 1e-8);
+    CHECK_EQ(fight.events.events().size(), std::size_t{2});
+    for (const auto& event : fight.events.events()) {
+        CHECK_EQ(event.otherNetId, static_cast<unsigned>(Element::Venom));
+    }
+}
+
+TEST(elemental_reassigned_petals_use_the_new_types_on_their_actual_hit_paths) {
+    ShootingBench iris(0);
+    iris.equip(0, "blue_iris", Rarity::Common);
+    iris.run(ticksFor(5), true);
+    CHECK(iris.times(Element::Cryo) > 0);
+    CHECK_EQ(iris.times(Element::Toxo), 0);
+
+    ShootingBench leaf(0);
+    leaf.equip(0, "blood_leaf", Rarity::Common);
+    leaf.run(ticksFor(4));
+    // No contact phase: this can only be the Blood Leaf explosion.
+    CHECK(leaf.times(Element::Pyro) > 0);
+
+    ShootingBench stinger(0);
+    stinger.equip(0, "blood_stinger", Rarity::Common);
+    stinger.run(ticksFor(9), true);
+    CHECK(stinger.times(Element::Pyro) > 0);
+
+    const auto& data = stinger.data;
+    CHECK_EQ(data.petal(data.petalIndex("glass")).element, Element::None);
+    CHECK_EQ(data.petal(data.petalIndex("magic_missile")).element, Element::None);
+}
+
+TEST(elemental_sticks_spend_mana_and_drop_only_through_the_elemental_stick_row) {
+    const auto& data = testsupport::shippedContent();
+    DropTables drops;
+    std::string error;
+    CHECK(drops.load(data, testsupport::dataFile("mob_drops.json"), error));
+    struct Stick { const char* id; Element element; };
+    for (const auto& stick : std::array{
+             Stick{"fire_stick", Element::Pyro}, Stick{"water_stick", Element::Hydro},
+             Stick{"ice_stick", Element::Cryo}, Stick{"poison_stick", Element::Toxo},
+             Stick{"lightning_stick", Element::Electro}, Stick{"glitch_stick", Element::Glitch},
+         }) {
+        const auto index = data.petalIndex(stick.id);
+        if (index == kInvalidIndex) { CHECK(false); continue; }
+        CHECK_EQ(data.petal(index).element, stick.element);
+        CHECK_NEAR(data.petal(index).elementalHit().scale, 2.5, 1e-8);
+        CHECK(petalHasOwnSource(data.petal(index)));
+        // Never a `random` row's pick and never named by a row: the
+        // `elemental_stick` row is the one way a mob hands a stick out.
+        CHECK(petalIsElementalStick(data.petal(index)));
+        const auto& random = drops.droppablePetals();
+        CHECK(std::find(random.begin(), random.end(), index) == random.end());
+        const auto& sticks = drops.elementalSticks();
+        CHECK(std::find(sticks.begin(), sticks.end(), index) != sticks.end());
+        for (std::size_t mob = 0; mob < data.mobCount(); ++mob) {
+            for (const auto& drop : drops.forMob(static_cast<std::uint16_t>(mob))) {
+                CHECK(drop.petalIndex != index);
+            }
+        }
+
+        ShootingBench unfunded(0);
+        unfunded.equip(0, stick.id, Rarity::Common);
+        unfunded.run(ticksFor(4));
+        CHECK_NEAR(unfunded.damage(), 0.0, 1e-8);
+        ShootingBench funded(0);
+        funded.equip(0, stick.id, Rarity::Common);
+        funded.equip(1, "magic_orb", Rarity::Common);
+        funded.run(ticksFor(4));
+        CHECK(funded.times(stick.element) > 0);
+    }
+}
+
+TEST(the_magicians_elemental_stick_row_hands_out_any_elemental_stick) {
+    const auto& data = testsupport::shippedContent();
+    DropTables drops;
+    std::string error;
+    CHECK(drops.load(data, testsupport::dataFile("mob_drops.json"), error));
+
+    // Every `<element>_stick`, and nothing else -- not the plain Stick, not
+    // the Magic Stick summoner.
+    const auto& sticks = drops.elementalSticks();
+    CHECK_EQ(sticks.size(), std::size_t{6});
+    for (const char* other : {"stick", "magic_stick"}) {
+        CHECK(std::find(sticks.begin(), sticks.end(), data.petalIndex(other)) == sticks.end());
+    }
+
+    const DropTables::Entry* row = nullptr;
+    for (const auto& entry : drops.forMob(data.mobIndex("magician"))) {
+        if (entry.kind == DropTables::Kind::ElementalStick) row = &entry;
+    }
+    CHECK(row != nullptr);
+    if (row == nullptr) return;
+    CHECK_EQ(row->petalIndex, kNoPetal);
+
+    // Drawn per copy, so every stick comes out of enough of them.
+    Rng rng(7);
+    std::vector<int> seen(data.petalCount(), 0);
+    for (int i = 0; i < 600; ++i) {
+        const std::uint16_t pick = drops.petalFor(*row, rng, Rarity::Common);
+        CHECK(std::find(sticks.begin(), sticks.end(), pick) != sticks.end());
+        if (pick < seen.size()) ++seen[pick];
+    }
+    for (const std::uint16_t stick : sticks) CHECK(seen[stick] > 0);
+}
+
+TEST(elemental_stick_of_glitch_upgrades_a_reaction_in_combat) {
+    ShootingBench kit(0);
+    kit.equip(0, "water_stick", Rarity::Common);
+    kit.equip(1, "fire_stick", Rarity::Common);
+    kit.equip(2, "glitch_stick", Rarity::Common);
+    kit.equip(3, "magic_orb", Rarity::Common);
+    kit.equip(4, "magic_orb", Rarity::Common);
+    kit.run(ticksFor(10));
+    CHECK(kit.times(Element::Glitch) > 0);
+    CHECK(kit.times(Element::RapidVaporization) > 0);
+}
+
+TEST(elemental_mixed_sticks_beat_same_slot_magic_missiles_on_the_bench) {
+    for (const Rarity rarity : {Rarity::Common, Rarity::Legendary, Rarity::Apex}) {
+        for (const double armor : {0.0, 20.0 * petalStrengthScale(rarity)}) {
+            ShootingBench mixed(armor), single(armor), missiles(armor);
+            for (auto* kit : {&mixed, &single, &missiles}) {
+                kit->equip(2, "magic_orb", rarity);
+            }
+            mixed.equip(0, "water_stick", rarity);
+            mixed.equip(1, "fire_stick", rarity);
+            single.equip(0, "water_stick", rarity);
+            single.equip(1, "water_stick", rarity);
+            missiles.equip(0, "magic_missile", rarity);
+            missiles.equip(1, "magic_missile", rarity);
+            for (auto* kit : {&mixed, &single, &missiles}) kit->run(ticksFor(20));
+            CHECK(mixed.times(Element::Vaporize) >= 4);
+            CHECK(single.damage() > 0 && missiles.damage() > 0);
+            CHECK(mixed.damage() > 1.2 * single.damage());
+            CHECK(mixed.damage() > 1.2 * missiles.damage());
+        }
+    }
+}

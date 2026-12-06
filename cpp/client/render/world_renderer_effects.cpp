@@ -110,22 +110,11 @@ void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera) const {
                 // per-frame alpha decrement works out to.
                 canvas.setGlobalAlpha(static_cast<float>(1.0 - t));
                 ui::text(canvas, "-" + formatDamage(e.value), screen.x, screen.y, style);
-                canvas.setGlobalAlpha(1.0f);
-                break;
-            }
-            case Effect::Kind::ReactionLabel: {
-                // A straight rise, fading over the last half of its life so
-                // the name is solid while it is being read.
-                const Vec2 world{e.position.x + e.drift.x * t, e.position.y + e.drift.y * t};
-                if (!onScreen(world, e.textSize * 8.0)) break;
-                const Vec2 screen = camera.worldToScreen(world);
-                ui::TextStyle style;
-                style.size = e.textSize * zoom;
-                style.fill = e.color;
-                style.align = ui::Align::Centre;
-                style.baseline = ui::Baseline::Alphabetic;
-                canvas.setGlobalAlpha(static_cast<float>(t < 0.5 ? 1.0 : 2.0 * (1.0 - t)));
-                ui::text(canvas, e.label, screen.x, screen.y, style);
+                if (e.element != ElementalDamage::None) {
+                    style.size *= 0.62;
+                    ui::text(canvas, std::string(elementalLabel(e.element).name),
+                             screen.x, screen.y - style.size * 1.65, style);
+                }
                 canvas.setGlobalAlpha(1.0f);
                 break;
             }

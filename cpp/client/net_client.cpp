@@ -2292,6 +2292,13 @@ void NetClient::installLocalCollision(Realm realm) {
         return;
     }
 
+    if (map->endless() != nullptr) {
+        // An endless realm has no file and was sent no grid: its chunks are
+        // baked here, as they are needed, by the same world the server bakes
+        // them with -- the one this client's own WorldMaps made.
+        terrain_.setEndlessWorld(realm, map->endlessWorld());
+        return;
+    }
     std::string error;
     if (!terrain_.loadCollisionShapes(path, error, realm)) {
         // Worth a line: it means this client is playing with coarser collision
