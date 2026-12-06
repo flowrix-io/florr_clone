@@ -934,15 +934,16 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
         // to super. The one exception is the door's own zone, common outside
         // the Infinite, so a flower walking in is not met by ultras.
         const double roll = rand2(zi * kBiomeCount + b, zj, raritySeed_);
+        s.name = areaName(b, s.key, raritySeed_);
         if (b == Infinite) {
             s.tier = rarityIndex(Rarity::Epic) + weightedPick(kInfiniteTierWeights, roll);
         } else if (doorZone) {
             s.tier = rarityIndex(Rarity::Common);
+            s.name = "Infinite Beginnings";
         } else {
             s.tier = rarityIndex(Rarity::Common) + weightedPick(kOrdinaryTierWeights, roll);
         }
         s.difficulty = difficultyForTierValue(static_cast<double>(s.tier));
-        s.name = areaName(b, s.key, raritySeed_);
         s.mobs = biomeInfo(b).mobs;
 
         // The outline: every loop in one ring, each joined to the first by a

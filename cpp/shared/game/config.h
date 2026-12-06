@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -1692,6 +1693,23 @@ inline constexpr int kCrownMaxLoans = 25;
 /// `random` drop rows, and the gallery's mirror of them.
 inline bool petalHasOwnSource(const PetalConfig& config) {
     return config.ownSource || petalIsSacrifice(config) || petalLendsBasic(config);
+}
+
+/// The drop-row sentinel (mob_drops.json `itemType`) that hands out one
+/// elemental stick, drawn per copy from every petal petalIsElementalStick
+/// accepts. The magician's.
+inline constexpr const char* kElementalStickDropId = "elemental_stick";
+
+/// An `<element>_stick` -- fire_stick, water_stick, ... -- the petals an
+/// `elemental_stick` drop row may become. They carry an element and are
+/// ownSource, so that row is the one place a mob hands them out: a `random`
+/// row and the shop still never name them. The Magic Stick has an element
+/// too, but is an ordinary summoner and no ownSource petal, so it is not one.
+inline bool petalIsElementalStick(const PetalConfig& config) {
+    static constexpr std::string_view kSuffix = "_stick";
+    return config.ownSource && config.element != ElementalDamage::None &&
+           config.id.size() > kSuffix.size() &&
+           config.id.compare(config.id.size() - kSuffix.size(), kSuffix.size(), kSuffix) == 0;
 }
 
 /// Whether the world hands this petal out at this tier: at or above its

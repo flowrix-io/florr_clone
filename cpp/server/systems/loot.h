@@ -81,6 +81,7 @@ public:
     enum class Kind : std::uint8_t {
         Petal = 0,     ///< `petalIndex` names the item outright
         RandomPetal,   ///< resolved per copy against droppablePetals()
+        ElementalStick,///< resolved per copy against elementalSticks()
     };
 
     struct Entry {
@@ -141,6 +142,19 @@ public:
     /// they were.
     std::uint16_t randomPetal(Rng& rng, Rarity rarity) const;
 
+    /// The petals an `elemental_stick` row may hand out (petalIsElementalStick),
+    /// in catalogue order.
+    const std::vector<std::uint16_t>& elementalSticks() const { return elementalSticks_; }
+
+    /// One uniformly chosen elemental stick, per copy like randomPetal. A
+    /// pick that does not come at `rarity` is drawn again; kNoPetal when none
+    /// does (or the content has none), which drops nothing.
+    std::uint16_t randomElementalStick(Rng& rng, Rarity rarity) const;
+
+    /// What one copy of `entry` turns into: its named petal, or a fresh draw
+    /// for a sentinel row.
+    std::uint16_t petalFor(const Entry& entry, Rng& rng, Rarity rarity) const;
+
 private:
     struct SourceEntry {
         std::string mobId;
@@ -160,6 +174,7 @@ private:
     std::vector<std::vector<Entry>> mergedByMob_;
     std::vector<std::string> unresolved_;
     std::vector<std::uint16_t> droppable_;
+    std::vector<std::uint16_t> elementalSticks_;
     std::uint16_t basicPetal_ = kNoPetal;   ///< the fallback when nothing is droppable
     const ContentRegistry* content_ = nullptr;
     std::uint32_t contentHash_ = 0;

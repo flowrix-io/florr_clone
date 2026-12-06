@@ -251,24 +251,29 @@ TEST(elemental_reassigned_petals_use_the_new_types_on_their_actual_hit_paths) {
     CHECK_EQ(data.petal(data.petalIndex("magic_missile")).element, Element::None);
 }
 
-TEST(elemental_sticks_spend_mana_and_stay_out_of_mob_loot) {
+TEST(elemental_sticks_spend_mana_and_drop_only_through_the_elemental_stick_row) {
     const auto& data = testsupport::shippedContent();
     DropTables drops;
     std::string error;
     CHECK(drops.load(data, testsupport::dataFile("mob_drops.json"), error));
     struct Stick { const char* id; Element element; };
     for (const auto& stick : std::array{
-             Stick{"stick_of_pyro", Element::Pyro}, Stick{"stick_of_hydro", Element::Hydro},
-             Stick{"stick_of_cryo", Element::Cryo}, Stick{"stick_of_toxo", Element::Toxo},
-             Stick{"stick_of_electro", Element::Electro}, Stick{"stick_of_glitch", Element::Glitch},
+             Stick{"fire_stick", Element::Pyro}, Stick{"water_stick", Element::Hydro},
+             Stick{"ice_stick", Element::Cryo}, Stick{"poison_stick", Element::Toxo},
+             Stick{"lightning_stick", Element::Electro}, Stick{"glitch_stick", Element::Glitch},
          }) {
         const auto index = data.petalIndex(stick.id);
         if (index == kInvalidIndex) { CHECK(false); continue; }
         CHECK_EQ(data.petal(index).element, stick.element);
         CHECK_NEAR(data.petal(index).elementalHit().scale, 2.5, 1e-8);
         CHECK(petalHasOwnSource(data.petal(index)));
+        // Never a `random` row's pick and never named by a row: the
+        // `elemental_stick` row is the one way a mob hands a stick out.
+        CHECK(petalIsElementalStick(data.petal(index)));
         const auto& random = drops.droppablePetals();
         CHECK(std::find(random.begin(), random.end(), index) == random.end());
+        const auto& sticks = drops.elementalSticks();
+        CHECK(std::find(sticks.begin(), sticks.end(), index) != sticks.end());
         for (std::size_t mob = 0; mob < data.mobCount(); ++mob) {
             for (const auto& drop : drops.forMob(static_cast<std::uint16_t>(mob))) {
                 CHECK(drop.petalIndex != index);
@@ -287,11 +292,44 @@ TEST(elemental_sticks_spend_mana_and_stay_out_of_mob_loot) {
     }
 }
 
+TEST(the_magicians_elemental_stick_row_hands_out_any_elemental_stick) {
+    const auto& data = testsupport::shippedContent();
+    DropTables drops;
+    std::string error;
+    CHECK(drops.load(data, testsupport::dataFile("mob_drops.json"), error));
+
+    // Every `<element>_stick`, and nothing else -- not the plain Stick, not
+    // the Magic Stick summoner.
+    const auto& sticks = drops.elementalSticks();
+    CHECK_EQ(sticks.size(), std::size_t{6});
+    for (const char* other : {"stick", "magic_stick"}) {
+        CHECK(std::find(sticks.begin(), sticks.end(), data.petalIndex(other)) == sticks.end());
+    }
+
+    const DropTables::Entry* row = nullptr;
+    for (const auto& entry : drops.forMob(data.mobIndex("magician"))) {
+        if (entry.kind == DropTables::Kind::ElementalStick) row = &entry;
+    }
+    CHECK(row != nullptr);
+    if (row == nullptr) return;
+    CHECK_EQ(row->petalIndex, kNoPetal);
+
+    // Drawn per copy, so every stick comes out of enough of them.
+    Rng rng(7);
+    std::vector<int> seen(data.petalCount(), 0);
+    for (int i = 0; i < 600; ++i) {
+        const std::uint16_t pick = drops.petalFor(*row, rng, Rarity::Common);
+        CHECK(std::find(sticks.begin(), sticks.end(), pick) != sticks.end());
+        if (pick < seen.size()) ++seen[pick];
+    }
+    for (const std::uint16_t stick : sticks) CHECK(seen[stick] > 0);
+}
+
 TEST(elemental_stick_of_glitch_upgrades_a_reaction_in_combat) {
     ShootingBench kit(0);
-    kit.equip(0, "stick_of_hydro", Rarity::Common);
-    kit.equip(1, "stick_of_pyro", Rarity::Common);
-    kit.equip(2, "stick_of_glitch", Rarity::Common);
+    kit.equip(0, "water_stick", Rarity::Common);
+    kit.equip(1, "fire_stick", Rarity::Common);
+    kit.equip(2, "glitch_stick", Rarity::Common);
     kit.equip(3, "magic_orb", Rarity::Common);
     kit.equip(4, "magic_orb", Rarity::Common);
     kit.run(ticksFor(10));
@@ -306,10 +344,10 @@ TEST(elemental_mixed_sticks_beat_same_slot_magic_missiles_on_the_bench) {
             for (auto* kit : {&mixed, &single, &missiles}) {
                 kit->equip(2, "magic_orb", rarity);
             }
-            mixed.equip(0, "stick_of_hydro", rarity);
-            mixed.equip(1, "stick_of_pyro", rarity);
-            single.equip(0, "stick_of_hydro", rarity);
-            single.equip(1, "stick_of_hydro", rarity);
+            mixed.equip(0, "water_stick", rarity);
+            mixed.equip(1, "fire_stick", rarity);
+            single.equip(0, "water_stick", rarity);
+            single.equip(1, "water_stick", rarity);
             missiles.equip(0, "magic_missile", rarity);
             missiles.equip(1, "magic_missile", rarity);
             for (auto* kit : {&mixed, &single, &missiles}) kit->run(ticksFor(20));
