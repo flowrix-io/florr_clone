@@ -22,7 +22,7 @@ inline constexpr std::array<ElementalLabel, static_cast<int>(ElementalDamage::Co
     kElementalLabels{{
         {"", 0xFFFFFFu},
         {"Pyro", 0xFF925Bu}, {"Hydro", 0x54BBFFu}, {"Cryo", 0xA8EDFFu},
-        {"Toxo", 0xC689FFu}, {"Electro", 0x75F4EDu}, {"Glitch", 0x79EE80u},
+        {"Toxo", 0xC689FFu}, {"Electro", 0x75F4EDu}, {"Crypto", 0x79EE80u},
         {"Vaporize", 0xFFA467u}, {"Freeze", 0xB0EFFFu}, {"Melt", 0xFFC07Cu},
         {"Conduct", 0xBFC1FFu}, {"Charged", 0x80EBCDu},
         {"Superconduct", 0xD9B1FFu}, {"Supercharged", 0x8AFFF1u},

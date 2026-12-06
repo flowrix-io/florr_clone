@@ -1500,7 +1500,10 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
         for (int i = static_cast<int>(ElementalDamage::Pyro);
              i <= static_cast<int>(ElementalDamage::Glitch); ++i) {
             const auto element = static_cast<ElementalDamage>(i);
-            if (name == elementalLabel(element).name) p.element = element;
+            if (name == elementalLabel(element).name ||
+                (element == ElementalDamage::Glitch && name == "Glitch")) {
+                p.element = element;
+            }
         }
         if (p.element == ElementalDamage::None) ctx.warn("unknown petal element: " + name);
     }

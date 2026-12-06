@@ -1617,8 +1617,8 @@
         }
     },
     "stick_of_glitch": {
-        "name": "Stick of Glitch",
-        "element": "Glitch",
+        "name": "Stick of Crypto",
+        "element": "Crypto",
         "elementalPower": 2,
         "ownSource": true,
         "damage": 20,
