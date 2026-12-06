@@ -11,7 +11,6 @@
 #include <deque>
 #include <functional>
 #include <memory>
-#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -25,6 +24,7 @@
 #include "shared/game/waves.h"
 #include "shared/core/types.h"
 #include "shared/game/constants.h"
+#include "shared/game/elements.h"
 #include "shared/game/skin_format.h"
 // TileOrientation and tileOrientation(): the map format owns that transform
 // now, because the collision shapes are turned by the same one.
@@ -100,9 +100,7 @@ struct Effect {
     /// petal, a burst of disc-shaped grains. It has no body of its own -- only
     /// its particles are drawn. A drop's glitter is not one of these: its
     /// grains live in WorldRenderer::dropSparkles_.
-    /// `ReactionLabel` is the name of an element reaction popping over the
-    /// body whose hit started it ("Vaporize"), in the reaction's colour.
-    enum class Kind : std::uint8_t { DamageNumber, Explosion, Sparkle, ReactionLabel };
+    enum class Kind : std::uint8_t { DamageNumber, Explosion, Sparkle };
     Kind kind = Kind::DamageNumber;
     Vec2 position;
     Vec2 drift;
@@ -112,11 +110,10 @@ struct Effect {
     /// larger than a mob does.
     double textSize = 16.0;
     std::uint32_t color = 0xFFFFFFu;
+    ElementalDamage element = ElementalDamage::None;
     double ageSeconds = 0;
     double lifeSeconds = 1.0;
     std::vector<EffectParticle> particles;
-    /// ReactionLabel only: what it says.
-    std::string label;
 };
 
 /// One arm of a lightning strike: the jagged run from where the strike landed

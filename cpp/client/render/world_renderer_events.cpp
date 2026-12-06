@@ -14,7 +14,6 @@
 
 #include "client/ease.h"
 #include "client/ui/item_tile.h"
-#include "shared/game/elements.h"
 
 namespace flix {
 
@@ -45,12 +44,6 @@ constexpr double kNumberSpawnRise = 20.0;
 /// number grows with what it reports, up to kNumberMaxSize.
 constexpr double kPlayerNumberSize = 30.0;
 constexpr double kMobNumberSize = 30.0;
-/// An element reaction's name: popped this far above where the numbers
-/// start, rising this far over its life, at this type size.
-constexpr double kReactionLabelRaise = 24.0;
-constexpr double kReactionLabelRise = 40.0;
-constexpr double kReactionLabelSize = 22.0;
-constexpr double kReactionLabelLifeSeconds = 1.2;
 /// The ceiling a number stops growing at, and the hit that reaches it. The
 /// ramp between the two is logarithmic: damage spans several orders of
 /// magnitude over a run, and a linear ramp would put every hit worth reading
@@ -187,41 +180,28 @@ constexpr std::uint32_t kGlitchTextColor = ui::kStatGlitch;
 /// throttle. Sharing one bucket would let a poison tick land inside a petal
 /// hit's window and repaint the whole total purple -- or a strike's cyan repaint
 /// the ring damage that arrived beside it -- and the reverse.
-///
-/// From `Reaction` on, one channel per element reaction (Reaction id - 1 past
-/// it), in the reaction's own colour: a Vaporize's numbers neither merge with
-/// the ordinary hits beside them nor with a Burning's burn.
-enum class NumberChannel : std::uint8_t { Hit = 0, Poison = 1, Lightning = 2, Glitch = 3, Reaction = 4 };
+enum class NumberChannel : std::uint8_t {
+    Hit, Poison, Lightning, Glitch, Elemental
+};
 
-/// One past the last channel.
-constexpr std::uint8_t kNumberChannelCount =
-    static_cast<std::uint8_t>(NumberChannel::Reaction) + kReactionCount - 1;
+constexpr int kElementalChannel = static_cast<int>(NumberChannel::Elemental);
+constexpr int kNumberChannelCount = kElementalChannel + static_cast<int>(ElementalDamage::Count);
 
-/// The reaction a channel is for, or None for the plain ones.
-Reaction channelReaction(NumberChannel channel) {
-    const auto index = static_cast<std::uint8_t>(channel);
-    if (index < static_cast<std::uint8_t>(NumberChannel::Reaction) || index >= kNumberChannelCount) {
-        return Reaction::None;
-    }
-    return static_cast<Reaction>(index - static_cast<std::uint8_t>(NumberChannel::Reaction) + 1);
-}
-
-/// A Damage event's reaction byte, without the triggered bit; None for a
-/// value this build does not know.
-Reaction reactionOf(std::uint8_t byte) {
-    const std::uint8_t id = byte & static_cast<std::uint8_t>(~kReactionTriggeredBit);
-    return id < kReactionCount ? static_cast<Reaction>(id) : Reaction::None;
+ElementalDamage damageElement(NumberChannel channel) {
+    const int index = static_cast<int>(channel) - kElementalChannel;
+    return index > 0 && index < static_cast<int>(ElementalDamage::Count)
+               ? static_cast<ElementalDamage>(index) : ElementalDamage::None;
 }
 
 std::uint32_t numberColor(NumberChannel channel) {
-    const Reaction reaction = channelReaction(channel);
-    if (reaction != Reaction::None) return reactionSpec(reaction).color;
+    const auto element = damageElement(channel);
+    if (element != ElementalDamage::None) return elementalLabel(element).color;
     switch (channel) {
         case NumberChannel::Poison: return kPoisonTextColor;
         case NumberChannel::Lightning: return kLightningTextColor;
         case NumberChannel::Glitch: return kGlitchTextColor;
-        case NumberChannel::Hit:
-        case NumberChannel::Reaction: break;
+        case NumberChannel::Elemental:
+        case NumberChannel::Hit: break;
     }
     return kDamageTextColor;
 }
@@ -233,13 +213,10 @@ std::uint64_t numberKey(std::uint32_t netId, NumberChannel channel) {
            (static_cast<std::uint64_t>(channel) << 32);
 }
 
-/// The channel a Damage event's flag byte names. A reaction's damage is the
-/// reaction's whatever else the byte says.
-NumberChannel channelOf(std::uint8_t flags, std::uint8_t reactionByte) {
-    const Reaction reaction = reactionOf(reactionByte);
-    if (reaction != Reaction::None) {
-        return static_cast<NumberChannel>(static_cast<std::uint8_t>(NumberChannel::Reaction) +
-                                          static_cast<std::uint8_t>(reaction) - 1);
+/// The channel a Damage event's flag byte names.
+NumberChannel channelOf(std::uint8_t flags, std::uint32_t element) {
+    if (element > 0 && element < static_cast<std::uint32_t>(ElementalDamage::Count)) {
+        return static_cast<NumberChannel>(kElementalChannel + element);
     }
     // Poison first: a poisoned strike is not a thing any content can author,
     // and reading the byte in a fixed order beats leaving the answer to
@@ -436,23 +413,8 @@ void WorldRenderer::ingestEvents(WorldView& view) {
         e.value = value;
         e.textSize = numberSizeFor(size, value);
         e.color = numberColor(channel);
+        e.element = damageElement(channel);
         e.lifeSeconds = kNumberLifeSeconds;
-        effects_.push_back(std::move(e));
-    };
-
-    const auto pushReactionLabel = [this](Vec2 at, Reaction reaction) {
-        if (reaction == Reaction::None || effects_.size() >= maxEffects) return;
-        const ReactionSpec& spec = reactionSpec(reaction);
-        Effect e;
-        e.kind = Effect::Kind::ReactionLabel;
-        // Above where the numbers start, rising straight up and slower than
-        // they are thrown, so the name stays readable over the hits.
-        e.position = {at.x, at.y - kNumberSpawnRise - kReactionLabelRaise};
-        e.drift = {0.0, -kReactionLabelRise};
-        e.textSize = kReactionLabelSize;
-        e.color = spec.color;
-        e.label = spec.name;
-        e.lifeSeconds = kReactionLabelLifeSeconds;
         effects_.push_back(std::move(e));
     };
 
@@ -547,12 +509,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
                 // hits in one tick and eight stacked numbers read as noise.
                 // Each channel accumulates under its own key -- see
                 // NumberChannel.
-                // The hit that started a reaction pops its name, unthrottled:
-                // it happens once per pair of auras, not once per hit.
-                if ((event.reaction & kReactionTriggeredBit) != 0) {
-                    pushReactionLabel(event.position, reactionOf(event.reaction));
-                }
-                const NumberChannel channel = channelOf(event.flag, event.reaction);
+                const NumberChannel channel = channelOf(event.flag, event.otherNetId);
                 if (isPlayer(event.netId)) {
                     pushNumber(event.position, event.amount, kPlayerNumberSize, channel);
                     break;
@@ -586,8 +543,8 @@ void WorldRenderer::ingestEvents(WorldView& view) {
                 // flush it rather than losing the killing blow's number. EVERY
                 // bucket: a mob can die with a petal hit, a poison tick, a
                 // strike and a glitch hit all still pending.
-                for (std::uint8_t index = 0; index < kNumberChannelCount; ++index) {
-                    const auto channel = static_cast<NumberChannel>(index);
+                for (int i = 0; i < kNumberChannelCount; ++i) {
+                    const auto channel = static_cast<NumberChannel>(i);
                     const std::uint64_t key = numberKey(event.netId, channel);
                     const auto pending = damagePending_.find(key);
                     if (pending != damagePending_.end()) {

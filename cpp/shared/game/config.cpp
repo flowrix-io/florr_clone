@@ -1434,6 +1434,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.cooldownMillis = ctx.range(src, "cooldown", kDefaultPetalReloadMillis, 0.0, kMaxCooldownMillis);
     p.count = ctx.integer(src, "count", 1, 0, 64);
     p.isAdminPetal = ctx.boolean(src, "isAdminPetal");
+    p.ownSource = ctx.boolean(src, "ownSource");
     p.minRarity = ctx.rarity(src, "minRarity");
     p.tradable = ctx.boolean(src, "tradable", true);
 
@@ -1495,13 +1496,19 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.passiveMana = ctx.range(src, "passiveMana", 0.0, 0.0, kMaxBaseStat);
     p.requiredMana = ctx.range(src, "requiredMana", 0.0, 0.0, kMaxBaseStat);
     p.lightningDamage = ctx.boolean(src, "lightningDamage");
-    {
-        const std::string element = ctx.text(src, "element");
-        if (!parseElement(element, p.element)) {
-            ctx.fail("element '" + element +
-                     "' is not one of fire, water, ice, lightning, poison, glitch, wind");
+    if (src.contains("element")) {
+        const std::string name = ctx.text(src, "element");
+        for (int i = static_cast<int>(ElementalDamage::Pyro);
+             i <= static_cast<int>(ElementalDamage::Glitch); ++i) {
+            const auto element = static_cast<ElementalDamage>(i);
+            if (name == elementalLabel(element).name ||
+                (element == ElementalDamage::Glitch && name == "Glitch")) {
+                p.element = element;
+            }
         }
+        if (p.element == ElementalDamage::None) ctx.warn("unknown petal element: " + name);
     }
+    p.elementalPower = ctx.range(src, "elementalPower", 1.0, 0.1, 4.0);
 
     if (src.contains("fixedDirection")) {
         p.hasFixedDirection = true;

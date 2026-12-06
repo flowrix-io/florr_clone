@@ -259,7 +259,7 @@ struct HitCooldowns {
     }
 };
 
-/// One poisoner's hold on one victim.
+/// One poisoner's hold on one victim, tracked separately for authored elements.
 ///
 /// `source` is the credited PLAYER, never the petal: a flower carrying five
 /// blue_iris still owns exactly one stack, while three flowers biting the same
@@ -276,6 +276,22 @@ struct PoisonStack {
     Entity source = NULL_ENTITY;
     double perSecond = 0;
     double untilMillis = 0;
+    ElementalHit elemental;
+};
+
+// Allocated only after a target is hit by a reactive element.
+struct ElementalStatus {
+    std::array<double, 5> marksUntil{};
+    double lastToxoApplication = -1.0;
+    Entity lastToxoSource = NULL_ENTITY;
+    struct Reaction {
+        ElementalDamage damage = ElementalDamage::None;
+        double until = 0;
+        double tickDamage = 0;
+        double nextTick = 0;
+        Entity source = NULL_ENTITY;
+    };
+    std::array<Reaction, 9> reactions{};
 };
 
 /// Damage-over-time and movement debuffs.
@@ -287,6 +303,7 @@ struct Afflictions {
     double poisonPerSecond = 0;
     double poisonUntilMillis = 0;
     Entity poisonSource = NULL_ENTITY;
+    ElementalHit poisonElement;
 
     /// A mob's poison: one stack PER BITE, every one ticking at once, so ten
     /// irises on a ring poison ten times as hard as one and a privet's extra
@@ -339,10 +356,6 @@ struct Afflictions {
     /// alike. It is a lockout rather than a rate, so there is nothing to sum.
     double noHealUntilMillis = 0;
 
-    /// Petal elements on this body: its auras, the reaction running, and a
-    /// reaction's burn. See shared/game/elements.h.
-    ElementalState elements;
-
     bool poisoned(double nowMillis) const { return nowMillis < poisonUntilMillis && poisonPerSecond > 0; }
     bool slowed(double nowMillis) const { return nowMillis < slowUntilMillis && slowFactor < 1.0; }
     bool webbed(double nowMillis) const {
@@ -355,10 +368,10 @@ struct Afflictions {
         return nowMillis < armorShredUntilMillis ? armorShred : 0.0;
     }
 
-    /// The first live stack owned by `source`, or nullptr.
-    PoisonStack* stackFrom(Entity source) {
+    /// The first live stack owned by `source` carrying `element`, or nullptr.
+    PoisonStack* stackFrom(Entity source, ElementalDamage element = ElementalDamage::None) {
         for (PoisonStack& s : poisonStacks) {
-            if (s.source == source) return &s;
+            if (s.source == source && s.elemental.damage == element) return &s;
         }
         return nullptr;
     }
@@ -1758,9 +1771,7 @@ struct GroundEffect {
     /// is gone once this runs out. Zero for a field nothing can break -- a
     /// web, a uranium cloud, a bumble bee's trail.
     double health = 0;
-    /// The petal that laid it, whose element its hits carry; kNoPetal for a
-    /// mob's field. Last, so the positional initialisers above are untouched.
-    std::uint16_t petalConfigIndex = kNoPetal;
+    ElementalHit elemental;
 };
 
 /// The share of a uranium pulse that lands `gap` from the petal in a cloud of
@@ -1902,6 +1913,7 @@ FLIX_COMPONENT(flix::WebClock);
 FLIX_COMPONENT(flix::DropClock);
 FLIX_COMPONENT(flix::TrialMob);
 FLIX_COMPONENT(flix::TrialBuff);
+FLIX_COMPONENT(flix::ElementalStatus);
 FLIX_COMPONENT(flix::NetId);
 FLIX_COMPONENT(flix::Replicated);
 

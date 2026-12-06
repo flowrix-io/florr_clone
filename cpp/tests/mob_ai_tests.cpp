@@ -853,6 +853,34 @@ TEST(a_mob_with_no_damage_ledger_has_nobody_to_flee_from) {
     (void)player;
 }
 
+TEST(elemental_freeze_stalls_a_common_mob_and_slows_a_fast_boss) {
+    CHECK(contentReady());
+    constexpr ElementalDamage freeze = ElementalDamage::Freeze;
+    for (Rarity rarity : {Rarity::Common, Rarity::Apex}) {
+        Sim sim;
+        const Entity mob = sim.spawnMob("spider", kOrigin, rarity);
+        sim.spawnPlayer(kOrigin + Vec2{220, 0});
+        sim.tickIntent(20);
+        const double before = sim.velocityOf(mob).length();
+        CHECK(before > 0.0);
+
+        auto& status = sim.world.add<ElementalStatus>(mob);
+        const double until = sim.now + 3000;
+        status.reactions.front().damage = freeze;
+        status.reactions.front().until = until;
+        sim.tickIntent(20);
+        const double slowed = sim.velocityOf(mob).length();
+        if (rarity == Rarity::Common) {
+            CHECK_NEAR(slowed, 0.0, 1e-8);
+        } else {
+            CHECK(slowed > 0.0 && slowed < before * 0.75);
+        }
+        sim.now = until + 1;
+        sim.tickIntent(20);
+        CHECK(sim.velocityOf(mob).length() > slowed);
+    }
+}
+
 TEST(neutral_mob_retaliates_only_after_it_is_hurt) {
     CHECK(contentReady());
     Sim sim;
