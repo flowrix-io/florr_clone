@@ -237,7 +237,7 @@ const KIND_WALL = 0, KIND_WATER = 1, KIND_CHIP = 2;
 
 const GARDEN = 0, DESERT = 1, OCEAN = 2, COMPUTER = 3,
       ANT_HELL = 4, FIRE_ANT_HELL = 5, TERMITE = 6,
-      SEWERS = 7, INFINITE = 8;
+      SEWERS = 7, INFINITE = 8, JUNGLE = 9;
 
 // Colours are the maps' own tiles (maps/tiles/*.svg).
 const BIOMES = [
@@ -275,6 +275,10 @@ const BIOMES = [
   { id: "infinite", name: "Infinite", like: "(generated only)", map: "#ff7ad9",
     floor: ["#ff8a8a", "#ff8a8a"], wall: "#7b7f8c", wallEdge: "#a3a7b4",
     rainbow: true, minPocket: 8, tunnel: 2 },
+  // After the Infinite so every biome before it keeps its number.
+  { id: "jungle", name: "Jungle", like: "jungle.tmj", map: "#3aa049",
+    floor: ["#3aa049", "#379843"], wall: "#4f3422", wallEdge: "#69462e",
+    water: "#3f91cc", waterEdge: "#6aaedc", bridge: "#6e4b1a", minPocket: 12, tunnel: 2 },
 ];
 
 // -------------------------------------
@@ -506,7 +510,8 @@ function createGenerator(options) {
   // ---- Biome layout ----
 
   // Garden, Desert, Ocean, Computer, Ant Hell (any of the three kinds),
-  // Sewers, Infinite (a little rarer than the rest).
+  // Sewers, Infinite (a little rarer than the rest). The Jungle is not one
+  // of them: it grows in small patches inside the plains (jungleLevels).
   const MACRO = [GARDEN, DESERT, OCEAN, COMPUTER, ANT_HELL, SEWERS, INFINITE];
   const biomeLevels = multi(1, [1, 1, 1, 1, 1, 1, 0.6], [
     { scale: 128, iters: 1 },
@@ -527,6 +532,18 @@ function createGenerator(options) {
     { scale: 4, flip: 0.04, iters: 2 },
     { scale: 2, flip: 0.03, iters: 2 },
     { scale: 1, flip: 0.02, iters: 2 },
+  ]);
+
+  // Where the plains turn to jungle: small, rare patches, read through the
+  // same warp as the layout so a patch's edge meanders with it.
+  // About one plain in twenty, as patches some 15 cells across (the odd one
+  // up to 40), so a little under 1% of the world.
+  const jungleLevels = binary(102, [
+    { scale: 16, p: 0.16, iters: 0 },
+    { scale: 8, iters: 1 },
+    { scale: 4, iters: 1 },
+    { scale: 2, iters: 1 },
+    { scale: 1, iters: 1 },
   ]);
 
   // ---- Terrain: each biome's own automata ----
@@ -563,6 +580,20 @@ function createGenerator(options) {
     { scale: 16, flip: 0.04, iters: 2 },
     { scale: 8, flip: 0.03, iters: 2 },
     { scale: 4, iters: 2 },
+    { scale: 2, iters: 2 },
+    { scale: 1, iters: 2 },
+  ]);
+
+  // jungle.tmj: dirt thickets grown a cell at a time, so the paths between
+  // them wind and branch rather than open into glades, and the odd bank of
+  // them a pool.
+  const jungleWalls = binary(100, [
+    { scale: 1, p: 0.5, iters: 3 },
+  ]);
+  const swampLevels = binary(101, [
+    { scale: 16, p: 0.3, iters: 1 },
+    { scale: 8, flip: 0.04, iters: 2 },
+    { scale: 4, flip: 0.03, iters: 2 },
     { scale: 2, iters: 2 },
     { scale: 1, iters: 2 },
   ]);
@@ -645,6 +676,14 @@ function createGenerator(options) {
   TERRAIN[INFINITE] = (x0, y0, w, h) => ({
     wall: sample(prismWalls, x0, y0, w, h), kind: null,
   });
+
+  TERRAIN[JUNGLE] = (x0, y0, w, h) => {
+    const water = sample(swampLevels, x0, y0, w, h);
+    return {
+      wall: sample(jungleWalls, x0, y0, w, h),
+      kind: water.map(v => (v ? KIND_WATER : KIND_WALL)),
+    };
+  };
 
   TERRAIN[GARDEN] = (x0, y0, w, h) => {
     const water = sample(waterLevels, x0, y0, w, h);
@@ -842,7 +881,7 @@ function createGenerator(options) {
     const macro = sample(biomeLevels, x0 - P, y0 - P, pw, ph);
     const from = new Int32Array(ew * eh);
     let warped = new Uint8Array(ew * eh);
-    let anyAnt = false;
+    let anyAnt = false, anyGarden = false;
     for (let y = 0; y < eh; y++) {
       for (let x = 0; x < ew; x++) {
         const gx = x0 - CLEAN + x, gy = y0 - CLEAN + y;
@@ -851,9 +890,17 @@ function createGenerator(options) {
         from[y * ew + x] = k;
         warped[y * ew + x] = macro[k];
         if (MACRO[macro[k]] === ANT_HELL) anyAnt = true;
+        if (MACRO[macro[k]] === GARDEN) anyGarden = true;
       }
     }
     warped = stepMajority(warped, ew, eh, MACRO.length, CLEAN);
+    let jungle = null;
+    if (anyGarden) {
+      const patches = sample(jungleLevels, x0 - P, y0 - P, pw, ph);
+      jungle = new Uint8Array(ew * eh);
+      for (let i = 0; i < ew * eh; i++) jungle[i] = patches[from[i]];
+      jungle = stepMajority(jungle, ew, eh, 2, CLEAN);
+    }
     let ant = null;
     if (anyAnt) {
       const nests = sample(antLevels, x0 - P, y0 - P, pw, ph);
@@ -868,6 +915,7 @@ function createGenerator(options) {
         const k = (y + CLEAN) * ew + x + CLEAN;
         let b = MACRO[warped[k]];
         if (b === ANT_HELL) b = ANT_HELL + ant[k];
+        else if (b === GARDEN && jungle[k]) b = JUNGLE;
         biome[y * w + x] = b;
         present.add(b);
       }
@@ -1262,6 +1310,8 @@ const AREA_WORDS = [
    ["Murky", "Rusted", "Dripping", "Foul", "Echoing", "Slimy"]],
   [["Prism", "Spectrum", "Expanse", "Aurora", "Kaleidoscope", "Radiance", "Horizon", "Refraction"],
    ["Shimmering", "Radiant", "Iridescent", "Boundless", "Chromatic", "Dazzling"]],
+  [["Jungle", "Thicket", "Canopy", "Wilds", "Tangle", "Undergrowth", "Bayou", "Rainforest"],
+   ["Overgrown", "Tangled", "Humid", "Steaming", "Emerald", "Untamed"]],
 ];
 const ANY_DESCRIBING = ["Whispering", "Forgotten", "Hidden", "Silent", "Lost", "Ancient", "Wandering", "Distant"];
 const NAME_STARTS = ["El", "Al", "Ma", "Ja", "Ca", "Li", "Lu", "Em", "Ev", "Ad", "An", "Ar", "Au", "A", "Be", "Br",

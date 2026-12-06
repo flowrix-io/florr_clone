@@ -44,7 +44,7 @@
 //     as sewers.tmj is: sewage floor, grate decks over the walkways (a
 //     negate_collision layer) and the grate set's railings round them.
 //   - THE BRIDGES. Where the generator cut a tunnel through a river of the
-//     plains or the desert (a bridge corner), the river runs on under it and
+//     plains, the desert or the jungle (a bridge corner), the river runs on under it and
 //     planks lie over it, as garden.tmj lays them: bridge_r_0 at each bank,
 //     bridge_c_0/1 between, turned down for a crossing that runs down, on a
 //     topmost negate_collision layer -- so the planks are the walkable,
@@ -167,6 +167,7 @@ struct GeneratedSection {
     double difficulty = 0;   ///< difficultyForTierValue(tier)
     std::string name;        ///< the area's own name, made from its key ("Verdant Glade")
     std::string mobs;        ///< the band's `mobs` distribution
+    bool noRareMobs = false; ///< worldgen::BiomeInfo::noRareMobs
     std::vector<Vec2> polygon;   ///< realm coordinates; holes joined by bridges
     Rect bounds;
 };

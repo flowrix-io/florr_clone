@@ -95,7 +95,7 @@ TEST(worldgen_matches_the_viewer_page_cell_for_cell) {
         {"infinite-640", -3, 3, 0xd01743f4u},        // the Infinite
         {"infinite-640", 1, 4, 0xe278b045u},         // computer (water), ocean, fire ants, termites
         {"infinite-640", -3, -3, 0x4b191addu},       // sewers
-        {"infinite-640", 1, 0, 0xa95bbe64u},         // garden
+        {"infinite-640", 1, 0, 0xb11c3af9u},         // garden, ocean, a patch of jungle
     };
     for (const Case& c : cases) {
         const worldgen::Generator gen(c.seed);
@@ -898,13 +898,80 @@ TEST(endless_circuit_board_is_square_traces_some_of_them_water) {
 // Every area of the Infinite has a name of its own, made from its key: the same
 // name in a world started afresh, in its biome's own vocabulary, and different
 // from area to area.
+// The rainbow Infinite rolls every group there is, so its sections keep none
+// of their rare finds (C++, C--, the square...); every other biome keeps them.
+TEST(only_the_infinites_sections_leave_out_rare_mobs) {
+    auto world = shippedWorld();
+    CHECK(world != nullptr);
+    if (!world) return;
+    for (int b = 0; b < worldgen::kBiomeCount; ++b)
+        CHECK_EQ(worldgen::biomeInfo(b).noRareMobs, b == worldgen::Infinite);
+    int infinite = 0, other = 0;
+    const Vec2 door = world->door();
+    const double step = 48 * kTileSize;
+    for (int j = -10; j <= 10; ++j)
+        for (int i = -10; i <= 10; ++i)
+            for (const GeneratedSection& s : world->sectionsNear({door.x + i * step, door.y + j * step}, step)) {
+                CHECK_EQ(s.noRareMobs, s.biome == worldgen::Infinite);
+                ++(s.biome == worldgen::Infinite ? infinite : other);
+            }
+    CHECK(infinite > 0);
+    CHECK(other > 0);
+}
+
+// A generated section is cut by biome, not drawn round where mobs can go, and
+// in a tunnel biome most of it is solid. Its band is sized by its OPEN ground,
+// so mobs stand there as thick as on any other ground rather than the whole
+// outline's worth crammed into the tunnels.
+TEST(an_endless_band_is_sized_by_its_open_ground_not_its_outline) {
+    auto world = shippedWorld();
+    CHECK(world != nullptr);
+    if (!world) return;
+    Terrain terrain;
+    terrain.setEndlessWorld(Realm::Overworld, world);
+    const Vec2 door = world->door();
+    const double step = 48 * kTileSize;
+    std::map<std::uint64_t, GeneratedSection> seen;
+    for (int j = -6; j <= 6; ++j)
+        for (int i = -6; i <= 6; ++i)
+            for (const GeneratedSection& s : world->sectionsNear({door.x + i * step, door.y + j * step}, step))
+                seen.emplace(s.key, s);
+
+    std::array<double, worldgen::kBiomeCount> outline{}, targets{};
+    for (const auto& [key, s] : seen) {
+        // Counted here by hand, tile by tile.
+        int insideTiles = 0, openTiles = 0;
+        for (double y = std::floor(s.bounds.y / kTileSize) * kTileSize + kTileSize / 2; y < s.bounds.bottom(); y += kTileSize)
+            for (double x = std::floor(s.bounds.x / kTileSize) * kTileSize + kTileSize / 2; x < s.bounds.right(); x += kTileSize) {
+                if (!zoneContains(s.bounds, s.polygon, {x, y})) continue;
+                ++insideTiles;
+                if (!terrain.blocked({x, y}, Realm::Overworld)) ++openTiles;
+            }
+        const double tile = kTileSize * kTileSize;
+        const int target = endlessBandTarget(terrain, Realm::Overworld, s.bounds, s.polygon);
+        CHECK_EQ(target, static_cast<int>(std::ceil(kTargetMobDensity * openTiles * tile)));
+        CHECK(target <= static_cast<int>(std::ceil(kTargetMobDensity * insideTiles * tile)));
+        const std::size_t b = static_cast<std::size_t>(s.biome);
+        outline[b] += kTargetMobDensity * insideTiles * tile;
+        targets[b] += target;
+    }
+    // The tunnel biomes hold a fraction of what their outlines would have.
+    for (const int b : {worldgen::FireAntHell, worldgen::Termite, worldgen::Sewers}) {
+        const std::size_t k = static_cast<std::size_t>(b);
+        std::printf("  %-14s %4.0f mobs where the outline would hold %4.0f\n", worldgen::biomeInfo(b).id,
+                    targets[k], outline[k]);
+        CHECK(outline[k] > 0);
+        CHECK(targets[k] < outline[k] * 0.5);
+    }
+}
+
 TEST(endless_areas_have_their_own_generated_names) {
     auto world = shippedWorld();
     auto again = shippedWorld();
     CHECK(world != nullptr && again != nullptr);
     if (!world || !again) return;
     const std::array<std::vector<std::string>, worldgen::kBiomeCount> places{{
-        {"Meadow", "Fields", "Glade", "Greens", "Pastures", "Hollow", "Downs", "Lea"},
+        {"Plains", "Fields", "Garden", "Greens", "Grassland", "Hollow", "Downs", "Meadow"},
         {"Dunes", "Sands", "Wastes", "Flats", "Barrens", "Expanse", "Mesa", "Oasis"},
         {"Reef", "Shallows", "Lagoon", "Shoals", "Deeps", "Strait", "Atoll", "Coast"},
         {"Mainframe", "Circuit", "Grid", "Array", "Network", "Core", "Motherboard", "Datastream"},
@@ -913,6 +980,7 @@ TEST(endless_areas_have_their_own_generated_names) {
         {"Mound", "Spires", "Galleries", "Earthworks", "Towers", "Hives", "Combs", "Pillars"},
         {"Drains", "Culverts", "Sluice", "Outflow", "Cisterns", "Gutters", "Pipes", "Channels"},
         {"Prism", "Spectrum", "Expanse", "Aurora", "Kaleidoscope", "Radiance", "Horizon", "Refraction"},
+        {"Jungle", "Thicket", "Canopy", "Wilds", "Tangle", "Undergrowth", "Bayou", "Rainforest"},
     }};
     std::map<std::uint64_t, GeneratedSection> seen, fresh;
     const Vec2 door = world->door();
@@ -931,7 +999,8 @@ TEST(endless_areas_have_their_own_generated_names) {
         CHECK(!s.name.empty());
         names.insert(s.name);
         if (s.name.find("section") != std::string::npos) ++placeholder;
-        bool says = false;
+        // The door's own zone is named for the beginning, whatever its biome.
+        bool says = s.name == "Infinite Beginnings";
         for (const std::string& place : places[static_cast<std::size_t>(s.biome)])
             if (s.name.find(place) != std::string::npos) says = true;
         if (!says) ++offBiome;
@@ -978,6 +1047,7 @@ TEST(endless_areas_are_named_as_the_viewer_page_names_them) {
         {-210, -270, 6, 90, "Whispering Towers (Omdalo)"},
         {818, 966, 2, 69, "The Lagoon of Arniin"},
         {-2858, -1902, 1, 19, "Golden Expanse (Nitear)"},
+        {-62, 22, 9, 0, "Emerald Wilds (Katien)"},   // a patch of jungle in the plains
     };
     for (const Case& c : cases) {
         // The page's cells are the realm's tiles.

@@ -119,9 +119,11 @@ constexpr int kBridgeReach = 2;
 constexpr int kCornerMargin = kJoinReach + kDiagonalPasses + kBridgeReach;
 
 /// Whether an open generator cell is a bridge corner: a tunnel the generator
-/// cut through a river of the plains or the desert, which the page draws as
-/// planks over the water.
-bool bridgeCell(int biome, int kind) { return kind == KindWater && (biome == Garden || biome == Desert); }
+/// cut through a river of the plains, the desert or the jungle, which the
+/// page draws as planks over the water.
+bool bridgeCell(int biome, int kind) {
+    return kind == KindWater && (biome == Garden || biome == Desert || biome == Jungle);
+}
 
 /// Makes the ground join wherever the generator's cells do.
 ///
@@ -468,6 +470,7 @@ constexpr std::array<FloorArt, kBiomeCount> kFloors{{
     {{"dirt2_c_0.svg", "dirt2_c_1.svg"}, 2},   // termite_mound.tmj's ground
     {{"sewage_c_0.svg"}, 1},
     {{"rainbow_c_0.svg"}, 1},   // the Infinite's turns through kRainbowTiles
+    {{"grass2_c_0.svg", "grass2_c_1.svg", "grass2_c_2.svg", "grass2_c_3.svg"}, 4},   // jungle.tmj's
 }};
 constexpr int kRainbowTiles = 12;
 
@@ -584,6 +587,8 @@ constexpr std::array<AreaWords, kBiomeCount> kAreaWords{{
      {{"Murky", "Rusted", "Dripping", "Foul", "Echoing", "Slimy"}}},
     {{{"Prism", "Spectrum", "Expanse", "Aurora", "Kaleidoscope", "Radiance", "Horizon", "Refraction"}},
      {{"Shimmering", "Radiant", "Iridescent", "Boundless", "Chromatic", "Dazzling"}}},
+    {{{"Jungle", "Thicket", "Canopy", "Wilds", "Tangle", "Undergrowth", "Bayou", "Rainforest"}},
+     {{"Overgrown", "Tangled", "Humid", "Steaming", "Emerald", "Untamed"}}},
 }};
 /// Said of any biome, beside its own words.
 constexpr std::array<const char*, 8> kAnyDescribing{
@@ -1148,6 +1153,7 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
         s.difficulty = zoneDifficulty(zi, zj, b);
         s.tier = rarityIndex(dominantTierForDifficulty(s.difficulty));
         s.mobs = biomeInfo(b).mobs;
+        s.noRareMobs = biomeInfo(b).noRareMobs;
 
         // The outline: every loop in one ring, each joined to the first by a
         // bridge walked out and back, so an even-odd test sees the bridges

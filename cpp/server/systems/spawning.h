@@ -356,6 +356,22 @@ inline constexpr int kZonePlacementAttempts = 60;
 /// as ordinary ground rather than as a pit.
 inline constexpr double kTargetMobDensity = 9000.0 / (kWorldSize * kWorldSize);
 
+/// The ground a mob can stand on inside an outline, in square world units:
+/// every tile whose centre is inside it and open (Terrain::blocked), the same
+/// test a band's placement makes. An empty `polygon` is `bounds` itself.
+double openGroundArea(const Terrain& terrain, Realm realm, const Rect& bounds,
+                      const std::vector<Vec2>& polygon);
+
+/// The population an ENDLESS section's band is aimed at: kTargetMobDensity
+/// over its open ground, not over its outline. A generated section is cut by
+/// biome, not drawn round where mobs can go, and in a tunnel biome most of
+/// it is solid -- a fire ant hell's is about 8% open -- so sizing it by its
+/// outline crammed the whole population into the tunnels at a dozen times
+/// the density of ordinary ground. Rounded up, and zero only for a section
+/// with no open tile at all, which could place nothing anyway.
+int endlessBandTarget(const Terrain& terrain, Realm realm, const Rect& bounds,
+                      const std::vector<Vec2>& polygon);
+
 /// The tier at which a spawn is worth telling the whole server about, and at
 /// which a mob is simulated wherever it stands. Supers, eternals and apexes are
 /// events; everything below is scenery.
@@ -451,6 +467,13 @@ inline bool groundTakesSacrifice(double difficulty) {
     return rarityIndex(dominantTierForDifficulty(difficulty)) >=
            rarityIndex(kSacrificeGroundRarity);
 }
+
+/// A mob group member weighted under this in its own group is one of the
+/// group's rare finds: C++ (0.01), C-- (0.0001), the shiny ladybug, the golden
+/// leafbug, the sun, the tomb... Every ordinary member weighs 0.15 or more. A
+/// band that says `noRareMobs` (the Infinite, worldgen::BiomeInfo) never rolls
+/// one out of a group; naming one outright still does.
+inline constexpr double kRareGroupWeight = 0.1;
 
 // ---------------------------------------------------------------------------
 // SpawnSystem
@@ -691,8 +714,10 @@ public:
     /// kInvalidIndex when the group is empty, unknown, or admits nothing at
     /// this tier -- all three are "no spawn this attempt" rather than a
     /// fallback, because a fallback here would put one map's mobs on another.
+    ///
+    /// `noRare` leaves out the members weighted under kRareGroupWeight.
     std::uint16_t chooseGroupMob(const ContentRegistry& content, std::uint16_t group,
-                                 Rarity rarity, Rng& rng) const;
+                                 Rarity rarity, Rng& rng, bool noRare = false) const;
 
     /// The rarity one mob spawns at on difficulty-`difficulty` ground: the
     /// difficulty curve's own roll (shared/game/difficulty.h), then raised to
@@ -887,6 +912,10 @@ private:
         /// defeat), and is never upgraded -- the realm keeps no boss clock.
         /// Unlike a twin, nothing is rolled a tier higher.
         bool supersAreStock = false;
+        /// No rare finds here: a group row leaves out its members weighted
+        /// under kRareGroupWeight, and no stand-in takes a roll's place.
+        /// GeneratedSection::noRareMobs -- the Infinite's sections.
+        bool noRareMobs = false;
         /// A section of an ENDLESS realm (shared/game/generated_map.h): its
         /// GeneratedSection::key, or 0 for a band drawn on a map. Such a band
         /// exists only while somebody is near it (refreshEndlessZones).
@@ -1041,7 +1070,7 @@ private:
     /// the slots of the ones nobody is near any more (and that hold no live
     /// mob) retired for reuse. After the census, which is what says a slot
     /// holds no live mob.
-    void refreshEndlessZones(const ContentRegistry& content);
+    void refreshEndlessZones(const ContentRegistry& content, const Terrain& terrain);
 
     /// The clock slot for `biome`, added unscattered if the biome is new.
     /// Survives a zone rebuild, so a reload does not reset anybody's wait.
@@ -1127,13 +1156,14 @@ private:
     /// regions: both hold the same table and mean the same thing by it.
     std::uint16_t rollResolvedRows(const ContentRegistry&,
                                    const std::vector<SpawnZone::ResolvedRow>& rows, Rarity,
-                                   Rng&) const;
+                                   Rng&, bool noRare = false) const;
 
     /// Each mob a table can roll at `rarity` and its share of a roll, groups
     /// opened into their members, into `bandShares_`. Shares need not sum to
     /// one: a group row that admits nothing at this tier is left out.
     void flattenResolvedRows(const ContentRegistry&,
-                             const std::vector<SpawnZone::ResolvedRow>& rows, Rarity);
+                             const std::vector<SpawnZone::ResolvedRow>& rows, Rarity,
+                             bool noRare = false);
     struct BandShare {
         std::uint16_t mob = kInvalidIndex;
         double share = 0.0;

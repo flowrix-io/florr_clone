@@ -314,18 +314,19 @@ Grid edgeDistance(const Grid& F, int w, int h, int maxD) {
 }
 
 constexpr std::array<BiomeInfo, kBiomeCount> kBiomes{{
-    {"garden", "Plains", "garden", 12, 2},
-    {"desert", "Desert", "desert", 16, 2},
-    {"ocean", "Ocean", "ocean", 12, 2},
-    {"computer", "Computer", "computer", 10, 1},
-    {"ant_hell", "Ant Hell", "ant_hell", 10, 2},
-    {"fire_ant_hell", "Fire Ant Hell", "fire_ant_hell", 6, 3},
-    {"termite", "Termite Mound", "termite_ant_hell", 6, 2},
-    {"sewers", "Sewers", "sewers", 8, 3},
+    {"garden", "Plains", "garden", 12, 2, false},
+    {"desert", "Desert", "desert", 16, 2, false},
+    {"ocean", "Ocean", "ocean", 12, 2, false},
+    {"computer", "Computer", "computer", 10, 1, false},
+    {"ant_hell", "Ant Hell", "ant_hell", 10, 2, false},
+    {"fire_ant_hell", "Fire Ant Hell", "fire_ant_hell", 6, 3, false},
+    {"termite", "Termite Mound", "termite_ant_hell", 6, 2, false},
+    {"sewers", "Sewers", "sewers", 8, 3, false},
     {"infinite", "Infinite",
      "garden 1 desert 1 ocean 1 computer 1 jungle 1 ant_hell 1 fire_ant_hell 1 "
      "termite_ant_hell 1 sewers 1 hel 1 pyramid 1",
-     8, 2},
+     8, 2, true},
+    {"jungle", "Jungle", "jungle", 12, 2, false},
 }};
 
 constexpr int kSewerGrid = 12;
@@ -363,11 +364,13 @@ struct Generator::Impl {
 
     // ---- Biome layout ----
     // Garden, Desert, Ocean, Computer, Ant Hell (any of the three kinds),
-    // Sewers, Infinite.
+    // Sewers, Infinite. The Jungle is not one of them: it grows in small
+    // patches inside the plains (jungleLevels).
     static constexpr std::array<std::uint8_t, 7> kMacro{
         {Garden, Desert, Ocean, Computer, AntHell, Sewers, Infinite}};
-    Pyramid biomeLevels, antLevels;
+    Pyramid biomeLevels, antLevels, jungleLevels;
     Pyramid gardenWalls, waterLevels, desertWalls, oasisLevels;
+    Pyramid jungleWalls, swampLevels;
     Pyramid oceanContour, oceanBands, oceanBasins;
     Pyramid districtLevels;
     Pyramid antChambers, fireCracks, termiteCells;
@@ -396,6 +399,12 @@ struct Generator::Impl {
                            {2, 2, 0, 0.03},
                            {1, 2, 0, 0.02}});
 
+        // Where the plains turn to jungle: small, rare patches -- about one
+        // plain in twenty, some 15 cells across (the odd one up to 40), so a
+        // little under 1% of the world -- read through the same warp as the
+        // layout so a patch's edge meanders with it.
+        jungleLevels = binary(102, {{16, 0, 0.16}, {8, 1}, {4, 1}, {2, 1}, {1, 1}});
+
         // garden.tmj: a little over half wall, in winding banks of dirt and
         // water that break the meadows up into paths and glades -- about as
         // far from a wall as garden.tmj's ground is, rather than wide open
@@ -415,6 +424,15 @@ struct Generator::Impl {
                                   {4, 2},
                                   {2, 2},
                                   {1, 2}});
+        // jungle.tmj: dirt thickets grown a cell at a time, so the paths
+        // between them wind and branch rather than open into glades, and
+        // the odd bank of them a pool.
+        jungleWalls = binary(100, {{1, 3, 0.5}});
+        swampLevels = binary(101, {{16, 1, 0.3},
+                                   {8, 2, 0, 0.04},
+                                   {4, 2, 0, 0.03},
+                                   {2, 2},
+                                   {1, 2}});
         // ocean.tmj: a reef cut by long winding trenches.
         oceanContour = binary(30, {{8, 2, 0.5}, {4, 2, 0, 0.03}, {2, 2}, {1, 2}});
         oceanBands = binary(31, {{32, 1, 0.4},
@@ -475,6 +493,7 @@ struct Generator::Impl {
         case Termite: return {sample(termiteCells, x0, y0, w, h), {}};
         case Sewers: return sewerTerrain(x0, y0, w, h);
         case Infinite: return {sample(prismWalls, x0, y0, w, h), {}};
+        case Jungle: return bankTerrain(jungleWalls, swampLevels, x0, y0, w, h);
         default: return {Grid(static_cast<std::size_t>(w) * h, 0), {}};
         }
     }
@@ -655,7 +674,7 @@ struct Generator::Impl {
         const std::size_t en = static_cast<std::size_t>(ew) * eh;
         std::vector<std::int32_t> from(en);
         Grid warped(en);
-        bool anyAnt = false;
+        bool anyAnt = false, anyGarden = false;
         for (int y = 0; y < eh; ++y) {
             for (int x = 0; x < ew; ++x) {
                 const int gx = x0 - kClean + x, gy = y0 - kClean + y;
@@ -665,9 +684,17 @@ struct Generator::Impl {
                 from[e] = k;
                 warped[e] = macro[static_cast<std::size_t>(k)];
                 if (kMacro[warped[e]] == AntHell) anyAnt = true;
+                if (kMacro[warped[e]] == Garden) anyGarden = true;
             }
         }
         warped = stepMajority(std::move(warped), ew, eh, static_cast<int>(kMacro.size()), kClean);
+        Grid jungle;
+        if (anyGarden) {
+            const Grid patches = sample(jungleLevels, x0 - P, y0 - P, pw, ph);
+            jungle.resize(en);
+            for (std::size_t i = 0; i < en; ++i) jungle[i] = patches[static_cast<std::size_t>(from[i])];
+            jungle = stepMajority(std::move(jungle), ew, eh, 2, kClean);
+        }
         Grid ant;
         if (anyAnt) {
             const Grid nests = sample(antLevels, x0 - P, y0 - P, pw, ph);
@@ -683,6 +710,7 @@ struct Generator::Impl {
                 const std::size_t k = static_cast<std::size_t>(y + kClean) * ew + x + kClean;
                 std::uint8_t b = kMacro[warped[k]];
                 if (b == AntHell) b = static_cast<std::uint8_t>(AntHell + ant[k]);
+                else if (b == Garden && jungle[k]) b = Jungle;
                 r.biome[static_cast<std::size_t>(y) * w + x] = b;
                 present[b] = true;
             }

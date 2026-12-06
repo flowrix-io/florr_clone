@@ -7627,6 +7627,49 @@ TEST(every_ambient_mob_on_the_shipped_map_stands_inside_a_band) {
                 inABand, children, loose);
 }
 
+// The Infinite rolls every group there is, so it keeps none of their rare
+// finds: C++ and C-- never come out of its computer row, and nothing weighted
+// under kRareGroupWeight comes out of any row -- while the same roll without
+// the flag still grows them.
+TEST(a_band_with_no_rare_mobs_never_rolls_a_groups_rare_finds) {
+    const ContentRegistry& content = shipped();
+    const std::uint16_t computer = content.mobGroupIndex("computer");
+    const std::uint16_t cpp = content.mobIndex("c++");
+    const std::uint16_t cmm = content.mobIndex("c--");
+    CHECK(computer != kInvalidIndex);
+    CHECK(cpp != kInvalidIndex);
+    CHECK(cmm != kInvalidIndex);
+
+    SpawnSystem spawner;
+    Rng rng(8086);
+    // At legendary, where C++ is ambient, ordinary members are there anyway.
+    int rare = 0, plainRare = 0, any = 0;
+    for (int i = 0; i < 40000; ++i) {
+        const std::uint16_t kept = spawner.chooseGroupMob(content, computer, Rarity::Legendary, rng, true);
+        if (kept != kInvalidIndex) ++any;
+        if (kept == cpp || kept == cmm) ++rare;
+        const std::uint16_t plain = spawner.chooseGroupMob(content, computer, Rarity::Legendary, rng);
+        if (plain == cpp) ++plainRare;
+    }
+    CHECK_EQ(rare, 0);
+    CHECK(any > 0);
+    CHECK(plainRare > 0);
+
+    // Every group, every tier: nothing under the line, ever.
+    for (std::size_t group = 0; group < content.mobGroupCount(); ++group) {
+        const MobGroup& members = content.mobGroup(group);
+        for (int tier = 0; tier < kLadderRarityCount; ++tier) {
+            for (int i = 0; i < 200; ++i) {
+                const std::uint16_t rolled = spawner.chooseGroupMob(
+                    content, static_cast<std::uint16_t>(group), clampRarity(tier), rng, true);
+                for (const MobGroupMember& member : members.members) {
+                    if (member.mob == rolled) CHECK(member.weight >= kRareGroupWeight);
+                }
+            }
+        }
+    }
+}
+
 TEST(a_neverambient_mob_never_comes_from_a_group_roll_however_hard_the_ground) {
     // The target dummy is in no group and is marked neverAmbient, so the group
     // roll can never produce one at any difficulty: the spawner's only way to
