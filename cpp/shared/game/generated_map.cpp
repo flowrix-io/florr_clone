@@ -522,6 +522,28 @@ constexpr double kInfiniteDifficultyBonus = 15.0;
 constexpr double kDoorCalmZones = 1.5;
 constexpr double kDoorRampZones = 8.0;
 
+// ---- Mob density -------------------------------------------------------------
+//
+// A second field, its own noise, says how thick a section's mobs stand: a
+// multiplier on kTargetMobDensity (server/systems/spawning.h) from
+// kMinMobDensity to kMaxMobDensity. The noise is stretched by
+// kDensityContrast over 0..1 and then squared, so the field's middle is
+// 1.1x and most of the realm is near it (on the shipped seed: median 1.1x,
+// two thirds at 1.2x or under) and the swarms are the tops of the field's
+// high hills -- about 6% of sections at 1.5x or more, about one in a thousand
+// at 1.9x or more. Its
+// hills are smaller than the difficulty's and independent of them, so a
+// swarm can be on easy ground or hard.
+
+constexpr double kMinMobDensity = 0.8;
+constexpr double kMaxMobDensity = 2.0;
+/// The field's broadest swell, in zones from hill to hill (about 192 tiles).
+constexpr double kDensityWavelengthZones = 6.0;
+/// The -1..1 field is stretched by this over 0..1 before it is squared: kept
+/// low so the very top is a summit few hills reach. The square puts the
+/// middle at 1.1x and saves the top for the peaks.
+constexpr double kDensityContrast = 1.5;
+
 /// Perlin gradient noise at (x, y), about -0.7..0.7: a gradient at each
 /// lattice point, one of eight directions by its hash, blended with the
 /// quintic fade. Arithmetic only, so client and server read the same field.
@@ -734,6 +756,7 @@ std::shared_ptr<GeneratedWorld> GeneratedWorld::create(const GeneratedMapSpec& s
     world->zoneSeed_ = world->gen_->sub(302);
     world->zoneJitter_ = world->gen_->sub(303);
     world->difficultySeed_ = world->gen_->sub(304);
+    world->densitySeed_ = world->gen_->sub(305);
 
     // ---- The tileset: read once, embedded in every chunk ----
     const std::string tilesetPath = dataDir + "/tileset.tsj";
@@ -1105,6 +1128,16 @@ double GeneratedWorld::zoneDifficulty(int zi, int zj, int biome) const {
     return std::round(d);
 }
 
+double GeneratedWorld::zoneDensity(int zi, int zj) const {
+    const Vec2 seed = zoneSeed(zi, zj);
+    const double x = seed.x / kZone, y = seed.y / kZone;
+    const double noise = fractalNoise(x / kDensityWavelengthZones, y / kDensityWavelengthZones, densitySeed_);
+    const double t = std::clamp(0.5 + 0.5 * kDensityContrast * noise, 0.0, 1.0);
+    const double d = kMinMobDensity + (kMaxMobDensity - kMinMobDensity) * (t * t);
+    // To the hundredth, as the page shows it.
+    return std::round(d * 100.0) / 100.0;
+}
+
 const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj) {
     const std::uint64_t zoneKey = pairKey(zi, zj);
     if (const auto* had = zones_.find(zoneKey)) return *had;
@@ -1152,6 +1185,7 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
         s.name = doorZone && b != Infinite ? "Infinite Beginnings" : areaName(b, s.key, raritySeed_);
         s.difficulty = zoneDifficulty(zi, zj, b);
         s.tier = rarityIndex(dominantTierForDifficulty(s.difficulty));
+        s.density = zoneDensity(zi, zj);
         s.mobs = biomeInfo(b).mobs;
         s.noRareMobs = biomeInfo(b).noRareMobs;
 

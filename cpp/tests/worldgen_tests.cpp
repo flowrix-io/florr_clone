@@ -965,6 +965,84 @@ TEST(an_endless_band_is_sized_by_its_open_ground_not_its_outline) {
     }
 }
 
+// Each section's mobs stand as thick as a second smooth field says: 0.8 to
+// 2 times the ordinary density, 1.1 in the middle, 2x a rare peak. It
+// moves gradually from zone to zone, and the band's target follows it.
+TEST(endless_mob_density_is_a_smooth_field_from_0_8_to_a_rare_2) {
+    auto world = shippedWorld();
+    CHECK(world != nullptr);
+    if (!world) return;
+    const Vec2 door = world->door();
+    const double step = 32 * kTileSize;
+    int total = 0, outOfRange = 0, low = 0, ordinary = 0, swarm = 0, peak = 0, sharedByZone = 0;
+    double highest = 0.0, lowest = 1e9;
+    std::vector<double> all;
+    for (int j = 0; j < 150; ++j)
+        for (int i = 0; i < 150; ++i) {
+            const GeneratedSection s =
+                world->sectionAt({door.x + 3e5 * kTileSize + i * 5 * step, door.y - 2e5 * kTileSize + j * 5 * step});
+            if (s.key == 0) continue;
+            ++total;
+            all.push_back(s.density);
+            highest = std::max(highest, s.density);
+            lowest = std::min(lowest, s.density);
+            if (s.density < 0.8 || s.density > 2.0) ++outOfRange;
+            if (s.density <= 0.85) ++low;
+            if (s.density <= 1.2) ++ordinary;
+            if (s.density >= 1.5) ++swarm;
+            if (s.density >= 1.9) ++peak;
+        }
+    std::sort(all.begin(), all.end());
+    std::printf("  density %.2f..%.2f, median %.2f: %.1f%% at 0.85 or less, %.1f%% at 1.2 or less, "
+                "%.2f%% at 1.5 or more, %.2f%% at 1.9 or more\n",
+                lowest, highest, all[all.size() / 2], 100.0 * low / total, 100.0 * ordinary / total,
+                100.0 * swarm / total, 100.0 * peak / total);
+    CHECK(total > 10000);
+    CHECK_EQ(outOfRange, 0);
+    CHECK_EQ(lowest, 0.8);
+    CHECK(highest >= 1.9);
+    CHECK_EQ(all[all.size() / 2], 1.1);  // the middle of the field
+    CHECK(low * 50 >= total);         // thin ground does turn up
+    CHECK(ordinary * 2 >= total);     // most of it is 1.2x or under
+    CHECK(swarm * 100 >= total);      // swarms do turn up...
+    CHECK(swarm * 10 <= total);       // ...but they are uncommon
+    CHECK(peak > 0);
+    CHECK(peak * 200 <= total);       // and the 2x peaks are very rare
+
+    // Gradual: the sections of one zone share it, and the zone beside differs
+    // by a little.
+    std::map<std::uint64_t, GeneratedSection> seen;
+    for (int j = -8; j <= 8; ++j)
+        for (int i = -8; i <= 8; ++i)
+            for (const GeneratedSection& s : world->sectionsNear({door.x + i * step, door.y + j * step}, step))
+                seen.emplace(s.key, s);
+    std::map<std::pair<int, int>, double> byZone;
+    for (const auto& [key, s] : seen) {
+        const std::pair<int, int> zone{static_cast<int>(key >> 36), static_cast<int>((key >> 8) & 0xfffffffu)};
+        const auto [it, fresh] = byZone.emplace(zone, s.density);
+        if (!fresh && it->second != s.density) ++sharedByZone;
+    }
+    CHECK_EQ(sharedByZone, 0);
+    double steepest = 0.0;
+    for (const auto& [zone, d] : byZone)
+        for (const auto& [di, dj] : {std::pair{1, 0}, {0, 1}}) {
+            const auto next = byZone.find({zone.first + di, zone.second + dj});
+            if (next != byZone.end()) steepest = std::max(steepest, std::fabs(next->second - d));
+        }
+    std::printf("  steepest step between zones: %.2f\n", steepest);
+    CHECK(steepest <= 0.65);
+
+    // The band is aimed at its open ground times its density.
+    Terrain terrain;
+    terrain.setEndlessWorld(Realm::Overworld, world);
+    for (const auto& [key, s] : seen) {
+        const double open = openGroundArea(terrain, Realm::Overworld, s.bounds, s.polygon);
+        CHECK_EQ(endlessBandTarget(terrain, Realm::Overworld, s.bounds, s.polygon, s.density),
+                 static_cast<int>(std::ceil(kTargetMobDensity * s.density * open)));
+        break;
+    }
+}
+
 TEST(endless_areas_have_their_own_generated_names) {
     auto world = shippedWorld();
     auto again = shippedWorld();
@@ -1033,32 +1111,34 @@ TEST(endless_areas_are_named_as_the_viewer_page_names_them) {
     auto world = GeneratedWorld::create(spec, dataDir(), error);
     CHECK(world != nullptr);
     if (!world) return;
-    struct Case { double x, y; int biome; double difficulty; const char* name; };
+    struct Case { double x, y; int biome; double difficulty; const char* name; double density; };
     const Case cases[] = {
-        {-14, -10, 0, 0, "Infinite Beginnings"},
-        {26, 22, 3, 0, "Binary Core (Kijaro)"},
-        {-142, 142, 7, 73, "Slimy Sluice (Jishair)"},
-        {-938, -726, 4, 124, "Noshaki Hive"},
-        {234, -526, 1, 51, "Sunbaked Dunes (Sarita)"},
-        {-522, -338, 6, 43, "Hetion Hollowed Earthworks"},
-        {306, 426, 5, 130, "Romali Forge"},
-        {-46, -498, 2, 24, "The Atoll of Arlaro"},
-        {610, 734, 8, 51, "The Horizon of Surori"},
-        {-210, -270, 6, 90, "Whispering Towers (Omdalo)"},
-        {818, 966, 2, 69, "The Lagoon of Arniin"},
-        {-2858, -1902, 1, 19, "Golden Expanse (Nitear)"},
-        {-62, 22, 9, 0, "Emerald Wilds (Katien)"},   // a patch of jungle in the plains
+        {-14, -10, 0, 0, "Infinite Beginnings", 1.16},
+        {26, 22, 3, 0, "Binary Core (Kijaro)", 1.02},
+        {-142, 142, 7, 73, "Slimy Sluice (Jishair)", 1.36},
+        {-938, -726, 4, 124, "Noshaki Hive", 1.13},
+        {234, -526, 1, 51, "Sunbaked Dunes (Sarita)", 1.38},
+        {-522, -338, 6, 43, "Hetion Hollowed Earthworks", 1.02},
+        {306, 426, 5, 130, "Romali Forge", 1.05},
+        {-46, -498, 2, 24, "The Atoll of Arlaro", 1.11},
+        {610, 734, 8, 51, "The Horizon of Surori", 1.19},
+        {-210, -270, 6, 90, "Whispering Towers (Omdalo)", 1.25},
+        {818, 966, 2, 69, "The Lagoon of Arniin", 1.22},
+        {-2858, -1902, 1, 19, "Golden Expanse (Nitear)", 0.96},
+        {-62, 22, 9, 0, "Emerald Wilds (Katien)", 1.17},   // a patch of jungle in the plains
     };
     for (const Case& c : cases) {
         // The page's cells are the realm's tiles.
         const GeneratedSection s = world->sectionAt({c.x * kTileSize, c.y * kTileSize});
-        if (s.name != c.name || s.biome != c.biome || s.difficulty != c.difficulty) {
-            std::printf("  at (%g, %g): \"%s\", biome %d, difficulty %g; the page says \"%s\", %d, %g\n", c.x,
-                        c.y, s.name.c_str(), s.biome, s.difficulty, c.name, c.biome, c.difficulty);
+        if (s.name != c.name || s.biome != c.biome || s.difficulty != c.difficulty || s.density != c.density) {
+            std::printf("  at (%g, %g): \"%s\", biome %d, difficulty %g, density %g; the page says \"%s\", %d, %g, %g\n",
+                        c.x, c.y, s.name.c_str(), s.biome, s.difficulty, s.density, c.name, c.biome, c.difficulty,
+                        c.density);
         }
         CHECK_EQ(s.name, std::string(c.name));
         CHECK_EQ(s.biome, c.biome);
         CHECK_EQ(s.difficulty, c.difficulty);
+        CHECK_EQ(s.density, c.density);
     }
 }
 

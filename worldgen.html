@@ -167,6 +167,7 @@
     <div>Biome: <b id="biome">-</b></div>
     <div>Area: <b id="area">-</b></div>
     <div>Difficulty: <span id="difficulty">-</span></div>
+    <div>Mob density: <span id="density">-</span></div>
     <div>Zoom: <span id="zoom">100%</span></div>
     <div>Chunks loaded: <span id="chunks">0</span></div>
     <div>Generation: Cellular Automata</div>
@@ -1320,7 +1321,7 @@ function createGenerator(options) {
 // =====================================================================
 //
 // A port of cpp/shared/game/generated_map.cpp's sections (zoneSeed, zoneOf,
-// blockBiome, zoneSections, zoneDifficulty, areaName, the door), so the names
+// blockBiome, zoneSections, zoneDifficulty, zoneDensity, areaName, the door), so the names
 // here are the ones a flower sees on its way in. The realm is cut into 4x4-cell
 // BLOCKS; each block joins the nearest of a jittered lattice of zone seeds 8
 // blocks apart, and takes the biome most of its cells are. An AREA is one
@@ -1367,7 +1368,7 @@ function createAreas(gen) {
   const ZONE = 8;               // blocks between zone seeds
   const ZONE_REACH = ZONE + 2;  // how far a zone's blocks lie from its lattice cell
   const raritySeed = gen.sub(301), zoneSeedHash = gen.sub(302);
-  const zoneJitter = gen.sub(303), difficultySeed = gen.sub(304);
+  const zoneJitter = gen.sub(303), difficultySeed = gen.sub(304), densitySeed = gen.sub(305);
 
   // ---- Names ----
 
@@ -1488,6 +1489,18 @@ function createAreas(gen) {
     return Math.round(d * (t * t * (3 - 2 * t)));
   }
 
+  // ---- Mob density: a second, independent field at the zone's seed ----
+  // 0.8x to 2x the ordinary density: the field stretched over 0..1 and
+  // squared, so the middle is 1.1x and 2x is a rare peak.
+
+  const DENSITY_MIN = 0.8, DENSITY_MAX = 2, DENSITY_WAVELENGTH = 6, DENSITY_CONTRAST = 1.5;
+  function zoneDensity(i, j) {
+    const [sx, sy] = zoneSeed(i, j);
+    const noise = fractalNoise(sx / ZONE / DENSITY_WAVELENGTH, sy / ZONE / DENSITY_WAVELENGTH, densitySeed);
+    const t = clamp(0.5 + 0.5 * DENSITY_CONTRAST * noise, 0, 1);
+    return Math.round((DENSITY_MIN + (DENSITY_MAX - DENSITY_MIN) * (t * t)) * 100) / 100;
+  }
+
   // ---- The door: where a flower comes in ----
   // The roomy open ground of a plain, a desert or a reef nearest the origin.
   let doorAt = null;
@@ -1580,6 +1593,7 @@ function createAreas(gen) {
         biome: b, i, j,
         name: nameOf(b, i, j),
         difficulty: zoneDifficulty(i, j, b),
+        density: zoneDensity(i, j),
         blocks: blocks[b].map(k => [bx0 + k % W, by0 + ((k / W) | 0)]),
         // The label's spot, in cells.
         x: (bx0 + (label % W) + 0.5) * BLOCK,
@@ -1619,6 +1633,7 @@ function createAreas(gen) {
   const namesInput = document.getElementById("names");
   const areaDisplay = document.getElementById("area");
   const difficultyDisplay = document.getElementById("difficulty");
+  const densityDisplay = document.getElementById("density");
   const findInput = document.getElementById("find");
   const findStatus = document.getElementById("findStatus");
   const resultsList = document.getElementById("results");
@@ -1955,7 +1970,7 @@ function createAreas(gen) {
       ctx.fillStyle = focused ? "#ffd54a" : "#ffffff";
       ctx.fillText(a.name, X, Y);
       if (withDifficulty) {
-        const line = "difficulty " + a.difficulty;
+        const line = "difficulty " + a.difficulty + " · " + a.density + "x mobs";
         ctx.font = "500 10.5px system-ui, sans-serif";
         ctx.strokeText(line, X, Y + 14);
         ctx.fillStyle = "#cfe3ee";
@@ -2055,7 +2070,7 @@ function createAreas(gen) {
     const name = document.createElement("b");
     name.textContent = a.name;
     const meta = document.createElement("small");
-    meta.textContent = BIOMES[a.biome].name + " · difficulty " + a.difficulty + " · " +
+    meta.textContent = BIOMES[a.biome].name + " · difficulty " + a.difficulty + " · " + a.density + "x mobs · " +
       Math.round(a.x) + ", " + Math.round(a.y);
     el.append(name, meta);
     el.addEventListener("click", () => {
@@ -2090,6 +2105,7 @@ function createAreas(gen) {
     const a = at ? areas.areaAt(wx, wy) : null;
     areaDisplay.textContent = a ? a.name : "-";
     difficultyDisplay.textContent = a ? a.difficulty : "-";
+    densityDisplay.textContent = a ? a.density + "x" : "-";
     for (const el of legend.children) el.classList.toggle("here", Number(el.dataset.biome) === b);
   }
 

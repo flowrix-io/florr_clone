@@ -66,7 +66,10 @@
 // the field; drawn maps keep their own bands. Supers here are stock, as a
 // prestige twin's are (SpawnZone::supersAreStock). A section is a spawn band
 // (a polygon, holes and all) at that difficulty, growing its biome's mob
-// group (the Infinite grows every group).
+// group (the Infinite grows every group). A second field of the same kind,
+// independent of the first, sets how thick the band's mobs stand: 0.8 to 2
+// times the ordinary density, mostly about 1.1, the 2x swarms rare peaks
+// (zoneDensity).
 // The sections tile the world, so every point is in exactly one; the spawner
 // makes bands of the ones near someone and retires them when nobody is.
 // Each is an AREA with a name of its own, made from its key in its biome's
@@ -165,6 +168,10 @@ struct GeneratedSection {
     int biome = 0;           ///< worldgen::Biome
     int tier = 0;            ///< rarityIndex of the tier its difficulty mostly spawns
     double difficulty = 0;   ///< difficultyForTierValue(tier)
+    /// How thick its mobs stand: a multiplier on the ordinary density, 0.8
+    /// to 2, read off the realm's second smooth field (zoneDensity). Mostly
+    /// about 1.1; 2 only on the rare peaks.
+    double density = 1.0;
     std::string name;        ///< the area's own name, made from its key ("Verdant Glade")
     std::string mobs;        ///< the band's `mobs` distribution
     bool noRareMobs = false; ///< worldgen::BiomeInfo::noRareMobs
@@ -264,6 +271,9 @@ private:
     /// The difficulty of biome `biome`'s section of zone (i, j): the realm's
     /// smooth field at the zone's seed, eased in round the door.
     double zoneDifficulty(int i, int j, int biome) const;
+    /// The mob density of zone (i, j)'s sections: a second, independent
+    /// Perlin field at the zone's seed, 0.8 to 2, the top rare.
+    double zoneDensity(int i, int j) const;
     const std::vector<GeneratedSection>& zoneSections(int i, int j);
 
     GeneratedMapSpec spec_;
@@ -274,6 +284,7 @@ private:
     Vec2 door_;
     int doorZoneI_ = 0, doorZoneJ_ = 0;
     std::uint32_t variantSeed_ = 0, zoneSeed_ = 0, zoneJitter_ = 0, raritySeed_ = 0, difficultySeed_ = 0;
+    std::uint32_t densitySeed_ = 0;
 
     GeneratedLru<std::shared_ptr<const TiledMap>> baked_;
     GeneratedLru<std::shared_ptr<const worldgen::Chunk>> genChunks_;

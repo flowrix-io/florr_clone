@@ -2023,9 +2023,9 @@ double openGroundArea(const Terrain& terrain, Realm realm, const Rect& bounds,
 }
 
 int endlessBandTarget(const Terrain& terrain, Realm realm, const Rect& bounds,
-                      const std::vector<Vec2>& polygon) {
+                      const std::vector<Vec2>& polygon, double density) {
     return static_cast<int>(
-        std::ceil(kTargetMobDensity * openGroundArea(terrain, realm, bounds, polygon)));
+        std::ceil(kTargetMobDensity * density * openGroundArea(terrain, realm, bounds, polygon)));
 }
 
 void SpawnSystem::refreshEndlessZones(const ContentRegistry& content, const Terrain& terrain) {
@@ -2097,7 +2097,7 @@ void SpawnSystem::refreshEndlessZones(const ContentRegistry& content, const Terr
             zone.biomeName = map.biome();
             zone.biome = realmBiome_[realmIndex(realm)];
             resolveZoneRows(zone, parseMobDistribution(section->mobs, nullptr), map.id(), content);
-            zone.targetMobs = endlessBandTarget(terrain, realm, zone.bounds, zone.polygon);
+            zone.targetMobs = endlessBandTarget(terrain, realm, zone.bounds, zone.polygon, section->density);
             endlessSlots_[key] = slot;
         }
     }

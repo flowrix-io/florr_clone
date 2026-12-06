@@ -369,8 +369,12 @@ double openGroundArea(const Terrain& terrain, Realm realm, const Rect& bounds,
 /// outline crammed the whole population into the tunnels at a dozen times
 /// the density of ordinary ground. Rounded up, and zero only for a section
 /// with no open tile at all, which could place nothing anyway.
+///
+/// `density` is the section's own multiplier on that (GeneratedSection::
+/// density, 0.8 to 2): the realm's second noise field, thin ground and rare
+/// swarms.
 int endlessBandTarget(const Terrain& terrain, Realm realm, const Rect& bounds,
-                      const std::vector<Vec2>& polygon);
+                      const std::vector<Vec2>& polygon, double density = 1.0);
 
 /// The tier at which a spawn is worth telling the whole server about, and at
 /// which a mob is simulated wherever it stands. Supers, eternals and apexes are
