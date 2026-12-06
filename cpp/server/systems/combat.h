@@ -688,6 +688,8 @@ private:
         /// LightningBurst names, which the resolve reads back off the effect.
         bool listedVictims = false;
         ElementalHit elemental;
+        /// GroundEffect::oneShot: resolved on this pass, then marked Dead.
+        bool oneShot = false;
     };
 
     struct ShotSource {

@@ -1772,6 +1772,13 @@ struct GroundEffect {
     /// web, a uranium cloud, a bumble bee's trail.
     double health = 0;
     ElementalHit elemental;
+    /// An instant area hit standing in as a field (PetalSystem::emitDamageBurst
+    /// -- a lightning strike, a battery's discharge, a blast, a raindrop
+    /// pulse): resolved on exactly one field pass, the first, and then gone.
+    /// Not a Lifetime, which is paid in the tick's dt: once a slow server's
+    /// smoothed step passed the 1.5 ticks such a burst was given, it expired
+    /// before the pass that should have landed it, and a strike did nothing.
+    bool oneShot = false;
 };
 
 /// The share of a uranium pulse that lands `gap` from the petal in a cloud of
