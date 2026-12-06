@@ -1118,7 +1118,7 @@ TEST(endless_areas_are_named_as_the_viewer_page_names_them) {
         {-142, 142, 7, 73, "Slimy Sluice (Jishair)", 1.36},
         {-938, -726, 4, 124, "Noshaki Hive", 1.13},
         {234, -526, 1, 51, "Sunbaked Dunes (Sarita)", 1.38},
-        {-522, -338, 6, 43, "Hetion Hollowed Earthworks", 1.02},
+        {-522, -338, 6, 43, "Satison Hollowed Earthworks", 1.02},
         {306, 426, 5, 130, "Romali Forge", 1.05},
         {-46, -498, 2, 24, "The Atoll of Arlaro", 1.11},
         {610, 734, 8, 51, "The Horizon of Surori", 1.19},

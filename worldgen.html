@@ -1350,11 +1350,13 @@ const AREA_WORDS = [
    ["Overgrown", "Tangled", "Humid", "Steaming", "Emerald", "Untamed"]],
 ];
 const ANY_DESCRIBING = ["Whispering", "Forgotten", "Hidden", "Silent", "Lost", "Ancient", "Wandering", "Distant"];
-const NAME_STARTS = ["El", "Al", "Ma", "Ja", "Ca", "Li", "Lu", "Em", "Ev", "Ad", "An", "Ar", "Au", "A", "Be", "Br",
-  "Ch", "Cl", "Co", "Da", "De", "Ed", "Es", "Et", "Ga", "Gr", "Ha", "He", "Is", "Jo", "Ju", "Ka"];
+// Proper names alternate consonants and vowels: every start ends in a vowel,
+// every join is consonant-vowel, every end begins with a consonant.
+const NAME_STARTS = ["A", "E", "O", "Ma", "Ja", "Ca", "Li", "Lu", "Be", "Bra", "Cha", "Cla", "Co", "Da", "De", "Ga",
+  "Gre", "Ha", "He", "Jo", "Ju", "Ka", "Ke", "Mi", "Na", "No", "Ro", "Sa", "Se", "Ta", "The", "Vi"];
 const NAME_JOINS = ["li", "ri", "na", "la", "le", "ni", "ti", "mi"];
-const NAME_ENDS = ["a", "na", "la", "ia", "ra", "ey", "o", "y", "lie", "rie", "ah", "en", "an", "on",
-  "son", "ton", "in", "yn", "yan", "er"];
+const NAME_ENDS = ["na", "la", "ra", "ssa", "ny", "ly", "ry", "lie", "rie", "nah", "len", "ran", "wen", "son",
+  "ton", "rin", "lyn", "van", "dor", "lwyn"];
 const LOCATION_STARTS = ["Ma", "Ka", "Sa", "Ta", "Na", "Ra", "Am", "An", "Ar", "Da", "Di", "Fa", "Ha", "Hi", "In", "Ja",
   "Ji", "Ke", "Ki", "La", "Le", "Lu", "Me", "Mi", "Mo", "Ni", "No", "Om", "Pa", "Re", "Ro", "Su"];
 const LOCATION_JOINS = ["ri", "na", "la", "ra", "mi", "ni", "ta", "ka", "sa", "ya", "va", "da", "ma", "no", "ro", "to",

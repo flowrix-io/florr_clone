@@ -615,13 +615,16 @@ constexpr std::array<AreaWords, kBiomeCount> kAreaWords{{
 /// Said of any biome, beside its own words.
 constexpr std::array<const char*, 8> kAnyDescribing{
     {"Whispering", "Forgotten", "Hidden", "Silent", "Lost", "Ancient", "Wandering", "Distant"}};
+// A proper name alternates consonants and vowels so it can be said aloud: every
+// start ends in a vowel, every join is consonant-vowel, every end begins with a
+// consonant ("Thessa", "Kelwyn", "Halidor").
 constexpr std::array<const char*, 32> kNameStarts{
-    {"El", "Al", "Ma", "Ja", "Ca", "Li", "Lu", "Em", "Ev", "Ad", "An", "Ar", "Au", "A", "Be", "Br",
-     "Ch", "Cl", "Co", "Da", "De", "Ed", "Es", "Et", "Ga", "Gr", "Ha", "He", "Is", "Jo", "Ju", "Ka"}};
+    {"A", "E", "O", "Ma", "Ja", "Ca", "Li", "Lu", "Be", "Bra", "Cha", "Cla", "Co", "Da", "De", "Ga",
+     "Gre", "Ha", "He", "Jo", "Ju", "Ka", "Ke", "Mi", "Na", "No", "Ro", "Sa", "Se", "Ta", "The", "Vi"}};
 constexpr std::array<const char*, 8> kNameJoins{{"li", "ri", "na", "la", "le", "ni", "ti", "mi"}};
 constexpr std::array<const char*, 20> kNameEnds{
-    {"a", "na", "la", "ia", "ra", "ey", "o", "y", "lie", "rie", "ah", "en", "an", "on",
-     "son", "ton", "in", "yn", "yan", "er"}};
+    {"na", "la", "ra", "ssa", "ny", "ly", "ry", "lie", "rie", "nah", "len", "ran", "wen", "son",
+     "ton", "rin", "lyn", "van", "dor", "lwyn"}};
 constexpr std::array<const char*, 32> kLocationNameStarts{
     {"Ma", "Ka", "Sa", "Ta", "Na", "Ra", "Am", "An", "Ar", "Da", "Di", "Fa", "Ha", "Hi", "In", "Ja",
      "Ji", "Ke", "Ki", "La", "Le", "Lu", "Me", "Mi", "Mo", "Ni", "No", "Om", "Pa", "Re", "Ro", "Su"}};
