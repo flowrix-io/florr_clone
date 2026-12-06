@@ -221,6 +221,10 @@ public:
     /// Ages effects and retires expired ones.
     void update(double dt);
 
+    /// Forgets every target dummy's logged damage, so each reads DPS 0 until
+    /// it is hit again.
+    void clearDummyDps() { dummyDamage_.clear(); }
+
     /// The hit flash `netId` wears right now, premultiplied, for
     /// Canvas::setColorTint; alpha zero when it wears none. florr's: every
     /// frame's Damage events lay 150 ms of colour over the body, white for its

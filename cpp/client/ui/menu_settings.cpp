@@ -198,6 +198,8 @@ const char* keyLabel(Key key) {
         case Key::F4: return "F4"; case Key::F5: return "F5"; case Key::F6: return "F6";
         case Key::F7: return "F7"; case Key::F8: return "F8"; case Key::F9: return "F9";
         case Key::F10: return "F10"; case Key::F11: return "F11"; case Key::F12: return "F12";
+        case Key::Delete: return "Delete"; case Key::Home: return "Home";
+        case Key::End: return "End";
         default: return "";
     }
 }
