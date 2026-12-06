@@ -821,6 +821,19 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Server default port changed from 3000 to 2096"
       }
     },
+    {"December 5, 2026",
+      {
+        "Added Infinite zone",
+        "New biome: Infinite",
+        "New petal: Fire Stick",
+        "New petal: Ice Stick",
+        "New petal: Lightning Stick",
+        "New petal: Water Stick",
+        "New petal: Glitch Stick",
+        "Certain petals now have elemental types",
+        "Elemental types deal extra damage, and can stack even stronger"
+      }
+    }
 };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
