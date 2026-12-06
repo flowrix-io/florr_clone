@@ -4224,9 +4224,9 @@ TEST(the_drop_table_links_cleanly_against_the_shipped_content) {
             CHECK_NEAR(rows.front().probability, 1.0, 1e-12);
         }
         for (std::size_t k = 0; k < lines.size(); ++k) {
-            // A `random` line names no petal of its own.
+            // A `random` or `elemental_stick` line names no petal of its own.
             const std::string item = lines[k]["itemType"].asString();
-            const bool named = item != "random";
+            const bool named = item != "random" && item != kElementalStickDropId;
             CHECK_EQ(rows[first + k].petalIndex, named ? shipped().petalIndex(item) : kNoPetal);
         }
     }
@@ -4922,6 +4922,52 @@ TEST(a_crowded_kill_shares_the_drops_its_rolls_agree_on) {
         CHECK(crowd * 4 <= crowdClaims);
         CHECK(crowd <= solo * 3);
     }
+}
+
+TEST(apex_magician_elemental_sticks_grade_at_three_percent_eternal_per_copy) {
+    const auto& data = shipped();
+    const auto magician = data.mobIndex("magician");
+    ShippedLoot loot;
+    const auto& table = loot.dropTables().guaranteedForMob(magician);
+    double totalWeight = 0.0;
+    double stickWeight = 0.0;
+    for (const auto& row : table) {
+        totalWeight += row.probability;
+        if (row.kind == DropTables::Kind::ElementalStick) stickWeight += row.probability;
+    }
+    CHECK(totalWeight > 0.0);
+    CHECK_NEAR(stickWeight / totalWeight * kApexEternalDropChance, 0.03, 1e-12);
+    CHECK_EQ(loot.dropTables().elementalSticks().size(), std::size_t{6});
+
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    EventQueue events;
+    Rng rng(3814);
+    const Entity player = makePlayer(world, kCentre + Vec2{5000.0, 0});
+    std::vector<int> byStick(data.petalCount(), 0);
+    constexpr int kills = 5000;
+    int eternalCopies = 0;
+    for (int i = 0; i < kills; ++i) {
+        const Entity corpse = makeCorpse(world, magician, Rarity::Apex, kCentre, player, {player});
+        loot.run(world, grid, data, rng, 1000.0, net::kTickSeconds, commands, events);
+        commands.flush();
+        int stickCopies = 0;
+        for (Entity drop : liveDrops(world)) {
+            const auto& item = world.get<DropItem>(drop);
+            if (petalIsElementalStick(data.petal(item.configIndex))) {
+                ++byStick[item.configIndex];
+                ++stickCopies;
+                if (item.rarity == Rarity::Eternal) ++eternalCopies;
+            }
+            world.destroy(drop);
+        }
+        CHECK_EQ(stickCopies, 10);
+        world.destroy(corpse);
+        events.clear();
+    }
+    CHECK_NEAR(static_cast<double>(eternalCopies) / (10 * kills), 0.03, 0.005);
+    for (auto stick : loot.dropTables().elementalSticks()) CHECK(byStick[stick] > 0);
 }
 
 TEST(each_flower_paid_for_an_apex_rolls_the_universal_crown_on_its_own) {

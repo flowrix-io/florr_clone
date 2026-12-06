@@ -1659,6 +1659,37 @@ TEST(an_egg_or_a_stick_card_shows_the_wait_before_its_pet_comes_out) {
     CHECK(badge("basic").find('+') == std::string::npos);
 }
 
+TEST(elemental_petal_cards_show_damage_at_the_selected_rarity) {
+    CHECK(ensureShippedContent());
+    const auto shows = [](const char* id, Rarity rarity, const char* label) {
+        const auto lines = ui::petalTooltip(content().petalIndex(id), rarity, SkillSet{}, 1.0, 100.0);
+        return std::any_of(lines.begin(), lines.end(), [label](const auto& line) {
+            return line.text == label;
+        });
+    };
+    CHECK(shows("stick_of_pyro", Rarity::Common, "Pyro elemental damage: 66.7"));
+    CHECK(shows("stick_of_glitch", Rarity::Common, "Crypto elemental damage: 50"));
+    CHECK(shows("stick_of_pyro", Rarity::Rare, "Pyro elemental damage: 600"));
+    CHECK(shows("raindrop", Rarity::Common, "Hydro elemental damage: 9.1 per aura hit"));
+    CHECK(shows("blood_leaf", Rarity::Common, "Pyro elemental damage: 39.7 per blast"));
+    CHECK(shows("battery", Rarity::Common, "Electro elemental damage: 42.5 per discharge"));
+    CHECK(shows("blue_iris", Rarity::Common, "Cryo elemental damage over time: 34 (17/s)"));
+    CHECK(shows("iris", Rarity::Common, "Toxo elemental damage over time: 24 (8/s)"));
+    CHECK(shows("javascript", Rarity::Common, "Crypto elemental damage: 20.4"));
+
+    for (const auto index : content().petalDisplayOrder()) {
+        const auto type = content().petal(index).element;
+        if (type == ElementalDamage::None) continue;
+        const auto& element = elementalLabel(type);
+        const auto lines = ui::petalTooltip(index, Rarity::Common, SkillSet{}, 1.0, 100.0);
+        const auto label = std::string(element.name) + " elemental damage";
+        CHECK(std::any_of(lines.begin(), lines.end(), [&](const auto& line) {
+            return line.labelColor == element.color && line.text.find(label) == 0 &&
+                   line.text.find_first_of("0123456789") != std::string::npos;
+        }));
+    }
+}
+
 TEST(the_cards_show_what_scripted_petals_actually_do) {
     // Petals whose effect is code rather than a stat still show their numbers:
     // the glitch lightning's reach, a bomb's blast, a battery's charges, an
@@ -1674,10 +1705,10 @@ TEST(the_cards_show_what_scripted_petals_actually_do) {
     };
     CHECK(shows("glitch_lightning", "Targets: All within"));
     CHECK(shows("glitch_lightning", " ~ "));
-    CHECK(shows("bomb", "Blast Damage: "));
+    CHECK(shows("bomb", "per blast"));
     CHECK(shows("bomb", "Blast Radius: "));
     CHECK(shows("battery", "Charges: 3"));
-    CHECK(shows("capacitor", "Lightning: up to "));
+    CHECK(shows("capacitor", "max per discharge"));
     CHECK(shows("stick", "Pets: 2x"));
     CHECK(shows("stick", "Pet Damage: "));
     CHECK(shows("rainbow", "Shots: "));
@@ -1685,7 +1716,7 @@ TEST(the_cards_show_what_scripted_petals_actually_do) {
     CHECK(shows("divider", "Divides: "));
     // Gas's poison used to have no duration, so it never landed (applyPoison
     // turns a zero duration away) and its card showed nothing.
-    CHECK(shows("gas", "Poison: "));
+    CHECK(shows("gas", "Toxo elemental damage over time: "));
     CHECK(shows("gas", "Shots: 10"));
     // The triangle's description is its own numbers at the card's tier: a rare
     // one hits for 45, so each other one adds 22.5.

@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -1098,10 +1099,14 @@ struct PetalConfig {
     /// one victim touched, nothing chained. Blueberries.
     bool lightningDamage = false;
     ElementalDamage element = ElementalDamage::None;
-    double elementalPower = 1.0;
+    /// Base elemental hit damage at Common, before rarity, talents and reactions.
+    /// If absent, a typed hit uses its regular damage and the default elemental scale.
+    std::optional<double> elementalDamage;
     ElementalHit elementalHit() const {
         if (element == ElementalDamage::None) return {};
-        return {element, elementalPetalScale(requiredMana > 0.0) * elementalPower};
+        if (elementalDamage) return {element};
+        const double balance = element == ElementalDamage::Glitch ? 1.0 : kElementalDamageReduction;
+        return {element, balance * elementalPetalScale(requiredMana > 0.0)};
     }
 
     /// Held at a fixed angle instead of orbiting. `has` distinguishes the
@@ -1692,6 +1697,23 @@ inline constexpr int kCrownMaxLoans = 25;
 /// `random` drop rows, and the gallery's mirror of them.
 inline bool petalHasOwnSource(const PetalConfig& config) {
     return config.ownSource || petalIsSacrifice(config) || petalLendsBasic(config);
+}
+
+/// The drop-row sentinel (mob_drops.json `itemType`) that hands out one
+/// elemental stick, drawn per copy from every petal petalIsElementalStick
+/// accepts. The magician's.
+inline constexpr const char* kElementalStickDropId = "elemental_stick";
+
+/// Elemental sticks use `stick_of_<element>` or `<element>_stick` IDs.
+/// Their ownSource flag keeps them out of ordinary random loot and shops.
+inline bool petalIsElementalStick(const PetalConfig& config) {
+    static constexpr std::string_view kPrefix = "stick_of_";
+    static constexpr std::string_view kSuffix = "_stick";
+    if (!config.ownSource || config.element == ElementalDamage::None) return false;
+    const std::string_view id = config.id;
+    return id.compare(0, kPrefix.size(), kPrefix) == 0 ||
+           (id.size() > kSuffix.size() &&
+            id.compare(id.size() - kSuffix.size(), kSuffix.size(), kSuffix) == 0);
 }
 
 /// Whether the world hands this petal out at this tier: at or above its

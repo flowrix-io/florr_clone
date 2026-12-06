@@ -74,7 +74,9 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
             // field. Every row is kept whatever its kind: the row list is what
             // the mob HAS, and above common a mob leaves one of everything it
             // has.
-            source.kind = itemId == "random" ? Kind::RandomPetal : Kind::Petal;
+            source.kind = itemId == "random"                ? Kind::RandomPetal
+                          : itemId == kElementalStickDropId ? Kind::ElementalStick
+                                                            : Kind::Petal;
             source.rarityOffset = rarityOffset;
             source.probability = clamp(entry["probability"].asDouble(), 0.0, 1.0);
             source.minCount = std::max(1, entry["minQuantity"].asInt(1));
@@ -142,7 +144,8 @@ void DropTables::resolve(const ContentRegistry& content) {
         // a common mob it is an independent roll and above one it is a
         // guaranteed drop. Only the payout is missing, and kNoPetal is already
         // what spawnDrop treats as "nothing". (The `random` sentinel keeps
-        // kNoPetal here too, and is resolved per copy in awardDeaths.)
+        // kNoPetal here too, as does `elemental_stick`; both are resolved
+        // per copy in awardDeaths.)
         resolved.kind = source.kind;
         resolved.petalIndex =
             source.kind == Kind::Petal ? content.petalIndex(source.petalId) : kNoPetal;
@@ -237,6 +240,14 @@ void DropTables::resolve(const ContentRegistry& content) {
         droppable_.push_back(index);
     }
     basicPetal_ = content.petalIndex("basic");
+
+    // What an `elemental_stick` row may turn into. Taken from the whole
+    // catalogue, not from droppable_: the sticks are ownSource precisely so
+    // that a `random` row never names them.
+    elementalSticks_.clear();
+    for (const std::uint16_t index : content.petalDisplayOrder()) {
+        if (petalIsElementalStick(content.petal(index))) elementalSticks_.push_back(index);
+    }
 }
 
 const std::vector<DropTables::Entry>& DropTables::forMob(std::uint16_t mobIndex) const {
@@ -261,6 +272,25 @@ std::uint16_t DropTables::randomPetal(Rng& rng, Rarity rarity) const {
         if (content_ == nullptr || petalComesAt(content_->petal(index), rarity)) return index;
     }
     return basicPetal_;
+}
+
+std::uint16_t DropTables::randomElementalStick(Rng& rng, Rarity rarity) const {
+    if (elementalSticks_.empty()) return kNoPetal;
+    for (int draw = 0; draw < 8; ++draw) {
+        const std::uint16_t index =
+            elementalSticks_[rng.below(static_cast<std::uint32_t>(elementalSticks_.size()))];
+        if (content_ == nullptr || petalComesAt(content_->petal(index), rarity)) return index;
+    }
+    return kNoPetal;
+}
+
+std::uint16_t DropTables::petalFor(const Entry& entry, Rng& rng, Rarity rarity) const {
+    switch (entry.kind) {
+    case Kind::RandomPetal: return randomPetal(rng, rarity);
+    case Kind::ElementalStick: return randomElementalStick(rng, rarity);
+    case Kind::Petal: break;
+    }
+    return entry.petalIndex;
 }
 
 // ---------------------------------------------------------------------------
@@ -383,7 +413,7 @@ void LootSystem::spawnPublicMobLoot(World& world,const ContentRegistry& content,
     for(std::size_t row=0;row<selected_.size();++row){
         const auto& entry=*selected_[row];
         const Rarity rarity=row==featured?rollDropRarity(clampRarity(entry.rarityOffset),tier,rng):chaffDropRarity(tier,rng);
-        const auto index=entry.kind==DropTables::Kind::RandomPetal?tables_.randomPetal(rng,rarity):entry.petalIndex;
+        const auto index=tables_.petalFor(entry,rng,rarity);
         if(index==kNoPetal||index>=content.petalCount()||rarityIndex(rarity)<rarityIndex(content.petal(index).minRarity))continue;
         const Vec2 scatter=Vec2::fromAngle(rng.angle())*(20+rng.unit()*45);
         const Entity e=spawnDrop(world,index,rarity,at+scatter,realm,{});
@@ -772,11 +802,9 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
                 for (int i = 0; i < copies; ++i) {
                     if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
                     Rarity rarity = graded ? finishDropRarity(base, mobRarity, rng) : base;
-                    // The Random sentinel resolves per COPY, not per row.
-                    const std::uint16_t petalIndex =
-                        entry->kind == DropTables::Kind::RandomPetal
-                            ? tables_.randomPetal(rng, rarity)
-                            : entry->petalIndex;
+                    // A sentinel row (`random`, `elemental_stick`) resolves
+                    // per COPY, not per row.
+                    const std::uint16_t petalIndex = tables_.petalFor(*entry, rng, rarity);
                     // A petal that does not come at the tier this copy rolled
                     // is not dropped at all -- not lifted to its floor, which
                     // would turn a common spider's third eye into a legendary

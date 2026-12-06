@@ -1508,7 +1508,10 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
         }
         if (p.element == ElementalDamage::None) ctx.warn("unknown petal element: " + name);
     }
-    p.elementalPower = ctx.range(src, "elementalPower", 1.0, 0.1, 4.0);
+    const double elementalDamage = ctx.range(src, "elementalDamage", -1.0, 0.0, kMaxBaseStat);
+    if (p.element != ElementalDamage::None && elementalDamage >= 0.0) {
+        p.elementalDamage = elementalDamage;
+    }
 
     if (src.contains("fixedDirection")) {
         p.hasFixedDirection = true;
@@ -2141,7 +2144,7 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     const double mana = petalManaScale(tier);
 
     PetalStats s;
-    s.damage = c.damage * strength;
+    s.damage = c.elementalDamage.value_or(c.damage) * strength;
     s.health = c.health * strength;
     // The plain 3x ladder, deliberately NOT kMobArmorScale: mob armour flattens
     // above ultra and a bur that flattened with it would be dead weight at the

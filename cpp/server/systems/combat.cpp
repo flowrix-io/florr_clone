@@ -1874,10 +1874,7 @@ void CombatSystem::applyPoison(World& world, Entity victim, Entity source, doubl
     const Entity credited = creditedPlayer(world, source);
     const Entity attribution = credited != NULL_ENTITY ? credited : source;
 
-    // A Toxo petal's poison ticks at its own rate, unscaled: Toxo is what
-    // poison already is. Any other authored element keeps its scale.
-    const ElementalHit periodic =
-        elemental.damage == Element::Toxo ? ElementalHit{Element::Toxo} : elemental;
+    const ElementalHit periodic = elemental.forPoison();
     if (elemental.damage != Element::None && credited != NULL_ENTITY && !world.has<Dead>(victim) &&
         canDamage(world, source, victim)) {
         // Blue Iris and Iris can contribute on contact even with zero direct damage.

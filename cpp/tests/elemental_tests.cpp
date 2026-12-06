@@ -206,8 +206,11 @@ TEST(elemental_mana_petals_strengthen_the_same_armor_piercing_type) {
     ElementalFight paid;
     free.world.add<Armor>(free.target, Armor{150});
     paid.world.add<Armor>(paid.target, Armor{150});
-    free.hit(Element::Hydro, 10, Element::Hydro, 85, elementalPetalScale(false));
-    paid.hit(Element::Hydro, 10, Element::Hydro, 125, elementalPetalScale(true));
+    const auto& data = testsupport::shippedContent();
+    const auto freeHit = data.petal(data.petalIndex("raindrop")).elementalHit();
+    const auto paidHit = data.petal(data.petalIndex("magic_peas")).elementalHit();
+    free.hit(freeHit.damage, 10, Element::Hydro, 85.0 * 2 / 3, freeHit.scale);
+    paid.hit(paidHit.damage, 10, Element::Electro, 125.0 * 2 / 3, paidHit.scale);
     free.hit(Element::Cryo, 20, Element::Freeze, 0);
 }
 
@@ -215,13 +218,14 @@ TEST(elemental_venom_requires_two_applications_not_one_poison_and_its_ticks) {
     ElementalFight fight;
     fight.combat.applyPoison(fight.world, fight.target, fight.flower, 100, 3000, 10, {Element::Toxo});
     fight.combat.beginTick(fight.world, 1010, 1.0, fight.events);
-    CHECK_NEAR(fight.world.get<Health>(fight.target).current, 9900, 1e-8);
+    CHECK_NEAR(fight.world.get<Health>(fight.target).current, 10000 - 100.0 * 2 / 3, 1e-8);
     fight.combat.applyPoison(fight.world, fight.target, fight.flower, 100, 3000, 1020, {Element::Toxo});
     fight.events.clear();
     fight.combat.beginTick(fight.world, 1770, 0.75, fight.events);
     // Each bite is its own stack, so both tick, as one line (one source, one
     // element), converted by Venom; then Venom's own pulse.
-    CHECK_NEAR(fight.world.get<Health>(fight.target).current, 9900 - 2 * 75 * 1.25 - 10.5, 1e-8);
+    CHECK_NEAR(fight.world.get<Health>(fight.target).current,
+               10000 - (100 + 2 * 75 * 1.25 + 10.5) * 2 / 3, 1e-8);
     CHECK_EQ(fight.events.events().size(), std::size_t{2});
     for (const auto& event : fight.events.events()) {
         CHECK_EQ(event.otherNetId, static_cast<unsigned>(Element::Venom));
@@ -251,7 +255,7 @@ TEST(elemental_reassigned_petals_use_the_new_types_on_their_actual_hit_paths) {
     CHECK_EQ(data.petal(data.petalIndex("magic_missile")).element, Element::None);
 }
 
-TEST(elemental_sticks_spend_mana_and_stay_out_of_mob_loot) {
+TEST(elemental_sticks_spend_mana_and_stay_out_of_generic_random_loot) {
     const auto& data = testsupport::shippedContent();
     DropTables drops;
     std::string error;
@@ -265,8 +269,16 @@ TEST(elemental_sticks_spend_mana_and_stay_out_of_mob_loot) {
         const auto index = data.petalIndex(stick.id);
         if (index == kInvalidIndex) { CHECK(false); continue; }
         CHECK_EQ(data.petal(index).element, stick.element);
-        CHECK_NEAR(data.petal(index).elementalHit().scale, 2.5, 1e-8);
+        const double damage = stick.element == Element::Glitch ? 50.0 : 100.0 * 2 / 3;
+        CHECK_NEAR(data.petal(index).elementalDamage.value_or(-1), damage, 1e-8);
+        CHECK_NEAR(data.petal(index).elementalHit().scale, 1.0, 1e-8);
+        CHECK_NEAR(data.petalStats(index, Rarity::Common).damage, damage, 1e-8);
+        CHECK_NEAR(data.petalStats(index, Rarity::Rare).damage, damage * petalStrengthScale(Rarity::Rare), 1e-8);
+        CHECK_NEAR(data.petalStats(index, Rarity::Common).requiredMana, 5.0, 1e-8);
+        CHECK_NEAR(data.petal(index).cooldownMillis, 900.0, 1e-8);
         CHECK(petalHasOwnSource(data.petal(index)));
+        const auto& sticks = drops.elementalSticks();
+        CHECK(std::find(sticks.begin(), sticks.end(), index) != sticks.end());
         const auto& random = drops.droppablePetals();
         CHECK(std::find(random.begin(), random.end(), index) == random.end());
         for (std::size_t mob = 0; mob < data.mobCount(); ++mob) {
@@ -284,6 +296,10 @@ TEST(elemental_sticks_spend_mana_and_stay_out_of_mob_loot) {
         funded.equip(1, "magic_orb", Rarity::Common);
         funded.run(ticksFor(4));
         CHECK(funded.times(stick.element) > 0);
+        if (stick.element == Element::Hydro || stick.element == Element::Glitch) {
+            // Neither element reacts on its own, so every shot deals the listed damage.
+            CHECK_NEAR(funded.damage(), damage * funded.times(stick.element), 1e-4);
+        }
     }
 }
 
