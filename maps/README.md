@@ -66,7 +66,9 @@ An entry may say **`generated`** instead of `file`:
 
 There is no `.tmj`, and no edge: the realm is the procedural world of the viewer
 page at the repository root, `worldgen.html` (type the seed into the page to see
-it), generated **chunk by chunk wherever someone goes**. The value is the
+it; it opens on the shipped seed, labels every area with its name and
+difficulty, marks the door, and finds an area by name), generated **chunk by
+chunk wherever someone goes**. The value is the
 realm's id (`infinite`). The server and the client each bake the same 48×48-tile
 Tiled chunk out of the seed and the staged `tileset.tsj` the moment they need it
 — the server for the ground round its flowers (and anything a query touches),
@@ -1242,6 +1244,9 @@ derived from the file rather than pinned, because the author is still drawing)
 
 - `worldgen_matches_the_viewer_page_cell_for_cell` — fingerprints of chunks
   covering every biome, taken from `worldgen.html` under node.
+- `endless_areas_are_named_as_the_viewer_page_names_them` — the page's names,
+  biomes and difficulties for an area of each biome of the shipped realm,
+  near the door and far off.
 - `endless_chunk_bakes_the_same_whatever_was_baked_before_it` — and paints no
   colliding tile without a shape.
 - `endless_chunks_meet_their_neighbours_corner_for_corner` — no wall ends at a

@@ -632,13 +632,23 @@ std::string areaName(int biome, std::uint64_t key, std::uint32_t seed) {
         name += kLocationNameEnds[draw(kLocationNameEnds.size())];
         return name;
     };
+    // Each word drawn in its own statement: the operands of a + are evaluated
+    // in no set order, and every draw moves h, so a compiler that took the
+    // right-hand word first would name the area differently (worldgen.html
+    // draws them left to right).
     switch (draw(8)) {
-        case 0: case 1: case 2: return describing() + " " + place + " (" + country() + ")";         // Verdant Glade
-        case 3: case 4: return country() + " " + place;                      // Coradell Reef
+        case 0: case 1: case 2: {                                            // Verdant Plains (Marika)
+            const std::string first = describing();
+            return first + " " + place + " (" + country() + ")";
+        }
+        case 3: case 4: return country() + " " + place;                      // Marika Plains
         case 5: return "The " + place + " of " + country();                  // The Dunes of Korvalen
-        case 6: return proper() + "'s " + place;                            // Thessa's Mainframe
-        case 7: return proper() + " " + describing() + " " + place;   // Kelwyn's Molten Furnace
-        default: return "The " + describing() + " " + place;              // The Molten Furnace
+        case 6: return proper() + "'s " + place;                             // Thessa's Mainframe
+        case 7: {                                                            // Kelwyn Molten Furnace
+            const std::string first = proper();
+            return first + " " + describing() + " " + place;
+        }
+        default: return "The " + describing() + " " + place;                 // The Molten Furnace
     }
 }
 

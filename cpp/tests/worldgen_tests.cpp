@@ -952,6 +952,46 @@ TEST(endless_areas_have_their_own_generated_names) {
     CHECK(!world->sectionAt(door + Vec2{1.0, 1.0}).name.empty());
 }
 
+// worldgen.html labels the realm's areas and finds them by name, from its own
+// port of the sections; these are its answers for the realm maps.json ships
+// (seed FLOWRIX1), taken under node -- one area of each biome, near the door
+// and far off -- at the spot it puts each label. The game must agree.
+TEST(endless_areas_are_named_as_the_viewer_page_names_them) {
+    GeneratedMapSpec spec;
+    spec.id = "infinite";
+    spec.seed = "FLOWRIX1";
+    std::string error;
+    auto world = GeneratedWorld::create(spec, dataDir(), error);
+    CHECK(world != nullptr);
+    if (!world) return;
+    struct Case { double x, y; int biome; double difficulty; const char* name; };
+    const Case cases[] = {
+        {-14, -10, 0, 0, "Infinite Beginnings"},
+        {26, 22, 3, 0, "Binary Core (Kijaro)"},
+        {-142, 142, 7, 73, "Slimy Sluice (Jishair)"},
+        {-938, -726, 4, 124, "Noshaki Hive"},
+        {234, -526, 1, 51, "Sunbaked Dunes (Sarita)"},
+        {-522, -338, 6, 43, "Hetion Hollowed Earthworks"},
+        {306, 426, 5, 130, "Romali Forge"},
+        {-46, -498, 2, 24, "The Atoll of Arlaro"},
+        {610, 734, 8, 51, "The Horizon of Surori"},
+        {-210, -270, 6, 90, "Whispering Towers (Omdalo)"},
+        {818, 966, 2, 69, "The Lagoon of Arniin"},
+        {-2858, -1902, 1, 19, "Golden Expanse (Nitear)"},
+    };
+    for (const Case& c : cases) {
+        // The page's cells are the realm's tiles.
+        const GeneratedSection s = world->sectionAt({c.x * kTileSize, c.y * kTileSize});
+        if (s.name != c.name || s.biome != c.biome || s.difficulty != c.difficulty) {
+            std::printf("  at (%g, %g): \"%s\", biome %d, difficulty %g; the page says \"%s\", %d, %g\n", c.x,
+                        c.y, s.name.c_str(), s.biome, s.difficulty, c.name, c.biome, c.difficulty);
+        }
+        CHECK_EQ(s.name, std::string(c.name));
+        CHECK_EQ(s.biome, c.biome);
+        CHECK_EQ(s.difficulty, c.difficulty);
+    }
+}
+
 // The generator joins every open cell of the world to every other, counting
 // two open cells side by side as joined. On the ground that holds: a cell is a
 // tile corner and bank pieces leave room round it. But a sewer tile is sewage

@@ -102,6 +102,26 @@
     pointer-events: none;
     text-shadow: 0 1px 2px #000a;
   }
+  input[type="search"] {
+    width: 100%;
+    padding: 9px;
+    color: white;
+    background: #07151e;
+    border: 1px solid #405765;
+    border-radius: 6px;
+  }
+  .find-status { margin-top: 6px; font-size: 11px; color: #8da5b2; min-height: 14px; }
+  .results { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+  .results button {
+    text-align: left;
+    padding: 6px 8px;
+    font-size: 12px;
+    line-height: 1.35;
+    background: #172d39;
+    border-color: #344c59;
+  }
+  .results button:hover, .results button.active { background: #2b4757; }
+  .results small { display: block; color: #8da5b2; font-size: 10.5px; }
   .crosshair {
     position: fixed;
     right: 18px;
@@ -120,11 +140,16 @@
   <div class="sub">Procedural map viewer · v2.0</div>
 
   <label>World seed</label>
-  <input id="seed" type="text" value="organic-world-001">
+  <input id="seed" type="text" value="FLOWRIX1">
 
   <label class="check">
     <input id="connectors" type="checkbox">
     Highlight carved connections
+  </label>
+
+  <label class="check">
+    <input id="names" type="checkbox" checked>
+    Show area names
   </label>
 
   <div class="buttons">
@@ -132,9 +157,16 @@
     <button id="home">Reset view</button>
   </div>
 
+  <label for="find">Find an area</label>
+  <input id="find" type="search" placeholder="e.g. Verdant Plains" autocomplete="off" spellcheck="false">
+  <div class="find-status" id="findStatus"></div>
+  <div class="results" id="results"></div>
+
   <div class="stats">
     <div>Cursor: <span id="position">0, 0</span></div>
     <div>Biome: <b id="biome">-</b></div>
+    <div>Area: <b id="area">-</b></div>
+    <div>Difficulty: <span id="difficulty">-</span></div>
     <div>Zoom: <span id="zoom">100%</span></div>
     <div>Chunks loaded: <span id="chunks">0</span></div>
     <div>Generation: Cellular Automata</div>
@@ -145,7 +177,7 @@
 </div>
 
 <div class="help">
-  Drag to explore · Scroll to zoom · Touch supported
+  Drag to explore · Scroll to zoom · Touch supported · The game's realm is seed FLOWRIX1
 </div>
 <div class="crosshair">INFINITE PROCEDURAL TERRAIN</div>
 
@@ -1190,7 +1222,7 @@ function createGenerator(options) {
   }
 
   return {
-    chunk, peek, cellAt, prune,
+    chunk, peek, cellAt, prune, sub,
     get size() { return chunks.size; },
     detailSeed: sub(70),
   };
@@ -1199,6 +1231,294 @@ function createGenerator(options) {
 // =====================================================================
 // GENERATOR END
 // =====================================================================
+
+// =====================================================================
+// AREAS -- the realm's named areas, as the game draws them
+// =====================================================================
+//
+// A port of cpp/shared/game/generated_map.cpp's sections (zoneSeed, zoneOf,
+// blockBiome, zoneSections, zoneDifficulty, areaName, the door), so the names
+// here are the ones a flower sees on its way in. The realm is cut into 4x4-cell
+// BLOCKS; each block joins the nearest of a jittered lattice of zone seeds 8
+// blocks apart, and takes the biome most of its cells are. An AREA is one
+// biome's blocks in one zone, named from its zone and biome alone.
+
+const AREA_WORDS = [
+  [["Plains", "Fields", "Garden", "Greens", "Grassland", "Hollow", "Downs", "Meadow"],
+   ["Verdant", "Blooming", "Sunlit", "Mossy", "Clover", "Dewy"]],
+  [["Dunes", "Sands", "Wastes", "Flats", "Barrens", "Expanse", "Mesa", "Oasis"],
+   ["Scorched", "Shifting", "Golden", "Sunbaked", "Dusty", "Endless"]],
+  [["Reef", "Shallows", "Lagoon", "Shoals", "Deeps", "Strait", "Atoll", "Coast"],
+   ["Sunken", "Coral", "Tidal", "Brackish", "Misty", "Azure"]],
+  [["Mainframe", "Circuit", "Grid", "Array", "Network", "Core", "Motherboard", "Datastream"],
+   ["Binary", "Glitched", "Humming", "Overclocked", "Static", "Encrypted"]],
+  [["Burrows", "Tunnels", "Colony", "Warrens", "Nest", "Chambers", "Hive", "Depths"],
+   ["Crawling", "Winding", "Teeming", "Earthen", "Shadowed", "Burrowed"]],
+  [["Embers", "Furnace", "Cinders", "Crucible", "Kiln", "Forge", "Hearth", "Ashes"],
+   ["Burning", "Smoldering", "Molten", "Blazing", "Ashen", "Seared"]],
+  [["Mound", "Spires", "Galleries", "Earthworks", "Towers", "Hives", "Combs", "Pillars"],
+   ["Gnawed", "Hollowed", "Crumbling", "Towering", "Riddled", "Sunbaked"]],
+  [["Drains", "Culverts", "Sluice", "Outflow", "Cisterns", "Gutters", "Pipes", "Channels"],
+   ["Murky", "Rusted", "Dripping", "Foul", "Echoing", "Slimy"]],
+  [["Prism", "Spectrum", "Expanse", "Aurora", "Kaleidoscope", "Radiance", "Horizon", "Refraction"],
+   ["Shimmering", "Radiant", "Iridescent", "Boundless", "Chromatic", "Dazzling"]],
+];
+const ANY_DESCRIBING = ["Whispering", "Forgotten", "Hidden", "Silent", "Lost", "Ancient", "Wandering", "Distant"];
+const NAME_STARTS = ["El", "Al", "Ma", "Ja", "Ca", "Li", "Lu", "Em", "Ev", "Ad", "An", "Ar", "Au", "A", "Be", "Br",
+  "Ch", "Cl", "Co", "Da", "De", "Ed", "Es", "Et", "Ga", "Gr", "Ha", "He", "Is", "Jo", "Ju", "Ka"];
+const NAME_JOINS = ["li", "ri", "na", "la", "le", "ni", "ti", "mi"];
+const NAME_ENDS = ["a", "na", "la", "ia", "ra", "ey", "o", "y", "lie", "rie", "ah", "en", "an", "on",
+  "son", "ton", "in", "yn", "yan", "er"];
+const LOCATION_STARTS = ["Ma", "Ka", "Sa", "Ta", "Na", "Ra", "Am", "An", "Ar", "Da", "Di", "Fa", "Ha", "Hi", "In", "Ja",
+  "Ji", "Ke", "Ki", "La", "Le", "Lu", "Me", "Mi", "Mo", "Ni", "No", "Om", "Pa", "Re", "Ro", "Su"];
+const LOCATION_JOINS = ["ri", "na", "la", "ra", "mi", "ni", "ta", "ka", "sa", "ya", "va", "da", "ma", "no", "ro", "to",
+  "ki", "si", "zi", "sha", "li", "di", "ha", "ja", "ku", "mu", "nu", "ru", "su", "te", "ti", "vi"];
+const LOCATION_ENDS = ["a", "o", "i", "ra", "na", "la", "ta", "ka", "ya", "ma", "sa", "ri", "ni", "li", "ki", "mi",
+  "ro", "to", "no", "lo", "ko", "do", "an", "in", "en", "ar", "ir", "al", "el", "im", "am", "os"];
+const DOOR_AREA_NAME = "Infinite Beginnings";
+
+function createAreas(gen) {
+  const BLOCK = 4;              // cells a block
+  const ZONE = 8;               // blocks between zone seeds
+  const ZONE_REACH = ZONE + 2;  // how far a zone's blocks lie from its lattice cell
+  const raritySeed = gen.sub(301), zoneSeedHash = gen.sub(302);
+  const zoneJitter = gen.sub(303), difficultySeed = gen.sub(304);
+
+  // ---- Names ----
+
+  // The name of biome b's area in zone (i, j). Its 64-bit key is
+  // (i & 0xfffffff) << 36 | (j & 0xfffffff) << 8 | b + 1, hashed as its two
+  // 32-bit halves.
+  function areaName(b, i, j) {
+    const lo = (((j & 0xfffffff) << 8) | (b + 1)) >>> 0;
+    const hi = (((i & 0xfffffff) << 4) | ((j & 0xfffffff) >>> 24)) >>> 0;
+    let h = hash2(lo, hi, (raritySeed ^ 0xa4ea5) >>> 0);
+    const draw = n => {
+      h = hash2(h, 0x7a3e, raritySeed);
+      return h % n;
+    };
+    const [places, own] = AREA_WORDS[b];
+    const pick = list => list[draw(list.length)];
+    const place = pick(places);
+    const describing = () => (draw(3) < 2 ? pick(own) : pick(ANY_DESCRIBING));
+    const proper = () => {
+      let name = pick(NAME_STARTS);
+      if (draw(2) === 0) name += pick(NAME_JOINS);
+      return name + pick(NAME_ENDS);
+    };
+    const country = () => pick(LOCATION_STARTS) + pick(LOCATION_JOINS) + pick(LOCATION_ENDS);
+    switch (draw(8)) {
+      case 0: case 1: case 2: { const d = describing(); return d + " " + place + " (" + country() + ")"; }
+      case 3: case 4: return country() + " " + place;
+      case 5: return "The " + place + " of " + country();
+      case 6: return proper() + "'s " + place;
+      case 7: { const p = proper(); return p + " " + describing() + " " + place; }
+      default: return "The " + describing() + " " + place;
+    }
+  }
+
+  // ---- Zones ----
+
+  function zoneSeed(i, j) {
+    return [(i + 0.15 + 0.7 * rand2(i, j, zoneSeedHash)) * ZONE,
+            (j + 0.15 + 0.7 * rand2(j, i, (zoneSeedHash ^ 0x9e3779b9) >>> 0)) * ZONE];
+  }
+
+  // The zone block (bx, by) belongs to: the nearest seed to a point nudged up
+  // to most of a block, so the borders come out ragged rather than ruled.
+  function zoneOf(bx, by) {
+    const px = bx + 0.5 + (rand2(bx, by, zoneJitter) - 0.5) * 1.6;
+    const py = by + 0.5 + (rand2(by, bx, zoneJitter) - 0.5) * 1.6;
+    const ci = Math.floor(px / ZONE), cj = Math.floor(py / ZONE);
+    let best = 1e18, oi = ci, oj = cj;
+    for (let j = cj - 1; j <= cj + 1; j++) {
+      for (let i = ci - 1; i <= ci + 1; i++) {
+        const [sx, sy] = zoneSeed(i, j);
+        const d = (sx - px) * (sx - px) + (sy - py) * (sy - py);
+        if (d < best) { best = d; oi = i; oj = j; }
+      }
+    }
+    return [oi, oj];
+  }
+
+  const blockBiomes = new Map();
+  // The biome most of a block's 16 cells are (the lowest on a tie).
+  function blockBiome(bx, by) {
+    const key = bx + "," + by;
+    let b = blockBiomes.get(key);
+    if (b !== undefined) return b;
+    const votes = new Array(BIOMES.length).fill(0);
+    const cx = Math.floor(bx * BLOCK / CHUNK), cy = Math.floor(by * BLOCK / CHUNK);
+    const c = gen.chunk(cx, cy);  // a block never straddles a chunk: 48 = 12 blocks
+    for (let y = 0; y < BLOCK; y++) {
+      for (let x = 0; x < BLOCK; x++) {
+        const lx = bx * BLOCK + x - cx * CHUNK, ly = by * BLOCK + y - cy * CHUNK;
+        votes[c.biome[ly * CHUNK + lx]]++;
+      }
+    }
+    b = 0;
+    for (let k = 1; k < votes.length; k++) if (votes[k] > votes[b]) b = k;
+    if (blockBiomes.size > 400000) blockBiomes.clear();
+    blockBiomes.set(key, b);
+    return b;
+  }
+
+  // ---- Difficulty: fractal Perlin noise at the zone's seed ----
+
+  const TOP = 130, WAVELENGTH = 8, OCTAVES = 3, GAIN = 0.35, CONTRAST = 2.3;
+  const INFINITE_BONUS = 15, DOOR_CALM = 1.5, DOOR_RAMP = 8;
+  const D = 0.70710678118654752;
+  const GRADIENTS = [[1, 0], [-1, 0], [0, 1], [0, -1], [D, D], [-D, D], [D, -D], [-D, -D]];
+  function perlin(x, y, seed) {
+    const fx = Math.floor(x), fy = Math.floor(y);
+    const dx = x - fx, dy = y - fy;
+    const dot = (cx, cy) => {
+      const g = GRADIENTS[hash2(fx + cx, fy + cy, seed) & 7];
+      return g[0] * (dx - cx) + g[1] * (dy - cy);
+    };
+    const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
+    const u = fade(dx), v = fade(dy);
+    const top = dot(0, 0) + u * (dot(1, 0) - dot(0, 0));
+    const bottom = dot(0, 1) + u * (dot(1, 1) - dot(0, 1));
+    return top + v * (bottom - top);
+  }
+  function fractalNoise(x, y, seed) {
+    let sum = 0, amplitude = 1, total = 0, frequency = 1;
+    for (let octave = 0; octave < OCTAVES; octave++) {
+      sum += amplitude * perlin(x * frequency, y * frequency, hash2(octave, 0x0c7a, seed));
+      total += amplitude;
+      amplitude *= GAIN;
+      frequency *= 2;
+    }
+    return sum / (total * 0.7);
+  }
+  function zoneDifficulty(i, j, b) {
+    const [sx, sy] = zoneSeed(i, j);
+    const noise = fractalNoise(sx / ZONE / WAVELENGTH, sy / ZONE / WAVELENGTH, difficultySeed);
+    let d = TOP * clamp(0.5 + 0.5 * CONTRAST * noise, 0, 1);
+    if (b === INFINITE) d = Math.min(TOP, d + INFINITE_BONUS);
+    const [dx, dy] = zoneSeed(door().zone[0], door().zone[1]);
+    const away = Math.hypot(sx - dx, sy - dy) / ZONE;
+    const t = clamp((away - DOOR_CALM) / (DOOR_RAMP - DOOR_CALM), 0, 1);
+    return Math.round(d * (t * t * (3 - 2 * t)));
+  }
+
+  // ---- The door: where a flower comes in ----
+  // The roomy open ground of a plain, a desert or a reef nearest the origin.
+  let doorAt = null;
+  function door() {
+    if (doorAt) return doorAt;
+    const biomeAt = (x, y) => { const cx = Math.floor(x / CHUNK), cy = Math.floor(y / CHUNK);
+      return gen.chunk(cx, cy).biome[(y - cy * CHUNK) * CHUNK + x - cx * CHUNK]; };
+    const roomy = (x, y) => {
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) if (gen.cellAt(x + dx, y + dy) === WALL) return false;
+      return true;
+    };
+    let found = false, doorX = 0, doorY = 0;
+    for (let radius = 0; radius < 600 && !found; radius++) {
+      let best = 1e18;
+      for (let y = -radius; y <= radius; y++) {
+        for (let x = -radius; x <= radius; x++) {
+          if (Math.max(Math.abs(x), Math.abs(y)) !== radius) continue;
+          const b = biomeAt(x, y);
+          if (b !== GARDEN && b !== DESERT && b !== OCEAN) continue;
+          if (!roomy(x, y)) continue;
+          const d = Math.hypot(x, y);
+          if (d < best) { best = d; doorX = x; doorY = y; found = true; }
+        }
+      }
+    }
+    doorAt = { x: doorX, y: doorY, found, zone: zoneOf(Math.floor(doorX / BLOCK), Math.floor(doorY / BLOCK)) };
+    return doorAt;
+  }
+
+  function nameOf(b, i, j) {
+    const d = door().zone;
+    return i === d[0] && j === d[1] && b !== INFINITE ? DOOR_AREA_NAME : areaName(b, i, j);
+  }
+
+  // ---- The areas of a zone ----
+  // Each: its biome, name, difficulty, blocks, and the block deepest inside
+  // it, where its label goes.
+  const zones = new Map();
+  function zoneAreas(i, j) {
+    const key = i + "," + j;
+    let out = zones.get(key);
+    if (out) return out;
+    const bx0 = i * ZONE - ZONE_REACH, by0 = j * ZONE - ZONE_REACH, W = ZONE + 2 * ZONE_REACH;
+    const owner = new Int8Array(W * W).fill(-1);
+    const blocks = BIOMES.map(() => []);
+    for (let y = 0; y < W; y++) {
+      for (let x = 0; x < W; x++) {
+        const [zi, zj] = zoneOf(bx0 + x, by0 + y);
+        if (zi !== i || zj !== j) continue;
+        const b = blockBiome(bx0 + x, by0 + y);
+        owner[y * W + x] = b;
+        blocks[b].push(y * W + x);
+      }
+    }
+    out = [];
+    for (let b = 0; b < BIOMES.length; b++) {
+      if (!blocks[b].length) continue;
+      // The block furthest from any other area's (4-neighbour steps), the
+      // nearest the middle on a tie.
+      const depth = new Int32Array(W * W).fill(-1);
+      let queue = [];
+      for (const k of blocks[b]) {
+        const x = k % W, y = (k / W) | 0;
+        const edge = x === 0 || y === 0 || x === W - 1 || y === W - 1 ||
+          owner[k - 1] !== b || owner[k + 1] !== b || owner[k - W] !== b || owner[k + W] !== b;
+        if (edge) { depth[k] = 0; queue.push(k); }
+      }
+      while (queue.length) {
+        const next = [];
+        for (const k of queue) {
+          for (const n of [k - 1, k + 1, k - W, k + W]) {
+            if (n < 0 || n >= W * W || owner[n] !== b || depth[n] >= 0) continue;
+            depth[n] = depth[k] + 1;
+            next.push(n);
+          }
+        }
+        queue = next;
+      }
+      let mx = 0, my = 0;
+      for (const k of blocks[b]) { mx += k % W; my += (k / W) | 0; }
+      mx /= blocks[b].length;
+      my /= blocks[b].length;
+      let label = blocks[b][0], bestScore = -1e18;
+      for (const k of blocks[b]) {
+        const score = depth[k] * 1000 - Math.hypot(k % W - mx, ((k / W) | 0) - my);
+        if (score > bestScore) { bestScore = score; label = k; }
+      }
+      out.push({
+        biome: b, i, j,
+        name: nameOf(b, i, j),
+        difficulty: zoneDifficulty(i, j, b),
+        blocks: blocks[b].map(k => [bx0 + k % W, by0 + ((k / W) | 0)]),
+        // The label's spot, in cells.
+        x: (bx0 + (label % W) + 0.5) * BLOCK,
+        y: (by0 + ((label / W) | 0) + 0.5) * BLOCK,
+      });
+    }
+    if (zones.size > 6000) zones.clear();
+    zones.set(key, out);
+    return out;
+  }
+
+  // The area cell (x, y) lies in.
+  function areaAt(x, y) {
+    const bx = Math.floor(x / BLOCK), by = Math.floor(y / BLOCK);
+    const [i, j] = zoneOf(bx, by);
+    const b = blockBiome(bx, by);
+    return zoneAreas(i, j).find(a => a.biome === b) || null;
+  }
+
+  function hasZone(i, j) { return zones.has(i + "," + j); }
+
+  return { BLOCK, ZONE, areaName, nameOf, zoneOf, zoneSeed, blockBiome, zoneAreas, hasZone, areaAt, door };
+}
+
 
 (() => {
   const canvas = document.getElementById("map");
@@ -1211,12 +1531,21 @@ function createGenerator(options) {
   const zoomDisplay = document.getElementById("zoom");
   const chunksDisplay = document.getElementById("chunks");
   const legend = document.getElementById("legend");
+  const namesInput = document.getElementById("names");
+  const areaDisplay = document.getElementById("area");
+  const difficultyDisplay = document.getElementById("difficulty");
+  const findInput = document.getElementById("find");
+  const findStatus = document.getElementById("findStatus");
+  const resultsList = document.getElementById("results");
 
   const BASE_CELL = 8;   // screen px per cell at 100%
   const PX = 6;          // texture px per cell when zoomed in
   const HOME_ZOOM = 0.4; // wide enough to see a few biomes
 
-  let gen = createGenerator({ seed: "organic-world-001" });
+  let gen = createGenerator({ seed: "FLOWRIX1" });
+  let areas = createAreas(gen);
+  let showNames = true;
+  let focus = null;   // the area a search result flew to, outlined
   let cameraX = 0, cameraY = 0;
   let zoom = HOME_ZOOM;
   let cellSize = BASE_CELL * zoom;
@@ -1414,6 +1743,8 @@ function createGenerator(options) {
       ctx.drawImage(tex, x0, y0, x1 - x0, y1 - y0);
     }
 
+    if (showNames && drawAreas(w, h, start)) missing = true;
+
     // Keep the caches bounded around the view.
     const inRange = (cx, cy, pad) =>
       cx >= minCX - pad && cx <= maxCX + pad && cy >= minCY - pad && cy <= maxCY + pad;
@@ -1430,6 +1761,235 @@ function createGenerator(options) {
     return missing;
   }
 
+  // -------------------------------------
+  // AREAS: borders, names, the door
+  // -------------------------------------
+
+  const AREAS_FROM = 1.5;  // px a cell: further out, the names are too crowded to read
+
+  // Draws the named areas over the view. True while some are still to be
+  // worked out (they cost a frame's budget like the chunks).
+  function drawAreas(w, h, start) {
+    if (cellSize < AREAS_FROM) return false;
+    const B = areas.BLOCK, Z = areas.ZONE;
+    const sx = gx => w / 2 + (gx - cameraX) * cellSize;
+    const sy = gy => h / 2 + (gy - cameraY) * cellSize;
+    const bx0 = Math.floor((cameraX - w / (2 * cellSize)) / B) - 1;
+    const bx1 = Math.floor((cameraX + w / (2 * cellSize)) / B) + 1;
+    const by0 = Math.floor((cameraY - h / (2 * cellSize)) / B) - 1;
+    const by1 = Math.floor((cameraY + h / (2 * cellSize)) / B) + 1;
+
+    // Every area whose zone could reach the view (a block's zone is its own
+    // lattice cell's or a neighbour's).
+    let missing = false;
+    const list = [];
+    for (let j = Math.floor(by0 / Z) - 1; j <= Math.floor(by1 / Z) + 1; j++) {
+      for (let i = Math.floor(bx0 / Z) - 1; i <= Math.floor(bx1 / Z) + 1; i++) {
+        if (!areas.hasZone(i, j) && performance.now() - start > 24) { missing = true; continue; }
+        for (const a of areas.zoneAreas(i, j)) list.push(a);
+      }
+    }
+
+    // Which area owns each block in view, then a line wherever two meet.
+    const BW = bx1 - bx0 + 1, BH = by1 - by0 + 1;
+    const owner = new Int32Array(BW * BH).fill(-1);
+    list.forEach((a, n) => {
+      for (const [bx, by] of a.blocks) {
+        if (bx >= bx0 && bx <= bx1 && by >= by0 && by <= by1) owner[(by - by0) * BW + bx - bx0] = n;
+      }
+    });
+    const edges = new Path2D(), focusEdges = new Path2D();
+    const isFocus = n => n >= 0 && focus && list[n].i === focus.i && list[n].j === focus.j && list[n].biome === focus.biome;
+    for (let y = 0; y < BH; y++) {
+      for (let x = 0; x < BW; x++) {
+        const n = owner[y * BW + x];
+        if (n < 0) continue;
+        const X = sx((bx0 + x) * B), Y = sy((by0 + y) * B), S = B * cellSize;
+        if (x + 1 < BW) {
+          const m = owner[y * BW + x + 1];
+          if (m >= 0 && m !== n) {
+            const path = isFocus(n) || isFocus(m) ? focusEdges : edges;
+            path.moveTo(X + S, Y);
+            path.lineTo(X + S, Y + S);
+          }
+        }
+        if (y + 1 < BH) {
+          const m = owner[(y + 1) * BW + x];
+          if (m >= 0 && m !== n) {
+            const path = isFocus(n) || isFocus(m) ? focusEdges : edges;
+            path.moveTo(X, Y + S);
+            path.lineTo(X + S, Y + S);
+          }
+        }
+      }
+    }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(255,255,255,0.32)";
+    ctx.stroke(edges);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#ffd54a";
+    ctx.stroke(focusEdges);
+
+    // The door: where a flower comes in.
+    const door = areas.door();
+    if (door.found) {
+      const X = sx(door.x), Y = sy(door.y);
+      ctx.beginPath();
+      ctx.arc(X, Y, Math.max(4, cellSize * 1.2), 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#000000b0";
+      ctx.lineWidth = 2;
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // The names, biggest areas first; one that would overlap a name already
+    // placed, or not fit in its area, waits for a closer look.
+    const placed = [];
+    const order = list.map((a, n) => n).sort((p, q) => list[q].blocks.length - list[p].blocks.length);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    for (const n of order) {
+      const a = list[n];
+      const X = sx(a.x), Y = sy(a.y);
+      if (X < -200 || X > w + 200 || Y < -40 || Y > h + 40) continue;
+      const focused = isFocus(n);
+      ctx.font = (focused ? "700 13px" : "600 12px") + " system-ui, sans-serif";
+      const tw = ctx.measureText(a.name).width;
+      const room = a.blocks.length * (B * cellSize) * (B * cellSize);
+      if (!focused && room < tw * 16 * 1.5) continue;
+      const withDifficulty = cellSize >= 4 || focused;
+      const top = Y - 9, bottom = Y + (withDifficulty ? 20 : 9);
+      const box = [X - tw / 2 - 4, top, X + tw / 2 + 4, bottom];
+      if (!focused && placed.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
+      placed.push(box);
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = "rgba(0,0,0,0.78)";
+      ctx.strokeText(a.name, X, Y);
+      ctx.fillStyle = focused ? "#ffd54a" : "#ffffff";
+      ctx.fillText(a.name, X, Y);
+      if (withDifficulty) {
+        const line = "difficulty " + a.difficulty;
+        ctx.font = "500 10.5px system-ui, sans-serif";
+        ctx.strokeText(line, X, Y + 14);
+        ctx.fillStyle = "#cfe3ee";
+        ctx.fillText(line, X, Y + 14);
+      }
+    }
+    return missing;
+  }
+
+  // -------------------------------------
+  // FINDING AN AREA BY NAME
+  // -------------------------------------
+  // Out from the view's zone, ring by ring: a name is only hashing, so every
+  // biome's name in a zone is checked first, and only a zone with a match is
+  // generated to see whether that biome is really there. A slice of time at
+  // a go, so the page keeps moving.
+
+  const FIND_LIMIT = 40;     // results
+  const FIND_RINGS = 320;    // zones out (about 10,000 cells)
+  let search = null;
+  let searchTimer = 0;
+
+  function keepNearView(pad) {
+    const w = innerWidth, h = innerHeight;
+    const minCX = Math.floor((cameraX - w / (2 * cellSize)) / CHUNK) - pad;
+    const maxCX = Math.floor((cameraX + w / (2 * cellSize)) / CHUNK) + pad;
+    const minCY = Math.floor((cameraY - h / (2 * cellSize)) / CHUNK) - pad;
+    const maxCY = Math.floor((cameraY + h / (2 * cellSize)) / CHUNK) + pad;
+    return (cx, cy) => cx >= minCX && cx <= maxCX && cy >= minCY && cy <= maxCY;
+  }
+
+  function startSearch() {
+    clearTimeout(searchTimer);
+    const q = findInput.value.trim().toLowerCase();
+    resultsList.textContent = "";
+    search = null;
+    if (q.length < 2) {
+      findStatus.textContent = q ? "Type a little more…" : "";
+      return;
+    }
+    const B = areas.BLOCK;
+    const [oi, oj] = areas.zoneOf(Math.floor(cameraX / B), Math.floor(cameraY / B));
+    search = { q, oi, oj, ox: cameraX, oy: cameraY, ring: 0, queue: [], found: [], token: {} };
+    findStatus.textContent = "Searching…";
+    searchTimer = setTimeout(() => stepSearch(search.token), 0);
+  }
+
+  // The zones of ring r round (oi, oj).
+  function* ringZones(oi, oj, r) {
+    if (r === 0) { yield [oi, oj]; return; }
+    for (let k = -r; k <= r; k++) { yield [oi + k, oj - r]; yield [oi + k, oj + r]; }
+    for (let k = -r + 1; k <= r - 1; k++) { yield [oi - r, oj + k]; yield [oi + r, oj + k]; }
+  }
+
+  function stepSearch(token) {
+    const s = search;
+    if (!s || s.token !== token) return;
+    const until = performance.now() + 12;
+    while (performance.now() < until) {
+      if (s.queue.length) {
+        // A zone whose name matches: is that biome really in it?
+        const [i, j, b] = s.queue.shift();
+        const a = areas.zoneAreas(i, j).find(x => x.biome === b);
+        if (a) addResult(s, a);
+        if (s.found.length >= FIND_LIMIT) break;
+        continue;
+      }
+      if (s.ring > FIND_RINGS) break;
+      for (const [i, j] of ringZones(s.oi, s.oj, s.ring)) {
+        for (let b = 0; b < BIOMES.length; b++) {
+          if (areas.nameOf(b, i, j).toLowerCase().includes(s.q)) s.queue.push([i, j, b]);
+        }
+      }
+      s.ring++;
+    }
+    if (gen.size > 2500) gen.prune(keepNearView(4));
+    const cells = Math.round(s.ring * areas.ZONE * areas.BLOCK).toLocaleString();
+    const n = s.found.length;
+    const done = n >= FIND_LIMIT || (s.ring > FIND_RINGS && !s.queue.length);
+    if (done) {
+      findStatus.textContent = n === 0 ? "No area by that name within " + cells + " cells"
+        : n >= FIND_LIMIT ? "The nearest " + n + " — type more to narrow it down"
+        : n + (n === 1 ? " area" : " areas") + " within " + cells + " cells";
+      return;
+    }
+    findStatus.textContent = "Searching… " + n + " found, " + cells + " cells out";
+    searchTimer = setTimeout(() => stepSearch(token), 0);
+  }
+
+  function addResult(s, a) {
+    const d = Math.hypot(a.x - s.ox, a.y - s.oy);
+    const entry = { a, d };
+    let at = s.found.findIndex(e => e.d > d);
+    if (at < 0) at = s.found.length;
+    s.found.splice(at, 0, entry);
+    const el = document.createElement("button");
+    const name = document.createElement("b");
+    name.textContent = a.name;
+    const meta = document.createElement("small");
+    meta.textContent = BIOMES[a.biome].name + " · difficulty " + a.difficulty + " · " +
+      Math.round(a.x) + ", " + Math.round(a.y);
+    el.append(name, meta);
+    el.addEventListener("click", () => {
+      for (const other of resultsList.children) other.classList.remove("active");
+      el.classList.add("active");
+      flyTo(a);
+    });
+    resultsList.insertBefore(el, resultsList.children[at] || null);
+  }
+
+  function flyTo(a) {
+    cameraX = a.x;
+    cameraY = a.y;
+    zoom = Math.max(zoom, 0.8);
+    focus = a;
+    if (!showNames) { showNames = true; namesInput.checked = true; }
+    dirty = true;
+  }
+
   function updateHud() {
     zoomDisplay.textContent = Math.round(zoom * 100) + "%";
     chunksDisplay.textContent = gen.size;
@@ -1440,6 +2000,11 @@ function createGenerator(options) {
     const at = gen.peek(wx, wy);
     const b = at ? at[0].biome[at[1]] : -1;
     biomeDisplay.textContent = b >= 0 ? BIOMES[b].name : "-";
+    // Only where the ground is already made: working out an area can mean
+    // generating round it.
+    const a = at ? areas.areaAt(wx, wy) : null;
+    areaDisplay.textContent = a ? a.name : "-";
+    difficultyDisplay.textContent = a ? a.difficulty : "-";
     for (const el of legend.children) el.classList.toggle("here", Number(el.dataset.biome) === b);
   }
 
@@ -1523,12 +2088,39 @@ function createGenerator(options) {
     clearTextures();
   });
 
+  namesInput.addEventListener("change", () => {
+    showNames = namesInput.checked;
+    dirty = true;
+  });
+
+  findInput.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(startSearch, 250);
+  });
+  findInput.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+      findInput.value = "";
+      focus = null;
+      startSearch();
+      dirty = true;
+    } else if (e.key === "Enter") {
+      // Straight to the nearest match (searching now if the pause has not
+      // run out yet).
+      if (!search || search.q !== findInput.value.trim().toLowerCase()) startSearch();
+      const first = resultsList.querySelector("button");
+      if (first) first.click();
+    }
+  });
+
   document.getElementById("generate").addEventListener("click", () => {
     gen = createGenerator({ seed: seedInput.value.trim() || "new-world" });
+    areas = createAreas(gen);
+    focus = null;
     cameraX = 0;
     cameraY = 0;
     zoom = HOME_ZOOM;
     clearTextures();
+    if (findInput.value.trim()) startSearch();
   });
 
   document.getElementById("home").addEventListener("click", () => {
