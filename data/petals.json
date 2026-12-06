@@ -1471,7 +1471,7 @@
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-9.5 -13.5 17 27\" xmlns=\"http://www.w3.org/2000/svg\"><g fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M 0 10 L 0 0 L 4 -7 M 0 0 L -6 -10\" stroke=\"#35B8C6\" stroke-width=\"7\" /><path d=\"M 0 10 L 0 0 L 4 -7 M 0 0 L -6 -10\" stroke=\"#42E3F5\" stroke-width=\"3\" /></g></svg>",
         "isAdminPetal": false
     },
-    "stick_of_pyro": {
+    "fire_stick": {
         "name": "Stick of Pyro",
         "element": "Pyro",
         "elementalPower": 2,
@@ -1493,7 +1493,7 @@
             "spreadAngle": 0
         }
     },
-    "stick_of_hydro": {
+    "water_stick": {
         "name": "Stick of Hydro",
         "element": "Hydro",
         "elementalPower": 2,
@@ -1515,7 +1515,7 @@
             "spreadAngle": 0
         }
     },
-    "stick_of_cryo": {
+    "ice_stick": {
         "name": "Stick of Cryo",
         "element": "Cryo",
         "elementalPower": 2,
@@ -1537,7 +1537,7 @@
             "spreadAngle": 0
         }
     },
-    "stick_of_toxo": {
+    "poison_stick": {
         "name": "Stick of Toxo",
         "element": "Toxo",
         "elementalPower": 2,
@@ -1559,7 +1559,7 @@
             "spreadAngle": 0
         }
     },
-    "stick_of_electro": {
+    "lightning_stick": {
         "name": "Stick of Electro",
         "element": "Electro",
         "elementalPower": 2,
@@ -1581,7 +1581,7 @@
             "spreadAngle": 0
         }
     },
-    "stick_of_glitch": {
+    "glitch_stick": {
         "name": "Stick of Crypto",
         "element": "Crypto",
         "elementalPower": 2,
