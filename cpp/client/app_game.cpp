@@ -325,7 +325,10 @@ void App::sendInputFrame(double dt) {
     bool defendHeld = false;
     // The squad invite card is a control, not a place to swing at.
     const bool overInvite = squadInviteShown() && hit(squadInviteLayout().card, pointer);
-    if (!chatOpen_ && !menuOpen && !textDrag && !overInvite && !menus_.capturesMouse(pointer) &&
+    // Nor is the Checkpoints dropdown under the minimap.
+    const bool overCheckpointsUi = overCheckpoints(pointer);
+    if (!chatOpen_ && !menuOpen && !textDrag && !overInvite && !overCheckpointsUi &&
+        !menus_.capturesMouse(pointer) &&
         !tutorial_.capturesMouse(pointer)) {
         // Pointer actions and explicit admin chords are rechecked against
         // server-held authority and the worn petal.
@@ -381,6 +384,7 @@ void App::updatePlaying(double dt) {
     // keystroke being typed into the chat line.
     if (mobile_.takeRowSwap()) menus_.requestLoadoutRowSwap();
     pressSquadInvite();
+    updateCheckpoints();
 
     const NetClient::TrialView& trial = net_.trial();
     if (isTrialRealm(net_.view().realm()) && trial.known &&

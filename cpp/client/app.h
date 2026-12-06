@@ -346,6 +346,26 @@ private:
     /// -- a squadmate between a death and a respawn has nothing else to show.
     void drawHudFlower(Canvas&, std::uint32_t netId, double centreX, double centreY,
                        double radius, double time);
+    /// The Infinite's Checkpoints dropdown under the minimap
+    /// (shared/game/checkpoints.h): the toggle, and the card it opens.
+    struct CheckpointsLayout {
+        Rect toggle;
+        Rect panel;
+        std::array<Rect, kMaxCheckpoints> rows{};
+        std::array<Rect, kMaxCheckpoints> go{};
+        std::array<Rect, kMaxCheckpoints> remove{};
+        Rect place;
+    };
+    CheckpointsLayout checkpointsLayout() const;
+    /// Whether the toggle is up: a flower in an endless realm with its HUD on.
+    bool checkpointsShown() const;
+    void drawCheckpoints(Canvas&);
+    /// Asks for the list on the way into an endless realm, closes the card on
+    /// the way out, and answers a press on the toggle or the card. True when
+    /// the press landed on either, so it is not also a swing.
+    bool updateCheckpoints();
+    /// Whether `pointer` is over the toggle or the open card.
+    bool overCheckpoints(Vec2 pointer) const;
     /// The minimap in the top-right corner -- 200 design units square, the
     /// whole of the map the flower is standing on fitted into it -- with its
     /// gold border and its map caption.
@@ -771,6 +791,18 @@ private:
     /// in place, slowing as it arrives. Started when a new
     /// invite -- one with an expiry not seen before -- first shows.
     double squadInviteSlide_ = 0.0;
+    /// The Checkpoints card is open under the minimap.
+    bool checkpointsOpen_ = false;
+    /// The list has been asked for since the flower last came into an
+    /// endless realm.
+    bool checkpointsAsked_ = false;
+    /// A teleport was asked for and the answer to it has not come: the card
+    /// closes when it lands. The answer is the first with a revision past this.
+    bool checkpointsAwaitTeleport_ = false;
+    std::uint32_t checkpointsAwaitRevision_ = 0;
+    /// When it was asked for, on renderClockMillis(): a request the server's
+    /// rate limit dropped is answered never, and the Go buttons come back.
+    double checkpointsAwaitSince_ = 0.0;
     double squadInviteShownAt_ = 0.0;
     std::int64_t squadInviteSeen_ = 0;
     /// The trial HUD's "Start Room" button as last drawn, empty when the run

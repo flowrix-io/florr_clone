@@ -67,18 +67,6 @@ std::int64_t countSuccesses(Rng& rng, std::int64_t trials, double chance) {
     return std::binomial_distribution<std::int64_t>(trials, chance)(bits);
 }
 
-/// How long `userId` has left to wait in `readyAt` as of `now`, 0 when it
-/// need not. A lapsed wait is forgotten on the way.
-double waitLeft(std::unordered_map<std::string, double>& readyAt, const std::string& userId,
-                double now) {
-    const auto found = readyAt.find(userId);
-    if (found == readyAt.end()) return 0.0;
-    const double wait = found->second - now;
-    if (wait > 0.0) return wait;
-    readyAt.erase(found);
-    return 0.0;
-}
-
 } // namespace
 
 void GameServer::handleCraft(Session& session, net::Connection& connection, ByteReader& reader) {

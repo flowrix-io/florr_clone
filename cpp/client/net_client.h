@@ -15,6 +15,7 @@
 
 #include "client/chat_bubbles.h"
 #include "client/world_view.h"
+#include "shared/game/checkpoints.h"
 #include "shared/game/config.h"
 #include "shared/game/skin_format.h"
 #include "shared/game/skills.h"
@@ -236,6 +237,29 @@ struct SquadState {
         }
         return false;
     }
+};
+
+/// This account's checkpoints in the endless realm the flower stands in
+/// (net::Checkpoints), for the dropdown under the minimap.
+struct CheckpointState {
+    struct Entry {
+        Vec2 position;
+        /// GeneratedSection::key of the area it stands in.
+        std::uint64_t section = 0;
+        std::string name;
+        int difficulty = 0;
+    };
+    /// An answer has arrived since the last reset().
+    bool known = false;
+    std::vector<Entry> entries;
+    /// When the next teleport is allowed, on renderClockMillis().
+    double readyAtMillis = 0.0;
+    /// The last refusal, empty after a request that went through.
+    std::string reason;
+    /// Bumped by every answer, so the dropdown can tell a teleport landed.
+    std::uint32_t revision = 0;
+
+    void reset() { *this = CheckpointState{}; }
 };
 
 /// A squad invitation waiting on an answer, for the Join / Ignore card under
@@ -688,6 +712,9 @@ public:
     void leaveGame();
     void claimTrialReward(int floor);
     void startTrialChamber();
+    /// One of the Infinite's checkpoint requests (shared/game/checkpoints.h).
+    /// `slot` is read for Teleport and Remove only.
+    void requestCheckpoint(CheckpointOp op, int slot = 0);
     void sendInput(const net::InputFrame&);
     void sendChat(const std::string& text);
     void setLoadoutSlot(int slot, std::uint16_t petalIndex, Rarity rarity);
@@ -1079,6 +1106,8 @@ public:
 
     const std::vector<LeaderboardRow>& leaderboard() const { return leaderboard_; }
     const MobDamageBoardState& mobDamageBoard() const { return mobDamageBoard_; }
+    CheckpointState& checkpoints() { return checkpoints_; }
+    const CheckpointState& checkpoints() const { return checkpoints_; }
     /// True between asking for the board and the answer arriving.
     bool leaderboardPending() const { return leaderboardPending_; }
     /// How many accounts the server holds, and how many of them authenticated
@@ -1337,6 +1366,7 @@ private:
     void handleLeaderboard(ByteReader&);
     void handlePlayerProfileView(ByteReader&);
     void handleMobDamageBoard(ByteReader&);
+    void handleCheckpoints(ByteReader&);
     void handleNotifications(ByteReader&);
     /// Schedules the next redial, lengthening the wait each time it is
     /// called without a handshake in between.
@@ -1476,6 +1506,7 @@ private:
     bool playerProfileRequested_ = false;
     std::vector<LeaderboardRow> leaderboard_;
     MobDamageBoardState mobDamageBoard_;
+    CheckpointState checkpoints_;
     std::uint8_t mobDamageBoardPrefsSent_ = 3;
     bool leaderboardPending_ = false;
     std::uint32_t totalAccounts_ = 0;

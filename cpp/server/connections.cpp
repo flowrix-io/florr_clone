@@ -265,6 +265,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::StartTrialChamber:
         case net::ClientMessage::GuildSetOfficer:
         case net::ClientMessage::SetProfileHidden:
+        case net::ClientMessage::Checkpoint:
             if (!spend(session->requestAllowance)) return;
             break;
         // PublishSkin and EditSkin are billed too, but by their handler, which
@@ -355,6 +356,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
             }
             break;
         }
+        case net::ClientMessage::Checkpoint:    handleCheckpoint(*session, connection, reader); break;
         case net::ClientMessage::GuildCreate:   handleGuildCreate(*session, connection, reader); break;
         case net::ClientMessage::GuildEdit:     handleGuildEdit(*session, connection, reader); break;
         case net::ClientMessage::GuildInvite:   handleGuildInvite(*session, connection, reader); break;

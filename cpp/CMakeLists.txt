@@ -204,6 +204,7 @@ add_library(flix_server STATIC
   server/polls.cpp
   server/market.cpp
   server/chat_commands.cpp
+  server/checkpoints.cpp
   server/chat_moderation.cpp
   server/replication.cpp
   server/session.cpp
