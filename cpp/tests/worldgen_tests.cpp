@@ -92,10 +92,10 @@ TEST(worldgen_matches_the_viewer_page_cell_for_cell) {
         {"organic-world-001", -2, 1, 0xad6086d4u},
         {"organic-world-001", 4, -5, 0xc65ae0c5u},   // computer, desert
         {"infinite-640", -5, 0, 0x5d0f50f1u},        // the ant nests, fire ants, the Infinite
-        {"infinite-640", -3, 3, 0xd01743f4u},        // the Infinite
+        {"infinite-640", -3, 3, 0x2250bf70u},        // the Infinite
         {"infinite-640", 1, 4, 0xe278b045u},         // computer (water), ocean, fire ants, termites
         {"infinite-640", -3, -3, 0x4b191addu},       // sewers
-        {"infinite-640", 1, 0, 0xb11c3af9u},         // garden, ocean, a patch of jungle
+        {"infinite-640", 1, 0, 0xf1cf6850u},         // garden, ocean, a patch of jungle
     };
     for (const Case& c : cases) {
         const worldgen::Generator gen(c.seed);

@@ -1014,8 +1014,31 @@ function createGenerator(options) {
   // less than a cell -- is opened. The curve moves at most a cell a step and
   // is stamped every quarter step, and a disc of radius 1 holds a 4-connected
   // set of cell centres, so the band is unbroken end to end.
+  //
+  // Through the dirt of an open biome (PATH_RADIUS) a two-cell trench reads
+  // as dug, not grown, so there the band is a path as broad as the ground's
+  // own, swelling and narrowing along its length with a smooth noise of the
+  // world position (so a cut meets its neighbour's at a crossing at the same
+  // width). Water is cut at the tunnel width still: it is planked over, and a
+  // bridge is narrow.
   const SMOOTH = 3;
-  function roundCut(cells, biome, path) {
+  // How broad, as a radius in cells, a cut through a biome's dirt is: from
+  // min where it pinches to max where it swells. 0 where a tunnel is a
+  // tunnel: the nests are burrows, the sewers and the board are built square.
+  const PATH_RADIUS = [
+    [2, 4],       // garden.tmj's paths run six to ten cells wide
+    [2.5, 4.5],   // the desert's corridors are broader still
+    [1.5, 3],     // the ocean's trenches
+    [0, 0],       // computer
+    [0, 0],       // ant hell
+    [0, 0],       // fire ant hell
+    [0, 0],       // termite mound
+    [0, 0],       // sewers
+    [2, 4],       // the Infinite's prism plains
+    [1.5, 2.5],   // the jungle's paths are narrow, between its thickets
+  ];
+  const pathSeed = sub(66);
+  function roundCut(cells, biome, kind, path, cx, cy) {
     const n = path.length;
     const qx = new Float64Array(n), qy = new Float64Array(n);
     for (let i = 0; i < n; i++) {
@@ -1029,12 +1052,24 @@ function createGenerator(options) {
       qy[i] = sy / (2 * w + 1);
     }
     const stamp = (x, y) => {
-      const r = Math.max(1, BIOMES[biome[Math.round(y) * CHUNK + Math.round(x)]].tunnel / 2);
-      const x0 = Math.max(0, Math.ceil(x - r)), x1 = Math.min(CHUNK - 1, Math.floor(x + r));
-      const y0 = Math.max(0, Math.ceil(y - r)), y1 = Math.min(CHUNK - 1, Math.floor(y + r));
-      for (let cy = y0; cy <= y1; cy++) {
-        for (let cx = x0; cx <= x1; cx++) {
-          if ((cx - x) * (cx - x) + (cy - y) * (cy - y) <= r * r) carve(cells, cy * CHUNK + cx);
+      const b = biome[Math.round(y) * CHUNK + Math.round(x)];
+      const r = Math.max(1, BIOMES[b].tunnel / 2);
+      const [pmin, pmax] = PATH_RADIUS[b];
+      let rp = 0;
+      if (pmax > 0) {
+        const v = 0.5 + 0.5 * smoothNoise((cx * CHUNK + x) / 7, (cy * CHUNK + y) / 7, pathSeed);
+        rp = pmin + (pmax - pmin) * v;
+      }
+      const reach = Math.max(r, rp);
+      const x0 = Math.max(0, Math.ceil(x - reach)), x1 = Math.min(CHUNK - 1, Math.floor(x + reach));
+      const y0 = Math.max(0, Math.ceil(y - reach)), y1 = Math.min(CHUNK - 1, Math.floor(y + reach));
+      for (let py = y0; py <= y1; py++) {
+        for (let px = x0; px <= x1; px++) {
+          const i = py * CHUNK + px;
+          const d2 = (px - x) * (px - x) + (py - y) * (py - y);
+          if (d2 <= r * r || (d2 <= rp * rp && kind[i] !== KIND_WATER && PATH_RADIUS[biome[i]][1] > 0)) {
+            carve(cells, i);
+          }
         }
       }
     };
@@ -1152,7 +1187,7 @@ function createGenerator(options) {
           if (cells[j] === WALL && (biome[j] === SEWERS || biome[j] === COMPUTER)) square = true;
         }
         if (!square) {
-          roundCut(cells, biome, path);
+          roundCut(cells, biome, kind, path, cx, cy);
           continue;
         }
         let j = best[c];
