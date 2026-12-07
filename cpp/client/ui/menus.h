@@ -347,6 +347,10 @@ struct ClientSettings {
     bool showMobDamageBoard = true;
     /// ...and whether it also covers Super mobs (Eternal and Apex always).
     bool showMobDamageBoardSuper = true;
+    /// The Infinite's fullscreen map's Explore switch: only while it is on
+    /// does this flower discover the areas it walks into, for everybody's map
+    /// (net::SetExploring). Off until the player turns it on.
+    bool exploreInfinite = false;
     /// Whether the on-screen touch controls are up: the stick, and the two
     /// buttons that stand in for the extend/retract keys. The TypeScript
     /// client kept the same flag in `localStorage.requestMobile` and resolved

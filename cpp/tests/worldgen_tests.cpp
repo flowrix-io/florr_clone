@@ -274,6 +274,9 @@ TEST(endless_terrain_answers_from_its_chunks_and_lets_them_go) {
     // Streaming bakes round the point and forgets what is far.
     terrain.streamChunks(Realm::Overworld, {door}, 1, 2, 100);
     CHECK_EQ(terrain.residentChunkCount(Realm::Overworld), 9);
+    // The terrain keeps only grids and shapes: the whole TiledMap of each
+    // chunk (ten times the size) is not left behind in the world's cache.
+    CHECK_EQ(world->bakedChunkCount(), static_cast<std::size_t>(0));
     const Vec2 far{door.x + 40 * kEndlessChunkTiles * kTileSize, door.y};
     terrain.streamChunks(Realm::Overworld, {far}, 1, 2, 100);
     CHECK_EQ(terrain.residentChunkCount(Realm::Overworld), 9);

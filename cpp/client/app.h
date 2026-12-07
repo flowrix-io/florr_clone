@@ -381,6 +381,7 @@ private:
         Rect zoomIn;
         Rect zoomOut;
         Rect recentre;
+        Rect explore;    ///< the Explore switch, in the header
     };
     WorldMapLayout worldMapLayout() const;
     /// Whether the map may be opened: a living flower in an endless realm
@@ -396,6 +397,18 @@ private:
     /// Bakes the areas of zones in view the map has not got yet, nearest
     /// first, within a few milliseconds a frame.
     void bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1);
+    /// Paints zone (i, j)'s ground into its block's picture
+    /// (worldMapGround_), making the picture if it has none.
+    void paintWorldMapGround(int i, int j);
+    /// Takes the areas this flower has just discovered (AreaDiscovered) and
+    /// starts their celebrations: a burst over the minimap's caption now, and
+    /// one over the area on the fullscreen map when it is next on it.
+    void celebrateDiscoveries();
+    /// The minimap caption's burst and pop, drawn over the caption at
+    /// `centre`.
+    void drawCaptionCelebration(Canvas&, Vec2 centre);
+    /// The caption's scale this frame: 1, or more while it pops.
+    double captionPop() const;
     /// The minimap in the top-right corner -- 200 design units square, the
     /// whole of the map the flower is standing on fitted into it -- with its
     /// gold border and its map caption.
@@ -867,6 +880,35 @@ private:
         std::vector<Label> labels;         ///< discovered areas only
     };
     std::unordered_map<std::uint64_t, WorldMapTile> worldMapTiles_;
+    /// The ground under the areas: per block, a picture a pixel a tile
+    /// (kWorldMapTileZones * kSectionZoneTiles square), painted a zone at a
+    /// time from the generator's cells in the colours of the tiles' art, and
+    /// which of its zones are painted (bit i + j * kWorldMapTileZones).
+    struct WorldMapGround {
+        std::unique_ptr<Canvas> picture;
+        std::uint64_t painted = 0;
+        /// The frame it was last drawn on (worldMapFrame_), for letting go of
+        /// the ones off the map.
+        std::uint64_t drawnOn = 0;
+    };
+    std::unordered_map<std::uint64_t, WorldMapGround> worldMapGround_;
+    std::uint64_t worldMapFrame_ = 0;
+    /// One discovery being celebrated on the fullscreen map: the burst goes
+    /// off over the area's label the first time the map shows it, and its
+    /// outline glows for a moment after.
+    struct DiscoveryCelebration {
+        std::uint64_t key = 0;
+        bool burst = false;
+        double burstAt = 0.0;   ///< renderClockMillis() of the burst
+        Vec2 label{0.0, 0.0};   ///< world
+        SlotMotion fx;
+    };
+    std::vector<DiscoveryCelebration> worldMapCelebrations_;
+    double worldMapFxClock_ = -1.0;
+    /// The minimap caption's: its grains, and when its pop started.
+    SlotMotion captionFx_;
+    double captionPopAt_ = -1e9;
+    double captionFxClock_ = -1.0;
     double squadInviteShownAt_ = 0.0;
     std::int64_t squadInviteSeen_ = 0;
     /// The trial HUD's "Start Room" button as last drawn, empty when the run

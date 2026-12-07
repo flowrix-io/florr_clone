@@ -11,6 +11,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "client/chat_bubbles.h"
@@ -738,6 +739,14 @@ public:
     /// The discovered areas whose zones lie in the inclusive rectangle
     /// (shared/game/discovery.h); answered into discoveredAreas().
     void requestDiscoveredAreas(int zoneX0, int zoneY0, int zoneX1, int zoneY1);
+    /// The fullscreen map's Explore setting (net::SetExploring): sent when it
+    /// changes, after every join and on entering another realm. Cheap to call
+    /// every frame.
+    void setExploring(bool on);
+    /// The areas this player's flower has discovered since the last call
+    /// (AreaDiscovered), oldest first, for the minimap and the map to
+    /// celebrate; each is handed out once.
+    std::vector<std::uint64_t> takeFreshDiscoveries() { return std::exchange(freshDiscoveries_, {}); }
     void sendInput(const net::InputFrame&);
     void sendChat(const std::string& text);
     void setLoadoutSlot(int slot, std::uint16_t petalIndex, Rarity rarity);
@@ -1392,6 +1401,7 @@ private:
     void handleMobDamageBoard(ByteReader&);
     void handleCheckpoints(ByteReader&);
     void handleDiscoveredAreas(ByteReader&);
+    void handleAreaDiscovered(ByteReader&);
     void handleNotifications(ByteReader&);
     /// Schedules the next redial, lengthening the wait each time it is
     /// called without a handshake in between.
@@ -1533,6 +1543,11 @@ private:
     MobDamageBoardState mobDamageBoard_;
     CheckpointState checkpoints_;
     DiscoveredAreasState discoveredAreas_;
+    std::vector<std::uint64_t> freshDiscoveries_;
+    /// What setExploring last sent (-1 nothing since the join) and the realm
+    /// it was sent in.
+    int exploringSent_ = -1;
+    int exploringSentRealm_ = -1;
     std::uint8_t mobDamageBoardPrefsSent_ = 3;
     bool leaderboardPending_ = false;
     std::uint32_t totalAccounts_ = 0;

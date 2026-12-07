@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 111; // The Infinite's discovered areas.
+inline constexpr std::uint16_t kProtocolVersion = 112; // Exploring the Infinite: SetExploring, AreaDiscovered.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -304,6 +304,11 @@ enum class ClientMessage : std::uint8_t {
                         ///< (sectionKeyZone, shared/game/generated_map.h). The
                         ///< fullscreen map asks for what it shows. Answered
                         ///< with DiscoveredAreas. (Version 111.)
+    SetExploring,       ///< u8 on -- the fullscreen map's Explore setting:
+                        ///< only a flower whose player has it on discovers the
+                        ///< areas it stands in (server/discovery.cpp). A
+                        ///< session starts off; the client restates it on
+                        ///< every join and on entering a realm. (Version 112.)
 };
 
 enum class ServerMessage : std::uint8_t {
@@ -638,6 +643,10 @@ enum class ServerMessage : std::uint8_t {
                         ///< the keys of those inside the rectangle. A flower
                         ///< outside an endless realm gets an empty rectangle
                         ///< (x1 < x0). (Version 111.)
+    AreaDiscovered,     ///< u64 section -- this player's flower has just
+                        ///< discovered that area, the first anyone has (sent
+                        ///< only with SetExploring on). The client counts it
+                        ///< as discovered and celebrates it. (Version 112.)
 };
 
 /// PlayerProfileView's flags.

@@ -270,6 +270,18 @@ public:
     /// A chunk's corners, as bakeChunk reads them (realm chunk coordinates).
     GeneratedCorners corners(int cx, int cy);
 
+    /// The ground of tiles [x0, x0 + w) x [y0, y0 + h), row-major, one entry a
+    /// tile: the generator's cell at its top-left corner -- whether it is open,
+    /// its biome and what its wall is made of (worldgen::Cell, Biome, Kind).
+    /// What a map's overview is painted from: no art, no corners, just the
+    /// generator's own chunks, which the sections read anyway.
+    struct Ground {
+        std::uint8_t cell = 0;    ///< worldgen::Cell
+        std::uint8_t biome = 0;   ///< worldgen::Biome
+        std::uint8_t kind = 0;    ///< worldgen::Kind; meaningful on walls
+    };
+    void ground(int x0, int y0, int w, int h, std::vector<Ground>& out);
+
     /// Forgets all but the `keepChunks` most recently used baked chunks (and a
     /// proportionate share of the generator's chunks and the sections).
     void trim(std::size_t keepChunks);
