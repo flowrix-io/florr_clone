@@ -96,6 +96,7 @@ const char* clientMessageName(std::uint8_t id) {
         case net::ClientMessage::Attach:              return "attach";
         case net::ClientMessage::SetMobDamageBoard:   return "setMobDamageBoard";
         case net::ClientMessage::Checkpoint:          return "checkpoint";
+        case net::ClientMessage::RequestDiscoveredAreas: return "requestDiscoveredAreas";
     }
     return "unknown";
 }
@@ -160,6 +161,7 @@ const char* serverMessageName(std::uint8_t id) {
         case net::ServerMessage::Attached:            return "attached";
         case net::ServerMessage::MobDamageBoard:      return "mobDamageBoard";
         case net::ServerMessage::Checkpoints:         return "checkpoints";
+        case net::ServerMessage::DiscoveredAreas:     return "discoveredAreas";
     }
     return "unknown";
 }
@@ -432,6 +434,7 @@ void NetClient::forgetAccount() {
     guildInvite_ = GuildInvite{};
     squadInvite_ = SquadInvite{};
     checkpoints_.reset();
+    discoveredAreas_.reset();
     trialProgress_ = TrialProgressView{};
     trial_ = TrialView{};
     trialReward_ = TrialRewardReceipt{};
@@ -763,6 +766,16 @@ void NetClient::requestCheckpoint(CheckpointOp op, int slot) {
     beginMessage(w, net::ClientMessage::Checkpoint);
     w.u8(static_cast<std::uint8_t>(op));
     w.u8(static_cast<std::uint8_t>(std::clamp(slot, 0, 255)));
+    send(w);
+}
+
+void NetClient::requestDiscoveredAreas(int zoneX0, int zoneY0, int zoneX1, int zoneY1) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::RequestDiscoveredAreas);
+    w.i32(zoneX0);
+    w.i32(zoneY0);
+    w.i32(zoneX1);
+    w.i32(zoneY1);
     send(w);
 }
 
@@ -1333,6 +1346,7 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ServerMessage::PlayerProfileView: handlePlayerProfileView(reader); break;
         case net::ServerMessage::MobDamageBoard: handleMobDamageBoard(reader); break;
         case net::ServerMessage::Checkpoints: handleCheckpoints(reader); break;
+        case net::ServerMessage::DiscoveredAreas: handleDiscoveredAreas(reader); break;
         // Timed from when the bytes arrived, not from this read of them. The
         // client reads once a frame, so a reply that came straight back still
         // sat in the page until the next one, and the readout said the frame
@@ -2166,6 +2180,28 @@ void NetClient::handleCheckpoints(ByteReader& reader) {
     checkpoints_.readyAtMillis = renderClockMillis() + cooldown;
     checkpoints_.reason = ok ? std::string() : std::move(reason);
     ++checkpoints_.revision;
+}
+
+void NetClient::handleDiscoveredAreas(ByteReader& reader) {
+    const std::int32_t x0 = reader.i32();
+    const std::int32_t y0 = reader.i32();
+    const std::int32_t x1 = reader.i32();
+    const std::int32_t y1 = reader.i32();
+    const std::uint32_t total = reader.u32();
+    const std::uint32_t count = reader.u32();
+    std::vector<std::uint64_t> keys;
+    keys.reserve(std::min<std::uint32_t>(count, 65536));
+    for (std::uint32_t i = 0; i < count && reader.ok(); ++i) keys.push_back(reader.u64());
+    if (!reader.ok()) return;
+    discoveredAreas_.known = true;
+    discoveredAreas_.x0 = x0;
+    discoveredAreas_.y0 = y0;
+    discoveredAreas_.x1 = x1;
+    discoveredAreas_.y1 = y1;
+    discoveredAreas_.total = total;
+    // Discoveries are never taken back, so what arrived joins what was there.
+    discoveredAreas_.keys.insert(keys.begin(), keys.end());
+    ++discoveredAreas_.revision;
 }
 
 void NetClient::handleNotifications(ByteReader& reader) {

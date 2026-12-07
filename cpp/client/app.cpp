@@ -1016,6 +1016,12 @@ void App::frame(double dt) {
             // stays: Continue is the only way on from it.
             menus_.forgetHitAreas();
             deathCard();
+        } else if (worldMapOpen_ && screen_ == Screen::Playing) {
+            // The Infinite's fullscreen map is a real modal, as the Trial
+            // Grounds picker is: the panels and the loadout bar would answer
+            // clicks through it, so that layer does not run while it is up.
+            menus_.forgetHitAreas();
+            drawWorldMap(canvas);
         } else {
             menus_.render(canvas, window_, net_, sprites_, renderer_, timeSeconds_, dt, deathCard);
         }
@@ -1151,6 +1157,8 @@ bool App::touchControlsVisible() const {
     // buttons and its drag-and-drop are what the finger is there for, and a
     // stick underneath would swallow presses meant for it.
     if (menus_.anyOpen()) return false;
+    // So does the Infinite's fullscreen map.
+    if (worldMapOpen_) return false;
     // --mobile. A desktop window reports a mouse and would never show these,
     // which makes this the only way a scripted run can photograph them.
     if (config_.forceTouchControls) return true;

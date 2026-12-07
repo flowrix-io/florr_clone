@@ -44,24 +44,6 @@ using namespace flix::ui;
 
 namespace {
 
-/// The spawn bands' tints, one per rarity, drawn at 0.4 alpha while ALT is
-/// held. MINIMAP_SPAWN_COLORS (src/graphics/minimap.ts:11-22) is its own table
-/// and not the item palette: it ends violet and cyan where kRarityColors ends
-/// white and magenta, and a band read against the wrong one names the wrong
-/// tier.
-constexpr std::array<std::uint32_t, kLadderRarityCount> kMinimapSpawnColors = {
-    0x7EEF6Du,  // common
-    0xFFE65Du,  // uncommon
-    0x4D52E3u,  // rare
-    0x861FDEu,  // epic
-    0xDE1F1Fu,  // legendary
-    0x1FDBDEu,  // mythic
-    0xDE1F65u,  // ultra
-    0x2BFFA4u,  // super
-    0xBF00FFu,  // eternal
-    0x00FFFFu,  // apex
-};
-
 /// Depth-band tints over the maze corridors, common through mythic, in the
 /// game's rarity palette at the alpha the browser build uses (maze-render.ts).
 constexpr std::array<std::uint32_t, kMazeZoneCount> kMazeZoneTints = {
@@ -570,6 +552,19 @@ void App::drawMinimap(Canvas& canvas) {
                 static_cast<float>(kMinimapSize));
     canvas.stroke();
     canvas.restore();
+
+    // In the Infinite the corner opens the fullscreen map (app_world_map.cpp):
+    // said on a plate along its foot while the pointer is over it.
+    if (worldMapAvailable() && !worldMapOpen_ && hit(minimapRect(), {window_.mouseX(), window_.mouseY()})) {
+        const double plateH = 22.0;
+        setFill(canvas, kInk, 0.55);
+        canvas.fillRect(static_cast<float>(x), static_cast<float>(y + kMinimapSize - plateH),
+                        static_cast<float>(kMinimapSize), static_cast<float>(plateH));
+        TextStyle hint;
+        hint.size = 12.0;
+        hint.align = Align::Centre;
+        text(canvas, "Click to open the map", x + kMinimapSize * 0.5, y + kMinimapSize - plateH * 0.5, hint);
+    }
 
     // The caption names the MAP, because the map is what the corner shows.
     // It used to name the biome of the section under the flower, which is what
