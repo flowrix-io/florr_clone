@@ -834,7 +834,15 @@ constexpr ChangelogEntry kChangelog[] = {
         "Elemental types deal extra damage, and can stack even stronger",
         "Reduced bur armor reduction to 1/2 of its previous value",
       }
-    }
+    },
+    {"December 6, 2026",
+      {
+        "Added placeable checkpoints in Infinite zone",
+        "You can now click the map in Infinite zone to show the full discovered map",
+        "New UI icons",
+        "Changed Account menu layout"
+      }
+    },
 };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
