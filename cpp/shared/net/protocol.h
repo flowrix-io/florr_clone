@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 109; // Elemental damage numbers on f64 positions.
+inline constexpr std::uint16_t kProtocolVersion = 110; // Infinite checkpoints.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -291,6 +291,12 @@ enum class ClientMessage : std::uint8_t {
                         ///< ChangePassword's is. Answered with a Profile, whose
                         ///< kAccountProfileHidden says what was stored.
                         ///< (Version 100.)
+    Checkpoint,         ///< u8 op(CheckpointOp), u8 slot -- the Infinite's
+                        ///< checkpoints (shared/game/checkpoints.h): list them,
+                        ///< place one where the flower stands, teleport to
+                        ///< `slot`, or remove `slot`. `slot` is read for
+                        ///< Teleport and Remove only. Always answered with
+                        ///< Checkpoints. (Version 110.)
 };
 
 enum class ServerMessage : std::uint8_t {
@@ -609,6 +615,14 @@ enum class ServerMessage : std::uint8_t {
                         ///< Apex mobs, and Super when the client has not
                         ///< turned it off. Count 0 clears every share.
                         ///< Resent every quarter second. (Version 101.)
+    Checkpoints,        ///< u8 ok, str reason, u32 cooldownMillis, u8 count,
+                        ///< { f64 x, f64 y, u64 section, str name,
+                        ///< u16 difficulty }*count --
+                        ///< this account's checkpoints in the endless realm
+                        ///< the flower stands in, in slot order, and how long
+                        ///< until the next teleport is allowed. `ok` 0 with
+                        ///< `reason` says why the request was refused; the list
+                        ///< is the stored one either way. (Version 110.)
 };
 
 /// PlayerProfileView's flags.

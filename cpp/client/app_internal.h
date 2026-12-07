@@ -16,6 +16,9 @@
 //
 // Nothing outside client/app*.cpp includes this.
 
+#include <cctype>
+#include <string>
+
 #include "window.h"
 
 namespace flix {
@@ -52,5 +55,25 @@ inline constexpr int kDesignHeight = 1080;
 /// from DOM enter/leave callbacks in a page and SDL focus on the desktop; a
 /// bounds test against the last position cannot answer after the pointer left.
 inline bool pointerInWindow(const Window& window) { return window.pointerInside(); }
+
+/// "ant_hell" -> "Ant Hell": a map or biome id, which is a file stem rather
+/// than something anyone wrote to be read, as a label. Shared by the spawn
+/// picker's tabs (app_lobby.cpp) and the minimap's caption (app_minimap.cpp).
+inline std::string titleCaseId(const std::string& id) {
+    std::string out;
+    out.reserve(id.size());
+    bool wordStart = true;
+    for (char c : id) {
+        if (c == '_' || c == '-' || c == ' ') {
+            out.push_back(' ');
+            wordStart = true;
+            continue;
+        }
+        out.push_back(wordStart ? static_cast<char>(std::toupper(static_cast<unsigned char>(c)))
+                                : c);
+        wordStart = false;
+    }
+    return out;
+}
 
 } // namespace flix

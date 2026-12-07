@@ -369,10 +369,11 @@ struct Sim {
 
     /// One whole tick, events cleared first so every assertion reads THIS
     /// tick's wire rather than the sum of every tick a test has run.
-    void step(double nowMillis, const ContentRegistry& content) {
+    void step(double nowMillis, const ContentRegistry& content,
+              double dt = net::kTickSeconds) {
         events.clear();
         rebuildGrid();
-        combat.run(world, grid, content, nowMillis, net::kTickSeconds, commands, events);
+        combat.run(world, grid, content, nowMillis, dt, commands, events);
     }
 
     double health(Entity e) { return world.get<Health>(e).current; }
@@ -873,6 +874,35 @@ TEST(an_unmarked_burst_still_reports_an_ordinary_hit) {
 
     sim.step(10000.0, content.registry);
 
+    CHECK_NEAR(sim.health(mob), 475.0, 1e-9);
+    CHECK(sim.cyanNumbers().empty());
+}
+
+TEST(a_one_shot_burst_lands_once_however_long_the_tick) {
+    Sim sim;
+    const SimContent& content = simContent();
+    const Entity player = sim.player({0, 0});
+    const Entity mob = sim.mob({100, 0}, content.inert, 0.0);
+
+    // What emitDamageBurst lays for a strike or a battery's discharge. On a
+    // slow server the smoothed step runs to kMaxDeltaSeconds (three ticks);
+    // a burst timed by a Lifetime paid in that dt expired before its pass and
+    // the strike dealt nothing.
+    GroundEffect effect{GroundEffectKind::Poison, player, 150.0, 0.0,
+                        1.0, Rarity::Common, 25.0, 0.0};
+    effect.oneShot = true;
+    const Entity burst = sim.world.create();
+    sim.world.add<GroundEffectTag>(burst);
+    sim.world.add<Transform>(burst, Transform{{100, 0}, 0.0, Realm::Overworld});
+    sim.world.add<GroundEffect>(burst, effect);
+    sim.world.add<LightningBurst>(burst);
+
+    sim.step(10000.0, content.registry, net::kTickSeconds * 3.0);
+    CHECK_NEAR(sim.health(mob), 475.0, 1e-9);
+    CHECK_EQ(sim.cyanNumbers().size(), std::size_t(1));
+
+    // And exactly once, however SHORT the next tick is.
+    sim.step(10001.0, content.registry, net::kTickSeconds * 0.25);
     CHECK_NEAR(sim.health(mob), 475.0, 1e-9);
     CHECK(sim.cyanNumbers().empty());
 }

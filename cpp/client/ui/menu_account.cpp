@@ -13,6 +13,14 @@
 // password form without its "current" box for an account whose owner was never
 // told one.
 //
+// The card opens on a home page -- who is signed in, what the account can do,
+// the privacy switch and Log Out. A guest's home page carries the sign-up form
+// itself (a username and a password in one go), since that is what a guest is
+// here for, and a Log In button. A named account gets a button each for its
+// password and Switch Account. Those buttons swap the card to a page holding
+// that one form, with a Back button to return. Only the page on show has
+// boxes, so Tab and Enter only ever reach the form the player is looking at.
+//
 // The privacy switch is the one control that is not a form: a toggle whose
 // value is the server's (Profile::profileHidden). While a click's answer is
 // out the box shows what was asked for, so it does not flick back for a
@@ -52,6 +60,12 @@ constexpr double kFieldHeight = 32.0;
 constexpr double kFieldGap = 8.0;
 constexpr double kButtonWidth = 160.0;
 constexpr double kButtonHeight = 32.0;
+/// The home page's buttons, one per page: the column's width, and taller.
+constexpr double kChoiceHeight = 46.0;
+constexpr double kChoiceTextSize = 18.0;
+/// A page's Back button.
+constexpr double kBackWidth = 84.0;
+constexpr double kBackHeight = 28.0;
 constexpr double kSectionGap = 18.0;
 /// Chrome reports 100 CSS px of deltaY per wheel notch; SDL reports one notch
 /// as 1.0. The settings card's step, for the same reason.
@@ -72,6 +86,9 @@ constexpr double kToggleWaitSeconds = 5.0;
 constexpr std::uint32_t kActionFill = 0x5A9FDBu;
 constexpr std::uint32_t kNeutralFill = 0xA3A3A3u;
 constexpr std::uint32_t kDangerFill = 0xCC4444u;
+/// Create Account: the one green on the card, the primary action of a guest's
+/// page.
+constexpr std::uint32_t kSignUpFill = 0x3DBB55u;
 /// The quiet line under a heading: white, a little lilac, so it reads as a
 /// note on the card rather than as one more heading.
 constexpr std::uint32_t kNoteFill = 0xEBDDF7u;
@@ -107,7 +124,20 @@ enum Field : int {
     kFieldCount,
 };
 
-enum Button : int { kNoButton = -1, kSetUsername, kChangePassword, kLogIn, kLogOut };
+enum Button : int {
+    kNoButton = -1,
+    kSignUp,
+    kChangePassword,
+    kLogIn,
+    kLogOut,
+    kOpenPassword,
+    kOpenLogIn,
+    kBack,
+};
+
+/// Which page the card is on. Home has the buttons that open the others, and
+/// for a guest the sign-up form.
+enum class Page { Home, Password, LogIn };
 
 bool masked(int field) {
     return field == kCurrentPassword || field == kNewPassword || field == kConfirmPassword ||
@@ -125,13 +155,23 @@ std::size_t fieldCap(int field) {
     }
 }
 
-/// Whether the box is on the card for this account: the username box only for
-/// a guest, and the current-password box only for an account whose owner has
-/// one to type.
-bool fieldShown(int field, const Profile& profile) {
-    if (field == kUsername) return profile.guest;
-    if (field == kCurrentPassword) return profile.hasPassword;
-    return true;
+/// Whether the box is on the page on show, for this account. A guest's home
+/// page asks for a name and -- unless the guest already set one -- a password;
+/// the password page asks for the current one only of an account that has one
+/// to type.
+bool fieldShown(int field, Page page, const Profile& profile) {
+    switch (page) {
+        case Page::Home:
+            if (!profile.guest) return false;
+            if (field == kUsername) return true;
+            return (field == kNewPassword || field == kConfirmPassword) && !profile.hasPassword;
+        case Page::Password:
+            if (field == kCurrentPassword) return profile.hasPassword;
+            return field == kNewPassword || field == kConfirmPassword;
+        case Page::LogIn:
+            return field == kLoginName || field == kLoginPassword;
+    }
+    return false;
 }
 
 // --- state ------------------------------------------------------------------
@@ -154,16 +194,27 @@ struct PanelState {
     ui::TextFieldState caret;
     int focused = -1;      ///< a Field, or -1
     int pressed = kNoButton;
+    Page page = Page::Home;
 
-    RequestLine username;
+    RequestLine signup;
     RequestLine password;
     RequestLine login;
+    /// What the last finished form achieved, shown on the home page it
+    /// returned to: "Password saved.", "Logged in as ...".
+    std::string notice;
 
-    /// The three buttons that ask twice: picking a name that can never be
-    /// changed, and leaving an account that has no password to come back with
-    /// -- by switching away from it, or by logging out of it. The button
-    /// relabels and only a second click inside the window does anything, the
-    /// settings card's Reset Tutorial guard.
+    /// Sign Up is two requests, the name and then the password, because the
+    /// server takes them as two. The password waits here between them -- not
+    /// in the box, which closing the card clears -- and `signupNaming` says
+    /// the name's answer is the one still due.
+    bool signupNaming = false;
+    bool signupSettingPassword = false;
+    std::string signupPassword;
+
+    /// The two buttons that ask twice: leaving an account that has no
+    /// password to come back with -- by switching away from it, or by logging
+    /// out of it. The button relabels and only a second click inside the
+    /// window does anything, the settings card's Reset Tutorial guard.
     int armed = kNoButton;
     double armedUntil = 0;
 
@@ -195,13 +246,28 @@ void focusField(PanelState& st, int field, double timeSeconds) {
     else st.caret.focus(value, timeSeconds);
 }
 
-/// The next box Tab lands on, skipping the ones this account is not shown.
-int nextField(int from, const Profile& profile) {
+/// The next box Tab lands on, skipping the ones this page does not show.
+int nextField(int from, Page page, const Profile& profile) {
     for (int step = 1; step <= kFieldCount; ++step) {
         const int field = (from + step) % kFieldCount;
-        if (fieldShown(field, profile)) return field;
+        if (fieldShown(field, page, profile)) return field;
     }
     return -1;
+}
+
+/// Swaps the card to another page. Nothing typed on the last one comes along,
+/// nor what it was told -- unless a request is still out, whose answer is due
+/// and will land where it belongs.
+void openPage(PanelState& st, Page page, double timeSeconds) {
+    st.page = page;
+    st.armed = kNoButton;
+    st.pressed = kNoButton;
+    focusField(st, -1, timeSeconds);
+    for (std::size_t i = 0; i < st.values.size(); ++i) st.values[i].clear();
+    for (RequestLine* line : {&st.signup, &st.password, &st.login}) {
+        if (!line->pending) line->clear();
+    }
+    if (page != Page::Home) st.notice.clear();
 }
 
 bool armedNow(const PanelState& st, int button, double timeSeconds) {
@@ -224,24 +290,43 @@ bool confirm(PanelState& st, int button, bool ask, double timeSeconds) {
 //
 // Each shared by its button and by Enter in its boxes, so the two cannot drift.
 
-void submitUsername(MenuContext& ctx, PanelState& st) {
-    if (st.username.pending || !ctx.net.profile().guest) return;
+/// The password rules, checked on this side of the round trip. Empty when
+/// `next` and `again` pass; `current` is only compared when there is one.
+std::string passwordProblem(const std::string* current, const std::string& next,
+                            const std::string& again) {
+    if ((current && current->empty()) || next.empty() || again.empty()) {
+        return "Fill in every field.";
+    }
+    if (next != again) return "The passwords do not match.";
+    if (next.size() < kMinNewPasswordBytes) return "Password must be at least 8 characters.";
+    if (current && next == *current) return "That is already your password.";
+    return {};
+}
+
+void submitSignUp(MenuContext& ctx, PanelState& st) {
+    const Profile& profile = ctx.net.profile();
+    if (st.signup.pending || !profile.guest) return;
     const std::string name = trimmed(st.values[kUsername]);
-    st.username.ok = false;
+    const bool needsPassword = !profile.hasPassword;
+    st.signup.ok = false;
     if (name.empty()) {
-        st.username.message = "Type the username you want.";
-        st.armed = kNoButton;
+        st.signup.message = "Pick a username.";
         return;
     }
-    // A name is for good: the first press says so on the button, the second
-    // sends it.
-    if (!confirm(st, kSetUsername, true, ctx.timeSeconds)) {
-        st.username.message.clear();
-        return;
+    if (needsPassword) {
+        const std::string problem =
+            passwordProblem(nullptr, st.values[kNewPassword], st.values[kConfirmPassword]);
+        if (!problem.empty()) {
+            st.signup.message = problem;
+            return;
+        }
+        st.signupPassword = st.values[kNewPassword];
     }
     ctx.net.requestSetUsername(name);
-    st.username.pending = true;
-    st.username.message = "Setting...";
+    st.signup.pending = true;
+    st.signupNaming = true;
+    st.signupSettingPassword = false;
+    st.signup.message = "Creating your account...";
 }
 
 void submitPassword(MenuContext& ctx, PanelState& st) {
@@ -252,20 +337,9 @@ void submitPassword(MenuContext& ctx, PanelState& st) {
     const std::string& again = st.values[kConfirmPassword];
 
     st.password.ok = false;
-    if ((hasPassword && current.empty()) || next.empty() || again.empty()) {
-        st.password.message = "Fill in every field.";
-        return;
-    }
-    if (next != again) {
-        st.password.message = "The new passwords do not match.";
-        return;
-    }
-    if (next.size() < kMinNewPasswordBytes) {
-        st.password.message = "New password must be at least 8 characters.";
-        return;
-    }
-    if (hasPassword && next == current) {
-        st.password.message = "That is already your password.";
+    const std::string problem = passwordProblem(hasPassword ? &current : nullptr, next, again);
+    if (!problem.empty()) {
+        st.password.message = problem;
         return;
     }
     // An account with no password has no current one to send; the server does
@@ -423,35 +497,91 @@ struct Painter {
         ui::button(canvas(), r, caption, over(r), st.pressed == id, gardnStyle(fill, 14.0));
         return click(r);
     }
+
+    /// One of the home page's buttons: the column's width and taller than a
+    /// form's, so each thing the account can do is one plain target.
+    bool choice(const std::string& caption, std::uint32_t fill, int id) {
+        const Rect r{x, cy, w, kChoiceHeight};
+        cy += kChoiceHeight + 6.0;
+        if (over(r) && ctx.pressed()) st.pressed = id;
+        ui::button(canvas(), r, caption, over(r), st.pressed == id,
+                   gardnStyle(fill, kChoiceTextSize));
+        return click(r);
+    }
+
+    /// A page's way home, above its heading.
+    bool back() {
+        const Rect r{x, cy, kBackWidth, kBackHeight};
+        cy += kBackHeight + 14.0;
+        if (over(r) && ctx.pressed()) st.pressed = kBack;
+        ui::button(canvas(), r, "< Back", over(r), st.pressed == kBack,
+                   gardnStyle(kNeutralFill, 13.0));
+        return click(r);
+    }
 };
+
+/// Ends Sign Up, well or badly. A refused name leaves the player on the form
+/// with what they typed; a saved account starts the home page afresh and says
+/// so.
+void finishSignUp(MenuContext& ctx, PanelState& st, bool ok, const std::string& message) {
+    st.signup.pending = false;
+    st.signupNaming = false;
+    st.signupSettingPassword = false;
+    st.signupPassword.clear();
+    if (ok) {
+        openPage(st, Page::Home, ctx.timeSeconds);
+        st.notice = "Account saved. Welcome, " + ctx.net.profile().username + "!";
+        return;
+    }
+    st.signup.ok = false;
+    st.signup.message = message;
+}
 
 /// Reads every answer the server has sent since the last frame.
 void readAnswers(MenuContext& ctx, PanelState& st) {
     UsernameOutcome& named = ctx.net.usernameOutcome();
     if (named.pending) {
         named.pending = false;
-        st.username.pending = false;
-        st.username.ok = named.ok;
-        st.username.message =
-            named.ok ? "Your username is now " + ctx.net.profile().username + "." : named.message;
-        if (named.ok) {
-            st.values[kUsername].clear();
-            if (st.focused == kUsername) focusField(st, -1, ctx.timeSeconds);
+        if (!st.signupNaming) {
+            // Nothing on this card asked: an answer to a request from before
+            // it was rebuilt, with no form left to put it under.
+        } else if (!named.ok) {
+            finishSignUp(ctx, st, false, named.message);
+        } else if (!st.signupPassword.empty()) {
+            // The name is the account's now; the password is the second half.
+            st.signupNaming = false;
+            st.signupSettingPassword = true;
+            ctx.net.requestChangePassword(std::string(), st.signupPassword);
+            st.signupPassword.clear();
+            st.signup.message = "Saving your password...";
+        } else {
+            finishSignUp(ctx, st, true, {});
         }
     }
 
     PasswordOutcome& changed = ctx.net.passwordOutcome();
     if (changed.pending) {
         changed.pending = false;
-        st.password.pending = false;
-        st.password.ok = changed.ok;
-        st.password.message = changed.ok ? "Password saved." : changed.message;
-        if (changed.ok) {
-            st.values[kCurrentPassword].clear();
-            st.values[kNewPassword].clear();
-            st.values[kConfirmPassword].clear();
-            if (st.focused >= kCurrentPassword && st.focused <= kConfirmPassword) {
-                focusField(st, -1, ctx.timeSeconds);
+        if (st.signupSettingPassword) {
+            if (changed.ok) {
+                finishSignUp(ctx, st, true, {});
+            } else {
+                // The name stuck and the password did not: the account is no
+                // longer a guest, so the sign-up form is gone and the password page is
+                // where this is finished.
+                finishSignUp(ctx, st, false, {});
+                st.signup.clear();
+                openPage(st, Page::Password, ctx.timeSeconds);
+                st.password.message = "Your username is saved, but not the password: " +
+                                      changed.message;
+            }
+        } else {
+            st.password.pending = false;
+            st.password.ok = changed.ok;
+            st.password.message = changed.ok ? std::string() : changed.message;
+            if (changed.ok) {
+                openPage(st, Page::Home, ctx.timeSeconds);
+                st.notice = "Password saved.";
             }
         }
     }
@@ -461,16 +591,14 @@ void readAnswers(MenuContext& ctx, PanelState& st) {
         switched.pending = false;
         st.login.pending = false;
         st.login.ok = switched.ok;
-        st.login.message =
-            switched.ok ? "Logged in as " + ctx.net.profile().username + "." : switched.message;
+        st.login.message = switched.ok ? std::string() : switched.message;
         // A new account is a new card: nothing typed for the last one, and no
         // answer it was given, belongs on this one.
         if (switched.ok) {
-            for (std::string& value : st.values) value.clear();
-            focusField(st, -1, ctx.timeSeconds);
-            st.username.clear();
+            st.signup.clear();
             st.password.clear();
-            st.armed = kNoButton;
+            openPage(st, Page::Home, ctx.timeSeconds);
+            st.notice = "Logged in as " + ctx.net.profile().username + ".";
         }
     }
 
@@ -484,7 +612,8 @@ void readAnswers(MenuContext& ctx, PanelState& st) {
     // A request whose answer can no longer arrive must not leave its form dead
     // forever: the socket that would have carried it is gone.
     if (!ctx.net.haveSession()) {
-        for (RequestLine* line : {&st.username, &st.password, &st.login}) {
+        if (st.signup.pending) finishSignUp(ctx, st, false, "Lost the connection. Try again.");
+        for (RequestLine* line : {&st.password, &st.login}) {
             if (!line->pending) continue;
             line->pending = false;
             line->ok = false;
@@ -502,15 +631,12 @@ void AccountPanel::reset() {
     // Typed passwords and names do not outlive the card, and neither does what
     // the last attempt was told: reopening it is not a request to be shown a
     // stale refusal. A request still out stays pending -- its answer is due,
-    // and readAnswers will put it where it belongs.
+    // and readAnswers will put it where it belongs, so the card reopens on the
+    // page that asked. Otherwise it reopens on the home page.
     PanelState& st = panelState();
-    for (std::string& value : st.values) value.clear();
-    focusField(st, -1, 0.0);
-    st.pressed = kNoButton;
-    st.armed = kNoButton;
-    for (RequestLine* line : {&st.username, &st.password, &st.login}) {
-        if (!line->pending) line->clear();
-    }
+    const bool waiting = st.signup.pending || st.password.pending || st.login.pending;
+    openPage(st, waiting ? st.page : Page::Home, 0.0);
+    st.notice.clear();
     scroll_.offset = 0;
 }
 
@@ -527,9 +653,10 @@ bool AccountPanel::render(MenuContext& ctx) {
     if (st.armed != kNoButton && ctx.timeSeconds >= st.armedUntil) st.armed = kNoButton;
 
     readAnswers(ctx, st);
-    // A box the account no longer shows -- the username box, the moment the
-    // name is set -- cannot keep the caret.
-    if (st.focused >= 0 && !fieldShown(st.focused, profile)) focusField(st, -1, ctx.timeSeconds);
+    // A box the page no longer shows cannot keep the caret.
+    if (st.focused >= 0 && !fieldShown(st.focused, st.page, profile)) {
+        focusField(st, -1, ctx.timeSeconds);
+    }
 
     // Keys first, so a keystroke shows in the paint that follows it.
     if (st.focused >= 0) {
@@ -537,12 +664,12 @@ bool AccountPanel::render(MenuContext& ctx) {
         if (ctx.window.keyPressed(Key::Escape)) {
             focusField(st, -1, ctx.timeSeconds);
         } else if (ctx.window.keyPressed(Key::Tab)) {
-            focusField(st, nextField(st.focused, profile), ctx.timeSeconds);
+            focusField(st, nextField(st.focused, st.page, profile), ctx.timeSeconds);
         } else if (ctx.window.keyPressed(Key::Enter)) {
-            // Enter submits the form the box belongs to.
-            if (st.focused == kUsername) submitUsername(ctx, st);
-            else if (st.focused <= kConfirmPassword) submitPassword(ctx, st);
-            else submitLogin(ctx, st);
+            // Enter submits the page's one form.
+            if (st.page == Page::Home) submitSignUp(ctx, st);
+            else if (st.page == Page::Password) submitPassword(ctx, st);
+            else if (st.page == Page::LogIn) submitLogin(ctx, st);
         } else if (masked(st.focused)) {
             TextEditOptions typing;
             typing.maxBytes = fieldCap(st.focused);
@@ -619,82 +746,123 @@ bool AccountPanel::render(MenuContext& ctx) {
         }
         p.cy += 30.0;
 
-        // --- username -----------------------------------------------------------
-        p.heading("Username");
-        if (profile.guest) {
-            p.note("A guest account can choose its username once. It cannot be changed later.");
-            p.field(kUsername, "New username");
-            p.answer(st.username);
-            const bool armed = armedNow(st, kSetUsername, ctx.timeSeconds);
-            if (p.button(armed ? "Are you sure?" : "Set Username",
-                         armed ? kDangerFill : kActionFill, kSetUsername, st.username.pending)) {
-                submitUsername(ctx, st);
+        switch (st.page) {
+            case Page::Home: {
+                if (!st.notice.empty()) p.note(st.notice, kAccent);
+
+                if (profile.guest) {
+                    // The sign-up form, right on the home page: it is what a
+                    // guest opens this card for.
+                    p.heading("Sign Up");
+                    p.note("You are playing as a guest. Pick a username to keep this account "
+                           "and its progress. It cannot be changed later.");
+                    p.field(kUsername, "Username");
+                    if (profile.hasPassword) {
+                        p.note("This account already has a password; it stays the same.");
+                    } else {
+                        p.field(kNewPassword, "Password");
+                        p.field(kConfirmPassword, "Confirm Password");
+                    }
+                    // Above the button: an answer below it could sit past the
+                    // fold of a card that scrolls.
+                    p.answer(st.signup);
+                    if (p.button("Create Account", kSignUpFill, kSignUp, st.signup.pending)) {
+                        submitSignUp(ctx, st);
+                    }
+                    p.cy += kSectionGap;
+                    p.note("Already have an account?");
+                    if (p.choice("Log In", kActionFill, kOpenLogIn)) {
+                        openPage(st, Page::LogIn, ctx.timeSeconds);
+                    }
+                } else {
+                    if (!profile.hasPassword) {
+                        p.note("This account has no password yet. Set one to log in from "
+                               "anywhere.", kGuestBadge);
+                        p.cy += 6.0;
+                    }
+                    if (p.choice(profile.hasPassword ? "Change Password" : "Set Password",
+                                 profile.hasPassword ? kActionFill : kSignUpFill, kOpenPassword)) {
+                        openPage(st, Page::Password, ctx.timeSeconds);
+                    }
+                    if (p.choice("Switch Account", kActionFill, kOpenLogIn)) {
+                        openPage(st, Page::LogIn, ctx.timeSeconds);
+                    }
+                }
+                p.cy += kSectionGap;
+
+                // --- privacy ------------------------------------------------------
+                p.heading("Privacy");
+                const bool hidden = st.hidePending ? st.hideWanted : profile.profileHidden;
+                if (p.toggle("Hide my profile from other players", hidden)) {
+                    ctx.net.requestSetProfileHidden(!hidden);
+                    st.hidePending = true;
+                    st.hideWanted = !hidden;
+                    st.hideUntil = ctx.timeSeconds + kToggleWaitSeconds;
+                }
+                p.note(hidden
+                           ? "Other players who use /profile on you are told your profile is "
+                             "private."
+                           : "Anyone can use /profile to see your level, stats, loadout and "
+                             "inventory.");
+                p.cy += kSectionGap;
+
+                // --- leaving ------------------------------------------------------
+                // The app does the work -- revoking the account's tokens,
+                // forgetting the stored one and going back to the login form.
+                // An account with no password asks first: logging out of it is
+                // losing it.
+                const bool logoutArmed = armedNow(st, kLogOut, ctx.timeSeconds);
+                if (p.button(logoutArmed ? "Are you sure?" : "Log Out", kDangerFill, kLogOut,
+                             false) &&
+                    confirm(st, kLogOut, !profile.hasPassword, ctx.timeSeconds)) {
+                    ctx.logoutRequested = true;
+                    keepOpen = false;
+                }
+                if (logoutArmed) {
+                    p.note("This account has no password. Logging out loses it.", kGuestBadge);
+                }
+                break;
             }
-        } else {
-            // Said rather than hidden, so a player looking for the rename
-            // finds out why there is none.
-            p.note("Your username is set and cannot be changed.");
-            p.answer(st.username);
-        }
-        p.cy += kSectionGap;
 
-        // --- password -----------------------------------------------------------
-        p.heading(profile.hasPassword ? "Change Password" : "Set Password");
-        if (!profile.hasPassword) {
-            p.note("This account has no password yet. Set one to log in from anywhere.",
-                   kGuestBadge);
-        }
-        if (profile.hasPassword) p.field(kCurrentPassword, "Current Password");
-        p.field(kNewPassword, "New Password");
-        p.field(kConfirmPassword, "Confirm New Password");
-        // Above the button, as on the settings card: an answer below it could
-        // sit past the fold of a card that scrolls.
-        p.answer(st.password);
-        if (p.button(profile.hasPassword ? "Change Password" : "Set Password", kActionFill,
-                     kChangePassword, st.password.pending)) {
-            submitPassword(ctx, st);
-        }
-        p.cy += kSectionGap;
+            case Page::Password: {
+                if (p.back()) openPage(st, Page::Home, ctx.timeSeconds);
+                p.heading(profile.hasPassword ? "Change Password" : "Set Password");
+                if (!profile.hasPassword) {
+                    p.note("Set a password to log in to this account from anywhere.");
+                }
+                if (profile.hasPassword) p.field(kCurrentPassword, "Current Password");
+                p.field(kNewPassword, "New Password");
+                p.field(kConfirmPassword, "Confirm New Password");
+                p.answer(st.password);
+                if (p.button(profile.hasPassword ? "Change Password" : "Set Password",
+                             kActionFill, kChangePassword, st.password.pending)) {
+                    submitPassword(ctx, st);
+                }
+                break;
+            }
 
-        // --- privacy ----------------------------------------------------------------
-        p.heading("Privacy");
-        const bool hidden = st.hidePending ? st.hideWanted : profile.profileHidden;
-        if (p.toggle("Hide my profile from other players", hidden)) {
-            ctx.net.requestSetProfileHidden(!hidden);
-            st.hidePending = true;
-            st.hideWanted = !hidden;
-            st.hideUntil = ctx.timeSeconds + kToggleWaitSeconds;
+            case Page::LogIn: {
+                if (p.back()) openPage(st, Page::Home, ctx.timeSeconds);
+                p.heading(profile.guest ? "Log In" : "Switch Account");
+                if (!profile.hasPassword) {
+                    p.note(profile.guest
+                               ? "This guest account is lost when you log in to another. Sign "
+                                 "up first to keep it."
+                               : "Set a password first, or this account is lost when you "
+                                 "switch.",
+                           kGuestBadge);
+                }
+                p.field(kLoginName, "Username");
+                p.field(kLoginPassword, "Password");
+                p.answer(st.login);
+                const bool loginArmed = armedNow(st, kLogIn, ctx.timeSeconds);
+                if (p.button(loginArmed ? "Are you sure?" : "Log In",
+                             loginArmed ? kDangerFill : kActionFill, kLogIn, st.login.pending)) {
+                    submitLogin(ctx, st);
+                }
+                break;
+            }
         }
-        p.note(hidden ? "Other players who use /profile on you are told your profile is private."
-                      : "Anyone can use /profile to see your level, stats, loadout and inventory.");
-        p.cy += kSectionGap;
-
-        // --- another account ------------------------------------------------------
-        p.heading("Log In to Another Account");
-        if (!profile.hasPassword) {
-            p.note("Set a password first, or this account is lost when you switch.", kGuestBadge);
-        }
-        p.field(kLoginName, "Username");
-        p.field(kLoginPassword, "Password");
-        p.answer(st.login);
-        const bool loginArmed = armedNow(st, kLogIn, ctx.timeSeconds);
-        if (p.button(loginArmed ? "Are you sure?" : "Log In", loginArmed ? kDangerFill : kActionFill,
-                     kLogIn, st.login.pending)) {
-            submitLogin(ctx, st);
-        }
-        p.cy += kSectionGap;
-
-        // --- leaving ----------------------------------------------------------------
-        // The app does the work -- revoking the account's tokens, forgetting
-        // the stored one and going back to the login form. An account with no
-        // password asks first: logging out of it is losing it.
-        const bool logoutArmed = armedNow(st, kLogOut, ctx.timeSeconds);
-        if (p.button(logoutArmed ? "Are you sure?" : "Log Out", kDangerFill, kLogOut, false) &&
-            confirm(st, kLogOut, !profile.hasPassword, ctx.timeSeconds)) {
-            ctx.logoutRequested = true;
-            keepOpen = false;
-        }
-        if (logoutArmed) p.note("This account has no password. Logging out loses it.", kGuestBadge);
     }
 
     st.contentHeight = p.cy - contentStart;

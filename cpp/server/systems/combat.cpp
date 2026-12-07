@@ -2535,12 +2535,20 @@ void CombatSystem::tickGroundEffects(World& world, const SpatialGrid& grid,
                            effect.damagePerHit, effect.damageIntervalMillis, transform.realm,
                            effect.slowsFlowers, effect.owner, effect.poisonDurationMillis,
                            effect.ownerPoisonPerSecond,
-                           strike != nullptr && !strike->targets.empty(), effect.elemental});
+                           strike != nullptr && !strike->targets.empty(), effect.elemental,
+                           effect.oneShot});
     });
 
     for (const FieldSource& field : fields_) {
-        if (!world.isAlive(field.effect)) continue;
-        if (Lifetime* lifetime = world.tryGet<Lifetime>(field.effect)) {
+        // Dead too: a spent burst is not reaped until the tick's end.
+        if (!world.isAlive(field.effect) || world.has<Dead>(field.effect)) continue;
+        // An instant burst is spent on this pass however long the tick was:
+        // marked Dead after it (spendOneShot), never expired ahead of it.
+        const auto spendOneShot = [&] {
+            if (field.oneShot && !world.has<Dead>(field.effect)) world.add<Dead>(field.effect);
+        };
+        Lifetime* lifetime = field.oneShot ? nullptr : world.tryGet<Lifetime>(field.effect);
+        if (lifetime != nullptr) {
             lifetime->remainingSeconds -= dt;
             if (lifetime->remainingSeconds <= 0.0) {
                 world.add<Dead>(field.effect);
@@ -2551,7 +2559,10 @@ void CombatSystem::tickGroundEffects(World& world, const SpatialGrid& grid,
             poisonFieldOwner(world, field, nowMillis);
         }
         if (field.damagePerSecond <= 0.0 && field.damagePerHit <= 0.0 &&
-            field.slowFactor >= 1.0) continue;
+            field.slowFactor >= 1.0) {
+            spendOneShot();
+            continue;
+        }
         queryBodies(grid, field.realm, field.position, field.radius + kBroadphasePad, candidates_);
         for (const Entity victim : candidates_) {
             // A field laid among its own side -- a web under a crowd, with
@@ -2690,6 +2701,7 @@ void CombatSystem::tickGroundEffects(World& world, const SpatialGrid& grid,
                 effect->damagePerHit = 0.0;
             }
         }
+        spendOneShot();
     }
 }
 

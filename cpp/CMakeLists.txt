@@ -204,6 +204,7 @@ add_library(flix_server STATIC
   server/polls.cpp
   server/market.cpp
   server/chat_commands.cpp
+  server/checkpoints.cpp
   server/chat_moderation.cpp
   server/replication.cpp
   server/session.cpp
@@ -858,7 +859,9 @@ if(EMSCRIPTEN)
   )
   target_link_options(flowrix_offline PRIVATE
     ${FLIX_OFFLINE_LINK_OPTIONS}
-    "-msimd128")
+    "-msimd128"
+    "-sALLOW_MEMORY_GROWTH=1"
+    "-sINITIAL_MEMORY=684MB")
 
   # --- the offline build, without WebAssembly --------------------------------
   # The same page for a browser that has no wasm engine: -sWASM=0 runs the

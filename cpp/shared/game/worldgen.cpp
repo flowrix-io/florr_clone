@@ -314,18 +314,39 @@ Grid edgeDistance(const Grid& F, int w, int h, int maxD) {
 }
 
 constexpr std::array<BiomeInfo, kBiomeCount> kBiomes{{
-    {"garden", "Plains", "garden", 12, 2},
-    {"desert", "Desert", "desert", 16, 2},
-    {"ocean", "Ocean", "ocean", 12, 2},
-    {"computer", "Computer", "computer", 10, 1},
-    {"ant_hell", "Ant Hell", "ant_hell", 10, 2},
-    {"fire_ant_hell", "Fire Ant Hell", "fire_ant_hell", 6, 3},
-    {"termite", "Termite Mound", "termite_ant_hell", 6, 2},
-    {"sewers", "Sewers", "sewers", 8, 3},
+    {"garden", "Plains", "garden", 12, 2, false},
+    {"desert", "Desert", "desert", 16, 2, false},
+    {"ocean", "Ocean", "ocean", 12, 2, false},
+    {"computer", "Computer", "computer", 10, 1, false},
+    {"ant_hell", "Ant Hell", "ant_hell", 10, 2, false},
+    {"fire_ant_hell", "Fire Ant Hell", "fire_ant_hell", 6, 3, false},
+    {"termite", "Termite Mound", "termite_ant_hell", 6, 2, false},
+    {"sewers", "Sewers", "sewers", 8, 3, false},
     {"infinite", "Infinite",
      "garden 1 desert 1 ocean 1 computer 1 jungle 1 ant_hell 1 fire_ant_hell 1 "
      "termite_ant_hell 1 sewers 1 hel 1 pyramid 1",
-     8, 2},
+     8, 2, true},
+    {"jungle", "Jungle", "jungle", 12, 2, false},
+}};
+
+/// How broad, as a radius in cells, a cut through a biome's dirt is: from
+/// `min` where it pinches to `max` where it swells. 0 where a tunnel is a
+/// tunnel: the nests are burrows, the sewers and the board are built square.
+struct PathRadius {
+    double min;
+    double max;
+};
+constexpr std::array<PathRadius, kBiomeCount> kPathRadius{{
+    {2, 4},       // garden.tmj's paths run six to ten cells wide
+    {2.5, 4.5},   // the desert's corridors are broader still
+    {1.5, 3},     // the ocean's trenches
+    {0, 0},       // computer
+    {0, 0},       // ant hell
+    {0, 0},       // fire ant hell
+    {0, 0},       // termite mound
+    {0, 0},       // sewers
+    {2, 4},       // the Infinite's prism plains
+    {1.5, 2.5},   // the jungle's paths are narrow, between its thickets
 }};
 
 constexpr int kSewerGrid = 12;
@@ -363,11 +384,13 @@ struct Generator::Impl {
 
     // ---- Biome layout ----
     // Garden, Desert, Ocean, Computer, Ant Hell (any of the three kinds),
-    // Sewers, Infinite.
+    // Sewers, Infinite. The Jungle is not one of them: it grows in small
+    // patches inside the plains (jungleLevels).
     static constexpr std::array<std::uint8_t, 7> kMacro{
         {Garden, Desert, Ocean, Computer, AntHell, Sewers, Infinite}};
-    Pyramid biomeLevels, antLevels;
+    Pyramid biomeLevels, antLevels, jungleLevels;
     Pyramid gardenWalls, waterLevels, desertWalls, oasisLevels;
+    Pyramid jungleWalls, swampLevels;
     Pyramid oceanContour, oceanBands, oceanBasins;
     Pyramid districtLevels;
     Pyramid antChambers, fireCracks, termiteCells;
@@ -375,7 +398,7 @@ struct Generator::Impl {
     Pyramid prismWalls;
     std::uint32_t segSeedH = 0, segSeedV = 0, deckSeed = 0, fireWiden = 0;
     std::uint32_t crossHash = 0, costSeed = 0, circuitWater = 0;
-    std::uint32_t warpSeedX = 0, warpSeedY = 0;
+    std::uint32_t warpSeedX = 0, warpSeedY = 0, pathSeed = 0;
 
     explicit Impl(const std::string& text) : seed(stringHash(text)) {
         biomeLevels = multi(1, {1, 1, 1, 1, 1, 1, 0.6},
@@ -396,6 +419,12 @@ struct Generator::Impl {
                            {2, 2, 0, 0.03},
                            {1, 2, 0, 0.02}});
 
+        // Where the plains turn to jungle: small, rare patches -- about one
+        // plain in twenty, some 15 cells across (the odd one up to 40), so a
+        // little under 1% of the world -- read through the same warp as the
+        // layout so a patch's edge meanders with it.
+        jungleLevels = binary(102, {{16, 0, 0.16}, {8, 1}, {4, 1}, {2, 1}, {1, 1}});
+
         // garden.tmj: a little over half wall, in winding banks of dirt and
         // water that break the meadows up into paths and glades -- about as
         // far from a wall as garden.tmj's ground is, rather than wide open
@@ -415,6 +444,15 @@ struct Generator::Impl {
                                   {4, 2},
                                   {2, 2},
                                   {1, 2}});
+        // jungle.tmj: dirt thickets grown a cell at a time, so the paths
+        // between them wind and branch rather than open into glades, and
+        // the odd bank of them a pool.
+        jungleWalls = binary(100, {{1, 3, 0.5}});
+        swampLevels = binary(101, {{16, 1, 0.3},
+                                   {8, 2, 0, 0.04},
+                                   {4, 2, 0, 0.03},
+                                   {2, 2},
+                                   {1, 2}});
         // ocean.tmj: a reef cut by long winding trenches.
         oceanContour = binary(30, {{8, 2, 0.5}, {4, 2, 0, 0.03}, {2, 2}, {1, 2}});
         oceanBands = binary(31, {{32, 1, 0.4},
@@ -458,6 +496,7 @@ struct Generator::Impl {
         crossHash = sub(60);
         circuitWater = sub(41);
         costSeed = sub(65);
+        pathSeed = sub(66);
         warpSeedX = sub(7);
         warpSeedY = sub(8);
     }
@@ -475,6 +514,7 @@ struct Generator::Impl {
         case Termite: return {sample(termiteCells, x0, y0, w, h), {}};
         case Sewers: return sewerTerrain(x0, y0, w, h);
         case Infinite: return {sample(prismWalls, x0, y0, w, h), {}};
+        case Jungle: return bankTerrain(jungleWalls, swampLevels, x0, y0, w, h);
         default: return {Grid(static_cast<std::size_t>(w) * h, 0), {}};
         }
     }
@@ -655,7 +695,7 @@ struct Generator::Impl {
         const std::size_t en = static_cast<std::size_t>(ew) * eh;
         std::vector<std::int32_t> from(en);
         Grid warped(en);
-        bool anyAnt = false;
+        bool anyAnt = false, anyGarden = false;
         for (int y = 0; y < eh; ++y) {
             for (int x = 0; x < ew; ++x) {
                 const int gx = x0 - kClean + x, gy = y0 - kClean + y;
@@ -665,9 +705,17 @@ struct Generator::Impl {
                 from[e] = k;
                 warped[e] = macro[static_cast<std::size_t>(k)];
                 if (kMacro[warped[e]] == AntHell) anyAnt = true;
+                if (kMacro[warped[e]] == Garden) anyGarden = true;
             }
         }
         warped = stepMajority(std::move(warped), ew, eh, static_cast<int>(kMacro.size()), kClean);
+        Grid jungle;
+        if (anyGarden) {
+            const Grid patches = sample(jungleLevels, x0 - P, y0 - P, pw, ph);
+            jungle.resize(en);
+            for (std::size_t i = 0; i < en; ++i) jungle[i] = patches[static_cast<std::size_t>(from[i])];
+            jungle = stepMajority(std::move(jungle), ew, eh, 2, kClean);
+        }
         Grid ant;
         if (anyAnt) {
             const Grid nests = sample(antLevels, x0 - P, y0 - P, pw, ph);
@@ -683,6 +731,7 @@ struct Generator::Impl {
                 const std::size_t k = static_cast<std::size_t>(y + kClean) * ew + x + kClean;
                 std::uint8_t b = kMacro[warped[k]];
                 if (b == AntHell) b = static_cast<std::uint8_t>(AntHell + ant[k]);
+                else if (b == Garden && jungle[k]) b = Jungle;
                 r.biome[static_cast<std::size_t>(y) * w + x] = b;
                 present[b] = true;
             }
@@ -779,8 +828,16 @@ struct Generator::Impl {
     // never less than a cell -- is opened. The curve moves at most a cell a
     // step and is stamped every quarter step, and a disc of radius 1 holds a
     // 4-connected set of cell centres, so the band is unbroken end to end.
+    //
+    // Through the dirt of an open biome (kPathRadius) a two-cell trench reads
+    // as dug, not grown, so there the band is a path as broad as the ground's
+    // own, swelling and narrowing along its length with a smooth noise of the
+    // world position (so a cut meets its neighbour's at a crossing at the same
+    // width). Water is cut at the tunnel width still: it is planked over, and
+    // a bridge is narrow.
     static constexpr int kSmooth = 3;
-    static void roundCut(Grid& cells, const Grid& biome, const std::vector<int>& path) {
+    void roundCut(Grid& cells, const Grid& biome, const Grid& kind, const std::vector<int>& path, int cx,
+                  int cy) const {
         const int n = static_cast<int>(path.size());
         std::vector<double> qx(static_cast<std::size_t>(n)), qy(static_cast<std::size_t>(n));
         for (int i = 0; i < n; ++i) {
@@ -794,14 +851,29 @@ struct Generator::Impl {
             qy[static_cast<std::size_t>(i)] = sy / (2 * w + 1);
         }
         const auto stamp = [&](double x, double y) {
-            const double r = std::max(1.0, kBiomes[biome[jsRound(y) * kChunk + jsRound(x)]].tunnel / 2.0);
-            const int x0 = std::max(0, static_cast<int>(std::ceil(x - r)));
-            const int x1 = std::min(kChunk - 1, static_cast<int>(std::floor(x + r)));
-            const int y0 = std::max(0, static_cast<int>(std::ceil(y - r)));
-            const int y1 = std::min(kChunk - 1, static_cast<int>(std::floor(y + r)));
-            for (int cy = y0; cy <= y1; ++cy)
-                for (int cx = x0; cx <= x1; ++cx)
-                    if ((cx - x) * (cx - x) + (cy - y) * (cy - y) <= r * r) carve(cells, cy * kChunk + cx);
+            const int b = biome[jsRound(y) * kChunk + jsRound(x)];
+            const double r = std::max(1.0, kBiomes[b].tunnel / 2.0);
+            const PathRadius& pr = kPathRadius[b];
+            double rp = 0;
+            if (pr.max > 0) {
+                const double v = 0.5 + 0.5 * smoothNoise((cx * kChunk + x) / 7.0, (cy * kChunk + y) / 7.0, pathSeed);
+                rp = pr.min + (pr.max - pr.min) * v;
+            }
+            const double reach = std::max(r, rp);
+            const int x0 = std::max(0, static_cast<int>(std::ceil(x - reach)));
+            const int x1 = std::min(kChunk - 1, static_cast<int>(std::floor(x + reach)));
+            const int y0 = std::max(0, static_cast<int>(std::ceil(y - reach)));
+            const int y1 = std::min(kChunk - 1, static_cast<int>(std::floor(y + reach)));
+            for (int py = y0; py <= y1; ++py) {
+                for (int px = x0; px <= x1; ++px) {
+                    const int i = py * kChunk + px;
+                    const double d2 = (px - x) * (px - x) + (py - y) * (py - y);
+                    if (d2 <= r * r ||
+                        (d2 <= rp * rp && kind[i] != KindWater && kPathRadius[biome[i]].max > 0)) {
+                        carve(cells, i);
+                    }
+                }
+            }
         };
         for (int i = 0; i + 1 < n; ++i) {
             const double ax = qx[static_cast<std::size_t>(i)], ay = qy[static_cast<std::size_t>(i)];
@@ -929,7 +1001,7 @@ struct Generator::Impl {
                 for (const int j : path)
                     if (cells[j] == Wall && (biome[j] == Sewers || biome[j] == Computer)) square = true;
                 if (!square) {
-                    roundCut(cells, biome, path);
+                    roundCut(cells, biome, kind, path, cx, cy);
                     continue;
                 }
                 int j = best[k];

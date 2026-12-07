@@ -67,7 +67,7 @@ TEST(advanced_admin_map_rules_and_event_presets_survive_a_database_reopen) {
     point=Json::array();point.push(0);point.push(0);points.push(point);q["points"]=points;q["erase"]=true;
     CHECK(request(h,boss,"arena","stroke",q));CHECK(!boss.adminTools("arena")["ok"].asBool());CHECK(h.server.terrain().atTile(3,4,kAdminArenaRealm)==Tile::Solid);
 }
-TEST(advanced_admin_panels_and_repeating_arena_walls_render_locally) {
+TEST(advanced_admin_panels_and_arena_map_render_locally) {
     Harness h("advanced-ui",[](const std::string& path){seedWallet(path,"boss",1000,true);},dataDir(),0);CHECK(h.ready);if(!h.ready)return;NetClient client;CHECK(loginAs(h,client,"boss","password7"));
     client.setWorldMaps(&h.server.worldMaps());client.joinGame(1000,800,kAdminArenaSpawnChoice,"Boss");CHECK(h.stepUntil({&client},[&]{return client.status()==NetClient::Status::Playing;}));
     CHECK(fontsReady());SpriteCache sprites;sprites.build(content(),dataDir());WorldRenderer renderer;renderer.setSprites(&sprites);renderer.setWorldMaps(&h.server.worldMaps());renderer.setTerrain(&client.terrain());
@@ -87,5 +87,10 @@ TEST(advanced_admin_panels_and_repeating_arena_walls_render_locally) {
     CHECK(say(h,client,"/admin arena empty 8"));h.step(4,{&client});
     renderer.setAdminArenaMap(&client.adminArenaMap(),&client.adminArenaRevision());Camera camera;camera.setViewport(760,560);camera.snapTo({128,128});
     Canvas world=Canvas::createVirtual(760,560);renderer.draw(world,client.view(),camera,{128,128},0);world.savePPM("/tmp/flowrix-arena-wall-review.ppm");
-    const auto pixels=world.getImageData(0,0,760,560);const auto at=(50*760+50)*4;CHECK(pixels[at]>70 && pixels[at+1]>70 && pixels[at+2]>70);
+    // Inside the arena (its map starts at screen (252,152) here) the client-built
+    // map's floor is drawn. Outside it the frame is left black: the repeated
+    // boundary wall was dropped for the antennae zoom's sake (944bed9f).
+    const auto pixels=world.getImageData(0,0,760,560);
+    const auto at=(200*760+300)*4;CHECK(pixels[at]>70 && pixels[at+1]>70 && pixels[at+2]>70);
+    const auto outside=(50*760+50)*4;CHECK(pixels[outside]<16 && pixels[outside+1]<16 && pixels[outside+2]<16);
 }

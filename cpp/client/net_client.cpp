@@ -95,6 +95,7 @@ const char* clientMessageName(std::uint8_t id) {
         case net::ClientMessage::GuildSetOfficer:     return "guildSetOfficer";
         case net::ClientMessage::Attach:              return "attach";
         case net::ClientMessage::SetMobDamageBoard:   return "setMobDamageBoard";
+        case net::ClientMessage::Checkpoint:          return "checkpoint";
     }
     return "unknown";
 }
@@ -158,6 +159,7 @@ const char* serverMessageName(std::uint8_t id) {
         case net::ServerMessage::Redirect:            return "redirect";
         case net::ServerMessage::Attached:            return "attached";
         case net::ServerMessage::MobDamageBoard:      return "mobDamageBoard";
+        case net::ServerMessage::Checkpoints:         return "checkpoints";
     }
     return "unknown";
 }
@@ -429,6 +431,7 @@ void NetClient::forgetAccount() {
     guild_ = GuildState{};
     guildInvite_ = GuildInvite{};
     squadInvite_ = SquadInvite{};
+    checkpoints_.reset();
     trialProgress_ = TrialProgressView{};
     trial_ = TrialView{};
     trialReward_ = TrialRewardReceipt{};
@@ -752,6 +755,14 @@ void NetClient::setMobDamageBoardPrefs(bool wanted, bool includeSuper) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::SetMobDamageBoard);
     w.u8(bits);
+    send(w);
+}
+
+void NetClient::requestCheckpoint(CheckpointOp op, int slot) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::Checkpoint);
+    w.u8(static_cast<std::uint8_t>(op));
+    w.u8(static_cast<std::uint8_t>(std::clamp(slot, 0, 255)));
     send(w);
 }
 
@@ -1321,6 +1332,7 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ServerMessage::Leaderboard:  handleLeaderboard(reader); break;
         case net::ServerMessage::PlayerProfileView: handlePlayerProfileView(reader); break;
         case net::ServerMessage::MobDamageBoard: handleMobDamageBoard(reader); break;
+        case net::ServerMessage::Checkpoints: handleCheckpoints(reader); break;
         // Timed from when the bytes arrived, not from this read of them. The
         // client reads once a frame, so a reply that came straight back still
         // sat in the page until the next one, and the readout said the frame
@@ -2130,6 +2142,30 @@ void NetClient::handleMobDamageBoard(ByteReader& reader) {
     if (!reader.ok()) return;
     board.receivedAtMillis = renderClockMillis();
     mobDamageBoard_ = std::move(board);
+}
+
+void NetClient::handleCheckpoints(ByteReader& reader) {
+    const bool ok = reader.boolean();
+    std::string reason = reader.str();
+    const std::uint32_t cooldown = reader.u32();
+    const std::uint8_t count = reader.u8();
+    std::vector<CheckpointState::Entry> entries;
+    entries.reserve(count);
+    for (std::uint8_t i = 0; i < count; ++i) {
+        CheckpointState::Entry entry;
+        entry.position.x = reader.f64();
+        entry.position.y = reader.f64();
+        entry.section = reader.u64();
+        entry.name = reader.str();
+        entry.difficulty = reader.u16();
+        entries.push_back(std::move(entry));
+    }
+    if (!reader.ok()) return;
+    checkpoints_.known = true;
+    checkpoints_.entries = std::move(entries);
+    checkpoints_.readyAtMillis = renderClockMillis() + cooldown;
+    checkpoints_.reason = ok ? std::string() : std::move(reason);
+    ++checkpoints_.revision;
 }
 
 void NetClient::handleNotifications(ByteReader& reader) {

@@ -194,24 +194,6 @@ double levelFraction(const LevelProgress& progress) {
                                   : 0.0;
 }
 
-/// "ant_hell" -> "Ant Hell": the tab label for a biome id, which is a file
-/// stem rather than something anyone wrote to be read.
-std::string titleCaseId(const std::string& id) {
-    std::string out;
-    out.reserve(id.size());
-    bool wordStart = true;
-    for (char c : id) {
-        if (c == '_' || c == '-' || c == ' ') {
-            out.push_back(' ');
-            wordStart = true;
-            continue;
-        }
-        out.push_back(wordStart ? static_cast<char>(std::toupper(static_cast<unsigned char>(c)))
-                                : c);
-        wordStart = false;
-    }
-    return out;
-}
 
 } // namespace
 

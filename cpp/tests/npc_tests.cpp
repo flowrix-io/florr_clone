@@ -175,9 +175,9 @@ TEST(the_shipped_oracle_is_a_mob_that_offers_a_service) {
     // Drawn by code, not a document: the reference art is a 12-frame capture
     // whose eye has to move.
     CHECK_EQ(config.image, std::string("$oracle"));
-    // Never grown by the ground and never dropped as an egg: an oracle in the
-    // world is one a map or an admin put there.
-    CHECK(config.noEggDrop);
+    // Never grown by the ground: an oracle in the world is one a map, an
+    // admin or a hatched egg put there. Its egg does drop (data/mobs.json).
+    CHECK(!config.noEggDrop);
     CHECK(!content().mobStats(oracle, Rarity::Common).ambient);
     // The target dummy is another NPC: on the hostiles' side, so a flower
     // can hit it, and offering nothing but that. The trader is the third, the
@@ -1395,7 +1395,8 @@ TEST(the_shipped_trader_stands_in_the_desert) {
     CHECK(config.npc.team == Team::Players);
     // Drawn by code: its eyes are a flower's, and they move.
     CHECK_EQ(config.image, std::string("$trader"));
-    CHECK(config.noEggDrop);
+    // Its egg drops (data/mobs.json).
+    CHECK(!config.noEggDrop);
     CHECK(!content().mobStats(trader, Rarity::Common).ambient);
     // It wanders about its point on the oracle's leashed cruise rather than
     // standing on it.
@@ -2850,21 +2851,20 @@ TEST(the_shipped_assembler_makes_a_sawblade_out_of_a_mimic_and_a_ram) {
     }
 }
 
-TEST(an_assembler_is_a_hornets_size_at_every_tier) {
-    // User, 2026-10-14: "the assembler mob size should be same as hornet" --
-    // the hornet's size on the mob ladder, so an apex assembler is an apex
-    // hornet's size.
+TEST(an_assembler_is_its_own_size_at_every_tier) {
+    // Its own `size` in data/mobs.json on the mob ladder (it was a hornet's
+    // until 1705b9d2 made it smaller), so an apex assembler is an apex
+    // assembler's size, as a body and as an NPC.
     CHECK(ensureShippedContent());
     const std::uint16_t assembler = content().mobIndex("assembler");
-    const std::uint16_t hornet = content().mobIndex("hornet");
-    CHECK(assembler != kInvalidIndex && hornet != kInvalidIndex);
-    if (assembler == kInvalidIndex || hornet == kInvalidIndex) return;
+    CHECK(assembler != kInvalidIndex);
+    if (assembler == kInvalidIndex) return;
     Terrain terrain;
     World world;
     NpcSystem npcs;
     for (int tier = 0; tier < kLadderRarityCount; ++tier) {
         const Rarity rarity = static_cast<Rarity>(tier);
-        const double expected = content().mobStats(hornet, rarity).radius;
+        const double expected = content().mobStats(assembler, rarity).radius;
         CHECK_NEAR(NpcSystem::npcRadius(content(), assembler, rarity), expected, 1e-9);
         const Entity e = npcs.spawnNpc(world, terrain, content(), assembler, rarity,
                                        {2000.0 + 300.0 * tier, 2000.0}, Realm::Overworld, 0.0);

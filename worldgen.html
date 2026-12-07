@@ -167,6 +167,7 @@
     <div>Biome: <b id="biome">-</b></div>
     <div>Area: <b id="area">-</b></div>
     <div>Difficulty: <span id="difficulty">-</span></div>
+    <div>Mob density: <span id="density">-</span></div>
     <div>Zoom: <span id="zoom">100%</span></div>
     <div>Chunks loaded: <span id="chunks">0</span></div>
     <div>Generation: Cellular Automata</div>
@@ -237,7 +238,7 @@ const KIND_WALL = 0, KIND_WATER = 1, KIND_CHIP = 2;
 
 const GARDEN = 0, DESERT = 1, OCEAN = 2, COMPUTER = 3,
       ANT_HELL = 4, FIRE_ANT_HELL = 5, TERMITE = 6,
-      SEWERS = 7, INFINITE = 8;
+      SEWERS = 7, INFINITE = 8, JUNGLE = 9;
 
 // Colours are the maps' own tiles (maps/tiles/*.svg).
 const BIOMES = [
@@ -275,6 +276,10 @@ const BIOMES = [
   { id: "infinite", name: "Infinite", like: "(generated only)", map: "#ff7ad9",
     floor: ["#ff8a8a", "#ff8a8a"], wall: "#7b7f8c", wallEdge: "#a3a7b4",
     rainbow: true, minPocket: 8, tunnel: 2 },
+  // After the Infinite so every biome before it keeps its number.
+  { id: "jungle", name: "Jungle", like: "jungle.tmj", map: "#3aa049",
+    floor: ["#3aa049", "#379843"], wall: "#4f3422", wallEdge: "#69462e",
+    water: "#3f91cc", waterEdge: "#6aaedc", bridge: "#6e4b1a", minPocket: 12, tunnel: 2 },
 ];
 
 // -------------------------------------
@@ -506,7 +511,8 @@ function createGenerator(options) {
   // ---- Biome layout ----
 
   // Garden, Desert, Ocean, Computer, Ant Hell (any of the three kinds),
-  // Sewers, Infinite (a little rarer than the rest).
+  // Sewers, Infinite (a little rarer than the rest). The Jungle is not one
+  // of them: it grows in small patches inside the plains (jungleLevels).
   const MACRO = [GARDEN, DESERT, OCEAN, COMPUTER, ANT_HELL, SEWERS, INFINITE];
   const biomeLevels = multi(1, [1, 1, 1, 1, 1, 1, 0.6], [
     { scale: 128, iters: 1 },
@@ -527,6 +533,18 @@ function createGenerator(options) {
     { scale: 4, flip: 0.04, iters: 2 },
     { scale: 2, flip: 0.03, iters: 2 },
     { scale: 1, flip: 0.02, iters: 2 },
+  ]);
+
+  // Where the plains turn to jungle: small, rare patches, read through the
+  // same warp as the layout so a patch's edge meanders with it.
+  // About one plain in twenty, as patches some 15 cells across (the odd one
+  // up to 40), so a little under 1% of the world.
+  const jungleLevels = binary(102, [
+    { scale: 16, p: 0.16, iters: 0 },
+    { scale: 8, iters: 1 },
+    { scale: 4, iters: 1 },
+    { scale: 2, iters: 1 },
+    { scale: 1, iters: 1 },
   ]);
 
   // ---- Terrain: each biome's own automata ----
@@ -563,6 +581,20 @@ function createGenerator(options) {
     { scale: 16, flip: 0.04, iters: 2 },
     { scale: 8, flip: 0.03, iters: 2 },
     { scale: 4, iters: 2 },
+    { scale: 2, iters: 2 },
+    { scale: 1, iters: 2 },
+  ]);
+
+  // jungle.tmj: dirt thickets grown a cell at a time, so the paths between
+  // them wind and branch rather than open into glades, and the odd bank of
+  // them a pool.
+  const jungleWalls = binary(100, [
+    { scale: 1, p: 0.5, iters: 3 },
+  ]);
+  const swampLevels = binary(101, [
+    { scale: 16, p: 0.3, iters: 1 },
+    { scale: 8, flip: 0.04, iters: 2 },
+    { scale: 4, flip: 0.03, iters: 2 },
     { scale: 2, iters: 2 },
     { scale: 1, iters: 2 },
   ]);
@@ -645,6 +677,14 @@ function createGenerator(options) {
   TERRAIN[INFINITE] = (x0, y0, w, h) => ({
     wall: sample(prismWalls, x0, y0, w, h), kind: null,
   });
+
+  TERRAIN[JUNGLE] = (x0, y0, w, h) => {
+    const water = sample(swampLevels, x0, y0, w, h);
+    return {
+      wall: sample(jungleWalls, x0, y0, w, h),
+      kind: water.map(v => (v ? KIND_WATER : KIND_WALL)),
+    };
+  };
 
   TERRAIN[GARDEN] = (x0, y0, w, h) => {
     const water = sample(waterLevels, x0, y0, w, h);
@@ -842,7 +882,7 @@ function createGenerator(options) {
     const macro = sample(biomeLevels, x0 - P, y0 - P, pw, ph);
     const from = new Int32Array(ew * eh);
     let warped = new Uint8Array(ew * eh);
-    let anyAnt = false;
+    let anyAnt = false, anyGarden = false;
     for (let y = 0; y < eh; y++) {
       for (let x = 0; x < ew; x++) {
         const gx = x0 - CLEAN + x, gy = y0 - CLEAN + y;
@@ -851,9 +891,17 @@ function createGenerator(options) {
         from[y * ew + x] = k;
         warped[y * ew + x] = macro[k];
         if (MACRO[macro[k]] === ANT_HELL) anyAnt = true;
+        if (MACRO[macro[k]] === GARDEN) anyGarden = true;
       }
     }
     warped = stepMajority(warped, ew, eh, MACRO.length, CLEAN);
+    let jungle = null;
+    if (anyGarden) {
+      const patches = sample(jungleLevels, x0 - P, y0 - P, pw, ph);
+      jungle = new Uint8Array(ew * eh);
+      for (let i = 0; i < ew * eh; i++) jungle[i] = patches[from[i]];
+      jungle = stepMajority(jungle, ew, eh, 2, CLEAN);
+    }
     let ant = null;
     if (anyAnt) {
       const nests = sample(antLevels, x0 - P, y0 - P, pw, ph);
@@ -868,6 +916,7 @@ function createGenerator(options) {
         const k = (y + CLEAN) * ew + x + CLEAN;
         let b = MACRO[warped[k]];
         if (b === ANT_HELL) b = ANT_HELL + ant[k];
+        else if (b === GARDEN && jungle[k]) b = JUNGLE;
         biome[y * w + x] = b;
         present.add(b);
       }
@@ -966,8 +1015,31 @@ function createGenerator(options) {
   // less than a cell -- is opened. The curve moves at most a cell a step and
   // is stamped every quarter step, and a disc of radius 1 holds a 4-connected
   // set of cell centres, so the band is unbroken end to end.
+  //
+  // Through the dirt of an open biome (PATH_RADIUS) a two-cell trench reads
+  // as dug, not grown, so there the band is a path as broad as the ground's
+  // own, swelling and narrowing along its length with a smooth noise of the
+  // world position (so a cut meets its neighbour's at a crossing at the same
+  // width). Water is cut at the tunnel width still: it is planked over, and a
+  // bridge is narrow.
   const SMOOTH = 3;
-  function roundCut(cells, biome, path) {
+  // How broad, as a radius in cells, a cut through a biome's dirt is: from
+  // min where it pinches to max where it swells. 0 where a tunnel is a
+  // tunnel: the nests are burrows, the sewers and the board are built square.
+  const PATH_RADIUS = [
+    [2, 4],       // garden.tmj's paths run six to ten cells wide
+    [2.5, 4.5],   // the desert's corridors are broader still
+    [1.5, 3],     // the ocean's trenches
+    [0, 0],       // computer
+    [0, 0],       // ant hell
+    [0, 0],       // fire ant hell
+    [0, 0],       // termite mound
+    [0, 0],       // sewers
+    [2, 4],       // the Infinite's prism plains
+    [1.5, 2.5],   // the jungle's paths are narrow, between its thickets
+  ];
+  const pathSeed = sub(66);
+  function roundCut(cells, biome, kind, path, cx, cy) {
     const n = path.length;
     const qx = new Float64Array(n), qy = new Float64Array(n);
     for (let i = 0; i < n; i++) {
@@ -981,12 +1053,24 @@ function createGenerator(options) {
       qy[i] = sy / (2 * w + 1);
     }
     const stamp = (x, y) => {
-      const r = Math.max(1, BIOMES[biome[Math.round(y) * CHUNK + Math.round(x)]].tunnel / 2);
-      const x0 = Math.max(0, Math.ceil(x - r)), x1 = Math.min(CHUNK - 1, Math.floor(x + r));
-      const y0 = Math.max(0, Math.ceil(y - r)), y1 = Math.min(CHUNK - 1, Math.floor(y + r));
-      for (let cy = y0; cy <= y1; cy++) {
-        for (let cx = x0; cx <= x1; cx++) {
-          if ((cx - x) * (cx - x) + (cy - y) * (cy - y) <= r * r) carve(cells, cy * CHUNK + cx);
+      const b = biome[Math.round(y) * CHUNK + Math.round(x)];
+      const r = Math.max(1, BIOMES[b].tunnel / 2);
+      const [pmin, pmax] = PATH_RADIUS[b];
+      let rp = 0;
+      if (pmax > 0) {
+        const v = 0.5 + 0.5 * smoothNoise((cx * CHUNK + x) / 7, (cy * CHUNK + y) / 7, pathSeed);
+        rp = pmin + (pmax - pmin) * v;
+      }
+      const reach = Math.max(r, rp);
+      const x0 = Math.max(0, Math.ceil(x - reach)), x1 = Math.min(CHUNK - 1, Math.floor(x + reach));
+      const y0 = Math.max(0, Math.ceil(y - reach)), y1 = Math.min(CHUNK - 1, Math.floor(y + reach));
+      for (let py = y0; py <= y1; py++) {
+        for (let px = x0; px <= x1; px++) {
+          const i = py * CHUNK + px;
+          const d2 = (px - x) * (px - x) + (py - y) * (py - y);
+          if (d2 <= r * r || (d2 <= rp * rp && kind[i] !== KIND_WATER && PATH_RADIUS[biome[i]][1] > 0)) {
+            carve(cells, i);
+          }
         }
       }
     };
@@ -1104,7 +1188,7 @@ function createGenerator(options) {
           if (cells[j] === WALL && (biome[j] === SEWERS || biome[j] === COMPUTER)) square = true;
         }
         if (!square) {
-          roundCut(cells, biome, path);
+          roundCut(cells, biome, kind, path, cx, cy);
           continue;
         }
         let j = best[c];
@@ -1237,7 +1321,7 @@ function createGenerator(options) {
 // =====================================================================
 //
 // A port of cpp/shared/game/generated_map.cpp's sections (zoneSeed, zoneOf,
-// blockBiome, zoneSections, zoneDifficulty, areaName, the door), so the names
+// blockBiome, zoneSections, zoneDifficulty, zoneDensity, areaName, the door), so the names
 // here are the ones a flower sees on its way in. The realm is cut into 4x4-cell
 // BLOCKS; each block joins the nearest of a jittered lattice of zone seeds 8
 // blocks apart, and takes the biome most of its cells are. An AREA is one
@@ -1262,13 +1346,17 @@ const AREA_WORDS = [
    ["Murky", "Rusted", "Dripping", "Foul", "Echoing", "Slimy"]],
   [["Prism", "Spectrum", "Expanse", "Aurora", "Kaleidoscope", "Radiance", "Horizon", "Refraction"],
    ["Shimmering", "Radiant", "Iridescent", "Boundless", "Chromatic", "Dazzling"]],
+  [["Jungle", "Thicket", "Canopy", "Wilds", "Tangle", "Undergrowth", "Bayou", "Rainforest"],
+   ["Overgrown", "Tangled", "Humid", "Steaming", "Emerald", "Untamed"]],
 ];
 const ANY_DESCRIBING = ["Whispering", "Forgotten", "Hidden", "Silent", "Lost", "Ancient", "Wandering", "Distant"];
-const NAME_STARTS = ["El", "Al", "Ma", "Ja", "Ca", "Li", "Lu", "Em", "Ev", "Ad", "An", "Ar", "Au", "A", "Be", "Br",
-  "Ch", "Cl", "Co", "Da", "De", "Ed", "Es", "Et", "Ga", "Gr", "Ha", "He", "Is", "Jo", "Ju", "Ka"];
+// Proper names alternate consonants and vowels: every start ends in a vowel,
+// every join is consonant-vowel, every end begins with a consonant.
+const NAME_STARTS = ["A", "E", "O", "Ma", "Ja", "Ca", "Li", "Lu", "Be", "Bra", "Cha", "Cla", "Co", "Da", "De", "Ga",
+  "Gre", "Ha", "He", "Jo", "Ju", "Ka", "Ke", "Mi", "Na", "No", "Ro", "Sa", "Se", "Ta", "The", "Vi"];
 const NAME_JOINS = ["li", "ri", "na", "la", "le", "ni", "ti", "mi"];
-const NAME_ENDS = ["a", "na", "la", "ia", "ra", "ey", "o", "y", "lie", "rie", "ah", "en", "an", "on",
-  "son", "ton", "in", "yn", "yan", "er"];
+const NAME_ENDS = ["na", "la", "ra", "ssa", "ny", "ly", "ry", "lie", "rie", "nah", "len", "ran", "wen", "son",
+  "ton", "rin", "lyn", "van", "dor", "lwyn"];
 const LOCATION_STARTS = ["Ma", "Ka", "Sa", "Ta", "Na", "Ra", "Am", "An", "Ar", "Da", "Di", "Fa", "Ha", "Hi", "In", "Ja",
   "Ji", "Ke", "Ki", "La", "Le", "Lu", "Me", "Mi", "Mo", "Ni", "No", "Om", "Pa", "Re", "Ro", "Su"];
 const LOCATION_JOINS = ["ri", "na", "la", "ra", "mi", "ni", "ta", "ka", "sa", "ya", "va", "da", "ma", "no", "ro", "to",
@@ -1282,7 +1370,7 @@ function createAreas(gen) {
   const ZONE = 8;               // blocks between zone seeds
   const ZONE_REACH = ZONE + 2;  // how far a zone's blocks lie from its lattice cell
   const raritySeed = gen.sub(301), zoneSeedHash = gen.sub(302);
-  const zoneJitter = gen.sub(303), difficultySeed = gen.sub(304);
+  const zoneJitter = gen.sub(303), difficultySeed = gen.sub(304), densitySeed = gen.sub(305);
 
   // ---- Names ----
 
@@ -1403,6 +1491,18 @@ function createAreas(gen) {
     return Math.round(d * (t * t * (3 - 2 * t)));
   }
 
+  // ---- Mob density: a second, independent field at the zone's seed ----
+  // 0.8x to 2x the ordinary density: the field stretched over 0..1 and
+  // squared, so the middle is 1.1x and 2x is a rare peak.
+
+  const DENSITY_MIN = 0.8, DENSITY_MAX = 2, DENSITY_WAVELENGTH = 6, DENSITY_CONTRAST = 1.5;
+  function zoneDensity(i, j) {
+    const [sx, sy] = zoneSeed(i, j);
+    const noise = fractalNoise(sx / ZONE / DENSITY_WAVELENGTH, sy / ZONE / DENSITY_WAVELENGTH, densitySeed);
+    const t = clamp(0.5 + 0.5 * DENSITY_CONTRAST * noise, 0, 1);
+    return Math.round((DENSITY_MIN + (DENSITY_MAX - DENSITY_MIN) * (t * t)) * 100) / 100;
+  }
+
   // ---- The door: where a flower comes in ----
   // The roomy open ground of a plain, a desert or a reef nearest the origin.
   let doorAt = null;
@@ -1495,6 +1595,7 @@ function createAreas(gen) {
         biome: b, i, j,
         name: nameOf(b, i, j),
         difficulty: zoneDifficulty(i, j, b),
+        density: zoneDensity(i, j),
         blocks: blocks[b].map(k => [bx0 + k % W, by0 + ((k / W) | 0)]),
         // The label's spot, in cells.
         x: (bx0 + (label % W) + 0.5) * BLOCK,
@@ -1534,6 +1635,7 @@ function createAreas(gen) {
   const namesInput = document.getElementById("names");
   const areaDisplay = document.getElementById("area");
   const difficultyDisplay = document.getElementById("difficulty");
+  const densityDisplay = document.getElementById("density");
   const findInput = document.getElementById("find");
   const findStatus = document.getElementById("findStatus");
   const resultsList = document.getElementById("results");
@@ -1870,7 +1972,7 @@ function createAreas(gen) {
       ctx.fillStyle = focused ? "#ffd54a" : "#ffffff";
       ctx.fillText(a.name, X, Y);
       if (withDifficulty) {
-        const line = "difficulty " + a.difficulty;
+        const line = "difficulty " + a.difficulty + " · " + a.density + "x mobs";
         ctx.font = "500 10.5px system-ui, sans-serif";
         ctx.strokeText(line, X, Y + 14);
         ctx.fillStyle = "#cfe3ee";
@@ -1970,7 +2072,7 @@ function createAreas(gen) {
     const name = document.createElement("b");
     name.textContent = a.name;
     const meta = document.createElement("small");
-    meta.textContent = BIOMES[a.biome].name + " · difficulty " + a.difficulty + " · " +
+    meta.textContent = BIOMES[a.biome].name + " · difficulty " + a.difficulty + " · " + a.density + "x mobs · " +
       Math.round(a.x) + ", " + Math.round(a.y);
     el.append(name, meta);
     el.addEventListener("click", () => {
@@ -2005,6 +2107,7 @@ function createAreas(gen) {
     const a = at ? areas.areaAt(wx, wy) : null;
     areaDisplay.textContent = a ? a.name : "-";
     difficultyDisplay.textContent = a ? a.difficulty : "-";
+    densityDisplay.textContent = a ? a.density + "x" : "-";
     for (const el of legend.children) el.classList.toggle("here", Number(el.dataset.biome) === b);
   }
 

@@ -639,7 +639,7 @@ TEST(start_waves_reads_its_biome_and_starting_wave) {
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     for (const char* bad : {"/admin start_waves lava", "/admin start_waves garden 0",
-                            "/admin start_waves garden 5 6", "/admin start_waves 99999"}) {
+                            "/admin start_waves garden 5 6", "/admin start_waves 99999999999"}) {
         CHECK(say(h, boss, bad));
         CHECK(GameServerPeer::waves(h.server).phase == WavePhase::Idle);
     }

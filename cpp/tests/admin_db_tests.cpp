@@ -335,7 +335,7 @@ TEST(a_fixed_database_editor_key_is_used_as_is) {
     NetClient player;
     CHECK(loginAs(h, player, "player", "password7"));
     CHECK(h.server.grantAdmin(player.sessionToken()));
-    CHECK(h.stepUntil({&player}, [&] { return sawText(player, "You are now an admin."); }, 60));
+    CHECK(h.stepUntil({&player}, [&] { return sawText(player, "Admin enabled for this local account."); }, 60));
     CHECK(sawText(player, "The database editor's key here is 0ff1ce0ff1ce0ff1"));
 }
 
@@ -366,7 +366,7 @@ TEST(the_key_files_key_is_never_said) {
     NetClient player;
     CHECK(loginAs(h, player, "player", "password7"));
     CHECK(h.server.grantAdmin(player.sessionToken()));
-    CHECK(h.stepUntil({&player}, [&] { return sawText(player, "You are now an admin."); }, 60));
+    CHECK(h.stepUntil({&player}, [&] { return sawText(player, "Admin enabled for this local account."); }, 60));
     CHECK(!sawText(player, "database editor's key"));
     CHECK(!sawText(player, key));
     CHECK(!sawText(player, upper));

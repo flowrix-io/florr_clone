@@ -7,6 +7,15 @@
     <meta name="description" content="florr.io clone">
     <meta name="keywords" content="florr, florr.io, florr clone, flowrix, flowrix game, flowrix.sussybite.dev, florrclone cryodome, zorr, zorr.pro, gardn, io games, online game, multiplayer game, browser game, web game, open source">
     <link rel="icon" type="image/x-icon" href="/favicon.ico?v=2">
+    <!-- Installing the page as an app (PWA): the manifest, and what iOS reads
+         instead of it for Add to Home Screen. -->
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#1ea761">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="flowrix">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@700&display=swap" rel="stylesheet">
@@ -83,6 +92,13 @@
 <body>
     <span id="loadingScreen">Loading...</span>
     <canvas id="canvas" oncontextmenu="return false;"></canvas>
+    <script>
+// The tab shows the site's address while the page loads, then settles on the
+// game's name a second after it has.
+window.addEventListener('load', () => {
+  setTimeout(() => { document.title = 'flowrix'; }, 1000);
+});
+    </script>
     <script>
 (function () {
   const query = new URLSearchParams(location.search);

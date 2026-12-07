@@ -821,25 +821,46 @@ TEST(invert_attack_holds_the_parked_half_out_too) {
 }
 
 TEST(a_split_never_hops_a_half_over_a_thin_wall) {
-    // The sewers' walls are grate rails, two 14-unit rails back to back. A
+    // The sewers' walls were grate rails, two 14-unit rails back to back. A
     // split puts each half one radius from where the flower stood, and only
     // the landing spot used to be tested -- so a flower pressed against a
     // rail that grew at the moment it split (Air going on with the splitter)
     // put its far half clean over the rail. A thick wall holds a landing spot
     // inside itself, so only the rails let anybody through.
-    Harness h("splitter-rail", {}, flix::testsupport::dataDir(), 0);
+    //
+    // The sewers' walls are solid tiles now (ffaf6795) and no shipped map has
+    // a rail left, so this one is a fixture: the fixture tileset's diagonal
+    // tile redrawn as a 28-pixel rail (about 24 units), one column of it down
+    // the middle of a small walled map.
+    using namespace flix::testsupport;
+    const auto railAt = [](int x, int y) { return x == 6 && y >= 1 && y <= 6; };
+    const std::string dir = stageDataDir(
+        "splitter-rail",
+        {{"rails", fixtureMap(12, 8, fixtureDoor("door", "Door", 2 * kTileSize, 3 * kTileSize,
+                                                 kTileSize, kTileSize),
+                              "", "", {}, {}, railAt)}});
+    CHECK(!dir.empty());
+    if (dir.empty()) return;
+    std::string tileset = fixtureTileset();
+    const std::string triangle =
+        R"("x": 0, "y": 0, "width": 0, "height": 0,
+                     "polygon": [ { "x": 0, "y": 0 }, { "x": 300, "y": 300 },
+                                  { "x": 0, "y": 300 } ] })";
+    const std::size_t at = tileset.find(triangle);
+    CHECK(at != std::string::npos);
+    if (at == std::string::npos) return;
+    tileset.replace(at, triangle.size(), R"("x": 136, "y": 0, "width": 28, "height": 300 })");
+    CHECK(writeText(dir + "/fixture.tsj", tileset));
+    Harness h("splitter-rail", {}, dir, 0);
     if (!h.ready) { CHECK(false); return; }
     NetClient alice;
     CHECK(loginNew(h, alice, "alice", "hunter2!"));
     alice.joinGame(1280, 720, {}, "alice");
     CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
 
-    bool found = false;
-    const Realm sewers = h.server.worldMaps().realmOfId("sewers", found);
-    CHECK(found);
-    if (!found) return;
     const Terrain& terrain = h.server.terrain();
-    const auto open = [&](Vec2 p) { return !terrain.blocked(p, sewers); };
+    Realm rails = Realm::Overworld;   // the realm the rail was found in
+    const auto open = [&](Vec2 p) { return !terrain.blocked(p, rails); };
     const auto roomFor = [&](Vec2 c, double r) {
         if (!open(c)) return false;
         for (int k = 0; k < 16; ++k) {
@@ -853,25 +874,31 @@ TEST(a_split_never_hops_a_half_over_a_thin_wall) {
     Vec2 standAt{};
     double railWest = 0, railEast = 0;
     bool placed = false;
-    for (int row = 0; row < 128 && !placed; ++row) {
-        const double y = row * 256.0 + 128.0;
-        for (double x = 64.0; x < 128 * 256.0 - 160.0 && !placed; x += 2.0) {
-            if (!open({x - 1.0, y}) || open({x + 1.0, y})) continue;
-            double w = 1.0;
-            while (w < 40.0 && !open({x + w, y})) w += 1.0;
-            if (w > 32.0) continue;
-            const Vec2 stand{x - 26.0, y};
-            if (!roomFor(stand, 25.0) || !open({stand.x + kHop, y})) continue;
-            railWest = x;
-            railEast = x + w;
-            standAt = stand;
-            placed = true;
+    for (const MapData& map : h.server.worldMaps().maps()) {
+        if (placed) break;
+        if (map.endless() != nullptr || map.prestige()) continue;
+        rails = map.realm();
+        const int rows = map.height(), cols = map.width();
+        for (int row = 0; row < rows && !placed; ++row) {
+            const double y = row * 256.0 + 128.0;
+            for (double x = 64.0; x < cols * 256.0 - 160.0 && !placed; x += 2.0) {
+                if (!open({x - 1.0, y}) || open({x + 1.0, y})) continue;
+                double w = 1.0;
+                while (w < 40.0 && !open({x + w, y})) w += 1.0;
+                if (w > 32.0) continue;
+                const Vec2 stand{x - 26.0, y};
+                if (!roomFor(stand, 25.0) || !open({stand.x + kHop, y})) continue;
+                railWest = x;
+                railEast = x + w;
+                standAt = stand;
+                placed = true;
+            }
         }
     }
     CHECK(placed);
     if (!placed) return;
     CHECK(railEast - railWest < 33.0);
-    CHECK(GameServerPeer::carry(h.server, "alice", sewers, standAt));
+    CHECK(GameServerPeer::carry(h.server, "alice", rails, standAt));
     World& world = h.server.world();
     const Entity body = soleBody(world, "alice");
     CHECK(body != NULL_ENTITY);
@@ -884,7 +911,7 @@ TEST(a_split_never_hops_a_half_over_a_thin_wall) {
     CHECK_EQ(halves.size(), std::size_t{2});
     for (const Entity half : halves) {
         const Transform& at = world.get<Transform>(half);
-        CHECK(at.realm == sewers);
+        CHECK(at.realm == rails);
         CHECK(at.position.x < railWest);   // still on the near side
     }
 }

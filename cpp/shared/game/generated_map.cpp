@@ -119,9 +119,11 @@ constexpr int kBridgeReach = 2;
 constexpr int kCornerMargin = kJoinReach + kDiagonalPasses + kBridgeReach;
 
 /// Whether an open generator cell is a bridge corner: a tunnel the generator
-/// cut through a river of the plains or the desert, which the page draws as
-/// planks over the water.
-bool bridgeCell(int biome, int kind) { return kind == KindWater && (biome == Garden || biome == Desert); }
+/// cut through a river of the plains, the desert or the jungle, which the
+/// page draws as planks over the water.
+bool bridgeCell(int biome, int kind) {
+    return kind == KindWater && (biome == Garden || biome == Desert || biome == Jungle);
+}
 
 /// Makes the ground join wherever the generator's cells do.
 ///
@@ -468,6 +470,7 @@ constexpr std::array<FloorArt, kBiomeCount> kFloors{{
     {{"dirt2_c_0.svg", "dirt2_c_1.svg"}, 2},   // termite_mound.tmj's ground
     {{"sewage_c_0.svg"}, 1},
     {{"rainbow_c_0.svg"}, 1},   // the Infinite's turns through kRainbowTiles
+    {{"grass2_c_0.svg", "grass2_c_1.svg", "grass2_c_2.svg", "grass2_c_3.svg"}, 4},   // jungle.tmj's
 }};
 constexpr int kRainbowTiles = 12;
 
@@ -518,6 +521,28 @@ constexpr double kInfiniteDifficultyBonus = 15.0;
 /// first of these (in zones), its own value from the second on.
 constexpr double kDoorCalmZones = 1.5;
 constexpr double kDoorRampZones = 8.0;
+
+// ---- Mob density -------------------------------------------------------------
+//
+// A second field, its own noise, says how thick a section's mobs stand: a
+// multiplier on kTargetMobDensity (server/systems/spawning.h) from
+// kMinMobDensity to kMaxMobDensity. The noise is stretched by
+// kDensityContrast over 0..1 and then squared, so the field's middle is
+// 1.1x and most of the realm is near it (on the shipped seed: median 1.1x,
+// two thirds at 1.2x or under) and the swarms are the tops of the field's
+// high hills -- about 6% of sections at 1.5x or more, about one in a thousand
+// at 1.9x or more. Its
+// hills are smaller than the difficulty's and independent of them, so a
+// swarm can be on easy ground or hard.
+
+constexpr double kMinMobDensity = 0.8;
+constexpr double kMaxMobDensity = 2.0;
+/// The field's broadest swell, in zones from hill to hill (about 192 tiles).
+constexpr double kDensityWavelengthZones = 6.0;
+/// The -1..1 field is stretched by this over 0..1 before it is squared: kept
+/// low so the very top is a summit few hills reach. The square puts the
+/// middle at 1.1x and saves the top for the peaks.
+constexpr double kDensityContrast = 1.5;
 
 /// Perlin gradient noise at (x, y), about -0.7..0.7: a gradient at each
 /// lattice point, one of eight directions by its hash, blended with the
@@ -584,17 +609,22 @@ constexpr std::array<AreaWords, kBiomeCount> kAreaWords{{
      {{"Murky", "Rusted", "Dripping", "Foul", "Echoing", "Slimy"}}},
     {{{"Prism", "Spectrum", "Expanse", "Aurora", "Kaleidoscope", "Radiance", "Horizon", "Refraction"}},
      {{"Shimmering", "Radiant", "Iridescent", "Boundless", "Chromatic", "Dazzling"}}},
+    {{{"Jungle", "Thicket", "Canopy", "Wilds", "Tangle", "Undergrowth", "Bayou", "Rainforest"}},
+     {{"Overgrown", "Tangled", "Humid", "Steaming", "Emerald", "Untamed"}}},
 }};
 /// Said of any biome, beside its own words.
 constexpr std::array<const char*, 8> kAnyDescribing{
     {"Whispering", "Forgotten", "Hidden", "Silent", "Lost", "Ancient", "Wandering", "Distant"}};
+// A proper name alternates consonants and vowels so it can be said aloud: every
+// start ends in a vowel, every join is consonant-vowel, every end begins with a
+// consonant ("Thessa", "Kelwyn", "Halidor").
 constexpr std::array<const char*, 32> kNameStarts{
-    {"El", "Al", "Ma", "Ja", "Ca", "Li", "Lu", "Em", "Ev", "Ad", "An", "Ar", "Au", "A", "Be", "Br",
-     "Ch", "Cl", "Co", "Da", "De", "Ed", "Es", "Et", "Ga", "Gr", "Ha", "He", "Is", "Jo", "Ju", "Ka"}};
+    {"A", "E", "O", "Ma", "Ja", "Ca", "Li", "Lu", "Be", "Bra", "Cha", "Cla", "Co", "Da", "De", "Ga",
+     "Gre", "Ha", "He", "Jo", "Ju", "Ka", "Ke", "Mi", "Na", "No", "Ro", "Sa", "Se", "Ta", "The", "Vi"}};
 constexpr std::array<const char*, 8> kNameJoins{{"li", "ri", "na", "la", "le", "ni", "ti", "mi"}};
 constexpr std::array<const char*, 20> kNameEnds{
-    {"a", "na", "la", "ia", "ra", "ey", "o", "y", "lie", "rie", "ah", "en", "an", "on",
-     "son", "ton", "in", "yn", "yan", "er"}};
+    {"na", "la", "ra", "ssa", "ny", "ly", "ry", "lie", "rie", "nah", "len", "ran", "wen", "son",
+     "ton", "rin", "lyn", "van", "dor", "lwyn"}};
 constexpr std::array<const char*, 32> kLocationNameStarts{
     {"Ma", "Ka", "Sa", "Ta", "Na", "Ra", "Am", "An", "Ar", "Da", "Di", "Fa", "Ha", "Hi", "In", "Ja",
      "Ji", "Ke", "Ki", "La", "Le", "Lu", "Me", "Mi", "Mo", "Ni", "No", "Om", "Pa", "Re", "Ro", "Su"}};
@@ -729,6 +759,7 @@ std::shared_ptr<GeneratedWorld> GeneratedWorld::create(const GeneratedMapSpec& s
     world->zoneSeed_ = world->gen_->sub(302);
     world->zoneJitter_ = world->gen_->sub(303);
     world->difficultySeed_ = world->gen_->sub(304);
+    world->densitySeed_ = world->gen_->sub(305);
 
     // ---- The tileset: read once, embedded in every chunk ----
     const std::string tilesetPath = dataDir + "/tileset.tsj";
@@ -1100,6 +1131,16 @@ double GeneratedWorld::zoneDifficulty(int zi, int zj, int biome) const {
     return std::round(d);
 }
 
+double GeneratedWorld::zoneDensity(int zi, int zj) const {
+    const Vec2 seed = zoneSeed(zi, zj);
+    const double x = seed.x / kZone, y = seed.y / kZone;
+    const double noise = fractalNoise(x / kDensityWavelengthZones, y / kDensityWavelengthZones, densitySeed_);
+    const double t = std::clamp(0.5 + 0.5 * kDensityContrast * noise, 0.0, 1.0);
+    const double d = kMinMobDensity + (kMaxMobDensity - kMinMobDensity) * (t * t);
+    // To the hundredth, as the page shows it.
+    return std::round(d * 100.0) / 100.0;
+}
+
 const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj) {
     const std::uint64_t zoneKey = pairKey(zi, zj);
     if (const auto* had = zones_.find(zoneKey)) return *had;
@@ -1147,7 +1188,9 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
         s.name = doorZone && b != Infinite ? "Infinite Beginnings" : areaName(b, s.key, raritySeed_);
         s.difficulty = zoneDifficulty(zi, zj, b);
         s.tier = rarityIndex(dominantTierForDifficulty(s.difficulty));
+        s.density = zoneDensity(zi, zj);
         s.mobs = biomeInfo(b).mobs;
+        s.noRareMobs = biomeInfo(b).noRareMobs;
 
         // The outline: every loop in one ring, each joined to the first by a
         // bridge walked out and back, so an even-odd test sees the bridges

@@ -741,6 +741,18 @@ private:
     /// `/profile` may read this session's account, and answers with a
     /// Profile, whose account flags say what was stored.
     void handleSetProfileHidden(Session&, net::Connection&, ByteReader&);
+    /// The Infinite's checkpoints (shared/game/checkpoints.h, checkpoints.cpp):
+    /// list, place, teleport to or remove one, answered with Checkpoints.
+    void handleCheckpoint(Session&, net::Connection&, ByteReader&);
+    /// This session's checkpoints in the realm its flower stands in, the wait
+    /// before its next teleport, and `reason` when a request was refused.
+    void sendCheckpoints(Session&, net::Connection&, bool ok, const std::string& reason);
+    /// The endless realm's map a living flower of this session stands in, and
+    /// where (into `position`); null anywhere else, and for a corpse.
+    const MapData* checkpointMap(const Session&, Vec2* position = nullptr) const;
+    /// The indices into the record's checkpoints of the ones in realm `map`,
+    /// in slot order: what a slot number on the wire means.
+    std::vector<std::size_t> checkpointSlots(const Session&, const std::string& map) const;
     /// Logs the ACCOUNT out, not just this connection: every token it holds is
     /// revoked, and every other connection signed into it is signed out too.
     void handleLogout(Session&);
@@ -2395,6 +2407,8 @@ private:
     std::unordered_map<std::string, double> oracleReadyAt_;
     /// When each account may next trade, the same way: memory only, by userId.
     std::unordered_map<std::string, double> traderReadyAt_;
+    /// When each account may next teleport to a checkpoint, the same way.
+    std::unordered_map<std::string, double> checkpointReadyAt_;
     /// Who holds each petal at universal, as last found or forged, and when
     /// (clockMillis_). See kTitanHolderMemoMillis.
     struct HolderMemo {

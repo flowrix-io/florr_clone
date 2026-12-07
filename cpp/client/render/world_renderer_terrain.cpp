@@ -5,7 +5,6 @@
 #include "client/render/world_renderer_internal.h"
 
 #include <algorithm>
-#include <unordered_map>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -505,67 +504,6 @@ constexpr std::size_t kMaxChunkBytes = 96u << 20;
 constexpr int kMaxChunkBakesPerFrame = 6;
 constexpr int kChunkBakeCellsPerFrame = 1024;
 
-/// The wall a map is walled in with, to carry on past its edge: the commonest
-/// tile on its wall layers around the map's outer ring that fills its whole
-/// square opaquely and is drawn unturned -- the centre piece of the boundary
-/// wall, rather than one of its edge or corner pieces. A map whose wall art is
-/// not marked opaque (the computer's green board) gets its commonest unturned
-/// wall tile instead. Null when the map has neither; drawBoundaryBlocks then
-/// fills the outside in plain wall grey.
-///
-/// Worked out once per map and kept: it is a scan of the whole ring, and the
-/// answer only changes when the map does.
-const SvgDocument* boundaryArt(const MapData& map, const std::vector<const SvgDocument*>& art) {
-    static std::unordered_map<const MapData*, int> chosen;
-    const auto known = chosen.find(&map);
-    int pick = -1;
-    if (known != chosen.end()) {
-        pick = known->second;
-    } else {
-        const int cols = map.width(), rows = map.height();
-        // The outer two cells all round: deep enough to reach past a ring of
-        // edge pieces onto the wall's own centre tiles.
-        constexpr int kRingDepth = 2;
-        std::unordered_map<int, int> counts;
-        std::unordered_map<int, int> fallback;
-        const auto look = [&](int tx, int ty) {
-            const std::size_t index = static_cast<std::size_t>(ty) * static_cast<std::size_t>(cols) +
-                                      static_cast<std::size_t>(tx);
-            for (const TiledLayer& layer : map.layers()) {
-                if (!layer.collides || index >= layer.cells.size()) continue;
-                const TiledCell& cell = layer.cells[index];
-                if (cell.art < 0) continue;
-                const TileOrientation turn = tileOrientation(cell.flags);
-                if (turn.radians != 0.0 || turn.mirror) continue;
-                ++fallback[cell.art];
-                if ((cell.flags & kTileCoversEverything) != 0) ++counts[cell.art];
-            }
-        };
-        for (int ty = 0; ty < rows; ++ty) {
-            for (int tx = 0; tx < cols; ++tx) {
-                const bool ring = tx < kRingDepth || ty < kRingDepth || tx >= cols - kRingDepth ||
-                                  ty >= rows - kRingDepth;
-                if (ring) look(tx, ty);
-            }
-        }
-        const auto commonest = [](const std::unordered_map<int, int>& tally) {
-            int best = 0, index = -1;
-            for (const auto& [art, count] : tally) {
-                if (count > best || (count == best && art < index)) {
-                    best = count;
-                    index = art;
-                }
-            }
-            return index;
-        };
-        pick = commonest(counts);
-        if (pick < 0) pick = commonest(fallback);
-        chosen[&map] = pick;
-    }
-    if (pick < 0 || static_cast<std::size_t>(pick) >= art.size()) return nullptr;
-    return art[static_cast<std::size_t>(pick)];
-}
-
 } // namespace
 
 void WorldRenderer::drawWaves(Canvas& canvas, const Camera& camera, double timeSeconds) const {
@@ -644,8 +582,18 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
     if (realm == kAdminArenaRealm && terrain_ && mapFor(realm) == nullptr) {
         const auto& floor = kAdminArenaThemes[std::min<std::size_t>(terrain_->adminArena.floor, kAdminArenaThemes.size()-1)];
         const auto& wall = kAdminArenaThemes[std::min<std::size_t>(terrain_->adminArena.wall, kAdminArenaThemes.size()-1)];
-        ui::setFill(canvas, floor.color);
+        // Black past the arena's edge, as past any map's (below); its floor
+        // colour only over its own cells.
+        ui::setFill(canvas, 0x000000u);
         canvas.fillRect(0, 0, camera.viewportWidth(), camera.viewportHeight());
+        {
+            const Vec2 a = camera.worldToScreen({0.0, 0.0});
+            const Vec2 b = camera.worldToScreen({terrain_->tileCols(realm) * kTileSize,
+                                                 terrain_->tileRows(realm) * kTileSize});
+            ui::setFill(canvas, floor.color);
+            canvas.fillRect(static_cast<float>(a.x), static_cast<float>(a.y),
+                            static_cast<float>(b.x - a.x), static_cast<float>(b.y - a.y));
+        }
         const Rect visible = camera.visibleWorld(0);
         const int x0 = std::max(0,int(std::floor(visible.left()/kTileSize)));
         const int y0 = std::max(0,int(std::floor(visible.top()/kTileSize)));
@@ -683,8 +631,8 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
         return;
     }
 
-    // The physical boundary is solid. Repeat its blocks beyond authored
-    // bounds so zooming out never exposes a void beside an invisible wall.
+    // Past the map's edge the frame stays black. (Its boundary wall used to be
+    // repeated out there; that went to keep the antennae zoom smooth.)
     const MapData* map = mapFor(realm);
     ui::setFill(canvas, 0x000000u);
     canvas.fillRect(0, 0, static_cast<float>(camera.viewportWidth()),

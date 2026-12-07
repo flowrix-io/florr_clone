@@ -3255,9 +3255,12 @@ void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double r
     // the bounty and raises the death -- and this system runs before it. So the
     // strike leaves behind exactly the thing combat already knows how to
     // resolve: a per-hit field, which carries the same "every non-pet mob whose
-    // centre is inside, once" rule the strike and the blast both want. One and
-    // a half ticks of life makes it fire on this tick's field pass and expire
-    // on the next one's.
+    // centre is inside, once" rule the strike and the blast both want. It is
+    // one-shot (GroundEffect::oneShot): resolved on this tick's field pass and
+    // gone after it. It used to be a Lifetime of 1.5 ticks, which combat pays
+    // in the tick's dt -- so on a slow server, whose smoothed step runs past
+    // 1.5 ticks, the burst expired before its pass and the strike, battery
+    // discharge or blast dealt nothing.
     //
     // The burst entity itself is deliberately NOT replicated: it is a poison
     // field standing in for an instant hit, and streaming it would draw a
@@ -3272,8 +3275,8 @@ void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double r
     GroundEffect effect{GroundEffectKind::Poison, player, radius, 0.0,
                         1.0, Rarity::Common, damage, 0.0};
     effect.elemental = elemental;
+    effect.oneShot = true;
     world.add<GroundEffect>(burst, effect);
-    world.add<Lifetime>(burst, Lifetime{net::kTickSeconds * 1.5});
     // Nothing about the field changes -- same reach rule, same rim rule, same
     // one chip per victim. The tag says only that the number combat reports for
     // it is a strike's cyan rather than an ordinary hit's red -- or, for a
