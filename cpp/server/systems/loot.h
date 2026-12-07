@@ -98,6 +98,12 @@ public:
         double probability = 0.0;
         int minCount = 1;
         int maxCount = 1;
+        /// `"bonus": true` -- a roll of its own on top of the mob's table,
+        /// kept out of both tables below: at every mob tier it drops with
+        /// `probability` and, when it does, is graded as the kill's featured
+        /// drop is. So it never takes the featured slot from the mob's own
+        /// loot, and the mob's own loot never dilutes it. See bonusForMob.
+        bool bonus = false;
     };
 
     /// Parses `path`, then resolves its ids against `content`. The JSON's
@@ -123,6 +129,10 @@ public:
     /// otherwise pay out two roses per kill. The lines merge into one drop
     /// whose probability is the chance that either of them would have fired.
     const std::vector<Entry>& guaranteedForMob(std::uint16_t mobIndex) const;
+
+    /// The mob's `bonus` rows, each rolled on its own at every tier (see
+    /// Entry::bonus). Empty for almost every mob.
+    const std::vector<Entry>& bonusForMob(std::uint16_t mobIndex) const;
 
     /// Mob ids in the source table the loaded content does not define.
     const std::vector<std::string>& unresolved() const { return unresolved_; }
@@ -164,6 +174,7 @@ private:
         double probability = 0.0;
         int minCount = 1;
         int maxCount = 1;
+        bool bonus = false;
     };
 
     void resolve(const ContentRegistry& content);
@@ -172,6 +183,7 @@ private:
     std::vector<SourceEntry> source_;
     std::vector<std::vector<Entry>> byMob_;
     std::vector<std::vector<Entry>> mergedByMob_;
+    std::vector<std::vector<Entry>> bonusByMob_;
     std::vector<std::string> unresolved_;
     std::vector<std::uint16_t> droppable_;
     std::vector<std::uint16_t> elementalSticks_;

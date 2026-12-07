@@ -481,8 +481,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         }
         // The plain lightning's strike lands on this many mobs, its nearest
         // (florr's Petal/Attribute/Bounces). Its glitch form is uncapped.
-        if (config.id == "lightning") {
-            TooltipLine reach{"Targets: " + std::to_string(lightningStrikeTargets(rarity)), 12.0};
+        // Mjolnir's strike lands on the one mob it touches.
+        if (config.id == "lightning" || config.id == kMjolnirPetalId) {
+            TooltipLine reach{"Targets: " + std::to_string(petalStrikeTargets(config, rarity)), 12.0};
             reach.alpha = 0.56;
             reach.labelColor = kStatGeneric;
             lines.push_back(reach);

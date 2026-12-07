@@ -2327,6 +2327,43 @@ TEST(the_titan_will_not_forge_the_champions_crown) {
     removeDataDir(dir);
 }
 
+TEST(five_apex_fragments_forge_the_universal_mjolnir_not_a_universal_fragment) {
+    const std::string dir = titanWorld("titan-mjolnir");
+    Harness h("titan-mjolnir", [](const std::string& path) {
+        seedAccount(path, "smith");
+        seedStack(path, "smith", "petal_fragment", Rarity::Apex, 6);
+    }, dir, 0);
+    if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
+    const std::uint16_t fragment = content().petalIndex("fragment");
+    const std::uint16_t mjolnir = content().petalIndex("mjolnir");
+    CHECK(fragment < content().petalCount());
+    CHECK(mjolnir < content().petalCount());
+    CHECK_EQ(titanForgeProduct(content(), fragment), mjolnir);
+    CHECK_EQ(titanForgeProduct(content(), mjolnir), mjolnir);
+    CHECK_EQ(titanForgeProduct(content(), content().petalIndex("rose")),
+             content().petalIndex("rose"));
+
+    NetClient client;
+    CHECK(joinAs(h, client, "smith"));
+    const std::vector<NetClient*> one{&client};
+    h.step(3, one);
+    CHECK(awaitProfile(h, client, [&](const Profile& p) {
+        return p.stackCount(fragment, Rarity::Apex) == 6u;
+    }));
+    standAtTitan(h, one, "smith");
+    client.requestTitanForge(fragment);
+    TitanForgeOutcome outcome;
+    CHECK(awaitForge(h, one, client, outcome));
+    CHECK(outcome.success);
+    // Five fragments out, the Mjolnir in, and no universal fragment at all.
+    CHECK(awaitProfile(h, client, [&](const Profile& p) {
+        return p.stackCount(fragment, Rarity::Apex) == 1u &&
+               p.stackCount(mjolnir, Rarity::Universal) == 1u &&
+               p.stackCount(fragment, Rarity::Universal) == 0u;
+    }));
+    removeDataDir(dir);
+}
+
 TEST(the_titan_names_whoever_holds_a_petal_at_universal) {
     CHECK_EQ(titanMemoryText("bob"),
              std::string("\"Ah, I remember forging that petal for a flower named bob...\""));

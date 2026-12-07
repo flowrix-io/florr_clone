@@ -903,6 +903,16 @@ struct PetalConfig {
     };
     std::vector<RarityFill> rarityFills;
 
+    /// `"rarityCounts": {"rare": 2, "eternal": 3}`: how many copies the petal
+    /// fields from a tier up, the highest entry at or below the tier winning
+    /// and `count` below the first. Each copy has the petal's full damage and
+    /// health. Sorted by tier.
+    struct RarityCount {
+        Rarity from = Rarity::Common;
+        int count = 1;
+    };
+    std::vector<RarityCount> rarityCounts;
+
     /// Balance buffs from a tier up, applied by buildPetalStats after every
     /// other rule for the petal: `"rarityBuffs": {"eternal": {"damage": 1.3},
     /// "apex": {"extraPets": 2}}`. Each entry covers its tier and every tier
@@ -951,6 +961,14 @@ struct PetalConfig {
 
     bool isAdminPetal = false;
     bool ownSource = false;
+    /// `"faceOutward": true`: on a flower's ring the artwork's TOP (its -Y
+    /// end) always points away from the flower, turning with the orbit -- a
+    /// hammer's head out, its handle in. Drawing only.
+    bool faceOutward = false;
+    /// `"forgesInto": "<petal id>"`: what the titan makes of five apex of this
+    /// petal -- that petal's universal rather than this one's. Empty for
+    /// "itself", which is every petal but a few. See titanForgeProduct.
+    std::string forgesInto;
     /// The lowest tier this petal comes at: nothing drops it, and the shop
     /// does not sell it, below this. One already held below it is still an
     /// item -- it crafts up like any other -- but its tier gives it nothing to
@@ -1671,6 +1689,17 @@ inline bool petalLendsBasic(const PetalConfig& config) {
 /// eternal alone.
 inline constexpr const char* kCrownLentPetalId = "basic";
 
+/// Mjolnir: forged, never dropped or sold -- five apex Fragments at the titan
+/// make the Universal one (titanForgeProduct). Its hit is a lightning strike,
+/// the plain lightning's, on the one mob it touches.
+inline constexpr const char* kMjolnirPetalId = "mjolnir";
+
+/// How many mobs a contact strike lands on, its nearest: the plain
+/// lightning's tier + 2 (lightningStrikeTargets), and Mjolnir's one.
+inline int petalStrikeTargets(const PetalConfig& config, Rarity rarity) {
+    return config.id == kMjolnirPetalId ? 1 : lightningStrikeTargets(rarity);
+}
+
 /// The tier a crown of `crown` lends its Basic at: its own, except that the
 /// Universal crown -- the one there is -- lends Apex ones (the user's rule,
 /// 2026-11-26). The petal system serves this and the tooltip's {rarity}
@@ -1927,6 +1956,18 @@ private:
     /// The maps half of load(): see there.
     void foldMapsIntoHash(const std::string& dataDir);
 };
+
+/// The petal whose universal the titan forges out of five apex of
+/// `petalIndex`: the one its `forgesInto` names (five apex Fragments make the
+/// Universal Mjolnir), or itself. Both sides read it -- the server to forge,
+/// the titan's panel to show what comes out and who holds it now.
+inline std::uint16_t titanForgeProduct(const ContentRegistry& registry, std::uint16_t petalIndex) {
+    if (petalIndex >= registry.petalCount()) return petalIndex;
+    const std::string& into = registry.petal(petalIndex).forgesInto;
+    if (into.empty()) return petalIndex;
+    const std::uint16_t product = registry.petalIndex(into);
+    return product < registry.petalCount() ? product : petalIndex;
+}
 
 /// The camera multiplier one worn petal asks for at `rarity`: below 1 pulls
 /// the camera out, 1 leaves it alone. Ordinary zoom petals keep the browser's

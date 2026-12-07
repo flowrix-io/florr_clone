@@ -78,7 +78,15 @@ void WorldRenderer::drawPetalSprite(Canvas& canvas, const RemoteEntity& entity,
     // faces -- its ring bearing, or a clump grain's bearing out of its clump --
     // and only an inward-facing clump reads it.
     double rotation = 0;
-    if (entity.isRingPetal()) {
+    if (config && config->faceOutward && !entity.isLoosePetal()) {
+        // The artwork's top points away from whatever it orbits: its outward
+        // bearing (the ring bearing, as for an inward clump below, read off
+        // the smoothed offset on a mob's ring), a quarter turn on so the
+        // art's -Y end -- not its +X end -- is the one that leads out.
+        const Vec2 out = entity.isRingPetal() ? entity.ownerOffset : Vec2{};
+        const double bearing = out.lengthSq() > 0.0 ? out.angle() : entity.angle;
+        rotation = bearing + kPi * 0.5;
+    } else if (entity.isRingPetal()) {
         // gardn's kFollowRot: turned to its own outward bearing, so whatever
         // the artwork puts at the petal's -X end -- a dandelion's stem --
         // points back into the body it grew on. `ownerOffset` is the smoothed

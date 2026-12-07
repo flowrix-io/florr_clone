@@ -983,6 +983,15 @@
         "probability": 0.5,
         "minQuantity": 1,
         "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "fragment",
+        "rarity": "common",
+        "probability": 0.45,
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "bonus": true
       }
     ]
   },
@@ -1004,6 +1013,15 @@
         "probability": 0.5,
         "minQuantity": 1,
         "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "fragment",
+        "rarity": "common",
+        "probability": 0.45,
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "bonus": true
       }
     ]
   },
@@ -1025,6 +1043,15 @@
         "probability": 0.0005,
         "minQuantity": 1,
         "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "fragment",
+        "rarity": "common",
+        "probability": 0.45,
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "bonus": true
       }
     ]
   },
@@ -1070,6 +1097,15 @@
         "probability": 0.8,
         "minQuantity": 1,
         "maxQuantity": 2
+      },
+      {
+        "type": "petal",
+        "itemType": "fragment",
+        "rarity": "common",
+        "probability": 0.45,
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "bonus": true
       }
     ]
   },
@@ -1123,6 +1159,15 @@
         "probability": 0.8,
         "minQuantity": 1,
         "maxQuantity": 10
+      },
+      {
+        "type": "petal",
+        "itemType": "fragment",
+        "rarity": "common",
+        "probability": 0.45,
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "bonus": true
       }
     ]
   },
@@ -1594,6 +1639,15 @@
         "probability": 0.003,
         "minQuantity": 1,
         "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "fragment",
+        "rarity": "common",
+        "probability": 0.45,
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "bonus": true
       }
     ]
   },
@@ -1607,6 +1661,15 @@
         "probability": 0.000000004167,
         "minQuantity": 0,
         "maxQuantity": 0
+      },
+      {
+        "type": "petal",
+        "itemType": "fragment",
+        "rarity": "common",
+        "probability": 0.45,
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "bonus": true
       }
     ]
   },
@@ -1730,6 +1793,15 @@
         "probability": 0.1,
         "minQuantity": 1,
         "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "fragment",
+        "rarity": "common",
+        "probability": 0.45,
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "bonus": true
       }
     ]
   },

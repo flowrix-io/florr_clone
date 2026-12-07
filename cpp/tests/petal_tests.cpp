@@ -68,6 +68,7 @@ const char* const kPetalsJson = R"JSON({
   "sparkblade":{"name":"Spark Blade","damage":1,"health":null,"size":4,"cooldown":1,"count":0,"range":0,"bodyDamage":10,"equipFlags":"Cutter","noPhysics":true,"color":"#00FFFF"},
   "gazer":    {"name":"Gazer","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"range":0,"fixedDirection":0,"equipFlags":"ThirdEye","noPhysics":true,"color":"#000000"},
   "lightning":{"name":"Lightning","damage":25,"health":10,"size":1,"cooldown":2500,"count":1,"color":"#FFFFFF"},
+  "mjolnir":{"name":"Mjolnir","damage":1354.8,"health":169.35,"size":1,"cooldown":7000,"count":1,"color":"#828282","ownSource":true,"minRarity":"universal"},
   "glitch_lightning":{"name":"Glitch Lightning","damage":25,"health":10,"size":1,"cooldown":2500,"count":1,"color":"#00FF00"},
   "blood_stinger":{"name":"Blood Stinger","damage":100,"health":2,"size":1,"cooldown":1000,"count":1,"color":"#9C1010"},
   "bomb":     {"name":"Bomb","damage":0,"health":10,"size":2,"cooldown":1500,"count":1,"color":"#000000"},
@@ -1484,6 +1485,39 @@ TEST(a_lightning_lands_only_on_its_nearest_targets) {
     CHECK(hurt(near));
     CHECK(!hurt(further));
     CHECK(!hurt(farthest));
+}
+
+TEST(mjolnir_strikes_lightning_on_the_one_mob_it_touches) {
+    if (!contentLoaded()) return;
+    const std::uint16_t mjolnir = petalId(kMjolnirPetalId);
+    if (mjolnir == kInvalidIndex) { CHECK(false); return; }
+    CHECK_EQ(petalStrikeTargets(fixture().registry.petal(mjolnir), Rarity::Universal), 1);
+    Rig rig;
+    rig.equip(0, kMjolnirPetalId, Rarity::Universal);
+    rig.settleEquips();
+    rig.settleRing();
+
+    const Entity hammer = rig.petals(0).front();
+    const Vec2 orbit = rig.world.get<Transform>(hammer).position;
+    const Entity near = addMob(rig, orbit + Vec2{-200.0, 0.0});
+    const Entity touched = addMob(rig, orbit);
+
+    CHECK(rig.tickUntil([&] { return firstStrike(rig) != nullptr; }, 120));
+    // Spent by the strike, onto its seven-second reload.
+    CHECK(rig.world.has<Dead>(hammer));
+    std::vector<Entity> named;
+    Query<LightningBurst> bursts{rig.world};
+    bursts.each([&](Entity, LightningBurst& burst) { named = burst.targets; });
+    CHECK_EQ(named.size(), std::size_t(1));
+    CHECK(std::find(named.begin(), named.end(), touched) != named.end());
+
+    CombatSystem combat;
+    ricochetCombatTick(rig, combat);
+    const auto hurt = [&](Entity mob) {
+        return rig.world.get<Health>(mob).current < rig.world.get<Health>(mob).max;
+    };
+    CHECK(hurt(touched));
+    CHECK(!hurt(near));
 }
 
 TEST(a_lightning_is_spent_by_its_one_strike) {

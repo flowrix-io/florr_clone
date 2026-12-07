@@ -132,6 +132,9 @@ struct PetalBehaviour {
 /// breaks, and lands on everything in reach.
 PetalBehaviour behaviourOf(const std::string& id) {
     if (id == "lightning") return {PetalBehaviourKind::Lightning, true, true, 0.0};
+    // Mjolnir strikes as the plain lightning does -- once, on contact, spent
+    // by it -- but on one mob (petalStrikeTargets).
+    if (id == kMjolnirPetalId) return {PetalBehaviourKind::Lightning, true, true, 0.0};
     if (id == "glitch_lightning") return {PetalBehaviourKind::Lightning, true, false, 0.0};
     if (id == "blood_leaf") return {PetalBehaviourKind::BloodLeaf, false, false, 0.0};
     if (id == "blood_stinger") return {PetalBehaviourKind::BloodStinger, false, false, 0.0};
@@ -3162,7 +3165,7 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
             // are drawn green.
             strikeLightning(world, player, at, stats.damage, rarity,
                             registry.isGlitchForm(configIndex),
-                            spent ? lightningStrikeTargets(rarity) : 0,
+                            spent ? petalStrikeTargets(registry.petal(configIndex), rarity) : 0,
                             registry.petal(configIndex).elementalHit());
             if (spent && trigger == PetalTrigger::Collision && world.isAlive(petal)) {
                 world.add<Dead>(petal, Dead{player});

@@ -1341,6 +1341,36 @@ std::vector<PetalConfig::RarityFill> parseRarityFills(Ctx& ctx, const Json& src)
     return fills;
 }
 
+/// `"rarityCounts": {"rare": 2, "eternal": 3}` -- see PetalConfig::rarityCounts.
+/// An entry naming no tier, or a count that is not a whole number from 1 to
+/// 64 (count's own bounds), is dropped with a warning.
+std::vector<PetalConfig::RarityCount> parseRarityCounts(Ctx& ctx, const Json& src) {
+    std::vector<PetalConfig::RarityCount> counts;
+    if (!src.contains("rarityCounts")) return counts;
+    const Json& node = src["rarityCounts"];
+    if (!node.isObject()) {
+        ctx.warn(std::string("rarityCounts is ") + typeName(node) + "; ignored");
+        return counts;
+    }
+    for (const std::string& key : node.keys()) {
+        Rarity tier = Rarity::Common;
+        if (!tryParseRarity(key, tier)) {
+            ctx.warn("rarityCounts names an unknown rarity '" + key + "'; ignored");
+            continue;
+        }
+        const Json& value = node[key];
+        const double n = value.isNumber() ? value.asDouble() : 0.0;
+        if (n < 1.0 || n > 64.0 || n != std::floor(n)) {
+            ctx.warn("rarityCounts." + key + " is not a whole number from 1 to 64; ignored");
+            continue;
+        }
+        counts.push_back({tier, static_cast<int>(n)});
+    }
+    std::sort(counts.begin(), counts.end(),
+              [](const auto& a, const auto& b) { return a.from < b.from; });
+    return counts;
+}
+
 /// `"rarityBuffs": {"eternal": {"damage": 1.3}}` -- see PetalConfig::RarityBuff.
 /// An entry naming no tier, or one that is not an object, is dropped with a
 /// warning; an unknown field inside one is warned about and ignored.
@@ -1401,6 +1431,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.image = ctx.text(src, "image");
     p.colorRgba = readColor(ctx, src, "color", p.color);
     p.rarityFills = parseRarityFills(ctx, src);
+    p.rarityCounts = parseRarityCounts(ctx, src);
     p.rarityBuffs = parseRarityBuffs(ctx, src);
 
     // What one costs in the shop at the COMMON tier; shopPrice() runs the
@@ -1436,6 +1467,8 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.count = ctx.integer(src, "count", 1, 0, 64);
     p.isAdminPetal = ctx.boolean(src, "isAdminPetal");
     p.ownSource = ctx.boolean(src, "ownSource");
+    p.faceOutward = ctx.boolean(src, "faceOutward");
+    p.forgesInto = ctx.text(src, "forgesInto");
     p.minRarity = ctx.rarity(src, "minRarity");
     p.tradable = ctx.boolean(src, "tradable", true);
 
@@ -2318,6 +2351,11 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
         };
         const auto t = static_cast<std::size_t>(rarityIndex(tier));
         s.count = lightCount ? kLightCount[t] : c.id == "pollen" ? kPollenCount[t] : kStingerCount[t];
+    }
+    // A petal's own per-tier counts: the highest entry at or below the tier.
+    // `graded`, not the ladder rung, so an entry may name universal.
+    for (const PetalConfig::RarityCount& entry : c.rarityCounts) {
+        if (rarityIndex(graded) >= rarityIndex(entry.from)) s.count = entry.count;
     }
     // A stinger clump SPLITS its slot's damage rather than multiplying it: the
     // slot as a whole stays on the plain 3x ladder, shared evenly among however

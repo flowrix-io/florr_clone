@@ -220,6 +220,9 @@ struct DropDef {
     /// the server draws it. Empty for every other row. The card cycles
     /// through them, since the row is one drop that is any of them.
     std::vector<std::uint16_t> pool;
+    /// A `"bonus": true` row: its own chance at every tier, outside the
+    /// table's draw (DropTables::Entry::bonus).
+    bool bonus = false;
 };
 
 /// The staged content directory.
@@ -311,6 +314,7 @@ std::vector<std::vector<DropDef>> loadDropTables() {
             def.rarity = parseRarity(entry["rarity"].asString("common"));
             def.probability = entry["probability"].asDouble(0.0);
             def.maxQuantity = entry["maxQuantity"].asInt(1);
+            def.bonus = entry["bonus"].asBool(false);
             def.petalIndex = content().petalIndex(def.itemType);
             if (def.itemType == kElementalStickDropId) {
                 for (const std::uint16_t petal : content().petalDisplayOrder()) {
@@ -420,8 +424,13 @@ struct DropRow {
 std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
                                      std::array<bool, kDropTiers>& usedTiers) {
     std::vector<DropRow> rows;
-    const std::vector<DropDef>& table = mobDropTable(mobIndex);
-    if (table.empty()) return rows;
+    const std::vector<DropDef>& fullTable = mobDropTable(mobIndex);
+    if (fullTable.empty()) return rows;
+    // Bonus rows are rolled apart from the table (see addBonusRows below), so
+    // they neither weigh in its draw nor count among its rows.
+    std::vector<const DropDef*> table;
+    std::vector<const DropDef*> bonusRows;
+    for (const DropDef& drop : fullTable) (drop.bonus ? bonusRows : table).push_back(&drop);
 
     const int tier = rarityIndex(mobRarity);
     const double upgradeMultiplier = dropUpgradeMultiplier(mobRarity);
@@ -512,15 +521,33 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
         }
     };
 
+    // A bonus row is its own chance at every tier, graded as the featured
+    // row is: its authored rarity on a common or unusual mob, and above that
+    // a tier under the mob 90% of the time.
+    const auto addBonusRows = [&] {
+        for (const DropDef* drop : bonusRows) {
+            const double chance = clamp(drop->probability, 0.0, 1.0);
+            if (tier <= rarityIndex(Rarity::Uncommon)) {
+                outcomes(drop->rarity, chance, *drop);
+                continue;
+            }
+            const Rarity lower = clampRarity(std::min(tier - 1, kDropTiers - 1));
+            outcomes(lower, chance * 0.9, *drop);
+            outcomes(drop->rarity, chance * 0.1, *drop);
+        }
+    };
+
     if (tier == rarityIndex(Rarity::Common)) {
-        for (const DropDef& drop : table) outcomes(drop.rarity, drop.probability, drop);
+        for (const DropDef* drop : table) outcomes(drop->rarity, drop->probability, *drop);
+        addBonusRows();
         return rows;
     }
 
     // Rows naming one item are one drop, weighted by the chance that either
     // authored line would have fired.
     std::vector<std::pair<const DropDef*, double>> merged;
-    for (const DropDef& drop : table) {
+    for (const DropDef* dropRow : table) {
+        const DropDef& drop = *dropRow;
         const double probability = clamp(drop.probability, 0.0, 1.0);
         auto found = std::find_if(merged.begin(), merged.end(), [&](const auto& row) {
             return row.first->type == drop.type && row.first->itemType == drop.itemType;
@@ -536,6 +563,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     // no chaff -- the whole table pays out at its authored rarity.
     if (tier == rarityIndex(Rarity::Uncommon)) {
         for (const auto& [drop, probability] : merged) outcomes(drop->rarity, 1.0, *drop);
+        addBonusRows();
         return rows;
     }
 
@@ -558,6 +586,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
         push(*drop, chaff, (1.0 - share) * 100.0 * (1.0 - chaffUp));
         if (chaffUp > 0.0) push(*drop, lower, (1.0 - share) * 100.0 * chaffUp);
     }
+    addBonusRows();
     return rows;
 }
 
