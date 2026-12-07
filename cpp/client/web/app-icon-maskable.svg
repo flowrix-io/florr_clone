@@ -1,12 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#1ea761"/>
-  <g transform="translate(256 256) scale(0.72) translate(-256 -256)">
-    <circle cx="256" cy="256" r="228" fill="#cfbb50"/>
-    <circle cx="256" cy="256" r="196" fill="#ffe763"/>
-    <ellipse cx="196" cy="214" rx="32" ry="56" fill="#111"/>
-    <ellipse cx="316" cy="214" rx="32" ry="56" fill="#111"/>
-    <ellipse cx="198" cy="196" rx="18" ry="30" fill="#fff"/>
-    <ellipse cx="318" cy="196" rx="18" ry="30" fill="#fff"/>
-    <path d="M176 330 Q256 380 336 330" fill="none" stroke="#111" stroke-width="22" stroke-linecap="round"/>
+<!-- app-icon.svg on the green, shrunk into the maskable safe zone. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-30 -30 60 60">
+  <rect x="-30" y="-30" width="60" height="60" fill="#1ea761"/>
+  <g transform="scale(0.72)">
+  <defs>
+      <clipPath id="eye-clip">
+        <ellipse cx="-7" cy="-4.8" rx="3.2" ry="6.5" />
+        <ellipse cx="7" cy="-4.8" rx="3.2" ry="6.5" />
+      </clipPath>
+      <clipPath id="split-clip">
+        <path d="M 0 -30 L -10 -10 L 4 10 L 0 30 L -30 30L -30 -30"/>
+      </clipPath>
+    </defs>
+  
+    <g clip-path="url(#split-clip)">
+  
+    <circle cx="0" cy="0" r="26.5" fill="#CFBB50" />
+  
+    <circle cx="0" cy="0" r="23.5" fill="#FFE763" />
+  
+    <path d="M -6 10 Q 0 14.5 6 10" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round" />
+  
+    <ellipse cx="-7" cy="-4.8" rx="3.2" ry="6.5" fill="#000" />
+    <ellipse cx="7" cy="-4.8" rx="3.2" ry="6.5" fill="#000" />
+  
+    <g clip-path="url(#eye-clip)">
+      <circle cx="-5.2" cy="-4.8" r="3" fill="#fff" />
+      <circle cx="8.8" cy="-4.8" r="3" fill="#fff" />
+    </g>
+  
+    <ellipse cx="-7" cy="-4.8" rx="3.2" ry="6.5" fill="none" stroke="#000" stroke-width="1" />
+    <ellipse cx="7" cy="-4.8" rx="3.2" ry="6.5" fill="none" stroke="#000" stroke-width="1" />
+    </g>
   </g>
 </svg>

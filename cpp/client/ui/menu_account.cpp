@@ -13,13 +13,13 @@
 // password form without its "current" box for an account whose owner was never
 // told one.
 //
-// Each form is a page of its own. The card opens on a home page -- who is
-// signed in, a button for each thing the account can do, the privacy switch
-// and Log Out -- and a button there swaps the card to that one form, with a
-// Back button to return. A guest is offered Sign Up (a username and a
-// password in one go) and Log In; a named account, its password and Switch
-// Account. Only the page on show has boxes, so Tab and Enter only ever reach
-// the form the player is looking at.
+// The card opens on a home page -- who is signed in, what the account can do,
+// the privacy switch and Log Out. A guest's home page carries the sign-up form
+// itself (a username and a password in one go), since that is what a guest is
+// here for, and a Log In button. A named account gets a button each for its
+// password and Switch Account. Those buttons swap the card to a page holding
+// that one form, with a Back button to return. Only the page on show has
+// boxes, so Tab and Enter only ever reach the form the player is looking at.
 //
 // The privacy switch is the one control that is not a form: a toggle whose
 // value is the server's (Profile::profileHidden). While a click's answer is
@@ -86,7 +86,8 @@ constexpr double kToggleWaitSeconds = 5.0;
 constexpr std::uint32_t kActionFill = 0x5A9FDBu;
 constexpr std::uint32_t kNeutralFill = 0xA3A3A3u;
 constexpr std::uint32_t kDangerFill = 0xCC4444u;
-/// Sign Up: the one green on the card, the primary action of a guest's page.
+/// Create Account: the one green on the card, the primary action of a guest's
+/// page.
 constexpr std::uint32_t kSignUpFill = 0x3DBB55u;
 /// The quiet line under a heading: white, a little lilac, so it reads as a
 /// note on the card rather than as one more heading.
@@ -129,14 +130,14 @@ enum Button : int {
     kChangePassword,
     kLogIn,
     kLogOut,
-    kOpenSignUp,
     kOpenPassword,
     kOpenLogIn,
     kBack,
 };
 
-/// Which page the card is on. Home has the buttons that open the others.
-enum class Page { Home, SignUp, Password, LogIn };
+/// Which page the card is on. Home has the buttons that open the others, and
+/// for a guest the sign-up form.
+enum class Page { Home, Password, LogIn };
 
 bool masked(int field) {
     return field == kCurrentPassword || field == kNewPassword || field == kConfirmPassword ||
@@ -154,15 +155,15 @@ std::size_t fieldCap(int field) {
     }
 }
 
-/// Whether the box is on the page on show, for this account. Sign Up asks for
-/// a name and -- unless the guest already set one -- a password; the password
-/// page asks for the current one only of an account that has one to type.
+/// Whether the box is on the page on show, for this account. A guest's home
+/// page asks for a name and -- unless the guest already set one -- a password;
+/// the password page asks for the current one only of an account that has one
+/// to type.
 bool fieldShown(int field, Page page, const Profile& profile) {
     switch (page) {
         case Page::Home:
-            return false;
-        case Page::SignUp:
-            if (field == kUsername) return profile.guest;
+            if (!profile.guest) return false;
+            if (field == kUsername) return true;
             return (field == kNewPassword || field == kConfirmPassword) && !profile.hasPassword;
         case Page::Password:
             if (field == kCurrentPassword) return profile.hasPassword;
@@ -519,8 +520,9 @@ struct Painter {
     }
 };
 
-/// Ends Sign Up, well or badly. A refused name leaves the player on the page
-/// with what they typed; a saved account goes home and says so.
+/// Ends Sign Up, well or badly. A refused name leaves the player on the form
+/// with what they typed; a saved account starts the home page afresh and says
+/// so.
 void finishSignUp(MenuContext& ctx, PanelState& st, bool ok, const std::string& message) {
     st.signup.pending = false;
     st.signupNaming = false;
@@ -565,7 +567,7 @@ void readAnswers(MenuContext& ctx, PanelState& st) {
                 finishSignUp(ctx, st, true, {});
             } else {
                 // The name stuck and the password did not: the account is no
-                // longer a guest, so Sign Up is gone and the password page is
+                // longer a guest, so the sign-up form is gone and the password page is
                 // where this is finished.
                 finishSignUp(ctx, st, false, {});
                 st.signup.clear();
@@ -651,11 +653,6 @@ bool AccountPanel::render(MenuContext& ctx) {
     if (st.armed != kNoButton && ctx.timeSeconds >= st.armedUntil) st.armed = kNoButton;
 
     readAnswers(ctx, st);
-    // Sign Up is a guest's page: an account that has a name by some other road
-    // (another tab of it) has nothing there to do.
-    if (st.page == Page::SignUp && !profile.guest && !st.signup.pending) {
-        openPage(st, Page::Home, ctx.timeSeconds);
-    }
     // A box the page no longer shows cannot keep the caret.
     if (st.focused >= 0 && !fieldShown(st.focused, st.page, profile)) {
         focusField(st, -1, ctx.timeSeconds);
@@ -670,7 +667,7 @@ bool AccountPanel::render(MenuContext& ctx) {
             focusField(st, nextField(st.focused, st.page, profile), ctx.timeSeconds);
         } else if (ctx.window.keyPressed(Key::Enter)) {
             // Enter submits the page's one form.
-            if (st.page == Page::SignUp) submitSignUp(ctx, st);
+            if (st.page == Page::Home) submitSignUp(ctx, st);
             else if (st.page == Page::Password) submitPassword(ctx, st);
             else if (st.page == Page::LogIn) submitLogin(ctx, st);
         } else if (masked(st.focused)) {
@@ -754,12 +751,26 @@ bool AccountPanel::render(MenuContext& ctx) {
                 if (!st.notice.empty()) p.note(st.notice, kAccent);
 
                 if (profile.guest) {
-                    p.note("You are playing as a guest. Sign up to keep this account and its "
-                           "progress, or log in to an account you already have.");
-                    p.cy += 6.0;
-                    if (p.choice("Sign Up", kSignUpFill, kOpenSignUp)) {
-                        openPage(st, Page::SignUp, ctx.timeSeconds);
+                    // The sign-up form, right on the home page: it is what a
+                    // guest opens this card for.
+                    p.heading("Sign Up");
+                    p.note("You are playing as a guest. Pick a username to keep this account "
+                           "and its progress. It cannot be changed later.");
+                    p.field(kUsername, "Username");
+                    if (profile.hasPassword) {
+                        p.note("This account already has a password; it stays the same.");
+                    } else {
+                        p.field(kNewPassword, "Password");
+                        p.field(kConfirmPassword, "Confirm Password");
                     }
+                    // Above the button: an answer below it could sit past the
+                    // fold of a card that scrolls.
+                    p.answer(st.signup);
+                    if (p.button("Create Account", kSignUpFill, kSignUp, st.signup.pending)) {
+                        submitSignUp(ctx, st);
+                    }
+                    p.cy += kSectionGap;
+                    p.note("Already have an account?");
                     if (p.choice("Log In", kActionFill, kOpenLogIn)) {
                         openPage(st, Page::LogIn, ctx.timeSeconds);
                     }
@@ -809,26 +820,6 @@ bool AccountPanel::render(MenuContext& ctx) {
                 }
                 if (logoutArmed) {
                     p.note("This account has no password. Logging out loses it.", kGuestBadge);
-                }
-                break;
-            }
-
-            case Page::SignUp: {
-                if (p.back()) openPage(st, Page::Home, ctx.timeSeconds);
-                p.heading("Sign Up");
-                p.note("Pick a username for this account. It cannot be changed later.");
-                p.field(kUsername, "Username");
-                if (profile.hasPassword) {
-                    p.note("This account already has a password; it stays the same.");
-                } else {
-                    p.field(kNewPassword, "Password");
-                    p.field(kConfirmPassword, "Confirm Password");
-                }
-                // Above the button: an answer below it could sit past the fold
-                // of a card that scrolls.
-                p.answer(st.signup);
-                if (p.button("Create Account", kSignUpFill, kSignUp, st.signup.pending)) {
-                    submitSignUp(ctx, st);
                 }
                 break;
             }
