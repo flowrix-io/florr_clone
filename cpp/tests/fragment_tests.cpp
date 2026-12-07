@@ -42,22 +42,22 @@ TEST(a_fragment_fields_one_two_or_three_copies_by_tier_each_at_half_a_basic) {
     }
 }
 
-TEST(the_universal_mjolnir_hits_for_thirty_million_and_has_ten_million_health) {
+TEST(the_universal_mjolnir_hits_for_twenty_five_million_and_has_ten_million_health) {
     const auto& data = testsupport::shippedContent();
     const std::uint16_t mjolnir = data.petalIndex("mjolnir");
     if (mjolnir == kInvalidIndex) { CHECK(false); return; }
     const PetalConfig& config = data.petal(mjolnir);
     CHECK_EQ(config.name, std::string("Mj\xC3\xB6lnir"));
     const PetalStats& stats = data.petalStats(mjolnir, Rarity::Universal);
-    CHECK(std::abs(stats.damage - 30e6) < 30e6 * 0.001);
+    CHECK(std::abs(stats.damage - 25e6) < 25e6 * 0.001);
     CHECK(std::abs(stats.health - 10e6) < 10e6 * 0.001);
-    CHECK_NEAR(stats.reloadMillis, 35000.0, 1e-9);
+    CHECK_NEAR(stats.reloadMillis, 17500.0, 1e-9);
     CHECK(config.faceOutward);
-    // Drawn four times its size in the world and a fifth bigger on its card;
-    // neither touches the body it hits with.
-    CHECK_NEAR(config.worldScale, 4.0, 1e-12);
-    CHECK_NEAR(config.iconScale, 1.2, 1e-12);
-    CHECK_NEAR(config.size, 1.0, 1e-12);
+    // Twice the body of a size-1 petal, so twice the hitbox, drawn at that
+    // size; its card holds it at 1.44 of a size-1 icon (2 x 0.72).
+    CHECK_NEAR(config.worldScale, 1.0, 1e-12);
+    CHECK_NEAR(config.iconScale, 0.72, 1e-12);
+    CHECK_NEAR(config.size, 2.0, 1e-12);
     // No shop, no `random` row, no lower tier to drop at.
     CHECK(petalHasOwnSource(config));
     CHECK(config.minRarity == Rarity::Universal);
