@@ -2358,12 +2358,18 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     for (const PetalConfig::RarityCount& entry : c.rarityCounts) {
         if (rarityIndex(graded) >= rarityIndex(entry.from)) s.count = entry.count;
     }
-    // A stinger clump SPLITS its slot's damage rather than multiplying it: the
-    // slot as a whole stays on the plain 3x ladder, shared evenly among however
-    // many stingers the tier fields. So legendary -> mythic, one stinger to
-    // three, holds each at 8100, and mythic -> ultra, three to five, takes each
-    // from 8100 to 14580.
-    if (stingerCount && s.count > 1) s.damage /= s.count;
+    // Every multi-piece petal SPLITS its slot's damage rather than multiplying
+    // it: petals.json's damage (and poison) is what the whole slot deals, on
+    // the plain ladder, shared evenly among however many pieces the tier
+    // fields. Four grains of sand authored at 5 hit for 1.25 each. A stinger
+    // going legendary -> mythic, one to three, holds each at 8100, and mythic
+    // -> ultra, three to five, takes each from 8100 to 14580. Duplicator's
+    // extra pieces (SkillSet::petalCopies) each hit for this same share, so
+    // they still add to the slot. Heals, health and the rest stay per piece.
+    if (s.count > 1) {
+        s.damage /= s.count;
+        s.poisonPerSecond /= s.count;
+    }
     s.breakable = c.breakable;
     // Geometric, not the passive-modifier curve the rest of this block takes:
     // see petalZoomScale.

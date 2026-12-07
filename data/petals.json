@@ -58,7 +58,7 @@
     },
     "light": {
         "name": "Light",
-        "damage": 2.5,
+        "damage": 13,
         "health": 5,
         "size": 1,
         "cooldown": 800,
@@ -2283,7 +2283,7 @@
     },
     "glitch_light": {
         "name": "Glitch Light",
-        "damage": 2.16,
+        "damage": 20.8,
         "health": 5,
         "size": 1,
         "cooldown": 800,

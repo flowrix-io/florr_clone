@@ -105,6 +105,10 @@ struct AppConfig {
     /// other way for a scripted run to photograph it: reaching it for real
     /// means being killed, which a `--frames` run cannot arrange.
     bool autoDead = false;
+    /// Open the Infinite's fullscreen map as soon as the flower stands in an
+    /// endless realm (with --spawn infinite): the map is otherwise out of a
+    /// screenshot run's reach, as it opens on a click.
+    bool autoWorldMap = false;
     /// Force the tutorial card up on the way in, whole and on the first frame.
     ///
     /// A scripted run gets no tutorial without this. The TypeScript client had
@@ -366,6 +370,32 @@ private:
     bool updateCheckpoints();
     /// Whether `pointer` is over the toggle or the open card.
     bool overCheckpoints(Vec2 pointer) const;
+    /// The Infinite's fullscreen map (app_world_map.cpp,
+    /// shared/game/discovery.h): opened by clicking the minimap, it shows
+    /// the endless realm's areas round the flower -- the ones anyone has
+    /// discovered in their difficulty's colour and named, the rest greyed
+    /// out -- and pans by dragging and zooms with the wheel or its buttons.
+    struct WorldMapLayout {
+        Rect panel;
+        Rect map;        ///< the inset the areas are drawn in
+        Rect zoomIn;
+        Rect zoomOut;
+        Rect recentre;
+    };
+    WorldMapLayout worldMapLayout() const;
+    /// Whether the map may be opened: a living flower in an endless realm
+    /// that shows a minimap, with the HUD on.
+    bool worldMapAvailable() const;
+    /// The minimap's box on screen.
+    Rect minimapRect() const;
+    void openWorldMap();
+    /// Opens the map on a press on the minimap; while it is open, answers
+    /// every press, drag, wheel and Escape. True while the map is open.
+    bool updateWorldMap();
+    void drawWorldMap(Canvas&);
+    /// Bakes the areas of zones in view the map has not got yet, nearest
+    /// first, within a few milliseconds a frame.
+    void bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1);
     /// The minimap in the top-right corner -- 200 design units square, the
     /// whole of the map the flower is standing on fitted into it -- with its
     /// gold border and its map caption.
@@ -803,6 +833,40 @@ private:
     /// When it was asked for, on renderClockMillis(): a request the server's
     /// rate limit dropped is answered never, and the Go buttons come back.
     double checkpointsAwaitSince_ = 0.0;
+    /// The Infinite's fullscreen map. The view is the world point at the
+    /// middle of the map and its zoom, in screen units per world unit.
+    bool worldMapOpen_ = false;
+    Vec2 worldMapCentre_{0.0, 0.0};
+    double worldMapScale_ = 0.0;
+    bool worldMapDragging_ = false;
+    /// A press closed the map and is still held: it is not a swing.
+    bool worldMapHoldsPointer_ = false;
+    Vec2 worldMapDragFrom_{0.0, 0.0};
+    Vec2 worldMapDragCentre_{0.0, 0.0};
+    /// When the discovered areas were last asked for, on renderClockMillis().
+    double worldMapAskedAt_ = -1e9;
+    /// The areas of every zone the map has baked, by zone, for the endless
+    /// map named by worldMapZonesOf_. Built from the realm's seed (the server
+    /// sends only which are discovered) and kept while the map is used.
+    std::unordered_map<std::uint64_t, std::vector<GeneratedSection>> worldMapZones_;
+    std::string worldMapZonesOf_;
+    /// A block of kWorldMapTileZones x kWorldMapTileZones zones, drawn as one
+    /// path per colour: its areas' outlines in tiles from the block's
+    /// top-left corner, so the floats stay exact however far out it lies, and
+    /// the browser keeps each path from one frame to the next.
+    struct WorldMapTile {
+        int zonesBaked = -1;               ///< of its zones, when last built
+        std::size_t discoveredSeen = 0;    ///< discovered keys known then
+        std::vector<std::pair<std::uint32_t, Path2D>> fills;
+        Path2D outlines;
+        struct Label {
+            Vec2 at;                       ///< world
+            std::string name;
+            int tier = 0;
+        };
+        std::vector<Label> labels;         ///< discovered areas only
+    };
+    std::unordered_map<std::uint64_t, WorldMapTile> worldMapTiles_;
     double squadInviteShownAt_ = 0.0;
     std::int64_t squadInviteSeen_ = 0;
     /// The trial HUD's "Start Room" button as last drawn, empty when the run

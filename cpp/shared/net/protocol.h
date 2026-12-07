@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 110; // Infinite checkpoints.
+inline constexpr std::uint16_t kProtocolVersion = 111; // The Infinite's discovered areas.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -297,6 +297,13 @@ enum class ClientMessage : std::uint8_t {
                         ///< `slot`, or remove `slot`. `slot` is read for
                         ///< Teleport and Remove only. Always answered with
                         ///< Checkpoints. (Version 110.)
+    RequestDiscoveredAreas, ///< i32 zoneX0, i32 zoneY0, i32 zoneX1, i32 zoneY1 --
+                        ///< the areas (GeneratedSection keys) anyone has
+                        ///< discovered in the endless realm the flower stands
+                        ///< in, whose zones lie in that inclusive rectangle
+                        ///< (sectionKeyZone, shared/game/generated_map.h). The
+                        ///< fullscreen map asks for what it shows. Answered
+                        ///< with DiscoveredAreas. (Version 111.)
 };
 
 enum class ServerMessage : std::uint8_t {
@@ -623,6 +630,14 @@ enum class ServerMessage : std::uint8_t {
                         ///< until the next teleport is allowed. `ok` 0 with
                         ///< `reason` says why the request was refused; the list
                         ///< is the stored one either way. (Version 110.)
+    DiscoveredAreas,    ///< i32 zoneX0, i32 zoneY0, i32 zoneX1, i32 zoneY1, u32
+                        ///< total, u32 count, { u64 section }*count -- the
+                        ///< rectangle asked for, clamped to the most the server
+                        ///< answers for (kDiscoveryQueryMaxZones a side), the
+                        ///< number of areas discovered in the whole realm, and
+                        ///< the keys of those inside the rectangle. A flower
+                        ///< outside an endless realm gets an empty rectangle
+                        ///< (x1 < x0). (Version 111.)
 };
 
 /// PlayerProfileView's flags.

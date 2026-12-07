@@ -3,6 +3,7 @@
 
 #include "server/game_server.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -170,6 +171,29 @@ std::string GameServer::biomeLabel(const std::string& biome) const {
     if (biome == kMazeSpawnChoice) return "Maze";
     if (biome == kWavesBiomeId) return "Waves";
     return biome;
+}
+
+std::vector<Realm> GameServer::realmsOfBiome(const std::string& name) const {
+    const auto fold = [](std::string text) {
+        text = lowerCase(text);
+        std::replace(text.begin(), text.end(), '-', '_');
+        std::replace(text.begin(), text.end(), ' ', '_');
+        return text;
+    };
+    const std::string wanted = fold(name);
+    std::vector<Realm> realms;
+    if (wanted.empty()) return realms;
+    for (int i = 0; i < worldMaps_.count(); ++i) {
+        const Realm realm = worldRealm(i);
+        const MapData* map = worldMaps_.forRealm(realm);
+        if (map == nullptr) continue;
+        const std::string biome = biomeOfRealm(realm);
+        if (fold(biome) == wanted || fold(map->id()) == wanted ||
+            fold(biomeLabel(biome)) == wanted) {
+            realms.push_back(realm);
+        }
+    }
+    return realms;
 }
 
 std::string GameServer::biomeOfEntity(Entity entity) const {

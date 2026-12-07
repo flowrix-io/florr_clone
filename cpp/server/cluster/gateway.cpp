@@ -1107,6 +1107,20 @@ int GameServer::gwServerForCommand(Session& session, const std::vector<std::stri
         const Realm hel = worldMaps_.realmOfId("hel", found);
         return found ? gwSlotOfRealm(hel) : 0;
     }
+    if (verb == "triggerspawn" || verb == "trigger_spawn" || verb == "trigger-spawn") {
+        // On the server with the named biome; with none named, the admin's
+        // own biome, which is where their flower is.
+        std::string biome;
+        for (std::size_t i = 1; i < words.size(); ++i) {
+            Rarity rarity = Rarity::Common;
+            if (tryParseRarity(lowerCase(words[i]), rarity)) continue;
+            if (!biome.empty()) biome += " ";
+            biome += words[i];
+        }
+        if (biome.empty()) return e.slot;
+        const std::vector<Realm> realms = realmsOfBiome(biome);
+        return realms.empty() ? e.slot : gwSlotOfRealm(realms.front());
+    }
     if (verb == "arena") {
         const std::string sub = words.size() > 1 ? lowerCase(words[1]) : std::string();
         if ((sub == "bring" || sub == "return") && words.size() > 2) {

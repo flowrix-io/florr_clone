@@ -921,6 +921,119 @@ bool SpawnSystem::randomBandPoint(const Terrain& terrain, Realm realm, Rng& rng,
     return false;
 }
 
+SpawnSystem::TriggeredSpawn SpawnSystem::triggerSpawn(World& world, const Terrain& terrain,
+                                                      const ContentRegistry& content,
+                                                      const std::vector<Realm>& realms,
+                                                      Rarity rarity, Rng& rng, double nowMillis) {
+    using Outcome = TriggeredSpawn::Outcome;
+    TriggeredSpawn result;
+    bind(world);
+    rarity = clampLadderRarity(rarityIndex(rarity));
+    const bool topTier = rarity == Rarity::Eternal || rarity == Rarity::Apex;
+    // What a band's own roll is weighed and its mob chosen at: a band never
+    // rolls past super, and an eternal or apex is the super it upgraded.
+    const Rarity bandTier =
+        rarityIndex(rarity) > rarityIndex(Rarity::Super) ? Rarity::Super : rarity;
+
+    const auto eligible = [&](const SpawnZone& zone) {
+        if (zone.retired) return false;
+        if (hosted != nullptr && !hosted->hosts(zone.realm)) return false;
+        return std::find(realms.begin(), realms.end(), zone.realm) != realms.end();
+    };
+    // Drawn as overdueApexBand draws: by how much of the tier each band grows,
+    // and a tier down at a time when no band grows it at all -- a gentle
+    // biome's apex still comes out of its best band.
+    std::vector<std::pair<std::uint16_t, double>> bands;
+    for (int tier = rarityIndex(bandTier); tier >= 0 && bands.empty(); --tier) {
+        for (std::size_t i = 0; i < zones_.size(); ++i) {
+            const SpawnZone& zone = zones_[i];
+            if (!eligible(zone)) continue;
+            const double weight = spawnChanceAtLeast(zone.difficulty, static_cast<Rarity>(tier)) *
+                                  static_cast<double>(zone.targetMobs);
+            if (weight > 0.0) bands.emplace_back(static_cast<std::uint16_t>(i), weight);
+        }
+    }
+    if (bands.empty()) {
+        // No band grows anything at any tier: any band at all, by size.
+        for (std::size_t i = 0; i < zones_.size(); ++i) {
+            if (eligible(zones_[i])) {
+                bands.emplace_back(static_cast<std::uint16_t>(i),
+                                   std::max(1.0, static_cast<double>(zones_[i].targetMobs)));
+            }
+        }
+    }
+    if (bands.empty()) return result;
+
+    if (topTier) {
+        const SpawnZone& any = zones_[bands.front().first];
+        if (any.prestige) {
+            result.outcome = Outcome::Prestige;
+            return result;
+        }
+        if (topBossTaken(world, rarity, any.realm)) {
+            result.outcome = Outcome::BossStanding;
+            return result;
+        }
+    }
+
+    double total = 0.0;
+    for (const auto& band : bands) total += band.second;
+    result.outcome = Outcome::NoRoom;
+    for (int attempt = 0; attempt < kZonePlacementAttempts; ++attempt) {
+        double roll = rng.unit() * total;
+        std::uint16_t zoneIndex = bands.back().first;
+        for (const auto& band : bands) {
+            roll -= band.second;
+            if (roll < 0.0) {
+                zoneIndex = band.first;
+                break;
+            }
+        }
+        SpawnZone& zone = zones_[zoneIndex];
+        const Rect extent = terrain.realmBounds(zone.realm);
+        const Vec2 at = samplePointInRect(zone.bounds, extent, rng);
+        if (!zoneContains(zone.bounds, zone.polygon, at)) continue;
+        if (inBorderBand(at, extent)) continue;
+        if (terrain.blocked(at, zone.realm)) continue;
+        if (nearAnyPlayer(viewers_, zone.realm, at, kMinSpawnDistance, kPreliminarySpawnRadius)) {
+            continue;
+        }
+        if (crowdedAt(zone.realm, at, kPreliminarySpawnRadius, kMinMobSpawnSpacing, zone)) continue;
+
+        const std::uint16_t type = chooseBandMobType(content, zone, zoneIndex, at, bandTier, rng);
+        if (type == kInvalidIndex) continue;
+        // A fixture is a DPS post, never a band's boss.
+        if (topTier && content.mob(type).neverAmbient) continue;
+        const Rarity standing = clampLadderRarity(
+            std::max(rarityIndex(rarity), rarityIndex(content.mob(type).minRarity)));
+        if (zone.prestige && barredFromPrestige(standing)) continue;
+
+        const SpawnFootprint footprint = spawnFootprint(content, type, standing);
+        const std::optional<double> facing =
+            wakingFacing(viewers_, zone.realm, at, footprint, kMinSpawnDistance, rng);
+        if (!clearOfEveryLap(viewers_, zone.realm, at, footprint, facing, kMinSpawnDistance)) {
+            continue;
+        }
+        const Entity spawned = spawnMobAt(world, terrain, content, type, standing, at, zone.realm,
+                                          nowMillis, rng, 0, kInvalidIndex, facing, false);
+        if (spawned == NULL_ENTITY) continue;
+        // The biome's boss for the next cooldown, as a wild one would be.
+        restartBossClock(zone.biome, standing, nowMillis);
+        result.outcome = Outcome::Placed;
+        result.entity = spawned;
+        result.mobIndex = type;
+        result.rarity = standing;
+        result.realm = zone.realm;
+        if (const Transform* placed = world.tryGet<Transform>(spawned)) {
+            result.at = placed->position;
+        } else {
+            result.at = at;
+        }
+        return result;
+    }
+    return result;
+}
+
 Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const ContentRegistry& content,
                                std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
                                double nowMillis, Rng& rng, int depth, std::uint16_t zone,

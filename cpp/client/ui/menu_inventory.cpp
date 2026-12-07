@@ -302,7 +302,8 @@ std::string colourMarkup(const std::string& text, std::uint32_t rgb) {
 }
 
 /// Name / tier / description / HP / damage, in the shared petal tooltip's
-/// order. HP and damage carry the account's skill tiers, since that is the
+/// order. Damage and poison are the whole slot's -- every piece of a
+/// multi-piece petal added up. HP and damage carry the account's skill tiers, since that is the
 /// number the player will actually see in the field, and the reload carries
 /// `reloadScale` -- the Reload talent and the bar's golden leaves -- for the
 /// same reason.
@@ -312,7 +313,14 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     const PetalConfig& config = content().petal(petalIndex);
     const PetalStats stats = content().petalStats(petalIndex, rarity);
     const double health = std::round(stats.health * skills.healthScale(SkillId::PetalHealth));
-    const double damage = std::round(stats.damage * skills.effectScale(SkillId::Damage));
+    // A slot that fields several pieces -- sand, peas, grapes, a mythic
+    // stinger, and Duplicator's extras -- shows what the whole slot hits for:
+    // every piece's damage added up, not one piece's. HP stays per piece,
+    // since each piece breaks on its own.
+    const int pieces = std::max(1, skills.petalCopies(stats.count));
+    const double damageScale = skills.effectScale(SkillId::Damage);
+    const double pieceDamage = std::round(stats.damage * damageScale);
+    const double damage = std::round(stats.damage * damageScale * pieces);
 
     std::vector<TooltipLine> lines;
     // florr's header: on the name's right, what bringing the petal out costs
@@ -359,7 +367,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         // The triangle's description is its numbers: what each other one
         // worn adds to it at this tier (triangleStackScale).
         if (petalStacksWithCopies(config)) {
-            const double bonus = damage * kTriangleStackBonus;
+            const double bonus = pieceDamage * kTriangleStackBonus;
             description = "Each other Triangle equipped adds +" +
                           (bonus < 1000.0 ? oneDecimal(bonus) : abbreviate(bonus)) +
                           " damage to every Triangle.";
@@ -514,7 +522,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // rate carries the Poison talent, as the server's does; the Damage talent
     // is not applied -- the server's poison does not carry it.
     if (stats.poisonPerSecond > 0.0 && stats.poisonDurationMillis > 0.0) {
-        const double perSecond = stats.poisonPerSecond * skills.poisonScale();
+        // Summed over the slot's pieces, like the damage row: a bunch of
+        // grapes poisons with all four.
+        const double perSecond = stats.poisonPerSecond * skills.poisonScale() * pieces;
         const double total = perSecond * stats.poisonDurationMillis / 1000.0;
         TooltipLine poison{"Poison: " + fineNumber(total) + " (" + fineNumber(perSecond) + "/s)",
                            12.0};
@@ -990,7 +1000,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             effectLine("Pulse: every " + secs(interval) + ", radius " +
                            abbreviate(config.radiation.radius * reach),
                        kStatGeneric);
-            const double bite = damage * config.radiation.selfPoisonScale;
+            const double bite = pieceDamage * config.radiation.selfPoisonScale;
             if (rarity != Rarity::Admin && bite > 0.0 &&
                 config.radiation.poisonDurationMillis > 0.0) {
                 effectLine("Self Poison: " + fineNumber(bite) + "/s for " +

@@ -205,6 +205,7 @@ add_library(flix_server STATIC
   server/market.cpp
   server/chat_commands.cpp
   server/checkpoints.cpp
+  server/discovery.cpp
   server/chat_moderation.cpp
   server/replication.cpp
   server/session.cpp
@@ -248,6 +249,7 @@ add_library(flix_client STATIC
   client/app_game.cpp
   client/app_hud.cpp
   client/app_minimap.cpp
+  client/app_world_map.cpp
   client/app_chat.cpp
   client/app_boss_leaderboards.cpp
   client/chat_bubbles.cpp

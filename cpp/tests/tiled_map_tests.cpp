@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -1320,4 +1321,60 @@ TEST(admin_arena_on_a_staged_layout_draws_exactly_like_that_map) {
         for (std::size_t i = 0; i + 3 < got.size(); i += 4) lit += (got[i] > 40 || got[i + 1] > 40 || got[i + 2] > 40);
         CHECK(lit > 256 * 256 / 4);
     }
+}
+
+TEST(admin_arena_keeps_its_terrain_chunks_from_frame_to_frame) {
+    // The arena is drawn through the chunk cache like any map. Each frame
+    // used to empty that cache before drawing, so every frame baked a few
+    // chunks, threw them away and painted the rest straight: dearer than a
+    // map with no cache at all. Its chunks now pile up until the screen is
+    // covered, and the picture is the straight one.
+    WorldMaps maps;
+    Terrain terrain;
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    CHECK(maps.load(testsupport::dataDir(), &terrain, error));
+    TiledMap built;
+    std::string path;
+    CHECK(buildAdminArenaMap(arenaLayout("hel", 64, 64), maps, built, path, error));
+    CHECK(terrain.loadTiledMap(built, path, error, kAdminArenaRealm));
+    MapData arena;
+    arena.setId(kAdminArenaMapId);
+    CHECK(arena.loadTiled(built, path, error, kAdminArenaRealm));
+    const std::uint32_t revision = 1;
+    SpriteCache sprites;
+    sprites.build(content(), testsupport::dataDir());
+    const auto renderer = [&](bool cached) {
+        auto made = std::make_unique<WorldRenderer>();
+        made->setSprites(&sprites);
+        made->setTerrain(&terrain);
+        made->setWorldMaps(&maps);
+        made->setAdminArenaMap(&arena, &revision);
+        made->setTerrainCache(cached);
+        return made;
+    };
+    const Vec2 at{32 * kTileSize, 32 * kTileSize};
+    constexpr int kSide = 1024;
+    const auto frame = [&](WorldRenderer& drawer) {
+        WorldView view;
+        view.setRealm(kAdminArenaRealm);
+        Camera camera = testsupport::frameCamera(kSide, at);
+        camera.userZoom = 0.25;
+        camera.snapTo(at);
+        Canvas canvas = Canvas::createVirtual(kSide, kSide);
+        drawer.draw(canvas, view, camera, at, 0);
+        return canvas.getImageData(0, 0, kSide, kSide);
+    };
+    const auto cached = renderer(true);
+    frame(*cached);
+    std::size_t first = 0, bytes = 0;
+    cached->terrainCacheStats(first, bytes);
+    CHECK(first > 0);
+    std::vector<std::uint8_t> last;
+    for (int i = 0; i < 40; ++i) last = frame(*cached);
+    std::size_t chunks = 0;
+    cached->terrainCacheStats(chunks, bytes);
+    CHECK(chunks > first);
+    const auto straight = renderer(false);
+    CHECK(testsupport::differingPixels(frame(*straight), last, 1) == 0);
 }

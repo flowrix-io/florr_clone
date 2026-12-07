@@ -177,7 +177,28 @@ struct GeneratedSection {
     bool noRareMobs = false; ///< worldgen::BiomeInfo::noRareMobs
     std::vector<Vec2> polygon;   ///< realm coordinates; holes joined by bridges
     Rect bounds;
+    /// Where its name goes on a map: the middle of the section's own block
+    /// nearest the middle of all of them, so it is always inside the
+    /// section, whatever its shape.
+    Vec2 label;
 };
+
+/// The side of a section ZONE, in tiles: zone (i, j)'s lattice cell is tiles
+/// [i * 32, i * 32 + 32) on each axis, and its sections lie within that cell
+/// and a block (4 tiles) round it. What a map culls zones by.
+inline constexpr int kSectionZoneTiles = 32;
+
+/// The zone a section key (GeneratedSection::key) was cut from. Keys hold
+/// each zone axis in 28 bits, signed; see sectionKey in generated_map.cpp.
+inline void sectionKeyZone(std::uint64_t key, int& i, int& j) {
+    const auto axis = [](std::uint64_t bits) {
+        std::int32_t v = static_cast<std::int32_t>(bits & 0xfffffffu);
+        if ((v & 0x8000000) != 0) v -= 0x10000000;
+        return static_cast<int>(v);
+    };
+    i = axis(key >> 36);
+    j = axis(key >> 8);
+}
 
 /// A least-recently-used cache by 64-bit key.
 template <typename T>
@@ -242,6 +263,9 @@ public:
     std::vector<GeneratedSection> sectionsNear(Vec2 at, double radius);
     /// The section holding `at`; key 0 off the realm.
     GeneratedSection sectionAt(Vec2 at);
+    /// Every section of zone (i, j) (see kSectionZoneTiles), whole. The
+    /// reference is good until the next call that bakes or trims.
+    const std::vector<GeneratedSection>& zoneSections(int i, int j);
 
     /// A chunk's corners, as bakeChunk reads them (realm chunk coordinates).
     GeneratedCorners corners(int cx, int cy);
@@ -274,7 +298,6 @@ private:
     /// The mob density of zone (i, j)'s sections: a second, independent
     /// Perlin field at the zone's seed, 0.8 to 2, the top rare.
     double zoneDensity(int i, int j) const;
-    const std::vector<GeneratedSection>& zoneSections(int i, int j);
 
     GeneratedMapSpec spec_;
     std::string dataDir_;

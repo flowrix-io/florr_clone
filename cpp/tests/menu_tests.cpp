@@ -1659,6 +1659,47 @@ TEST(an_egg_or_a_stick_card_shows_the_wait_before_its_pet_comes_out) {
     CHECK(badge("basic").find('+') == std::string::npos);
 }
 
+TEST(a_multi_piece_petal_card_shows_the_whole_slots_damage) {
+    // Sand fields several grains per slot; its card's damage is every grain's
+    // hit added up, not one grain's. A single-piece petal is unchanged.
+    CHECK(ensureShippedContent());
+    const auto damageRow = [](const char* id) {
+        const std::uint16_t index = content().petalIndex(id);
+        if (index == kInvalidIndex) return std::string("<missing>");
+        for (const auto& line : ui::petalTooltip(index, Rarity::Rare, SkillSet{}, 1.0, 100.0)) {
+            if (line.altText.rfind("Damage: ", 0) == 0) return line.altText;
+        }
+        return std::string("<none>");
+    };
+    for (const char* id : {"sand", "basic"}) {
+        const std::uint16_t index = content().petalIndex(id);
+        CHECK(index != kInvalidIndex);
+        if (index == kInvalidIndex) continue;
+        const PetalStats stats = content().petalStats(index, Rarity::Rare);
+        char expected[48];
+        std::snprintf(expected, sizeof expected, "Damage: %.0f",
+                      std::round(stats.damage * std::max(1, stats.count)));
+        CHECK_EQ(damageRow(id), std::string(expected));
+    }
+    const std::uint16_t sand = content().petalIndex("sand");
+    if (sand != kInvalidIndex) {
+        const PetalStats stats = content().petalStats(sand, Rarity::Common);
+        CHECK(stats.count > 1);
+        // petals.json's damage is the whole slot's: the grains split it, and
+        // the card adds them back up to the authored figure.
+        CHECK(std::fabs(stats.damage * stats.count - content().petal(sand).damage) < 1e-9);
+        CHECK(std::fabs(stats.poisonPerSecond * stats.count -
+                        content().petal(sand).poisonPerSecond) < 1e-9);
+    }
+    const std::uint16_t grapes = content().petalIndex("grapes");
+    if (grapes != kInvalidIndex) {
+        const PetalStats stats = content().petalStats(grapes, Rarity::Common);
+        CHECK(stats.count > 1);
+        CHECK(std::fabs(stats.poisonPerSecond * stats.count -
+                        content().petal(grapes).poisonPerSecond) < 1e-12);
+    }
+}
+
 TEST(the_cards_show_what_scripted_petals_actually_do) {
     // Petals whose effect is code rather than a stat still show their numbers:
     // the glitch lightning's reach, a bomb's blast, a battery's charges, an

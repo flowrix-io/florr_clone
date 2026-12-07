@@ -485,6 +485,7 @@ constexpr int kZone = 8;             // blocks between zone seeds (32 tiles)
 /// and the nudge is under a block, so a zone's blocks lie within a lattice
 /// cell and a block of its own.
 constexpr int kZoneReach = kZone + 2;
+static_assert(kZone * kBlock == kSectionZoneTiles, "generated_map.h names the zone's side");
 
 // ---- Difficulty -------------------------------------------------------------
 //
@@ -1216,6 +1217,25 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
         }
         const Vec2 lo = realmOfCorner(static_cast<double>(bx0 + x0) * kBlock, static_cast<double>(by0 + y0) * kBlock);
         s.bounds = {lo.x, lo.y, mw * kBlock * kTileSize, mh * kBlock * kTileSize};
+        // The label: the section's own block nearest the middle of its blocks.
+        double sumX = 0.0, sumY = 0.0;
+        for (int y = 0; y < mh; ++y)
+            for (int x = 0; x < mw; ++x)
+                if (mask[static_cast<std::size_t>(y) * mw + x] != 0) {
+                    sumX += x + 0.5;
+                    sumY += y + 0.5;
+                }
+        const double meanX = sumX / count[k], meanY = sumY / count[k];
+        double nearest = 1e18;
+        for (int y = 0; y < mh; ++y) {
+            for (int x = 0; x < mw; ++x) {
+                if (mask[static_cast<std::size_t>(y) * mw + x] == 0) continue;
+                const double d = (x + 0.5 - meanX) * (x + 0.5 - meanX) + (y + 0.5 - meanY) * (y + 0.5 - meanY);
+                if (d >= nearest) continue;
+                nearest = d;
+                s.label = realmOfCorner((bx0 + x0 + x + 0.5) * kBlock, (by0 + y0 + y + 0.5) * kBlock);
+            }
+        }
         sections.push_back(std::move(s));
     }
     return zones_.put(zoneKey, std::move(sections));

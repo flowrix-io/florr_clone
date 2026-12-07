@@ -837,6 +837,14 @@ constexpr ChangelogEntry kChangelog[] = {
     },
     {"December 6, 2026",
       {
+        "Added placeable checkpoints in Infinite zone",
+        "You can now click the map in Infinite zone to show the full discovered map",
+        "New UI icons",
+        "Changed Account menu layout"
+      }
+    },
+    {"December 7, 2026",
+      {
         "Petal balance update #2 (all numbers are Common stats)",
         "Buffs:",
         "  Sawblade Damage: 90 -> 171",

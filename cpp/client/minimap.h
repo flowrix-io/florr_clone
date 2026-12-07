@@ -18,6 +18,7 @@
 // the map, while everything else in the path is pixels.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <set>
@@ -26,12 +27,32 @@
 #include <vector>
 
 #include "shared/core/types.h"
+#include "shared/game/rarity.h"
 #include "shared/game/terrain.h"
 
 inline constexpr double kMinimapPadding = 10.0;
 inline constexpr double kMinimapSize = 200.0;
 
 namespace flix {
+
+/// The spawn bands' tints, one per rarity, drawn at 0.4 alpha while ALT is
+/// held, and the discovered areas' on the Infinite's fullscreen map.
+/// MINIMAP_SPAWN_COLORS (src/graphics/minimap.ts:11-22) is its own table and
+/// not the item palette: it ends violet and cyan where kRarityColors ends
+/// white and magenta, and a band read against the wrong one names the wrong
+/// tier.
+inline constexpr std::array<std::uint32_t, kLadderRarityCount> kMinimapSpawnColors = {
+    0x7EEF6Du,  // common
+    0xFFE65Du,  // uncommon
+    0x4D52E3u,  // rare
+    0x861FDEu,  // epic
+    0xDE1F1Fu,  // legendary
+    0x1FDBDEu,  // mythic
+    0xDE1F65u,  // ultra
+    0x2BFFA4u,  // super
+    0xBF00FFu,  // eternal
+    0x00FFFFu,  // apex
+};
 
 /// The world -> box transform for one map: `scale` is box units per world
 /// unit, and `offsetX`/`offsetY` are where the map's own top-left corner

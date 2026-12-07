@@ -450,6 +450,38 @@ TEST(spawn_places_a_mob_and_killall_clears_only_non_trial_mobs) {
     CHECK(sawText(client, "pets left intact"));
 }
 
+TEST(triggerspawn_makes_a_named_biome_spawn_its_own_mob) {
+    Harness h("cmd-triggerspawn", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+    });
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient client;
+    CHECK(loginAs(h, client, "boss", "password7"));
+    client.joinGame(1920, 1080, {}, "Boss");
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
+
+    const auto mobsOf = [&](Rarity rarity) {
+        int count = 0;
+        Query<MobTag, MobType> mobs{h.server.world()};
+        mobs.each([&](Entity, MobTag&, MobType& type) { count += type.rarity == rarity; });
+        return count;
+    };
+
+    // Either order, and the biome's label as well as its id.
+    const int epics = mobsOf(Rarity::Epic);
+    CHECK(say(h, client, "/admin triggerspawn epic Desert"));
+    CHECK(sawText(client, "Spawned epic "));
+    CHECK(sawText(client, " in Desert at ("));
+    CHECK(mobsOf(Rarity::Epic) > epics);
+
+    CHECK(say(h, client, "/admin triggerspawn nowhere rare"));
+    CHECK(sawText(client, "Unknown biome \"nowhere\". Biomes: garden"));
+
+    CHECK(say(h, client, "/admin triggerspawn prestige_garden apex"));
+    CHECK(sawText(client, "Refused: no apex can stand in a prestige biome"));
+}
+
 TEST(admin_apex_lists_apex_mobs_alive_and_players_in_the_trial_grounds) {
     Harness h("cmd-apex", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);

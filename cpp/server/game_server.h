@@ -753,6 +753,20 @@ private:
     /// The indices into the record's checkpoints of the ones in realm `map`,
     /// in slot order: what a slot number on the wire means.
     std::vector<std::size_t> checkpointSlots(const Session&, const std::string& map) const;
+    /// The Infinite's discovered areas (shared/game/discovery.h,
+    /// discovery.cpp): the keys anyone has discovered in the endless realm
+    /// the asking flower stands in, inside the zone rectangle asked for,
+    /// answered with DiscoveredAreas.
+    void handleRequestDiscoveredAreas(Session&, net::Connection&, ByteReader&);
+    /// Every kDiscoveryCheckMillis: the area under every flower in an endless
+    /// realm this server simulates goes into that realm's set; every
+    /// kDiscoveryPersistMillis what is new goes into the database.
+    void serviceDiscoveredAreas(double nowMillis);
+    /// Reads the `discoveredAreas` table, once, on first use.
+    void restoreDiscoveredAreas();
+    /// Writes every realm's set whose contents changed since it was last
+    /// written into the `discoveredAreas` table. Also run before every save.
+    void persistDiscoveredAreas();
     /// Logs the ACCOUNT out, not just this connection: every token it holds is
     /// revoked, and every other connection signed into it is signed out too.
     void handleLogout(Session&);
@@ -1983,6 +1997,11 @@ private:
     /// refusal says "Desert" where the button says "Desert". Falls back to the
     /// raw id for a biome with no pickable door.
     std::string biomeLabel(const std::string& biome) const;
+    /// Every staged map realm a typed biome name means: its biome id
+    /// (biomeOfRealm, `prestige_` included), a map id, or its door's label,
+    /// case and `-`/`_`/space alike. Empty for anything else -- the generated
+    /// realms (arena, maze, waves, trials) have no bands to spawn from.
+    std::vector<Realm> realmsOfBiome(const std::string& name) const;
     /// The biome the body of `entity` is standing in, or empty.
     std::string biomeOfEntity(Entity) const;
 
@@ -2665,6 +2684,17 @@ private:
     };
     std::vector<SavedBossClock> savedBossClocks_;
     bool bossClocksRestored_ = false;
+    /// The Infinite's discovered areas, by endless realm map id: every
+    /// GeneratedSection key anyone has stood in. `dirty` until the set is
+    /// next written into the `discoveredAreas` table.
+    struct DiscoveredAreas {
+        std::unordered_set<std::uint64_t> keys;
+        bool dirty = false;
+    };
+    std::unordered_map<std::string, DiscoveredAreas> discoveredAreas_;
+    bool discoveredAreasRestored_ = false;
+    double nextDiscoveryCheckMillis_ = 0;
+    double nextDiscoveryPersistMillis_ = 0;
     /// When Hel's next sacrifice appears, on clockMillis_; negative until the
     /// first tick reads or deals it. The second figure is what was last
     /// written to the database, so an unchanged clock costs a compare.
