@@ -1682,7 +1682,22 @@ TEST(a_multi_piece_petal_card_shows_the_whole_slots_damage) {
         CHECK_EQ(damageRow(id), std::string(expected));
     }
     const std::uint16_t sand = content().petalIndex("sand");
-    if (sand != kInvalidIndex) CHECK(content().petalStats(sand, Rarity::Rare).count > 1);
+    if (sand != kInvalidIndex) {
+        const PetalStats stats = content().petalStats(sand, Rarity::Common);
+        CHECK(stats.count > 1);
+        // petals.json's damage is the whole slot's: the grains split it, and
+        // the card adds them back up to the authored figure.
+        CHECK(std::fabs(stats.damage * stats.count - content().petal(sand).damage) < 1e-9);
+        CHECK(std::fabs(stats.poisonPerSecond * stats.count -
+                        content().petal(sand).poisonPerSecond) < 1e-9);
+    }
+    const std::uint16_t grapes = content().petalIndex("grapes");
+    if (grapes != kInvalidIndex) {
+        const PetalStats stats = content().petalStats(grapes, Rarity::Common);
+        CHECK(stats.count > 1);
+        CHECK(std::fabs(stats.poisonPerSecond * stats.count -
+                        content().petal(grapes).poisonPerSecond) < 1e-12);
+    }
 }
 
 TEST(the_cards_show_what_scripted_petals_actually_do) {
