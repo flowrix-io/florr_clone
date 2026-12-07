@@ -3125,6 +3125,48 @@ TEST(charging_a_clock_restarts_only_that_tier_in_that_biome) {
     CHECK_NEAR(total / kCharges, 2.0 * 3600000.0, 120000.0);
 }
 
+TEST(a_triggered_spawn_is_the_bands_own_mob_past_a_cooling_clock) {
+    // The console's `triggerspawn`: the biome spawns now what its band would,
+    // inside the band and awake, at the tier asked for -- an apex past a clock
+    // that is still cooling, which it then restarts as a wild one does. A
+    // second apex while the first stands is refused, not placed for the
+    // population pass to cull; a realm with no band places nothing.
+    SuperBand world;
+    world.deal();
+    SpawnSystem::BiomeBossClock& clock = onlyClock(world.sim);
+    clock.apexReadyMillis = world.sim.now + kApexSpawnCooldownMinMillis;
+    const double cooling = clock.apexReadyMillis;
+    const std::uint16_t bee = shipped().mobIndex("bee");
+    using Outcome = SpawnSystem::TriggeredSpawn::Outcome;
+    const auto trigger = [&](Rarity rarity, Realm realm = Realm::Overworld) {
+        return world.sim.spawner.triggerSpawn(world.sim.world, world.sim.terrain, shipped(),
+                                              {realm}, rarity, world.sim.rng, world.sim.now);
+    };
+
+    const SpawnSystem::TriggeredSpawn rare = trigger(Rarity::Rare);
+    CHECK(rare.outcome == Outcome::Placed);
+    CHECK(rare.entity != NULL_ENTITY);
+    CHECK_EQ(rare.mobIndex, bee);
+    CHECK(rare.rarity == Rarity::Rare);
+    CHECK(world.band.contains(rare.at));
+
+    const SpawnSystem::TriggeredSpawn apex = trigger(Rarity::Apex);
+    CHECK(apex.outcome == Outcome::Placed);
+    CHECK_EQ(apex.mobIndex, bee);
+    CHECK(apex.rarity == Rarity::Apex);
+    CHECK(world.band.contains(apex.at));
+    CHECK_EQ(animalsOfRarity(world.sim.world, Rarity::Apex).size(), std::size_t(1));
+    world.drainAnnouncements();
+    CHECK_EQ(world.announced[rarityIndex(Rarity::Apex)], 1);
+    // Restarted from now, not left where it was.
+    CHECK(onlyClock(world.sim).apexReadyMillis != cooling);
+    CHECK(onlyClock(world.sim).apexReadyMillis >= world.sim.now + kApexSpawnCooldownMinMillis);
+
+    CHECK(trigger(Rarity::Apex).outcome == Outcome::BossStanding);
+    CHECK_EQ(animalsOfRarity(world.sim.world, Rarity::Apex).size(), std::size_t(1));
+    CHECK(trigger(Rarity::Rare, Realm::Arena).outcome == Outcome::NoBand);
+}
+
 TEST(a_biome_with_no_clock_refuses_no_eternal) {
     // The arena, the maze and a harness with no maps are not biomes and keep
     // no clock, so nothing there is refused on the clock's account.

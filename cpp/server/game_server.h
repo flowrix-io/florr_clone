@@ -1980,6 +1980,11 @@ private:
     /// refusal says "Desert" where the button says "Desert". Falls back to the
     /// raw id for a biome with no pickable door.
     std::string biomeLabel(const std::string& biome) const;
+    /// Every staged map realm a typed biome name means: its biome id
+    /// (biomeOfRealm, `prestige_` included), a map id, or its door's label,
+    /// case and `-`/`_`/space alike. Empty for anything else -- the generated
+    /// realms (arena, maze, waves, trials) have no bands to spawn from.
+    std::vector<Realm> realmsOfBiome(const std::string& name) const;
     /// The biome the body of `entity` is standing in, or empty.
     std::string biomeOfEntity(Entity) const;
 

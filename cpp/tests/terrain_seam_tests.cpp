@@ -477,3 +477,41 @@ TEST(map_tiles_meet_without_overlapping_at_any_zoom_or_display_scale) {
         }
     }
 }
+
+TEST(the_infinite_is_drawn_through_the_chunk_cache_and_looks_the_same) {
+    // The generated realm used to repaint every tile of every world chunk on
+    // screen, every frame, where a map file's ground is blitted from baked
+    // chunks. It goes through the same cache now: it holds chunks once the
+    // world has generated what is on screen, and -- as for a map file -- a
+    // frame drawn half from bitmaps and half straight, the first after the
+    // cache is emptied, is the picture the fully baked one is. Round the
+    // origin, so the cells left of and above it -- negative, which a map file
+    // never has -- are on screen too.
+    bool found = false;
+    TerrainScene scene;
+    CHECK(scene.load());
+    const Realm infinite = scene.maps.realmOfId("infinite", found);
+    CHECK(found);
+    if (!found) return;
+    scene.view.setRealm(infinite);
+    scene.renderer.setTerrainCache(true);
+    for (const double zoom : {1.0, 0.3}) {
+        const Vec2 at{-130.4, 70.6};
+        std::vector<std::uint8_t> baked;
+        for (int i = 0; i < kFramesToBakeAll; ++i) baked = scene.frame(at, zoom);
+        std::size_t chunks = 0, bytes = 0;
+        scene.renderer.terrainCacheStats(chunks, bytes);
+        CHECK(chunks > 0);
+        CHECK(blackLines(baked, true) == 0);
+        CHECK(blackLines(baked, false) == 0);
+
+        scene.renderer.dropCanvasCaches();
+        const std::vector<std::uint8_t> first = scene.frame(at, zoom);
+        std::size_t firstChunks = 0;
+        scene.renderer.terrainCacheStats(firstChunks, bytes);
+        // The first frame really did leave chunks to the straight paint.
+        CHECK(firstChunks > 0);
+        CHECK(firstChunks < chunks);
+        CHECK(differingPixels(first, baked, 1) == 0);
+    }
+}

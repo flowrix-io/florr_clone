@@ -712,6 +712,40 @@ public:
     /// or every try landed in a wall. Where Hel's sacrifice is put down.
     bool randomBandPoint(const Terrain& terrain, Realm realm, Rng& rng, Vec2& out) const;
 
+    /// What triggerSpawn did, and why not when it did nothing.
+    struct TriggeredSpawn {
+        enum class Outcome : std::uint8_t {
+            Placed,
+            /// None of the realms has a band this process runs.
+            NoBand,
+            /// An eternal or apex already stands in the biome; a second would
+            /// only be culled (cullExtraTopBosses).
+            BossStanding,
+            /// An eternal or apex asked of a prestige twin.
+            Prestige,
+            /// Every band tried was crowded, walled in or under a flower.
+            NoRoom,
+        };
+        Outcome outcome = Outcome::NoBand;
+        Entity entity = NULL_ENTITY;
+        std::uint16_t mobIndex = kInvalidIndex;
+        Rarity rarity = Rarity::Common;
+        Realm realm = Realm::Overworld;
+        Vec2 at;
+    };
+    /// For the console (`/admin triggerspawn`): one `rarity` mob placed now by
+    /// a band of one of `realms` (one biome's maps), as that band's own spawn
+    /// would place it -- the band drawn by how much of that tier it grows, a
+    /// point in its outline clear of every flower, the band's own mob for the
+    /// tier (its super's, above super). Unlike a band's spawn it is awake at
+    /// once, over and above the band's population and the mob cap, and past
+    /// a cooling boss clock; an eternal or apex restarts that clock as a wild
+    /// one does. Never a square or magician stand-in: the operator asked for
+    /// the biome's own mob.
+    TriggeredSpawn triggerSpawn(World& world, const Terrain& terrain, const ContentRegistry& content,
+                                const std::vector<Realm>& realms, Rarity rarity, Rng& rng,
+                                double nowMillis);
+
     /// The weighted type roll over ONE mob group: each member's weight, over
     /// the members that exist at this tier.
     ///

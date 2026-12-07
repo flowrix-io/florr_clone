@@ -48,7 +48,7 @@ tiers above it. The server owner ranks above tier 1:
   account (by account, not by name), but not open the editor; a temporary
   grant at tier 3 or 4 gives nothing, or a tier 3 admin could hand petals to
   anyone by lending the console.
-- **Spawn** is `/admin spawn` and `/admin spawn_npc`.
+- **Spawn** is `/admin spawn`, `/admin triggerspawn` and `/admin spawn_npc`.
 - **Mute history** is `/admin mute_history` (see [Chat moderators](#chat-moderators)).
 - **Rename** is `/admin rename <username> <new username>`: any account, online
   or not, held to the same rules as a player's own pick (shape, the chat
@@ -596,6 +596,22 @@ on respawn or loss of admin access, and turning it off resolves you out of
 solid terrain. Map bounds remain enforced. Cursor dragging can carry players
 through walls too; release restores normal collision without enabling phase
 on the target.
+
+### A biome's own spawn: `/admin triggerspawn`
+
+`/admin triggerspawn [biome] [rarity]` (tiers 1-3; both optional and in either
+order; default the biome you stand in, and apex) makes the biome spawn now what
+its own bands would: a band drawn by how much of that tier it grows, a point in
+its outline clear of every flower, and the band's mob for that tier (its
+super's, for an eternal or apex). `/admin spawn` puts a mob of your choosing
+where you say; this one is the natural spawn, announced like one. The biome is
+its id (`garden`, `prestige_desert`, `infinite`), a map id or the label on its
+door. Unlike a band's own spawn it is awake at once and comes on top of the
+band's population and the mob cap. An eternal or apex goes past a cooling boss
+clock, then restarts that clock as a wild one would; it is refused while the
+biome already has one of that tier standing (the second would be culled), and
+in a prestige twin. On a cluster the command runs on the server that has the
+named biome.
 
 ### Wave survival: `/admin start_waves`
 

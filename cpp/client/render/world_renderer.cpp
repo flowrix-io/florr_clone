@@ -448,10 +448,15 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     }
 #endif
 
-    if (realm_ == Realm::Maze || realm_ == Realm::Arena || realm_ == kAdminArenaRealm ||
-        realm_ == kWavesRealm || isTrialRealm(realm_)) {
-        // Neither has a map for the chunk cache to hold, and the one it holds
-        // is a realm the player has left: tens of megabytes of bitmaps.
+    // None of these has a map for the chunk cache to hold, and the one it
+    // holds is a realm the player has left: tens of megabytes of bitmaps. The
+    // admin arena only until this client has built its map: from then on it
+    // is drawn through the cache like any map (mapFor drops the cache when the
+    // map is rebuilt). Dropping it every frame there, as this used to, threw
+    // away each frame's bakes and painted the rest straight -- dearer than no
+    // cache at all.
+    if (realm_ == Realm::Maze || realm_ == Realm::Arena || realm_ == kWavesRealm ||
+        isTrialRealm(realm_) || (realm_ == kAdminArenaRealm && mapFor(realm_) == nullptr)) {
         dropTerrainChunks();
     }
     if (realm_ == Realm::Maze) {
