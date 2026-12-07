@@ -58,7 +58,7 @@
     },
     "light": {
         "name": "Light",
-        "damage": 5,
+        "damage": 13,
         "health": 5,
         "size": 1,
         "cooldown": 800,
