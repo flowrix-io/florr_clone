@@ -951,6 +951,9 @@ struct PetalConfig {
     /// (on a flower, a mob's ring, the ground, in flight). Item tiles and
     /// icons ignore it, and like visualScale it never touches the hitbox.
     double worldScale = 1.0;
+    /// `icon_scale`: a multiplier on the petal's picture in item tiles (the
+    /// cards on the bar, in the inventory and on the ground) only.
+    double iconScale = 1.0;
     double cooldownMillis = kDefaultPetalReloadMillis;   ///< reload after breaking
     int count = 1;              ///< petals spawned per equipped slot
 
@@ -1688,17 +1691,6 @@ inline bool petalLendsBasic(const PetalConfig& config) {
 /// (2026-10-13) -- florr names a Super Basic outright, but has the crown at
 /// eternal alone.
 inline constexpr const char* kCrownLentPetalId = "basic";
-
-/// Mjolnir: forged, never dropped or sold -- five apex Fragments at the titan
-/// make the Universal one (titanForgeProduct). Its hit is a lightning strike,
-/// the plain lightning's, on the one mob it touches.
-inline constexpr const char* kMjolnirPetalId = "mjolnir";
-
-/// How many mobs a contact strike lands on, its nearest: the plain
-/// lightning's tier + 2 (lightningStrikeTargets), and Mjolnir's one.
-inline int petalStrikeTargets(const PetalConfig& config, Rarity rarity) {
-    return config.id == kMjolnirPetalId ? 1 : lightningStrikeTargets(rarity);
-}
 
 /// The tier a crown of `crown` lends its Basic at: its own, except that the
 /// Universal crown -- the one there is -- lends Apex ones (the user's rule,

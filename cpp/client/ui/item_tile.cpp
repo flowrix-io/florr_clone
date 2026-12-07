@@ -315,9 +315,14 @@ ClusterShape clusterShape(const SpriteCache* sprites, std::uint16_t petalIndex, 
     }();
 
     ClusterShape out;
+    // The petal's own `icon_scale`, on top of whichever rule sizes it below.
+    const double iconScale = petalIndex < content().petalCount() &&
+                                     content().petal(petalIndex).iconScale > 0.0
+                                 ? content().petal(petalIndex).iconScale
+                                 : 1.0;
     const GardnIcon* gardn = petalIndex < byIndex.size() ? byIndex[petalIndex] : nullptr;
     if (gardn != nullptr) {
-        out.diameter = gardn->drawn / (gardn->box > 0 ? gardn->box : 1.0);
+        out.diameter = gardn->drawn / (gardn->box > 0 ? gardn->box : 1.0) * iconScale;
         out.ring = count > 1 ? (gardn->clump > 0 ? gardn->clump : kClusterRing) : 0.0;
         out.tilt = gardn->tilt;
         if (gardn->radius > kGardnShrinkAbove) out.shrink = kGardnShrinkAbove / gardn->radius;
@@ -335,6 +340,7 @@ ClusterShape clusterShape(const SpriteCache* sprites, std::uint16_t petalIndex, 
         const double coverage = sprites != nullptr ? sprites->petalCoverage(petalIndex) : 1.0;
         out.diameter = kFallbackDrawn * size / (coverage > 0 ? coverage : 1.0);
     }
+    out.diameter *= iconScale;
     // Kept to the petal's size rather than gardn's fixed ring, because this
     // game authors petal size per petal: a fixed ring would leave a large
     // petal's cluster fused into a blob and a small one's scattered. And the

@@ -1463,6 +1463,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     // shrunk without moving the body the server damages from.
     p.visualScale = ctx.range(src, "visual_scale", 1.0, 0.0, kMaxSize);
     p.worldScale = ctx.range(src, "world_scale", 1.0, 0.0, kMaxSize);
+    p.iconScale = ctx.range(src, "icon_scale", 1.0, 0.0, kMaxSize);
     p.cooldownMillis = ctx.range(src, "cooldown", kDefaultPetalReloadMillis, 0.0, kMaxCooldownMillis);
     p.count = ctx.integer(src, "count", 1, 0, 64);
     p.isAdminPetal = ctx.boolean(src, "isAdminPetal");
