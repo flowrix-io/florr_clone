@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <utility>
 
+#include "client/app_internal.h"
 #include "client/interpolation.h"
 #include "client/minimap.h"
 #include "client/ui/draw.h"
@@ -590,9 +591,15 @@ void App::drawMinimap(Canvas& canvas) {
         caption.size = 14.0;
         caption.align = Align::Centre;
         caption.baseline = Baseline::Alphabetic;
-        std::string captionText = named->displayName().empty() ? named->id() : named->displayName();
+        // Title-cased, because both can be a file stem: a map with no
+        // displayName is captioned with its id ("123_example" ->
+        // "123 Example"), and a displayName written lower case ("garden")
+        // still reads as a name.
+        std::string captionText = titleCaseId(named->displayName().empty() ? named->id()
+                                                                           : named->displayName());
         // An endless realm is many areas, each named by the world: the one
-        // the flower stands in.
+        // the flower stands in. Those are written as names already ("The
+        // Dunes of Korvalen") and are left as they are.
         if (GeneratedWorld* endless = named->endless()) {
             const GeneratedSection area = endless->sectionAt(net_.view().selfDrawnPosition());
             if (!area.name.empty()) captionText = area.name;

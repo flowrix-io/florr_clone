@@ -350,7 +350,7 @@ void fillWindowRect(Canvas& canvas, Rect r, std::uint32_t rgb, double alpha) {
 /// silhouette of nothing.
 const SvgDocument* starDocument(bool gold) {
     const auto compile = [](bool asGold) {
-        const int index = menuIconIndex("stars");
+        const int index = menuIconIndex("currency_star");
         if (index < 0) return SvgDocument::fromString(std::string());
         std::string svg = kMenuIcons[index].svg;
         if (asGold) {
