@@ -23,7 +23,7 @@ DropTables shippedDrops() {
 
 } // namespace
 
-TEST(a_fragment_fields_one_two_or_three_copies_by_tier_each_at_half_a_basic) {
+TEST(a_fragment_fields_one_two_or_three_copies_by_tier_sharing_half_a_basic) {
     const auto& data = testsupport::shippedContent();
     const std::uint16_t fragment = data.petalIndex("fragment");
     const std::uint16_t basic = data.petalIndex("basic");
@@ -36,8 +36,9 @@ TEST(a_fragment_fields_one_two_or_three_copies_by_tier_each_at_half_a_basic) {
     for (const auto& [tier, count] : expected) {
         const PetalStats& stats = data.petalStats(fragment, tier);
         CHECK_EQ(stats.count, count);
-        // Every copy, not the slot: half a basic of the same tier each.
-        CHECK_NEAR(stats.damage, data.petalStats(basic, tier).damage * 0.5, 1e-6);
+        // The slot's damage is half a basic of the same tier, split among
+        // the copies as every multi-piece petal's is; health is per copy.
+        CHECK_NEAR(stats.damage * count, data.petalStats(basic, tier).damage * 0.5, 1e-6);
         CHECK_NEAR(stats.health, data.petalStats(basic, tier).health * 0.5, 1e-6);
     }
 }

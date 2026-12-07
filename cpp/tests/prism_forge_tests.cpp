@@ -437,8 +437,9 @@ TEST(prism_assembler_keeps_the_original_recipe_and_ordinary_glass_upgrading) {
     AssemblyMap map("prism-assembly-original");
     Harness h("prism-assembly-original", [](const std::string& path) {
         seedUser(path, "smith", "password7");
-        seedStack(path, "smith", "petal_mimic", Rarity::Super, 1);
-        seedStack(path, "smith", "petal_ram", Rarity::Super, 1);
+        seedStack(path, "smith", "petal_fragment", Rarity::Super, 10);
+        seedStack(path, "smith", "petal_triangle", Rarity::Super, 10);
+        seedStack(path, "smith", "petal_ram", Rarity::Super, 5);
         seedStack(path, "smith", "petal_glass", Rarity::Common, 5);
     }, map.dir, 0);
     CHECK(h.ready);

@@ -52,6 +52,7 @@
 #include "client/ui/menu_theme.h"
 #include "client/ui/menus.h"
 #include "client/ui/text.h"
+#include "shared/game/shop.h"
 #include "shared/game/config.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/npc.h"
@@ -209,7 +210,20 @@ bool AssemblerPanel::render(MenuContext& ctx, std::uint16_t mobIndex, Rarity tie
     const double now = ctx.timeSeconds;
     const double dtMs = std::max(0.0, ctx.dt) * 1000.0;
 
-    // Another assembler -- another mob, tier or recipe -- drops whatever this
+    static const std::vector<AssemblyRecipe> kNoRecipes;
+    const std::vector<AssemblyRecipe>& recipes =
+        mobIndex < content().mobCount() ? content().mob(mobIndex).npc.recipes : kNoRecipes;
+    const WorldMaps* maps = ctx.net.worldMaps();
+    const MapData* map = maps ? maps->forRealm(ctx.net.view().realm()) : nullptr;
+    const std::string mapId = map ? map->id() : std::string();
+    // The station's recipe is the hour's (assemblerRecipe), worked out here
+    // as the server works it out -- unless the station was made to offer one
+    // outright, which only a test does.
+    if (recipeIndex == kNoAssemblerRecipe) {
+        recipeIndex = assemblerRecipe(recipes, shopRotation(shopClockNow()), mapId, tier);
+    }
+
+    // Another assembler -- another mob, tier or hour's recipe -- drops whatever this
     // one was showing: the profile says how an assembly still out came back.
     if (mobIndex != stationMob_ || tier != stationTier_ || recipeIndex != stationRecipe_) {
         stationMob_ = mobIndex;
@@ -222,12 +236,6 @@ bool AssemblerPanel::render(MenuContext& ctx, std::uint16_t mobIndex, Rarity tie
         resultPending_ = false;
     }
 
-    static const std::vector<AssemblyRecipe> kNoRecipes;
-    const std::vector<AssemblyRecipe>& recipes =
-        mobIndex < content().mobCount() ? content().mob(mobIndex).npc.recipes : kNoRecipes;
-    const WorldMaps* maps = ctx.net.worldMaps();
-    const MapData* map = maps ? maps->forRealm(ctx.net.view().realm()) : nullptr;
-    const std::string mapId = map ? map->id() : std::string();
     std::vector<std::uint8_t> choices;
     for (std::size_t i = 0; i < recipes.size(); ++i) {
         const AssemblyRecipe& candidate = recipes[i];

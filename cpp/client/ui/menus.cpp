@@ -813,8 +813,8 @@ void MenuSystem::toggle(MenuId id) {
     const bool opening = open_ != id;
     open_ = opening ? id : MenuId::None;
     drag_.clear();
-    // A panel opens at the top of its list, with no search text and nothing
-    // staged. Reopening onto whatever was left behind is how a player ends up
+    // A panel opens with no search text and nothing staged, and most at the
+    // top of their list -- not the crafting grid, which keeps its scroll. Reopening onto whatever was left behind is how a player ends up
     // staring at an empty grid because a filter they forgot is still applied.
     if (!opening) return;
     // From below the viewport every time, even when the card it replaces was

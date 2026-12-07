@@ -14,6 +14,7 @@
 
 #include "server/game_server_internal.h"
 #include "server/systems/combat.h"
+#include "shared/game/shop.h"
 #include "server/systems/npcs.h"
 #include "server/text.h"
 #include "shared/game/absorb.h"
@@ -348,8 +349,9 @@ void GameServer::handleAssemble(Session& session, net::Connection& connection,
         [&](const std::string& reason) { reply(0, reason); }, rarity);
     if (assembler == NULL_ENTITY) return;
 
-    // The station's rolled recipe and explicitly shared extras are the only
-    // offers. Location and tier are checked on the server for every request.
+    // The station's recipe for the hour (assemblerRecipe, a minute's grace
+    // either side of the turn) and the shared extras are the only offers.
+    // Location and tier are checked on the server for every request.
     const Npc& npc = world_.get<Npc>(assembler);
     const std::vector<AssemblyRecipe>& recipes = content().mob(npc.configIndex).npc.recipes;
     if (recipeIndex >= recipes.size()) {
@@ -358,8 +360,10 @@ void GameServer::handleAssemble(Session& session, net::Connection& connection,
     }
     const AssemblyRecipe& recipe = recipes[recipeIndex];
     const MapData* map = worldMaps_.forRealm(world_.get<Transform>(assembler).realm);
-    if ((recipeIndex != npc.recipe && !recipe.availableAtEveryStation) ||
-        !recipe.availableAt(npc.rarity, map != nullptr ? map->id() : std::string{})) {
+    const std::string mapId = map != nullptr ? map->id() : std::string{};
+    const bool offered = recipe.availableAtEveryStation || recipeIndex == npc.recipe ||
+                         assemblerOffersAt(recipes, recipeIndex, shopClockNow(), mapId, npc.rarity);
+    if (!offered || !recipe.availableAt(npc.rarity, mapId)) {
         reply(0, "The assembler does not make that here at this rarity.");
         return;
     }

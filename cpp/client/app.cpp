@@ -49,6 +49,30 @@ using namespace flix::ui;
 
 namespace {
 
+/// The most pixels the backing canvas is given, about an iPad's: past it the
+/// render resolution steps down on its own. A big desktop screen -- 4K, a 5K
+/// iMac -- otherwise drew up to four times the pixels of the devices the game
+/// runs smoothly on, every one of them per frame, and a browser drawing the
+/// canvas without the GPU (common on managed library PCs) could not keep up.
+/// The browser scales the smaller canvas up to the screen.
+constexpr double kMaxBackingPixels = 4.0e6;
+
+/// The player's Render Resolution setting, lowered as far as keeps the
+/// canvas within kMaxBackingPixels -- in twentieths, so a window being
+/// dragged does not rebuild the canvas at every pixel of the drag.
+double cappedRenderScale(const Window& window, double chosen) {
+    const double current = window.renderScale();
+    const double dpr = window.devicePixelRatio();
+    const double backing =
+        static_cast<double>(window.pixelWidth()) * static_cast<double>(window.pixelHeight());
+    if (!(current > 0.0) || !(dpr > 0.0) || !(backing > 0.0)) return chosen;
+    // The pixels the canvas would have at full resolution.
+    const double full = backing / (current * current);
+    if (full <= kMaxBackingPixels) return chosen;
+    const double cap = std::floor(std::sqrt(kMaxBackingPixels / full) * 20.0) / 20.0;
+    return std::clamp(std::min(chosen, cap), 0.25, 1.0);
+}
+
 /// The wash over the world while the death card is up: a mid grey rather than
 /// black, so it mutes the colour as much as it darkens.
 ///
@@ -268,7 +292,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     // Before the first frame rather than only from frame(): a --frames run
     // short enough to be one screenshot would otherwise photograph the
     // default resolution whatever the file says.
-    window_.setRenderScale(menus_.settings().renderScale);
+    window_.setRenderScale(cappedRenderScale(window_, menus_.settings().renderScale));
     window_.setDesynchronized(menus_.settings().desynchronizedCanvas);
     if (!net_.connect(config.host, config.port)) {
         errorOut = net_.lastError();
@@ -631,7 +655,7 @@ void App::frame(double dt) {
     // costs nothing on the frames where nothing moved. setDesynchronized
     // likewise, and it may rebuild the canvas too, so it also goes before the
     // frame takes hold of it.
-    window_.setRenderScale(menus_.settings().renderScale);
+    window_.setRenderScale(cappedRenderScale(window_, menus_.settings().renderScale));
     window_.setDesynchronized(menus_.settings().desynchronizedCanvas);
 
 #ifdef __EMSCRIPTEN__

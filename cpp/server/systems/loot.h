@@ -375,7 +375,7 @@ private:
     /// stamped from and checked against.
     double nowMillis_ = 0.0;
     std::optional<Query<PlayerTag, Transform, PlayerModifiers>> collectors_;
-    std::optional<Query<DropTag, Transform, Lifetime>> drops_;
+    std::optional<Query<DropTag, Transform, Lifetime, DropItem>> drops_;
     std::optional<Query<MobTag, Dead, MobType, Transform>> corpses_;
 
     DropTables tables_;

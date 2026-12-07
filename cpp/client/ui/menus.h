@@ -700,9 +700,12 @@ public:
     static std::size_t rows(const Profile&, bool withApex);
     /// Scrolls, draws, and returns the cell under the cursor when `look` left
     /// it clickable -- held, and not greyed.
+    /// `shown`, when given, is the profile the grid reads in place of the
+    /// live one -- a craft holds the bag as it was until its outcome shows.
     std::optional<Pick> render(
         MenuContext&, const SlotCardLayout&, const ui::PanelSkin&, bool withApex,
-        const std::function<SlotCell(std::uint16_t petalIndex, Rarity, std::uint32_t owned)>& look);
+        const std::function<SlotCell(std::uint16_t petalIndex, Rarity, std::uint32_t owned)>& look,
+        const Profile* shown = nullptr);
 
 private:
     ui::Scroller scroll_;
@@ -870,6 +873,12 @@ private:
     void animate(double dtMs);
 
     SlotGrid grid_;
+    /// The bag as it stood when Craft was pressed, less what went into the
+    /// ring: what the grid shows until the outcome is revealed, so the
+    /// crafted petal does not appear in it -- or the staged ones come back --
+    /// before the spin has said how it went.
+    Profile heldBag_;
+    bool holdingBag_ = false;
     /// What is staged, and how many of it: any count, not only fives. The
     /// server crafts the whole lot as one pool -- five an attempt, a failure's
     /// survivors straight back in -- until fewer than five are left, so a

@@ -547,15 +547,27 @@ void LootSystem::run(World& world, const SpatialGrid& grid, const ContentRegistr
 
 void LootSystem::maintainDrops(double dt, CommandBuffer& commands) {
     expired_.clear();
-    drops_->each([&](Entity e, DropTag&, Transform& transform, Lifetime& lifetime) {
+    drops_->each([&](Entity e, DropTag&, Transform& transform, Lifetime& lifetime,
+                     DropItem& item) {
         // Nothing resolves the +-50 spawn scatter -- the reference does not
         // either, by design -- so this push is the only way a drop that landed
         // inside a rock, a wall or water ever becomes reachable again. Pickup
         // is a plain distance test, and a tile face is far wider than its reach.
-        if (terrain != nullptr) {
+        // Once per place it comes to rest: a drop that has not moved since the
+        // last push (only a magnet moves one) is where that push left it, and
+        // resolving every drop every tick was most of what this phase cost.
+        const bool moved = !item.settled || item.settledAt.x != transform.position.x ||
+                           item.settledAt.y != transform.position.y;
+        if (terrain != nullptr && moved) {
             transform.position =
                 terrain->resolveCircle(transform.position, kDropWallRadius, transform.realm);
+            if (terrain->outside(transform.position, transform.realm)) {
+                expired_.push_back(e);
+                return;
+            }
         }
+        item.settled = true;
+        item.settledAt = transform.position;
         lifetime.remainingSeconds -= dt;
         // Loot lying in a trial chamber goes the tick it is seen, however it
         // got there (spawnDrop already refuses to put any there).
@@ -569,10 +581,7 @@ void LootSystem::maintainDrops(double dt, CommandBuffer& commands) {
         // not save.
         // No terrain -- a harness driving the system on its own -- means no
         // realm rectangle to be outside of, so the drop only ever times out.
-        if (lifetime.remainingSeconds <= 0.0 ||
-            (terrain != nullptr && terrain->outside(transform.position, transform.realm))) {
-            expired_.push_back(e);
-        }
+        if (lifetime.remainingSeconds <= 0.0) expired_.push_back(e);
     });
     for (const Entity e : expired_) commands.destroy(e);
 }
