@@ -430,7 +430,7 @@ void SpawnSystem::bind(World& world) {
 // ---------------------------------------------------------------------------
 
 std::uint16_t SpawnSystem::chooseGroupMob(const ContentRegistry& content, std::uint16_t group,
-                                         Rarity rarity, Rng& rng) const {
+                                         Rarity rarity, Rng& rng, bool noRare) const {
     if (group == kInvalidIndex || group >= content.mobGroupCount()) return kInvalidIndex;
     const MobGroup& members = content.mobGroup(group);
     if (members.members.empty()) return kInvalidIndex;
@@ -444,19 +444,21 @@ std::uint16_t SpawnSystem::chooseGroupMob(const ContentRegistry& content, std::u
     // A zero weight is how the data says "in this group, but never rolled":
     // centipede body segments belong to the garden and are only ever placed by
     // the head that owns them.
+    const auto eligible = [&](const MobGroupMember& member) {
+        if (!(member.weight > 0.0)) return false;
+        if (noRare && member.weight < kRareGroupWeight) return false;
+        return content.mobStats(member.mob, rarity).ambient;
+    };
     double total = 0.0;
     for (const MobGroupMember& member : members.members) {
-        if (!(member.weight > 0.0)) continue;
-        if (!content.mobStats(member.mob, rarity).ambient) continue;
-        total += member.weight;
+        if (eligible(member)) total += member.weight;
     }
     if (!(total > 0.0)) return kInvalidIndex;
 
     double roll = rng.unit() * total;
     std::uint16_t last = kInvalidIndex;
     for (const MobGroupMember& member : members.members) {
-        if (!(member.weight > 0.0)) continue;
-        if (!content.mobStats(member.mob, rarity).ambient) continue;
+        if (!eligible(member)) continue;
         last = member.mob;
         roll -= member.weight;
         if (roll < 0.0) return member.mob;
@@ -928,6 +930,119 @@ bool SpawnSystem::randomBandPoint(const Terrain& terrain, Realm realm, Rng& rng,
     return false;
 }
 
+SpawnSystem::TriggeredSpawn SpawnSystem::triggerSpawn(World& world, const Terrain& terrain,
+                                                      const ContentRegistry& content,
+                                                      const std::vector<Realm>& realms,
+                                                      Rarity rarity, Rng& rng, double nowMillis) {
+    using Outcome = TriggeredSpawn::Outcome;
+    TriggeredSpawn result;
+    bind(world);
+    rarity = clampLadderRarity(rarityIndex(rarity));
+    const bool topTier = rarity == Rarity::Eternal || rarity == Rarity::Apex;
+    // What a band's own roll is weighed and its mob chosen at: a band never
+    // rolls past super, and an eternal or apex is the super it upgraded.
+    const Rarity bandTier =
+        rarityIndex(rarity) > rarityIndex(Rarity::Super) ? Rarity::Super : rarity;
+
+    const auto eligible = [&](const SpawnZone& zone) {
+        if (zone.retired) return false;
+        if (hosted != nullptr && !hosted->hosts(zone.realm)) return false;
+        return std::find(realms.begin(), realms.end(), zone.realm) != realms.end();
+    };
+    // Drawn as overdueApexBand draws: by how much of the tier each band grows,
+    // and a tier down at a time when no band grows it at all -- a gentle
+    // biome's apex still comes out of its best band.
+    std::vector<std::pair<std::uint16_t, double>> bands;
+    for (int tier = rarityIndex(bandTier); tier >= 0 && bands.empty(); --tier) {
+        for (std::size_t i = 0; i < zones_.size(); ++i) {
+            const SpawnZone& zone = zones_[i];
+            if (!eligible(zone)) continue;
+            const double weight = spawnChanceAtLeast(zone.difficulty, static_cast<Rarity>(tier)) *
+                                  static_cast<double>(zone.targetMobs);
+            if (weight > 0.0) bands.emplace_back(static_cast<std::uint16_t>(i), weight);
+        }
+    }
+    if (bands.empty()) {
+        // No band grows anything at any tier: any band at all, by size.
+        for (std::size_t i = 0; i < zones_.size(); ++i) {
+            if (eligible(zones_[i])) {
+                bands.emplace_back(static_cast<std::uint16_t>(i),
+                                   std::max(1.0, static_cast<double>(zones_[i].targetMobs)));
+            }
+        }
+    }
+    if (bands.empty()) return result;
+
+    if (topTier) {
+        const SpawnZone& any = zones_[bands.front().first];
+        if (any.prestige) {
+            result.outcome = Outcome::Prestige;
+            return result;
+        }
+        if (topBossTaken(world, rarity, any.realm)) {
+            result.outcome = Outcome::BossStanding;
+            return result;
+        }
+    }
+
+    double total = 0.0;
+    for (const auto& band : bands) total += band.second;
+    result.outcome = Outcome::NoRoom;
+    for (int attempt = 0; attempt < kZonePlacementAttempts; ++attempt) {
+        double roll = rng.unit() * total;
+        std::uint16_t zoneIndex = bands.back().first;
+        for (const auto& band : bands) {
+            roll -= band.second;
+            if (roll < 0.0) {
+                zoneIndex = band.first;
+                break;
+            }
+        }
+        SpawnZone& zone = zones_[zoneIndex];
+        const Rect extent = terrain.realmBounds(zone.realm);
+        const Vec2 at = samplePointInRect(zone.bounds, extent, rng);
+        if (!zoneContains(zone.bounds, zone.polygon, at)) continue;
+        if (inBorderBand(at, extent)) continue;
+        if (terrain.blocked(at, zone.realm)) continue;
+        if (nearAnyPlayer(viewers_, zone.realm, at, kMinSpawnDistance, kPreliminarySpawnRadius)) {
+            continue;
+        }
+        if (crowdedAt(zone.realm, at, kPreliminarySpawnRadius, kMinMobSpawnSpacing, zone)) continue;
+
+        const std::uint16_t type = chooseBandMobType(content, zone, zoneIndex, at, bandTier, rng);
+        if (type == kInvalidIndex) continue;
+        // A fixture is a DPS post, never a band's boss.
+        if (topTier && content.mob(type).neverAmbient) continue;
+        const Rarity standing = clampLadderRarity(
+            std::max(rarityIndex(rarity), rarityIndex(content.mob(type).minRarity)));
+        if (zone.prestige && barredFromPrestige(standing)) continue;
+
+        const SpawnFootprint footprint = spawnFootprint(content, type, standing);
+        const std::optional<double> facing =
+            wakingFacing(viewers_, zone.realm, at, footprint, kMinSpawnDistance, rng);
+        if (!clearOfEveryLap(viewers_, zone.realm, at, footprint, facing, kMinSpawnDistance)) {
+            continue;
+        }
+        const Entity spawned = spawnMobAt(world, terrain, content, type, standing, at, zone.realm,
+                                          nowMillis, rng, 0, kInvalidIndex, facing, false);
+        if (spawned == NULL_ENTITY) continue;
+        // The biome's boss for the next cooldown, as a wild one would be.
+        restartBossClock(zone.biome, standing, nowMillis);
+        result.outcome = Outcome::Placed;
+        result.entity = spawned;
+        result.mobIndex = type;
+        result.rarity = standing;
+        result.realm = zone.realm;
+        if (const Transform* placed = world.tryGet<Transform>(spawned)) {
+            result.at = placed->position;
+        } else {
+            result.at = at;
+        }
+        return result;
+    }
+    return result;
+}
+
 Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const ContentRegistry& content,
                                std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
                                double nowMillis, Rng& rng, int depth, std::uint16_t zone,
@@ -1338,7 +1453,7 @@ void SpawnSystem::run(World& world, const Terrain& terrain, const ContentRegistr
         nextPopulationMillis_ = nowMillis + kPopulationIntervalMillis;
         cullExtraTopBosses(world, commands);
         takeCensus(world, content, viewers_, nowMillis, commands);
-        refreshEndlessZones(content);
+        refreshEndlessZones(content, terrain);
         returnVanished(world, terrain, content, viewers_, rng, nowMillis);
         // The one ambient spawn path, and it runs whether or not anybody is
         // anywhere near: the map is full at all times, and that is the whole
@@ -1553,9 +1668,14 @@ void SpawnSystem::takeCensus(World& world, const ContentRegistry& content,
         // goes soon; anything else is destroyed for good, so it gets longer.
         const bool sleeps = ambient.zone < zones_.size();
         const double graceMillis = sleeps ? kLatentSleepDelayMillis : kMobDespawnDelayMillis;
-        // An endless realm's super is its stock (SpawnZone::supersAreStock).
-        const bool stockSuper = sleeps && zones_[ambient.zone].supersAreStock &&
-                                type.rarity == Rarity::Super;
+        // An endless realm's super is its stock (SpawnZone::supersAreStock) --
+        // and so is one there that no band holds: a centipede's segments, a
+        // nest's queen, a chain's promoted head. Judged by the realm, not the
+        // band, or those were boss-awake forever, simulated wherever they
+        // were left and re-baking the far terrain under them every tick.
+        const bool stockSuper =
+            type.rarity == Rarity::Super &&
+            ((sleeps && zones_[ambient.zone].supersAreStock) || endlessRealm(transform.realm));
         if (nearAnyone) {
             ambient.lastNearPlayerMillis = nowMillis;
         } else if (nowMillis - ambient.lastNearPlayerMillis >= graceMillis &&
@@ -2016,21 +2136,36 @@ namespace {
 constexpr double kEndlessBandReach = 48.0 * kTileSize;
 constexpr double kEndlessBandKeep = 80.0 * kTileSize;
 
-/// The area of an outline whose holes are joined by bridges walked out and
-/// back: the bridges cancel, and the shoelace sum is the area less the holes.
-double bridgedArea(const std::vector<Vec2>& polygon) {
-    double twice = 0.0;
-    for (std::size_t i = 0, n = polygon.size(); i < n; ++i) {
-        const Vec2& a = polygon[i];
-        const Vec2& b = polygon[(i + 1) % n];
-        twice += a.x * b.y - b.x * a.y;
-    }
-    return std::fabs(twice) * 0.5;
-}
-
 } // namespace
 
-void SpawnSystem::refreshEndlessZones(const ContentRegistry& content) {
+double openGroundArea(const Terrain& terrain, Realm realm, const Rect& bounds,
+                      const std::vector<Vec2>& polygon) {
+    // Tile centres on the realm's own grid, whatever the outline's box is
+    // aligned to; zoneContains is even-odd, so an endless outline's bridges
+    // cancel and its holes stay holes.
+    const long long tx0 = static_cast<long long>(std::floor(bounds.x / kTileSize));
+    const long long ty0 = static_cast<long long>(std::floor(bounds.y / kTileSize));
+    const long long tx1 = static_cast<long long>(std::ceil(bounds.right() / kTileSize));
+    const long long ty1 = static_cast<long long>(std::ceil(bounds.bottom() / kTileSize));
+    long long open = 0;
+    for (long long ty = ty0; ty < ty1; ++ty) {
+        for (long long tx = tx0; tx < tx1; ++tx) {
+            const Vec2 centre{(static_cast<double>(tx) + 0.5) * kTileSize,
+                              (static_cast<double>(ty) + 0.5) * kTileSize};
+            if (!zoneContains(bounds, polygon, centre)) continue;
+            if (!terrain.blocked(centre, realm)) ++open;
+        }
+    }
+    return static_cast<double>(open) * kTileSize * kTileSize;
+}
+
+int endlessBandTarget(const Terrain& terrain, Realm realm, const Rect& bounds,
+                      const std::vector<Vec2>& polygon, double density) {
+    return static_cast<int>(
+        std::ceil(kTargetMobDensity * density * openGroundArea(terrain, realm, bounds, polygon)));
+}
+
+void SpawnSystem::refreshEndlessZones(const ContentRegistry& content, const Terrain& terrain) {
     if (worldMaps == nullptr) return;
     for (const MapData& map : worldMaps->maps()) {
         GeneratedWorld* world = map.endless();
@@ -2095,11 +2230,11 @@ void SpawnSystem::refreshEndlessZones(const ContentRegistry& content) {
             zone.difficulty = section->difficulty;
             // Supers here are the bands' stock, as on a prestige twin.
             zone.supersAreStock = true;
+            zone.noRareMobs = section->noRareMobs;
             zone.biomeName = map.biome();
             zone.biome = realmBiome_[realmIndex(realm)];
             resolveZoneRows(zone, parseMobDistribution(section->mobs, nullptr), map.id(), content);
-            zone.targetMobs =
-                std::max(1, static_cast<int>(std::ceil(kTargetMobDensity * bridgedArea(zone.polygon))));
+            zone.targetMobs = endlessBandTarget(terrain, realm, zone.bounds, zone.polygon, section->density);
             endlessSlots_[key] = slot;
         }
     }
@@ -2502,7 +2637,7 @@ void SpawnSystem::cullExtraTopBosses(World& world, CommandBuffer& commands) {
 
 std::uint16_t SpawnSystem::rollResolvedRows(const ContentRegistry& content,
                                            const std::vector<SpawnZone::ResolvedRow>& rows,
-                                           Rarity rarity, Rng& rng) const {
+                                           Rarity rarity, Rng& rng, bool noRare) const {
     if (rows.empty()) return kInvalidIndex;
 
     double total = 0.0;
@@ -2523,7 +2658,7 @@ std::uint16_t SpawnSystem::rollResolvedRows(const ContentRegistry& content,
     // A group defers to that group's own weights, so `ocean` in a garden band
     // spawns exactly what the ocean would.
     if (chosen->group != kInvalidIndex) {
-        return chooseGroupMob(content, chosen->group, rarity, rng);
+        return chooseGroupMob(content, chosen->group, rarity, rng, noRare);
     }
     // Named outright, which bypasses the group roll entirely -- that roll
     // excludes `neverAmbient` mobs, and this is how a BAND puts one in the
@@ -2542,12 +2677,12 @@ std::uint16_t SpawnSystem::chooseZoneMobType(const ContentRegistry& content,
     // what a band saying only `difficulty: 50` means -- the same mobs as the
     // meadow beside it, three tiers up.
     if (zone.resolved.empty()) return chooseRegionMobAt(content, zone.realm, at, rarity, rng);
-    return rollResolvedRows(content, zone.resolved, rarity, rng);
+    return rollResolvedRows(content, zone.resolved, rarity, rng, zone.noRareMobs);
 }
 
 void SpawnSystem::flattenResolvedRows(const ContentRegistry& content,
                                       const std::vector<SpawnZone::ResolvedRow>& rows,
-                                      Rarity rarity) {
+                                      Rarity rarity, bool noRare) {
     bandShares_.clear();
     double total = 0.0;
     for (const SpawnZone::ResolvedRow& row : rows) total += std::max(0.0, row.weight);
@@ -2575,16 +2710,18 @@ void SpawnSystem::flattenResolvedRows(const ContentRegistry& content,
         if (row.group >= content.mobGroupCount()) continue;
         // chooseGroupMob's eligibility, member for member.
         const MobGroup& members = content.mobGroup(row.group);
+        const auto eligible = [&](const MobGroupMember& member) {
+            if (!(member.weight > 0.0)) return false;
+            if (noRare && member.weight < kRareGroupWeight) return false;
+            return content.mobStats(member.mob, rarity).ambient;
+        };
         double groupTotal = 0.0;
         for (const MobGroupMember& member : members.members) {
-            if (!(member.weight > 0.0)) continue;
-            if (!content.mobStats(member.mob, rarity).ambient) continue;
-            groupTotal += member.weight;
+            if (eligible(member)) groupTotal += member.weight;
         }
         if (!(groupTotal > 0.0)) continue;
         for (const MobGroupMember& member : members.members) {
-            if (!(member.weight > 0.0)) continue;
-            if (!content.mobStats(member.mob, rarity).ambient) continue;
+            if (!eligible(member)) continue;
             add(member.mob, rowShare * member.weight / groupTotal);
         }
     }
@@ -2599,7 +2736,7 @@ std::uint16_t SpawnSystem::chooseBandMobType(const ContentRegistry& content,
     const std::uint16_t rolled = chooseZoneMobType(content, zone, at, rarity, rng);
     if (rolled == kInvalidIndex || zone.resolved.empty() || zone.singular) return rolled;
 
-    flattenResolvedRows(content, zone.resolved, rarity);
+    flattenResolvedRows(content, zone.resolved, rarity, zone.noRareMobs);
     if (bandShares_.size() < 2) return rolled;
     // Something the table cannot name (a stand-in is rolled later, so this is
     // only ever a data oddity): leave it be.
@@ -2783,7 +2920,8 @@ bool SpawnSystem::stockZone(World& world, const Terrain& terrain, const ContentR
     // own biomes a magician, one super in twenty. At the tier the band rolled,
     // and before the boss upgrade below, so a super square can come out the
     // biome's eternal like any other super.
-    type = rollStandIn(content, type, rarity, zone.biomeName, rng);
+    // Not in a band that keeps no rare finds (the Infinite).
+    if (!zone.noRareMobs) type = rollStandIn(content, type, rarity, zone.biomeName, rng);
 
     // A super may come out an eternal or an apex instead, if its biome's clock
     // for that tier has run down. After the type roll, which is safe because a

@@ -8,6 +8,7 @@
 
 #include "server_harness.h"
 #include "server/systems/spawning.h"
+#include "shared/game/constants.h"
 #include "shared/game/difficulty.h"
 #include "shared/game/generated_map.h"
 #include "shared/game/map_elements.h"
@@ -18,12 +19,14 @@
 #include "test_data.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -85,13 +88,14 @@ bool sameLayers(const TiledMap& a, const TiledMap& b) {
 TEST(worldgen_matches_the_viewer_page_cell_for_cell) {
     struct Case { const char* seed; int cx; int cy; std::uint32_t print; };
     const Case cases[] = {
-        {"organic-world-001", 0, 0, 0xccfc969eu},
-        {"organic-world-001", -2, 1, 0xe47d70c9u},
-        {"organic-world-001", 4, -5, 0xe79a69e2u},   // computer, desert
-        {"infinite-640", -2, 2, 0x94d83b96u},        // the ant nests, the Infinite
-        {"infinite-640", 1, 2, 0x46cdf2a6u},         // fire ants, ocean, termites, computer (water)
-        {"infinite-640", -2, -2, 0x769f81aeu},       // sewers
-        {"infinite-640", -1, -2, 0xf5a536d6u},       // garden
+        {"organic-world-001", 0, 0, 0xeb33349eu},
+        {"organic-world-001", -2, 1, 0xad6086d4u},
+        {"organic-world-001", 4, -5, 0xc65ae0c5u},   // computer, desert
+        {"infinite-640", -5, 0, 0x5d0f50f1u},        // the ant nests, fire ants, the Infinite
+        {"infinite-640", -3, 3, 0x2250bf70u},        // the Infinite
+        {"infinite-640", 1, 4, 0xe278b045u},         // computer (water), ocean, fire ants, termites
+        {"infinite-640", -3, -3, 0x4b191addu},       // sewers
+        {"infinite-640", 1, 0, 0xf1cf6850u},         // garden, ocean, a patch of jungle
     };
     for (const Case& c : cases) {
         const worldgen::Generator gen(c.seed);
@@ -265,79 +269,175 @@ TEST(endless_terrain_answers_from_its_chunks_and_lets_them_go) {
     CHECK(!terrain.blocked(door, Realm::Overworld));
     CHECK(terrain.spawnPoint(Realm::Overworld).x == door.x);
     // Past the realm's edge is wall.
-    CHECK(terrain.blocked({-10.0, door.y}, Realm::Overworld));
+    CHECK(terrain.blocked({-(kEndlessReachTiles + 10.0) * kTileSize, door.y}, Realm::Overworld));
+    CHECK(terrain.blocked({door.x, (kEndlessReachTiles + 10.0) * kTileSize}, Realm::Overworld));
     // Streaming bakes round the point and forgets what is far.
     terrain.streamChunks(Realm::Overworld, {door}, 1, 2, 100);
     CHECK_EQ(terrain.residentChunkCount(Realm::Overworld), 9);
+    // The terrain keeps only grids and shapes: the whole TiledMap of each
+    // chunk (ten times the size) is not left behind in the world's cache.
+    CHECK_EQ(world->bakedChunkCount(), static_cast<std::size_t>(0));
+    // Moving away does not drop the old ring at once: it lingers until
+    // nothing has read it for kEndlessIdlePasses passes.
     const Vec2 far{door.x + 40 * kEndlessChunkTiles * kTileSize, door.y};
     terrain.streamChunks(Realm::Overworld, {far}, 1, 2, 100);
+    CHECK_EQ(terrain.residentChunkCount(Realm::Overworld), 18);
+    for (std::uint64_t i = 0; i < Terrain::kEndlessIdlePasses; ++i) {
+        terrain.streamChunks(Realm::Overworld, {far}, 1, 2, 100);
+    }
     CHECK_EQ(terrain.residentChunkCount(Realm::Overworld), 9);
     // A wall hit far from anywhere streamed in still answers.
     CHECK(terrain.blocked(far, Realm::Overworld) || !terrain.blocked(far, Realm::Overworld));
     CHECK(terrain.residentChunkCount(Realm::Overworld) >= 9);
 }
 
-// "Each section has one rarity, up to super in the Infinite": every section
-// is a whole tier; the Infinite's run epic..super and reach super; the rest
-// stop at ultra; the door's is common; every biome of the page turns up; and
-// the sections tile the ground, one over every point.
-TEST(endless_sections_are_one_rarity_each_and_only_the_infinite_reaches_super) {
+// What production spent most of its tick on: a mob thinking far from every
+// flower (a boss lives wherever it stands) reads its chunk every tick, and
+// the streaming pass forgot that chunk at the top of every tick for being
+// far, so every tick baked it from scratch again. A chunk something keeps
+// reading stays; one nothing reads goes once it has sat idle.
+TEST(an_endless_chunk_read_every_tick_far_from_everyone_is_baked_once) {
+    auto world = shippedWorld();
+    CHECK(world != nullptr);
+    if (!world) return;
+    Terrain terrain;
+    terrain.setEndlessWorld(Realm::Overworld, world);
+    const Vec2 door = world->door();
+    const Vec2 boss{door.x + 40 * kEndlessChunkTiles * kTileSize, door.y};
+    terrain.streamChunks(Realm::Overworld, {door}, 0, 0, 100);
+    const std::uint64_t streamed = terrain.endlessBakeCount(Realm::Overworld);
+    for (int tick = 0; tick < 300; ++tick) {
+        terrain.streamChunks(Realm::Overworld, {door}, 0, 0, 100);
+        (void)terrain.blocked(boss, Realm::Overworld);
+    }
+    CHECK_EQ(terrain.endlessBakeCount(Realm::Overworld), streamed + 1);
+    CHECK_EQ(terrain.residentChunkCount(Realm::Overworld), 2);
+
+    // Nobody is in the realm and nothing reads it: it empties.
+    for (std::uint64_t i = 0; i <= Terrain::kEndlessIdlePasses; ++i) {
+        terrain.streamChunks(Realm::Overworld, {}, 0, 0, 100);
+    }
+    CHECK_EQ(terrain.residentChunkCount(Realm::Overworld), 0);
+}
+
+// Every section is one band, its difficulty read off one smooth field: a whole
+// number from 0 to 130 that rises and falls from zone to zone, about half a
+// tier a zone and never more than three -- rather than a rarity
+// rolled per zone, common beside ultra. The door's zone is common and the
+// ground eases up from it; far out, the field still spans easy to hard. Every
+// biome of the page turns up, and the sections tile the ground, one over
+// every point.
+TEST(endless_sections_rise_and_fall_smoothly_up_to_difficulty_130) {
     auto world = shippedWorld();
     CHECK(world != nullptr);
     if (!world) return;
     const Vec2 door = world->door();
-    std::unordered_map<std::uint64_t, GeneratedSection> seen;
     const double step = 32 * kTileSize;
-    for (int j = -12; j <= 12; ++j)
-        for (int i = -12; i <= 12; ++i)
-            for (const GeneratedSection& s : world->sectionsNear({door.x + i * step, door.y + j * step}, step))
-                seen.emplace(s.key, s);
-    std::set<int> biomes;
-    int supers = 0, tooHigh = 0, notWhole = 0;
-    for (const auto& [key, s] : seen) {
-        biomes.insert(s.biome);
-        if (std::fabs(tierValueForDifficulty(s.difficulty) - s.tier) > 1e-6) ++notWhole;
-        if (s.biome == worldgen::Infinite) {
-            if (s.tier < rarityIndex(Rarity::Epic) || s.tier > rarityIndex(Rarity::Super)) ++tooHigh;
-            if (s.tier == rarityIndex(Rarity::Super)) ++supers;
-        } else if (s.tier > rarityIndex(Rarity::Ultra)) {
-            ++tooHigh;
+    const auto gather = [&](Vec2 middle, int reach) {
+        std::unordered_map<std::uint64_t, GeneratedSection> out;
+        for (int j = -reach; j <= reach; ++j)
+            for (int i = -reach; i <= reach; ++i)
+                for (const GeneratedSection& s : world->sectionsNear({middle.x + i * step, middle.y + j * step}, step))
+                    out.emplace(s.key, s);
+        return out;
+    };
+    // A section's zone, from its key (sectionKey: 28 bits a zone axis).
+    const auto zoneOf = [](std::uint64_t key) {
+        const auto axis = [](std::uint64_t bits) {
+            return static_cast<int>(static_cast<std::int32_t>(static_cast<std::uint32_t>(bits << 4)) >> 4);
+        };
+        return std::pair{axis((key >> 36) & 0xfffffffu), axis((key >> 8) & 0xfffffffu)};
+    };
+    // The steepest step between a zone's section and the same biome's in the
+    // zone beside it, and the spread of the window.
+    struct Survey { double low = 1e9, high = -1e9, steepest = 0, median = 0; int pairs = 0, outOfRange = 0, notWhole = 0, misTiered = 0; };
+    const auto survey = [&](const std::unordered_map<std::uint64_t, GeneratedSection>& sections) {
+        Survey out;
+        std::map<std::tuple<int, int, int>, double> byZone;
+        for (const auto& [key, s] : sections) {
+            const auto [zi, zj] = zoneOf(key);
+            byZone[{zi, zj, s.biome}] = s.difficulty;
+            out.low = std::min(out.low, s.difficulty);
+            out.high = std::max(out.high, s.difficulty);
+            if (s.difficulty < 0 || s.difficulty > 130) ++out.outOfRange;
+            if (s.difficulty != std::round(s.difficulty)) ++out.notWhole;
+            if (s.tier != rarityIndex(dominantTierForDifficulty(s.difficulty))) ++out.misTiered;
+            CHECK(s.polygon.size() >= 4);
         }
-        CHECK(s.polygon.size() >= 4);
-    }
-    CHECK_EQ(notWhole, 0);
-    CHECK_EQ(tooHigh, 0);
-    CHECK(supers > 0);
+        std::vector<double> steps;
+        for (const auto& [at, d] : byZone) {
+            const auto [zi, zj, b] = at;
+            for (const auto& [di, dj] : {std::pair{1, 0}, {0, 1}}) {
+                const auto next = byZone.find({zi + di, zj + dj, b});
+                if (next == byZone.end()) continue;
+                ++out.pairs;
+                out.steepest = std::max(out.steepest, std::fabs(next->second - d));
+                steps.push_back(std::fabs(next->second - d));
+            }
+        }
+        if (!steps.empty()) {
+            std::sort(steps.begin(), steps.end());
+            out.median = steps[steps.size() / 2];
+        }
+        return out;
+    };
+
+    const auto near = gather(door, 12);
+    const Survey home = survey(near);
+    std::printf("  round the door: %zu sections, difficulty %.0f..%.0f, steps %.0f typical, %.0f at most, over %d pairs\n",
+                near.size(), home.low, home.high, home.median, home.steepest, home.pairs);
+    CHECK_EQ(home.outOfRange, 0);
+    CHECK_EQ(home.notWhole, 0);
+    CHECK_EQ(home.misTiered, 0);
+    CHECK(home.pairs > 200);
+    // About half a tier a zone, three at the very most: no common beside an
+    // ultra.
+    CHECK(home.median >= 5);
+    CHECK(home.median <= 12);
+    CHECK(home.steepest <= 55);
+    CHECK(home.high >= 80);
+    std::set<int> biomes;
+    for (const auto& [key, s] : near) biomes.insert(s.biome);
     if (static_cast<int>(biomes.size()) != worldgen::kBiomeCount)
         std::printf("  %d of %d biomes within reach of the door\n", static_cast<int>(biomes.size()),
                     worldgen::kBiomeCount);
     CHECK_EQ(static_cast<int>(biomes.size()), worldgen::kBiomeCount);
 
-    // Nothing about the rarities is distance: a stretch of the world 10^6
-    // tiles out spreads over the same tiers the door's neighbourhood does.
-    const auto spread = [&](Vec2 middle) {
-        std::set<int> ordinary, infinite;
-        for (int j = -12; j <= 12; ++j)
-            for (int i = -12; i <= 12; ++i)
-                for (const GeneratedSection& s : world->sectionsNear({middle.x + i * step, middle.y + j * step}, step))
-                    (s.biome == worldgen::Infinite ? infinite : ordinary).insert(s.tier);
-        return std::pair{ordinary, infinite};
-    };
-    const auto farAway = spread({door.x + 1e6 * kTileSize, door.y - 1e6 * kTileSize});
-    for (const auto& tiers : {farAway.first}) {
-        CHECK(tiers.count(rarityIndex(Rarity::Common)) == 1);
-        CHECK(tiers.count(rarityIndex(Rarity::Ultra)) == 1);
-        CHECK(*tiers.rbegin() <= rarityIndex(Rarity::Ultra));
-    }
-    CHECK(farAway.second.count(rarityIndex(Rarity::Super)) == 1);
-    CHECK(*farAway.second.begin() >= rarityIndex(Rarity::Epic));
-    std::set<int> nearOrdinary;
-    for (const auto& [key, s] : seen)
-        if (s.biome != worldgen::Infinite) nearOrdinary.insert(s.tier);
-    CHECK(nearOrdinary.count(rarityIndex(Rarity::Ultra)) == 1);
+    // Far out the field is the same kind of ground, still smooth.
+    const auto far = gather({door.x + 1e6 * kTileSize, door.y - 1e6 * kTileSize}, 16);
+    const Survey away = survey(far);
+    std::printf("  10^6 tiles out: %zu sections, difficulty %.0f..%.0f, steps %.0f typical, %.0f at most\n",
+                far.size(), away.low, away.high, away.median, away.steepest);
+    CHECK_EQ(away.outOfRange, 0);
+    CHECK(away.median >= 5);
+    CHECK(away.median <= 12);
+    CHECK(away.steepest <= 55);
 
+    // Over a wide stretch, sampled sparsely: easy ground and hard, and some
+    // of it at the top, 130.
+    {
+        int easy = 0, top = 0, hard = 0, total = 0;
+        for (int j = 0; j < 120; ++j)
+            for (int i = 0; i < 120; ++i) {
+                const GeneratedSection s =
+                    world->sectionAt({door.x + 5e5 * kTileSize + i * 7 * step, door.y + j * 7 * step});
+                if (s.key == 0) continue;
+                ++total;
+                if (s.difficulty <= 20) ++easy;
+                if (s.difficulty >= 100) ++hard;
+                if (s.difficulty >= 130) ++top;
+            }
+        std::printf("  far and wide: %.1f%% easy (20 or less), %.1f%% hard (100 or more), %.1f%% at 130\n",
+                    100.0 * easy / total, 100.0 * hard / total, 100.0 * top / total);
+        CHECK(total > 10000);
+        CHECK(easy * 20 >= total);   // 5% or more
+        CHECK(hard * 10 >= total);   // 10% or more
+        CHECK(top * 100 >= total);   // 1% or more
+        CHECK(top * 10 <= total);    // but the top is a summit, not a plateau
+    }
     const GeneratedSection atDoor = world->sectionAt(door + Vec2{1.0, 1.0});
     CHECK(atDoor.key != 0);
+    CHECK_EQ(atDoor.difficulty, 0.0);
     CHECK_EQ(atDoor.tier, rarityIndex(Rarity::Common));
 
     // Every point in a window round the door, off the lattice lines, is in
@@ -433,8 +533,9 @@ TEST(a_flower_in_the_infinite_is_surrounded_by_its_sections_mobs) {
     // baked, its sections become bands and grow mobs, and the ticks it takes
     // stay cheap.
     Vec2 far{at.x + 300 * kTileSize, at.y};
-    for (int k = 0; k < 400 && h.server.terrain().blocked(far, realm); ++k)
-        far = {at.x + 300 * kTileSize + (k % 20) * 128.0, at.y + (k / 20) * 128.0};
+    int farTx = 0, farTy = 0;
+    CHECK(h.server.terrain().nearestOpenTile(far, farTx, farTy, realm));
+    far = Terrain::tileCenter(farTx, farTy);
     CHECK(!h.server.terrain().blocked(far, realm));
     people.each([&](Entity, PlayerTag&, Transform& t) { t.position = far; });
     const auto start = std::chrono::steady_clock::now();
@@ -589,9 +690,14 @@ TEST(a_flower_billions_of_units_out_stands_exactly_where_the_server_says) {
     people.each([&](Entity, PlayerTag&, Transform& t) { realm = t.realm; door = t.position; });
 
     for (const Vec2 offset : {Vec2{1e10, -4e9}, Vec2{-1e10, 1e10}, Vec2{-2.6e11, -2.6e11}}) {
+        // The nearest open tile: walls there can run wider than any fixed
+        // grid of probes.
         Vec2 far = door + offset;
-        for (int k = 0; k < 400 && h.server.terrain().blocked(far, realm); ++k)
-            far = door + offset + Vec2{(k % 20) * 128.0, (k / 20) * 128.0};
+        int tx = 0, ty = 0;
+        if (h.server.terrain().blocked(far, realm) &&
+            h.server.terrain().nearestOpenTile(far, tx, ty, realm)) {
+            far = Terrain::tileCenter(tx, ty);
+        }
         CHECK(!h.server.terrain().blocked(far, realm));
         far.x += 0.3125;   // a fraction no f32 out here could carry
         people.each([&](Entity, PlayerTag&, Transform& t) { t.position = far; });
@@ -659,38 +765,49 @@ TEST(an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded) {
         return true;
     }, 120));
 
-    // Into a super section of the Infinite a while: its supers spawn, every
-    // one of them quiet, and none turns out an eternal or an apex.
+    // Into the hardest section round the door a while -- difficulty 120 or
+    // more: its supers spawn, every one of them quiet, and none turns out an
+    // eternal or an apex.
     GeneratedWorld* endless = h.server.worldMaps().forRealm(realm)->endless();
+    GeneratedSection hardest;
+    for (int ring = 1; ring < 40; ++ring)
+        for (const GeneratedSection& section :
+             endless->sectionsNear(endless->door() + Vec2{ring * 64.0 * kTileSize, 0}, 64 * kTileSize))
+            if (section.difficulty > hardest.difficulty) hardest = section;
+    CHECK(hardest.difficulty >= 120);
     Vec2 inside;
     bool found = false;
-    for (int ring = 1; ring < 40 && !found; ++ring) {
-        for (const GeneratedSection& section :
-             endless->sectionsNear(endless->door() + Vec2{ring * 64.0 * kTileSize, 0}, 64 * kTileSize)) {
-            if (section.biome != worldgen::Infinite || section.tier != rarityIndex(Rarity::Super)) continue;
-            for (double y = section.bounds.y; y < section.bounds.bottom() && !found; y += 97)
-                for (double x = section.bounds.x; x < section.bounds.right() && !found; x += 89)
-                    if (endless->sectionAt({x, y}).key == section.key &&
-                        !h.server.terrain().blocked({x, y}, realm)) {
-                        inside = {x, y};
-                        found = true;
-                    }
-            if (found) break;
-        }
-    }
+    for (double y = hardest.bounds.y; y < hardest.bounds.bottom() && !found; y += 97)
+        for (double x = hardest.bounds.x; x < hardest.bounds.right() && !found; x += 89)
+            if (endless->sectionAt({x, y}).key == hardest.key && !h.server.terrain().blocked({x, y}, realm)) {
+                inside = {x, y};
+                found = true;
+            }
     CHECK(found);
     people.each([&](Entity, PlayerTag&, Transform& t) { t.position = inside; });
+    // A tenth of its spawns are supers at the top (difficulty.h weights ultra
+    // up), so give it until it has grown a few.
+    const auto superCount = [&] {
+        int n = 0;
+        mobs.each([&](Entity, MobTag&, MobType& type, Transform& at) {
+            if (at.realm == realm && type.rarity == Rarity::Super) ++n;
+        });
+        return n;
+    };
     h.step(300, {&client});
+    h.stepUntil({&client}, [&] { return superCount() >= 2; }, 3000);
     int stock = 0, loud = 0, eternal = 0;
     mobs.each([&](Entity e, MobTag&, MobType& type, Transform& at) {
         if (at.realm != realm) return;
         if (type.rarity == Rarity::Super) {
             ++stock;
-            if (!world.has<QuietBoss>(e)) ++loud;
+            // A centipede's beads are never announced nor mourned: the head
+            // is the animal.
+            if (!world.has<QuietBoss>(e) && !shippedContent().mob(type.configIndex).chainBody) ++loud;
         }
         if (rarityIndex(type.rarity) > rarityIndex(Rarity::Super)) ++eternal;
     });
-    std::printf("  %d supers in the Infinite's super section\n", stock);
+    std::printf("  %d supers in the Infinite's hardest section (difficulty %.0f)\n", stock, hardest.difficulty);
     CHECK(stock > 0);
     CHECK_EQ(loud, 0);
     CHECK_EQ(eternal, 0);
@@ -824,13 +941,158 @@ TEST(endless_circuit_board_is_square_traces_some_of_them_water) {
 // Every area of the Infinite has a name of its own, made from its key: the same
 // name in a world started afresh, in its biome's own vocabulary, and different
 // from area to area.
+// The rainbow Infinite rolls every group there is, so its sections keep none
+// of their rare finds (C++, C--, the square...); every other biome keeps them.
+TEST(only_the_infinites_sections_leave_out_rare_mobs) {
+    auto world = shippedWorld();
+    CHECK(world != nullptr);
+    if (!world) return;
+    for (int b = 0; b < worldgen::kBiomeCount; ++b)
+        CHECK_EQ(worldgen::biomeInfo(b).noRareMobs, b == worldgen::Infinite);
+    int infinite = 0, other = 0;
+    const Vec2 door = world->door();
+    const double step = 48 * kTileSize;
+    for (int j = -10; j <= 10; ++j)
+        for (int i = -10; i <= 10; ++i)
+            for (const GeneratedSection& s : world->sectionsNear({door.x + i * step, door.y + j * step}, step)) {
+                CHECK_EQ(s.noRareMobs, s.biome == worldgen::Infinite);
+                ++(s.biome == worldgen::Infinite ? infinite : other);
+            }
+    CHECK(infinite > 0);
+    CHECK(other > 0);
+}
+
+// A generated section is cut by biome, not drawn round where mobs can go, and
+// in a tunnel biome most of it is solid. Its band is sized by its OPEN ground,
+// so mobs stand there as thick as on any other ground rather than the whole
+// outline's worth crammed into the tunnels.
+TEST(an_endless_band_is_sized_by_its_open_ground_not_its_outline) {
+    auto world = shippedWorld();
+    CHECK(world != nullptr);
+    if (!world) return;
+    Terrain terrain;
+    terrain.setEndlessWorld(Realm::Overworld, world);
+    const Vec2 door = world->door();
+    const double step = 48 * kTileSize;
+    std::map<std::uint64_t, GeneratedSection> seen;
+    for (int j = -6; j <= 6; ++j)
+        for (int i = -6; i <= 6; ++i)
+            for (const GeneratedSection& s : world->sectionsNear({door.x + i * step, door.y + j * step}, step))
+                seen.emplace(s.key, s);
+
+    std::array<double, worldgen::kBiomeCount> outline{}, targets{};
+    for (const auto& [key, s] : seen) {
+        // Counted here by hand, tile by tile.
+        int insideTiles = 0, openTiles = 0;
+        for (double y = std::floor(s.bounds.y / kTileSize) * kTileSize + kTileSize / 2; y < s.bounds.bottom(); y += kTileSize)
+            for (double x = std::floor(s.bounds.x / kTileSize) * kTileSize + kTileSize / 2; x < s.bounds.right(); x += kTileSize) {
+                if (!zoneContains(s.bounds, s.polygon, {x, y})) continue;
+                ++insideTiles;
+                if (!terrain.blocked({x, y}, Realm::Overworld)) ++openTiles;
+            }
+        const double tile = kTileSize * kTileSize;
+        const int target = endlessBandTarget(terrain, Realm::Overworld, s.bounds, s.polygon);
+        CHECK_EQ(target, static_cast<int>(std::ceil(kTargetMobDensity * openTiles * tile)));
+        CHECK(target <= static_cast<int>(std::ceil(kTargetMobDensity * insideTiles * tile)));
+        const std::size_t b = static_cast<std::size_t>(s.biome);
+        outline[b] += kTargetMobDensity * insideTiles * tile;
+        targets[b] += target;
+    }
+    // The tunnel biomes hold a fraction of what their outlines would have.
+    for (const int b : {worldgen::FireAntHell, worldgen::Termite, worldgen::Sewers}) {
+        const std::size_t k = static_cast<std::size_t>(b);
+        std::printf("  %-14s %4.0f mobs where the outline would hold %4.0f\n", worldgen::biomeInfo(b).id,
+                    targets[k], outline[k]);
+        CHECK(outline[k] > 0);
+        CHECK(targets[k] < outline[k] * 0.5);
+    }
+}
+
+// Each section's mobs stand as thick as a second smooth field says: 0.8 to
+// 2 times the ordinary density, 1.1 in the middle, 2x a rare peak. It
+// moves gradually from zone to zone, and the band's target follows it.
+TEST(endless_mob_density_is_a_smooth_field_from_0_8_to_a_rare_2) {
+    auto world = shippedWorld();
+    CHECK(world != nullptr);
+    if (!world) return;
+    const Vec2 door = world->door();
+    const double step = 32 * kTileSize;
+    int total = 0, outOfRange = 0, low = 0, ordinary = 0, swarm = 0, peak = 0, sharedByZone = 0;
+    double highest = 0.0, lowest = 1e9;
+    std::vector<double> all;
+    for (int j = 0; j < 150; ++j)
+        for (int i = 0; i < 150; ++i) {
+            const GeneratedSection s =
+                world->sectionAt({door.x + 3e5 * kTileSize + i * 5 * step, door.y - 2e5 * kTileSize + j * 5 * step});
+            if (s.key == 0) continue;
+            ++total;
+            all.push_back(s.density);
+            highest = std::max(highest, s.density);
+            lowest = std::min(lowest, s.density);
+            if (s.density < 0.8 || s.density > 2.0) ++outOfRange;
+            if (s.density <= 0.85) ++low;
+            if (s.density <= 1.2) ++ordinary;
+            if (s.density >= 1.5) ++swarm;
+            if (s.density >= 1.9) ++peak;
+        }
+    std::sort(all.begin(), all.end());
+    std::printf("  density %.2f..%.2f, median %.2f: %.1f%% at 0.85 or less, %.1f%% at 1.2 or less, "
+                "%.2f%% at 1.5 or more, %.2f%% at 1.9 or more\n",
+                lowest, highest, all[all.size() / 2], 100.0 * low / total, 100.0 * ordinary / total,
+                100.0 * swarm / total, 100.0 * peak / total);
+    CHECK(total > 10000);
+    CHECK_EQ(outOfRange, 0);
+    CHECK_EQ(lowest, 0.8);
+    CHECK(highest >= 1.9);
+    CHECK_EQ(all[all.size() / 2], 1.1);  // the middle of the field
+    CHECK(low * 50 >= total);         // thin ground does turn up
+    CHECK(ordinary * 2 >= total);     // most of it is 1.2x or under
+    CHECK(swarm * 100 >= total);      // swarms do turn up...
+    CHECK(swarm * 10 <= total);       // ...but they are uncommon
+    CHECK(peak > 0);
+    CHECK(peak * 200 <= total);       // and the 2x peaks are very rare
+
+    // Gradual: the sections of one zone share it, and the zone beside differs
+    // by a little.
+    std::map<std::uint64_t, GeneratedSection> seen;
+    for (int j = -8; j <= 8; ++j)
+        for (int i = -8; i <= 8; ++i)
+            for (const GeneratedSection& s : world->sectionsNear({door.x + i * step, door.y + j * step}, step))
+                seen.emplace(s.key, s);
+    std::map<std::pair<int, int>, double> byZone;
+    for (const auto& [key, s] : seen) {
+        const std::pair<int, int> zone{static_cast<int>(key >> 36), static_cast<int>((key >> 8) & 0xfffffffu)};
+        const auto [it, fresh] = byZone.emplace(zone, s.density);
+        if (!fresh && it->second != s.density) ++sharedByZone;
+    }
+    CHECK_EQ(sharedByZone, 0);
+    double steepest = 0.0;
+    for (const auto& [zone, d] : byZone)
+        for (const auto& [di, dj] : {std::pair{1, 0}, {0, 1}}) {
+            const auto next = byZone.find({zone.first + di, zone.second + dj});
+            if (next != byZone.end()) steepest = std::max(steepest, std::fabs(next->second - d));
+        }
+    std::printf("  steepest step between zones: %.2f\n", steepest);
+    CHECK(steepest <= 0.65);
+
+    // The band is aimed at its open ground times its density.
+    Terrain terrain;
+    terrain.setEndlessWorld(Realm::Overworld, world);
+    for (const auto& [key, s] : seen) {
+        const double open = openGroundArea(terrain, Realm::Overworld, s.bounds, s.polygon);
+        CHECK_EQ(endlessBandTarget(terrain, Realm::Overworld, s.bounds, s.polygon, s.density),
+                 static_cast<int>(std::ceil(kTargetMobDensity * s.density * open)));
+        break;
+    }
+}
+
 TEST(endless_areas_have_their_own_generated_names) {
     auto world = shippedWorld();
     auto again = shippedWorld();
     CHECK(world != nullptr && again != nullptr);
     if (!world || !again) return;
     const std::array<std::vector<std::string>, worldgen::kBiomeCount> places{{
-        {"Meadow", "Fields", "Glade", "Greens", "Pastures", "Hollow", "Downs", "Lea"},
+        {"Plains", "Fields", "Garden", "Greens", "Grassland", "Hollow", "Downs", "Meadow"},
         {"Dunes", "Sands", "Wastes", "Flats", "Barrens", "Expanse", "Mesa", "Oasis"},
         {"Reef", "Shallows", "Lagoon", "Shoals", "Deeps", "Strait", "Atoll", "Coast"},
         {"Mainframe", "Circuit", "Grid", "Array", "Network", "Core", "Motherboard", "Datastream"},
@@ -839,6 +1101,7 @@ TEST(endless_areas_have_their_own_generated_names) {
         {"Mound", "Spires", "Galleries", "Earthworks", "Towers", "Hives", "Combs", "Pillars"},
         {"Drains", "Culverts", "Sluice", "Outflow", "Cisterns", "Gutters", "Pipes", "Channels"},
         {"Prism", "Spectrum", "Expanse", "Aurora", "Kaleidoscope", "Radiance", "Horizon", "Refraction"},
+        {"Jungle", "Thicket", "Canopy", "Wilds", "Tangle", "Undergrowth", "Bayou", "Rainforest"},
     }};
     std::map<std::uint64_t, GeneratedSection> seen, fresh;
     const Vec2 door = world->door();
@@ -857,7 +1120,8 @@ TEST(endless_areas_have_their_own_generated_names) {
         CHECK(!s.name.empty());
         names.insert(s.name);
         if (s.name.find("section") != std::string::npos) ++placeholder;
-        bool says = false;
+        // The door's own zone is named for the beginning, whatever its biome.
+        bool says = s.name == "Infinite Beginnings";
         for (const std::string& place : places[static_cast<std::size_t>(s.biome)])
             if (s.name.find(place) != std::string::npos) says = true;
         if (!says) ++offBiome;
@@ -876,4 +1140,164 @@ TEST(endless_areas_have_their_own_generated_names) {
     CHECK_EQ(placeholder, 0);
     // The door's own area, named like any other.
     CHECK(!world->sectionAt(door + Vec2{1.0, 1.0}).name.empty());
+}
+
+// worldgen.html labels the realm's areas and finds them by name, from its own
+// port of the sections; these are its answers for the realm maps.json ships
+// (seed FLOWRIX1), taken under node -- one area of each biome, near the door
+// and far off -- at the spot it puts each label. The game must agree.
+TEST(endless_areas_are_named_as_the_viewer_page_names_them) {
+    GeneratedMapSpec spec;
+    spec.id = "infinite";
+    spec.seed = "FLOWRIX1";
+    std::string error;
+    auto world = GeneratedWorld::create(spec, dataDir(), error);
+    CHECK(world != nullptr);
+    if (!world) return;
+    struct Case { double x, y; int biome; double difficulty; const char* name; double density; };
+    const Case cases[] = {
+        {-14, -10, 0, 0, "Infinite Beginnings", 1.16},
+        {26, 22, 3, 0, "Binary Core (Kijaro)", 1.02},
+        {-142, 142, 7, 73, "Slimy Sluice (Jishair)", 1.36},
+        {-938, -726, 4, 124, "Noshaki Hive", 1.13},
+        {234, -526, 1, 51, "Sunbaked Dunes (Sarita)", 1.38},
+        {-522, -338, 6, 43, "Satison Hollowed Earthworks", 1.02},
+        {306, 426, 5, 130, "Romali Forge", 1.05},
+        {-46, -498, 2, 24, "The Atoll of Arlaro", 1.11},
+        {610, 734, 8, 51, "The Horizon of Surori", 1.19},
+        {-210, -270, 6, 90, "Whispering Towers (Omdalo)", 1.25},
+        {818, 966, 2, 69, "The Lagoon of Arniin", 1.22},
+        {-2858, -1902, 1, 19, "Golden Expanse (Nitear)", 0.96},
+        {-62, 22, 9, 0, "Emerald Wilds (Katien)", 1.17},   // a patch of jungle in the plains
+    };
+    for (const Case& c : cases) {
+        // The page's cells are the realm's tiles.
+        const GeneratedSection s = world->sectionAt({c.x * kTileSize, c.y * kTileSize});
+        if (s.name != c.name || s.biome != c.biome || s.difficulty != c.difficulty || s.density != c.density) {
+            std::printf("  at (%g, %g): \"%s\", biome %d, difficulty %g, density %g; the page says \"%s\", %d, %g, %g\n",
+                        c.x, c.y, s.name.c_str(), s.biome, s.difficulty, s.density, c.name, c.biome, c.difficulty,
+                        c.density);
+        }
+        CHECK_EQ(s.name, std::string(c.name));
+        CHECK_EQ(s.biome, c.biome);
+        CHECK_EQ(s.difficulty, c.difficulty);
+        CHECK_EQ(s.density, c.density);
+    }
+}
+
+// The generator joins every open cell of the world to every other, counting
+// two open cells side by side as joined. On the ground that holds: a cell is a
+// tile corner and bank pieces leave room round it. But a sewer tile is sewage
+// unless a deck covers all four corners, a circuit-board tile is solid when its
+// own cell is wall, and a river corner is water unless planks cover its tile;
+// so there the baked ground must be made to join where the cells do, or two
+// decks meeting at a corner cut the world off, or leave a flower squeezing
+// through the point where two solid squares touch. Each window below held one
+// before: a sewer platform touching a walkway at its corner, a tunnel's elbow
+// in the sewers, a walkway running into the board, and a one-cell tunnel over
+// a river on a chunk's edge row.
+TEST(endless_ground_is_walkable_wherever_the_generator_joins_it) {
+    auto world = shippedWorld();
+    CHECK(world != nullptr);
+    if (!world) return;
+    Terrain terrain;
+    terrain.setEndlessWorld(Realm::Overworld, world);
+    const worldgen::Generator gen("infinite-640");
+    constexpr int kPer = 16;                       // samples a tile
+    constexpr double kStep = kTileSize / kPer;
+    const double radius = playerRadiusForLevel(1);
+    const std::array<std::pair<int, int>, 4> spots{{{816, 240}, {1018, 323}, {517, 595}, {-765, -97}}};
+    int links = 0, broken = 0, stranded = 0;
+    for (const auto& [px, py] : spots) {
+        const int t0x = px - 24, t0y = py - 24, tiles = 48;
+        const int n = tiles * kPer;
+        const std::size_t N = static_cast<std::size_t>(n) * n;
+        // Clearance: how far each sample is from anything solid (chamfer).
+        std::vector<float> d(N);
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x)
+                d[static_cast<std::size_t>(y) * n + x] =
+                    terrain.blocked({t0x * kTileSize + (x + 0.5) * kStep, t0y * kTileSize + (y + 0.5) * kStep},
+                                    Realm::Overworld) ? 0.0f : 1e9f;
+        const float a = static_cast<float>(kStep), b = static_cast<float>(kStep * std::sqrt(2.0));
+        const auto relax = [&](int x, int y, int dx, int dy, float w) {
+            const int nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= n || ny >= n) return;
+            float& v = d[static_cast<std::size_t>(y) * n + x];
+            v = std::min(v, d[static_cast<std::size_t>(ny) * n + nx] + w);
+        };
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x) {
+                relax(x, y, -1, 0, a); relax(x, y, 0, -1, a); relax(x, y, -1, -1, b); relax(x, y, 1, -1, b);
+            }
+        for (int y = n - 1; y >= 0; --y)
+            for (int x = n - 1; x >= 0; --x) {
+                relax(x, y, 1, 0, a); relax(x, y, 0, 1, a); relax(x, y, 1, 1, b); relax(x, y, -1, 1, b);
+            }
+        // Where a flower's centre can go, in connected pieces.
+        std::vector<int> piece(N, -1);
+        int pieces = 0;
+        for (std::size_t s = 0; s < N; ++s) {
+            if (piece[s] >= 0 || d[s] < radius) continue;
+            std::vector<std::size_t> todo{s};
+            piece[s] = pieces;
+            while (!todo.empty()) {
+                const std::size_t j = todo.back();
+                todo.pop_back();
+                const int x = static_cast<int>(j % n), y = static_cast<int>(j / n);
+                for (const auto& [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    const int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
+                    const std::size_t k = static_cast<std::size_t>(ny) * n + nx;
+                    if (piece[k] >= 0 || d[k] < radius) continue;
+                    piece[k] = pieces;
+                    todo.push_back(k);
+                }
+            }
+            ++pieces;
+        }
+        const worldgen::Region r = gen.region(t0x, t0y, tiles, tiles);
+        const auto cellAt = [&](int x, int y) { return static_cast<std::size_t>(y - t0y) * r.w + (x - t0x); };
+        // The piece a cell's ground is in: the nearest one within half a tile
+        // of its corner (of its tile's centre, on the board).
+        const auto pieceOf = [&](int gx, int gy) {
+            const bool board = r.biome[cellAt(gx, gy)] == worldgen::Computer;
+            const int sx = (gx - t0x) * kPer + (board ? kPer / 2 : 0);
+            const int sy = (gy - t0y) * kPer + (board ? kPer / 2 : 0);
+            int best = -1, bestD = 1 << 30;
+            for (int dy = -kPer / 2; dy <= kPer / 2; ++dy)
+                for (int dx = -kPer / 2; dx <= kPer / 2; ++dx) {
+                    const int x = sx + dx, y = sy + dy;
+                    if (x < 0 || y < 0 || x >= n || y >= n) continue;
+                    const int p = piece[static_cast<std::size_t>(y) * n + x];
+                    if (p >= 0 && dx * dx + dy * dy < bestD) { bestD = dx * dx + dy * dy; best = p; }
+                }
+            return best;
+        };
+        // Clear of the window's edge, where a path may leave it.
+        for (int gy = t0y + 2; gy < t0y + tiles - 3; ++gy) {
+            for (int gx = t0x + 2; gx < t0x + tiles - 3; ++gx) {
+                if (r.cells[cellAt(gx, gy)] == worldgen::Wall) continue;
+                const int here = pieceOf(gx, gy);
+                if (here < 0) {
+                    std::printf("  no room for a flower at the open cell %d,%d\n", gx, gy);
+                    ++stranded;
+                    continue;
+                }
+                for (const auto& [dx, dy] : {std::pair{1, 0}, {0, 1}}) {
+                    if (r.cells[cellAt(gx + dx, gy + dy)] == worldgen::Wall) continue;
+                    ++links;
+                    const int there = pieceOf(gx + dx, gy + dy);
+                    if (there >= 0 && there != here) {
+                        if (broken < 8) std::printf("  cells %d,%d and %d,%d are joined but walled apart\n",
+                                                    gx, gy, gx + dx, gy + dy);
+                        ++broken;
+                    }
+                }
+            }
+        }
+    }
+    CHECK(links > 1000);
+    CHECK_EQ(broken, 0);
+    CHECK_EQ(stranded, 0);
 }

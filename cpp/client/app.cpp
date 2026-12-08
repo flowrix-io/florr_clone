@@ -49,6 +49,30 @@ using namespace flix::ui;
 
 namespace {
 
+/// The most pixels the backing canvas is given, about an iPad's: past it the
+/// render resolution steps down on its own. A big desktop screen -- 4K, a 5K
+/// iMac -- otherwise drew up to four times the pixels of the devices the game
+/// runs smoothly on, every one of them per frame, and a browser drawing the
+/// canvas without the GPU (common on managed library PCs) could not keep up.
+/// The browser scales the smaller canvas up to the screen.
+constexpr double kMaxBackingPixels = 4.0e6;
+
+/// The player's Render Resolution setting, lowered as far as keeps the
+/// canvas within kMaxBackingPixels -- in twentieths, so a window being
+/// dragged does not rebuild the canvas at every pixel of the drag.
+double cappedRenderScale(const Window& window, double chosen) {
+    const double current = window.renderScale();
+    const double dpr = window.devicePixelRatio();
+    const double backing =
+        static_cast<double>(window.pixelWidth()) * static_cast<double>(window.pixelHeight());
+    if (!(current > 0.0) || !(dpr > 0.0) || !(backing > 0.0)) return chosen;
+    // The pixels the canvas would have at full resolution.
+    const double full = backing / (current * current);
+    if (full <= kMaxBackingPixels) return chosen;
+    const double cap = std::floor(std::sqrt(kMaxBackingPixels / full) * 20.0) / 20.0;
+    return std::clamp(std::min(chosen, cap), 0.25, 1.0);
+}
+
 /// The wash over the world while the death card is up: a mid grey rather than
 /// black, so it mutes the colour as much as it darkens.
 ///
@@ -268,7 +292,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     // Before the first frame rather than only from frame(): a --frames run
     // short enough to be one screenshot would otherwise photograph the
     // default resolution whatever the file says.
-    window_.setRenderScale(menus_.settings().renderScale);
+    window_.setRenderScale(cappedRenderScale(window_, menus_.settings().renderScale));
     window_.setDesynchronized(menus_.settings().desynchronizedCanvas);
     if (!net_.connect(config.host, config.port)) {
         errorOut = net_.lastError();
@@ -631,7 +655,7 @@ void App::frame(double dt) {
     // costs nothing on the frames where nothing moved. setDesynchronized
     // likewise, and it may rebuild the canvas too, so it also goes before the
     // frame takes hold of it.
-    window_.setRenderScale(menus_.settings().renderScale);
+    window_.setRenderScale(cappedRenderScale(window_, menus_.settings().renderScale));
     window_.setDesynchronized(menus_.settings().desynchronizedCanvas);
 
 #ifdef __EMSCRIPTEN__
@@ -880,6 +904,7 @@ void App::frame(double dt) {
     // No inWorld guard: Settings' Log Out is offered on the title screen too,
     // and it is the one action that has to work from either of them.
     if (menus_.takeLogoutRequest()) logout();
+    if (menus_.takeDummyDpsClearRequest()) renderer_.clearDummyDps();
     // Nor here: the offline page's Admin toggle is drawn wherever the panel
     // is, and a signed-in session is all the grant needs. Nothing is sent --
     // the hook hands this client's session token to the server object in this
@@ -1015,6 +1040,12 @@ void App::frame(double dt) {
             // stays: Continue is the only way on from it.
             menus_.forgetHitAreas();
             deathCard();
+        } else if (worldMapOpen_ && screen_ == Screen::Playing) {
+            // The Infinite's fullscreen map is a real modal, as the Trial
+            // Grounds picker is: the panels and the loadout bar would answer
+            // clicks through it, so that layer does not run while it is up.
+            menus_.forgetHitAreas();
+            drawWorldMap(canvas);
         } else {
             menus_.render(canvas, window_, net_, sprites_, renderer_, timeSeconds_, dt, deathCard);
         }
@@ -1150,6 +1181,8 @@ bool App::touchControlsVisible() const {
     // buttons and its drag-and-drop are what the finger is there for, and a
     // stick underneath would swallow presses meant for it.
     if (menus_.anyOpen()) return false;
+    // So does the Infinite's fullscreen map.
+    if (worldMapOpen_) return false;
     // --mobile. A desktop window reports a mouse and would never show these,
     // which makes this the only way a scripted run can photograph them.
     if (config_.forceTouchControls) return true;

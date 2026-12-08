@@ -125,6 +125,10 @@ enum class ControlAction : std::uint8_t {
     /// a binding by this enum's number, so a row inserted mid-list would hand
     /// every later row's saved key to its neighbour.
     SwapLoadoutRows,
+    /// Empties every target dummy's DPS window, so the next reading is the
+    /// loadout being tested now and not the last ten seconds of the previous
+    /// one.
+    ClearDummyDps,
     Count,
 };
 
@@ -343,6 +347,10 @@ struct ClientSettings {
     bool showMobDamageBoard = true;
     /// ...and whether it also covers Super mobs (Eternal and Apex always).
     bool showMobDamageBoardSuper = true;
+    /// The Infinite's fullscreen map's Explore switch: only while it is on
+    /// does this flower discover the areas it walks into, for everybody's map
+    /// (net::SetExploring). Off until the player turns it on.
+    bool exploreInfinite = false;
     /// Whether the on-screen touch controls are up: the stick, and the two
     /// buttons that stand in for the extend/retract keys. The TypeScript
     /// client kept the same flag in `localStorage.requestMobile` and resolved
@@ -696,9 +704,12 @@ public:
     static std::size_t rows(const Profile&, bool withApex);
     /// Scrolls, draws, and returns the cell under the cursor when `look` left
     /// it clickable -- held, and not greyed.
+    /// `shown`, when given, is the profile the grid reads in place of the
+    /// live one -- a craft holds the bag as it was until its outcome shows.
     std::optional<Pick> render(
         MenuContext&, const SlotCardLayout&, const ui::PanelSkin&, bool withApex,
-        const std::function<SlotCell(std::uint16_t petalIndex, Rarity, std::uint32_t owned)>& look);
+        const std::function<SlotCell(std::uint16_t petalIndex, Rarity, std::uint32_t owned)>& look,
+        const Profile* shown = nullptr);
 
 private:
     ui::Scroller scroll_;
@@ -866,6 +877,12 @@ private:
     void animate(double dtMs);
 
     SlotGrid grid_;
+    /// The bag as it stood when Craft was pressed, less what went into the
+    /// ring: what the grid shows until the outcome is revealed, so the
+    /// crafted petal does not appear in it -- or the staged ones come back --
+    /// before the spin has said how it went.
+    Profile heldBag_;
+    bool holdingBag_ = false;
     /// What is staged, and how many of it: any count, not only fives. The
     /// server crafts the whole lot as one pool -- five an attempt, a failure's
     /// survivors straight back in -- until fewer than five are left, so a
@@ -1690,6 +1707,10 @@ public:
         return requested;
     }
 
+    /// Set when the Clear dummy DPS key was pressed in game, read and cleared
+    /// like the requests above: the DPS log lives in the world renderer.
+    bool takeDummyDpsClearRequest() { return std::exchange(dummyDpsClearRequested_, false); }
+
     /// Whether Settings offers its local Admin row. Off unless the app says
     /// otherwise, so a client with no way to grant one draws no button.
     void setAdminGrantOffered(bool offered) { adminGrantOffered_ = offered; }
@@ -1925,6 +1946,7 @@ private:
     bool logoutRequested_ = false;
     bool adminGrantOffered_ = false;
     bool adminGrantRequested_ = false;
+    bool dummyDpsClearRequested_ = false;
     /// What the badge on the notifications button draws. Recomputed by
     /// render(), which is the only entry point holding a NetClient -- the
     /// login screen's strip has no account and so never badges anything.

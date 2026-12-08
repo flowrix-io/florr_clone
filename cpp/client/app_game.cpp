@@ -205,7 +205,8 @@ void App::sendInputFrame(double dt) {
     // open panel nothing, and being frozen in place with the inventory up is
     // how a player gets eaten. They still stop for the one thing that really is
     // typing -- a focused field, which keyboardCaptured() answers for below.
-    const bool menuOpen = menus_.anyOpen();
+    // The Infinite's fullscreen map owns the pointer the same way.
+    const bool menuOpen = menus_.anyOpen() || worldMapOpen_ || worldMapHoldsPointer_;
 
     // Movement follows the cursor, which is the control scheme this game is
     // built around: the flower runs toward the pointer, at a speed set by how
@@ -325,7 +326,10 @@ void App::sendInputFrame(double dt) {
     bool defendHeld = false;
     // The squad invite card is a control, not a place to swing at.
     const bool overInvite = squadInviteShown() && hit(squadInviteLayout().card, pointer);
-    if (!chatOpen_ && !menuOpen && !textDrag && !overInvite && !menus_.capturesMouse(pointer) &&
+    // Nor is the Checkpoints dropdown under the minimap.
+    const bool overCheckpointsUi = overCheckpoints(pointer);
+    if (!chatOpen_ && !menuOpen && !textDrag && !overInvite && !overCheckpointsUi &&
+        !menus_.capturesMouse(pointer) &&
         !tutorial_.capturesMouse(pointer)) {
         // Pointer actions and explicit admin chords are rechecked against
         // server-held authority and the worn petal.
@@ -373,6 +377,7 @@ void App::sendInputFrame(double dt) {
 
     net_.sendInput(input);
     net_.setMobDamageBoardPrefs(settings.showMobDamageBoard, settings.showMobDamageBoardSuper);
+    net_.setExploring(settings.exploreInfinite);
 }
 
 void App::updatePlaying(double dt) {
@@ -380,7 +385,17 @@ void App::updatePlaying(double dt) {
     // are outside sendInputFrame's guard: a finger on a button is not a
     // keystroke being typed into the chat line.
     if (mobile_.takeRowSwap()) menus_.requestLoadoutRowSwap();
-    pressSquadInvite();
+    // The minimap opens the fullscreen map; while that is up it has every
+    // press, key and wheel -- including on the frame it closes, so the Escape
+    // that shut it does not also open the settings -- and the invite card and
+    // the dropdown under the minimap are behind it.
+    const bool worldMapUp = updateWorldMap();
+    // This flower's fresh discoveries, for the minimap and the map to show.
+    celebrateDiscoveries();
+    if (!worldMapUp) {
+        pressSquadInvite();
+        updateCheckpoints();
+    }
 
     const NetClient::TrialView& trial = net_.trial();
     if (isTrialRealm(net_.view().realm()) && trial.known &&
@@ -397,7 +412,7 @@ void App::updatePlaying(double dt) {
     // flower and trip every hotkey.
     if (chatOpen_ && !menus_.wantsText()) {
         editChatLine();
-    } else {
+    } else if (!worldMapUp) {
         // The menus get first refusal on the keyboard: a hotkey they claim is
         // not also a chat key. Escape is one of theirs now -- it opens the
         // settings panel and no longer leaves the game, which is the red exit
@@ -430,7 +445,7 @@ void App::updatePlaying(double dt) {
     // The wheel zooms the camera unless a panel -- or the tutorial box, which
     // is a DOM element and eats the event before the canvas -- is over it, and
     // unless the transcript took it to read back through itself.
-    if (!scrollChat() && !menus_.capturesMouse({window_.mouseX(), window_.mouseY()}) &&
+    if (!worldMapUp && !scrollChat() && !menus_.capturesMouse({window_.mouseX(), window_.mouseY()}) &&
         !tutorial_.capturesMouse({window_.mouseX(), window_.mouseY()})) {
         menus_.settings().zoom =
             clamp(menus_.settings().zoom + window_.wheelDelta() * 0.05, kMinZoom, kMaxZoom);
@@ -439,6 +454,7 @@ void App::updatePlaying(double dt) {
 
 void App::updateDead(double dt) {
     (void)dt;
+    worldMapOpen_ = false;
     // The HUD, and the invite card under it, stay up behind the death card.
     if (pressSquadInvite()) return;
     // The transcript keeps drawing over the dimmed world, so it keeps

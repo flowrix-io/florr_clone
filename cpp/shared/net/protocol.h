@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 110; // Invisible mob state.
+inline constexpr std::uint16_t kProtocolVersion = 113; // Invisible mob state + Exploring the Infinite.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -291,6 +291,24 @@ enum class ClientMessage : std::uint8_t {
                         ///< ChangePassword's is. Answered with a Profile, whose
                         ///< kAccountProfileHidden says what was stored.
                         ///< (Version 100.)
+    Checkpoint,         ///< u8 op(CheckpointOp), u8 slot -- the Infinite's
+                        ///< checkpoints (shared/game/checkpoints.h): list them,
+                        ///< place one where the flower stands, teleport to
+                        ///< `slot`, or remove `slot`. `slot` is read for
+                        ///< Teleport and Remove only. Always answered with
+                        ///< Checkpoints. (Version 110.)
+    RequestDiscoveredAreas, ///< i32 zoneX0, i32 zoneY0, i32 zoneX1, i32 zoneY1 --
+                        ///< the areas (GeneratedSection keys) anyone has
+                        ///< discovered in the endless realm the flower stands
+                        ///< in, whose zones lie in that inclusive rectangle
+                        ///< (sectionKeyZone, shared/game/generated_map.h). The
+                        ///< fullscreen map asks for what it shows. Answered
+                        ///< with DiscoveredAreas. (Version 111.)
+    SetExploring,       ///< u8 on -- the fullscreen map's Explore setting:
+                        ///< only a flower whose player has it on discovers the
+                        ///< areas it stands in (server/discovery.cpp). A
+                        ///< session starts off; the client restates it on
+                        ///< every join and on entering a realm. (Version 112.)
 };
 
 enum class ServerMessage : std::uint8_t {
@@ -609,6 +627,26 @@ enum class ServerMessage : std::uint8_t {
                         ///< Apex mobs, and Super when the client has not
                         ///< turned it off. Count 0 clears every share.
                         ///< Resent every quarter second. (Version 101.)
+    Checkpoints,        ///< u8 ok, str reason, u32 cooldownMillis, u8 count,
+                        ///< { f64 x, f64 y, u64 section, str name,
+                        ///< u16 difficulty }*count --
+                        ///< this account's checkpoints in the endless realm
+                        ///< the flower stands in, in slot order, and how long
+                        ///< until the next teleport is allowed. `ok` 0 with
+                        ///< `reason` says why the request was refused; the list
+                        ///< is the stored one either way. (Version 110.)
+    DiscoveredAreas,    ///< i32 zoneX0, i32 zoneY0, i32 zoneX1, i32 zoneY1, u32
+                        ///< total, u32 count, { u64 section }*count -- the
+                        ///< rectangle asked for, clamped to the most the server
+                        ///< answers for (kDiscoveryQueryMaxZones a side), the
+                        ///< number of areas discovered in the whole realm, and
+                        ///< the keys of those inside the rectangle. A flower
+                        ///< outside an endless realm gets an empty rectangle
+                        ///< (x1 < x0). (Version 111.)
+    AreaDiscovered,     ///< u64 section -- this player's flower has just
+                        ///< discovered that area, the first anyone has (sent
+                        ///< only with SetExploring on). The client counts it
+                        ///< as discovered and celebrates it. (Version 112.)
 };
 
 /// PlayerProfileView's flags.

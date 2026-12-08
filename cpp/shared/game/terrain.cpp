@@ -1034,13 +1034,33 @@ const Terrain::EndlessChunk* Terrain::endlessChunk(Realm realm, int tx, int ty) 
     if (!e.world || !grid(realm).contains(tx, ty)) return nullptr;
     const int cx = endlessChunkOf(tx), cy = endlessChunkOf(ty);
     const std::uint64_t key = endlessKey(cx, cy);
-    if (key == e.lastKey && e.last != nullptr) return e.last;
+    if (key == e.lastKey && e.last != nullptr) {
+        e.last->usedPass = e.pass;
+        return e.last;
+    }
     auto it = e.chunks.find(key);
     if (it == e.chunks.end()) {
         // Not streamed in yet -- a query far from everyone, or the tick that
         // moved a body into it. Baked now: the answer has to be the world's.
+        //
+        // Only the grid and the shapes are kept, about a tenth of the whole
+        // TiledMap (its layers, art and per-tile palette). So the map is not
+        // left in the world's cache: one the renderer already baked is read
+        // from it, anything else is baked here and dropped. On the server,
+        // which has no renderer, a cached map per resident chunk was most of
+        // the endless realm's memory.
         auto chunk = std::make_unique<EndlessChunk>();
-        const std::shared_ptr<const TiledMap> map = e.world->chunk(cx, cy);
+        std::shared_ptr<const TiledMap> cached = e.world->bakedChunk(cx, cy);
+        TiledMap fresh;
+        const TiledMap* map = cached.get();
+        if (map == nullptr && endlessChunkInRealm(cx) && endlessChunkInRealm(cy)) {
+            std::string error;
+            if (e.world->bakeChunk(cx, cy, fresh, error)) {
+                map = &fresh;
+            } else {
+                std::fprintf(stderr, "[map] %s\n", error.c_str());
+            }
+        }
         if (map && map->width() == kEndlessChunkTiles && map->height() == kEndlessChunkTiles) {
             chunk->grid.cols = map->width();
             chunk->grid.rows = map->height();
@@ -1048,9 +1068,11 @@ const Terrain::EndlessChunk* Terrain::endlessChunk(Realm realm, int tx, int ty) 
             buildShapeGrid(*map, chunk->shapes);
         }
         it = e.chunks.emplace(key, std::move(chunk)).first;
+        ++e.bakes;
     }
     e.lastKey = key;
     e.last = it->second.get();
+    e.last->usedPass = e.pass;
     return e.last;
 }
 
@@ -1087,9 +1109,15 @@ int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radi
     const auto chunkOf = [](double world) {
         return static_cast<int>(clamp(std::floor(world / (kEndlessChunkTiles * kTileSize)), -1e9, 1e9));
     };
-    // Forget what nobody is near. Whatever is baked again later bakes the same.
+    ++e.pass;
+    // Forget what nobody is near and nothing has read lately. Whatever is
+    // baked again later bakes the same.
     if (!e.chunks.empty()) {
         for (auto it = e.chunks.begin(); it != e.chunks.end();) {
+            if (e.pass - it->second->usedPass <= kEndlessIdlePasses) {
+                ++it;
+                continue;
+            }
             const int cx = static_cast<int>(static_cast<std::uint32_t>(it->first >> 32));
             const int cy = static_cast<int>(static_cast<std::uint32_t>(it->first));
             bool near = false;
@@ -1137,6 +1165,8 @@ int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radi
 int Terrain::residentChunkCount(Realm realm) const {
     return static_cast<int>(endless_[realmIndex(realm)].chunks.size());
 }
+
+std::uint64_t Terrain::endlessBakeCount(Realm realm) const { return endless_[realmIndex(realm)].bakes; }
 
 // ---------------------------------------------------------------------------
 // Statistics

@@ -66,6 +66,22 @@ struct StoredItem {
     Json toJson() const;
 };
 
+/// One checkpoint in an endless realm (shared/game/checkpoints.h).
+struct SavedCheckpoint {
+    /// The realm's id -- the manifest's `generated` value ("infinite") -- so a
+    /// checkpoint never leads into another endless realm's coordinates.
+    std::string map;
+    double x = 0;
+    double y = 0;
+    /// GeneratedSection::key of the section it stands in, which is what the
+    /// one-per-section rule compares. A key is a stable function of the zone
+    /// and the biome, so it does not move between bakes or restarts.
+    std::uint64_t section = 0;
+    /// The area's name and difficulty when it was placed, for the list.
+    std::string name;
+    int difficulty = 0;
+};
+
 /// Everything an account owns. Keyed by userId, not by username, so renaming
 /// an account never has to move its progress.
 struct PlayerRecord {
@@ -89,6 +105,10 @@ struct PlayerRecord {
     /// Skin ids this account starred, oldest first, at most kMaxFavoriteSkins.
     /// Stored as `favoriteSkins` only when there is one.
     std::vector<std::string> favoriteSkins;
+    /// The Infinite's checkpoints, in slot order, at most kMaxCheckpoints.
+    /// Stored as `checkpoints` only when there is one; the section key is
+    /// written as a hex string, since a JSON number cannot hold all 64 bits.
+    std::vector<SavedCheckpoint> checkpoints;
 
     /// rarity name -> item type -> count. Left as JSON rather than mirrored
     /// into a typed map: it is genuinely a sparse dictionary over two open

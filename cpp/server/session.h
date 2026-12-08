@@ -123,6 +123,9 @@ struct Session {
     bool boardWanted = true;
     /// Whether the board also covers Super mobs (the client's Super setting).
     bool boardSuper = true;
+    /// The fullscreen map's Explore setting (net::SetExploring): only then
+    /// does this flower discover the Infinite's areas (server/discovery.cpp).
+    bool exploring = false;
     /// The attack/defend bits the half of a split flower that is NOT being
     /// steered holds: what this player's flower does with no button held,
     /// from the InputInvertAttack / InputInvertDefend bits of their last input
@@ -143,6 +146,12 @@ struct Session {
     /// another one meanwhile never hands it someone else's damage.
     Entity lastBody = NULL_ENTITY;
     std::string lastBodyUserId;
+
+    /// Nonzero while this session's socket is GONE and its flower is being
+    /// held in the world for a reconnect (GameServer::parkSession): the
+    /// monotonicMillis() it is let go at. The same account signing in before
+    /// then takes the session over, body and all (adoptParkedSession).
+    double parkedUntilMillis = 0;
 
     /// The earliest the splitter may cut this flower in two again.
     ///

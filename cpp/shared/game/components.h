@@ -1272,7 +1272,9 @@ struct Npc {
     /// rolled when it is put down, as florr's assemblers each offer one.
     /// Replicated with the NPC, so the window shows the recipe this one
     /// makes. 0 for every other NPC.
-    std::uint8_t recipe = 0;
+    /// A recipe this one station is made to offer on top of its hourly one
+    /// (assemblerRecipe) -- kNoAssemblerRecipe (0xFF) unless a test sets it.
+    std::uint8_t recipe = 0xFF;
 };
 
 /// A mob whose ring is made of petals that hatch pets (PetalConfig::
@@ -1641,6 +1643,11 @@ struct DropItem {
     /// the ground before a magnet takes it. Until then only a flower's own
     /// reach -- walking over it -- picks it up.
     double magnetReadyAtMillis = 0.0;
+    /// Where the wall push last left it (LootSystem::maintainDrops), so a
+    /// drop that has not moved since -- nearly all of them, nearly always --
+    /// is not resolved against the terrain again every tick.
+    bool settled = false;
+    Vec2 settledAt;
 };
 
 /// `Sacrifice` is not a field at all -- nothing reads a GroundEffect for it --
@@ -1780,6 +1787,13 @@ struct GroundEffect {
     /// web, a uranium cloud, a bumble bee's trail.
     double health = 0;
     ElementalHit elemental;
+    /// An instant area hit standing in as a field (PetalSystem::emitDamageBurst
+    /// -- a lightning strike, a battery's discharge, a blast, a raindrop
+    /// pulse): resolved on exactly one field pass, the first, and then gone.
+    /// Not a Lifetime, which is paid in the tick's dt: once a slow server's
+    /// smoothed step passed the 1.5 ticks such a burst was given, it expired
+    /// before the pass that should have landed it, and a strike did nothing.
+    bool oneShot = false;
 };
 
 /// The share of a uranium pulse that lands `gap` from the petal in a cloud of

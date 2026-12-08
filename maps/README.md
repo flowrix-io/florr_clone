@@ -66,7 +66,9 @@ An entry may say **`generated`** instead of `file`:
 
 There is no `.tmj`, and no edge: the realm is the procedural world of the viewer
 page at the repository root, `worldgen.html` (type the seed into the page to see
-it), generated **chunk by chunk wherever someone goes**. The value is the
+it; it opens on the shipped seed, labels every area with its name and
+difficulty, marks the door, and finds an area by name), generated **chunk by
+chunk wherever someone goes**. The value is the
 realm's id (`infinite`). The server and the client each bake the same 48×48-tile
 Tiled chunk out of the seed and the staged `tileset.tsj` the moment they need it
 — the server for the ground round its flowers (and anything a query touches),
@@ -125,12 +127,18 @@ What a chunk holds:
   same on every client and every bake. In the Infinite the caption under the
   minimap names the area the flower is standing in rather than the map.
 - **Sections.** The biome layout is cut into zones about 32 tiles across, and
-  each section — one biome in one zone — is **one spawn band at one whole-tier
-  difficulty**, the rarity rolled from the section's own key and **nothing to
-  do with distance**: common to **ultra** in every ordinary biome (weighted
-  toward the low tiers), **epic to super in the Infinite**, the only ground
-  that grows supers. The door's own zone is common outside the Infinite, so a
-  flower walking in is not met by ultras. A section grows its biome's mob
+  each section — one biome in one zone — is **one spawn band at one
+  difficulty**, a whole number from **0 to 130** read off one smooth field laid
+  over the whole realm: fractal Perlin noise sampled at the zone
+  (`GeneratedWorld::zoneDifficulty`). The ground rises and falls steadily —
+  about half a tier from one zone to the next, in hills of hard ground about
+  256 tiles apart with valleys of easy between, never common beside ultra —
+  and each band is a blend of the two tiers either side of its difficulty, up
+  to about 90% ultra and 10% super at the top. The rainbow **Infinite** sits a
+  little harder than the ground beside it. Round the door the field eases down
+  to common, so a flower walking in meets easy ground that climbs as it goes.
+  Only the endless realm reads this
+  field; drawn maps keep their own bands. A section grows its biome's mob
   group; the Infinite grows every group. The sections tile the ground, so every
   point is in exactly one band. The spawner makes a band of every section near
   a flower (`SpawnSystem::refreshEndlessZones`) and retires it, its slot reused,
@@ -1236,6 +1244,9 @@ derived from the file rather than pinned, because the author is still drawing)
 
 - `worldgen_matches_the_viewer_page_cell_for_cell` — fingerprints of chunks
   covering every biome, taken from `worldgen.html` under node.
+- `endless_areas_are_named_as_the_viewer_page_names_them` — the page's names,
+  biomes and difficulties for an area of each biome of the shipped realm,
+  near the door and far off.
 - `endless_chunk_bakes_the_same_whatever_was_baked_before_it` — and paints no
   colliding tile without a shape.
 - `endless_chunks_meet_their_neighbours_corner_for_corner` — no wall ends at a

@@ -448,6 +448,7 @@ EM_JS(int, flix_ch_listen,
     ".mjs": "application/javascript",
     ".wasm": "application/wasm",
     ".json": "application/json",
+    ".webmanifest": "application/manifest+json",
     ".css": "text/css",
     ".svg": "image/svg+xml",
     ".png": "image/png",
@@ -479,6 +480,10 @@ EM_JS(int, flix_ch_listen,
     "bundle.js", "bundle.js.bin", "bundle.wasm", "bundle.wasm.bin",
     // The icon the shell links to (client/web/shell.html).
     "favicon.ico",
+    // The install manifest and the icons it names, which the shell links for
+    // installing the page as an app (scripts/build-web.js PWA_FILES).
+    "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png",
+    "apple-touch-icon.png",
     // The single-file pages, where they have been built.
     "offline.html", "offline-asmjs.html",
   ]);

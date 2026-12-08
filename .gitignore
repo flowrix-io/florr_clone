@@ -75,3 +75,5 @@ __pycache__/
 # Stress test SVG file
 stress_test.svg
 credentials
+
+scripts/a.out

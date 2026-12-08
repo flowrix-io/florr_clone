@@ -70,9 +70,13 @@ constexpr double kDropDespawnSeconds = 0.3;
 
 /// A petal's `visual_scale`, as everything that paints one has to read it: art
 /// only, and a zero (or an absent field) means "unscaled" rather than
-/// "invisible", exactly as MobConfig::visualScale is treated.
+/// "invisible", exactly as MobConfig::visualScale is treated. Times its
+/// `world_scale`, which only the world reads -- item tiles never call this.
 inline double petalArtScale(const PetalConfig* config) {
-    return (config && config->visualScale > 0) ? config->visualScale : 1.0;
+    if (!config) return 1.0;
+    const double visual = config->visualScale > 0 ? config->visualScale : 1.0;
+    const double world = config->worldScale > 0 ? config->worldScale : 1.0;
+    return visual * world;
 }
 
 /// A one-colour radial gradient, painted as nested discs because cpp_canvas

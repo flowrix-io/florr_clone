@@ -5553,12 +5553,12 @@ TEST(prism_mirror_body_hits_on_an_apex_hornet_stop_at_the_damage_cap_before_armo
     CHECK_NEAR(hornet.damage, 16402500.0, 1e-9);
     CHECK_NEAR(hornet.armor, 729.0, 1e-9);
     // Uncapped, a Super, Eternal and Apex mirror would return 0.7x, 4x and
-    // 400x of that 16.4M body. The cap (40 at common, on the 3x petal damage
+    // 400x of that 16.4M body. The cap (70 at common, on the 3x petal damage
     // ladder) is reached first, and armour comes off what is left.
     const struct { Rarity rarity; double netHit; } cases[] = {
-        {Rarity::Super, 87480.0 - 729.0},
-        {Rarity::Eternal, 262440.0 - 729.0},
-        {Rarity::Apex, 787320.0 - 729.0}
+        {Rarity::Super, 153090.0 - 729.0},
+        {Rarity::Eternal, 459270.0 - 729.0},
+        {Rarity::Apex, 1377810.0 - 729.0}
     };
     for (const auto& sample : cases) {
         CHECK_NEAR(prismDamageCap(sample.rarity) - hornet.armor, sample.netHit, 1e-9);
@@ -5658,8 +5658,8 @@ TEST(prism_mirror_phases_through_mobs_without_recoil_or_knockback_like_glass) {
     const Entity mirror = equipPrismMirror(a, owner, {1000, 1000});
 
     a.step(1000.0, content);
-    // 10% of a 10000 body, held to common's cap of 40.
-    CHECK_NEAR(a.health(mob), 19960.0, 1e-9);
+    // 10% of a 10000 body, held to common's cap of 70.
+    CHECK_NEAR(a.health(mob), 19930.0, 1e-9);
     CHECK(!a.world.has<Health>(mirror));
     CHECK(!a.world.has<Dead>(mirror));
     CHECK(!a.world.has<Knockback>(mob));
@@ -5670,7 +5670,7 @@ TEST(prism_mirror_phases_through_mobs_without_recoil_or_knockback_like_glass) {
     movement.run(a.world, terrain, 1200.0, 0.1);
     CHECK_NEAR(a.world.get<Transform>(mob).position.x, 1040.0, 1e-9);
     CHECK_NEAR(a.world.get<Transform>(mirror).position.x, 1000.0, 1e-9);
-    CHECK_NEAR(a.health(mob), 19960.0, 1e-9);
+    CHECK_NEAR(a.health(mob), 19930.0, 1e-9);
     CHECK(!a.world.has<Dead>(mirror));
 }
 

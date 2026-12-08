@@ -97,7 +97,12 @@ constexpr const char* kPetLabel = "Summon";
 /// enough out -- super antennae and up -- a name is a pixel or two tall and
 /// says nothing, but hundreds of them are thousands of text draws a frame,
 /// more than every mob's body put together.
-constexpr double kMobTextHiddenBelow = 4.0;
+/// Eight, not four: below that a name is a smear rather than a word, and
+/// at an antennae's zoom the labels were the largest share of every frame.
+constexpr double kMobTextHiddenBelow = 8.0;
+/// The bar's length on screen, in design units, below which it is not drawn:
+/// a bar a few units long says nothing, and every one is three fills.
+constexpr double kMobBarHiddenBelow = 10.0;
 
 /// How far the viewer's mana bar moves down for their health bar: its plate's
 /// ten units and a gap of three.
@@ -478,7 +483,7 @@ void WorldRenderer::drawMobLabel(Canvas& canvas, const Camera& camera, const Mob
 
     canvas.save();
 
-    if (options.healthBars) {
+    if (options.healthBars && length * zoom >= kMobBarHiddenBelow) {
         // An NPC's plate is a mob's plate with the bar in its invulnerable
         // state: full whatever the wire says -- which is what the server keeps
         // it at anyway -- in the pale yellow a flower's bar turns under

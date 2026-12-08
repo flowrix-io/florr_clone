@@ -24,8 +24,14 @@
 #include <cstdio>
 #include <utility>
 
+#include "client/app_internal.h"
+#include "client/interpolation.h"
 #include "client/minimap.h"
 #include "client/ui/draw.h"
+#include "client/ui/menu_style.h"
+#include "client/ui/menu_theme.h"
+#include "client/ui/menu_widgets.h"
+#include "shared/game/checkpoints.h"
 #include "shared/game/constants.h"
 #include "shared/game/difficulty.h"
 #include "shared/game/generated_map.h"
@@ -37,24 +43,6 @@ using namespace flix::ui;
 
 
 namespace {
-
-/// The spawn bands' tints, one per rarity, drawn at 0.4 alpha while ALT is
-/// held. MINIMAP_SPAWN_COLORS (src/graphics/minimap.ts:11-22) is its own table
-/// and not the item palette: it ends violet and cyan where kRarityColors ends
-/// white and magenta, and a band read against the wrong one names the wrong
-/// tier.
-constexpr std::array<std::uint32_t, kLadderRarityCount> kMinimapSpawnColors = {
-    0x7EEF6Du,  // common
-    0xFFE65Du,  // uncommon
-    0x4D52E3u,  // rare
-    0x861FDEu,  // epic
-    0xDE1F1Fu,  // legendary
-    0x1FDBDEu,  // mythic
-    0xDE1F65u,  // ultra
-    0x2BFFA4u,  // super
-    0xBF00FFu,  // eternal
-    0x00FFFFu,  // apex
-};
 
 /// Depth-band tints over the maze corridors, common through mythic, in the
 /// game's rarity palette at the alpha the browser build uses (maze-render.ts).
@@ -528,6 +516,12 @@ void App::drawMinimap(Canvas& canvas) {
     if (net_.rift().open && net_.rift().realm == realm) {
         dot(net_.rift().position, 5.0, 0x000000u, false);
     }
+    // The Infinite's checkpoints, in the dropdown's pink, where the window
+    // reaches them.
+    if (checkpointsShown() && net_.checkpoints().known) {
+        for (const CheckpointState::Entry& entry : net_.checkpoints().entries)
+            dot(entry.position, 4.0, kCheckpointsSkin.fill, true);
+    }
     // Self last, so the blue dot is never hidden under someone standing on it.
     dot(me, 3.0, 0x0000FFu, true);
 
@@ -559,6 +553,19 @@ void App::drawMinimap(Canvas& canvas) {
     canvas.stroke();
     canvas.restore();
 
+    // In the Infinite the corner opens the fullscreen map (app_world_map.cpp):
+    // said on a plate along its foot while the pointer is over it.
+    if (worldMapAvailable() && !worldMapOpen_ && hit(minimapRect(), {window_.mouseX(), window_.mouseY()})) {
+        const double plateH = 22.0;
+        setFill(canvas, kInk, 0.55);
+        canvas.fillRect(static_cast<float>(x), static_cast<float>(y + kMinimapSize - plateH),
+                        static_cast<float>(kMinimapSize), static_cast<float>(plateH));
+        TextStyle hint;
+        hint.size = 12.0;
+        hint.align = Align::Centre;
+        text(canvas, "Click to open the map", x + kMinimapSize * 0.5, y + kMinimapSize - plateH * 0.5, hint);
+    }
+
     // The caption names the MAP, because the map is what the corner shows.
     // It used to name the biome of the section under the flower, which is what
     // the reference captioned a one-ninth-of-the-world minimap with; there are
@@ -579,15 +586,301 @@ void App::drawMinimap(Canvas& canvas) {
         caption.size = 14.0;
         caption.align = Align::Centre;
         caption.baseline = Baseline::Alphabetic;
-        std::string captionText = named->displayName().empty() ? named->id() : named->displayName();
+        // Title-cased, because both can be a file stem: a map with no
+        // displayName is captioned with its id ("123_example" ->
+        // "123 Example"), and a displayName written lower case ("garden")
+        // still reads as a name.
+        std::string captionText = titleCaseId(named->displayName().empty() ? named->id()
+                                                                           : named->displayName());
         // An endless realm is many areas, each named by the world: the one
-        // the flower stands in.
-        if (GeneratedWorld* endless = named->endless()) {
+        // the flower stands in. Those are written as names already ("The
+        // Dunes of Korvalen") and are left as they are.
+        GeneratedWorld* endless = named->endless();
+        if (endless != nullptr) {
             const GeneratedSection area = endless->sectionAt(net_.view().selfDrawnPosition());
             if (!area.name.empty()) captionText = area.name;
         }
-        text(canvas, captionText, x + kMinimapSize * 0.5, y + kMinimapSize + 18.0, caption);
+        const Vec2 captionAt{x + kMinimapSize * 0.5, y + kMinimapSize + 18.0};
+        // An area this flower has just discovered: the caption pops, with the
+        // forge's burst for a crafted upgrade round it (app_world_map.cpp,
+        // celebrateDiscoveries).
+        const double pop = endless != nullptr ? captionPop() : 1.0;
+        const Vec2 middle{captionAt.x, captionAt.y - caption.size * 0.35};
+        canvas.save();
+        if (pop != 1.0) {
+            canvas.translate(static_cast<float>(middle.x), static_cast<float>(middle.y));
+            canvas.scale(static_cast<float>(pop), static_cast<float>(pop));
+            canvas.translate(static_cast<float>(-middle.x), static_cast<float>(-middle.y));
+        }
+        text(canvas, captionText, captionAt.x, captionAt.y, caption);
+        canvas.restore();
+        if (endless != nullptr) drawCaptionCelebration(canvas, middle);
     }
+    drawCheckpoints(canvas);
+}
+
+// ---------------------------------------------------------------------------
+// The Infinite's checkpoints, under the minimap
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr double kCheckpointsToggleTop = 28.0;   ///< below the box, clear of the caption
+constexpr double kCheckpointsToggleH = 26.0;
+constexpr double kCheckpointsGap = 6.0;
+constexpr double kCheckpointsPad = 10.0;
+constexpr double kCheckpointsHereH = 22.0;
+constexpr double kCheckpointsRowH = 40.0;
+constexpr double kCheckpointsRowGap = 6.0;
+constexpr double kCheckpointsPlaceH = 28.0;
+constexpr double kCheckpointsStatusH = 24.0;
+constexpr double kCheckpointsGoW = 46.0;
+constexpr double kCheckpointsButtonH = 24.0;
+constexpr std::uint32_t kCheckpointsGo = 0x45B85Au;
+constexpr std::uint32_t kCheckpointsRefused = 0xFF9A9Au;
+
+/// Whether a checkpoint may go down where the flower stands, as the server
+/// will judge it (shared/game/checkpoints.h), and why not.
+struct PlaceCheck {
+    bool ok = false;
+    std::string why;
+};
+
+PlaceCheck placeCheck(const CheckpointState& state, const GeneratedSection& here) {
+    if (!state.known) return {false, "Loading..."};
+    if (static_cast<int>(state.entries.size()) >= kMaxCheckpoints)
+        return {false, "All " + std::to_string(kMaxCheckpoints) + " checkpoints used"};
+    if (here.key == 0) return {false, "No checkpoint can go here"};
+    if (here.difficulty >= kCheckpointDifficultyLimit)
+        return {false, "Difficulty must be under " + std::to_string(static_cast<int>(kCheckpointDifficultyLimit))};
+    for (const CheckpointState::Entry& entry : state.entries)
+        if (entry.section == here.key) return {false, "Already one in this area"};
+    return {true, {}};
+}
+
+} // namespace
+
+bool App::checkpointsShown() const {
+    if (hudHidden_ || net_.status() != NetClient::Status::Playing) return false;
+    const MapData* map = worldMaps_.forRealm(net_.view().realm());
+    return map != nullptr && map->endless() != nullptr && map->showsMinimap();
+}
+
+App::CheckpointsLayout App::checkpointsLayout() const {
+    CheckpointsLayout layout;
+    const double x = window_.width() - kMinimapSize - kMinimapPadding;
+    const double y = kMinimapPadding + kMinimapSize + kCheckpointsToggleTop;
+    layout.toggle = Rect{x, y, kMinimapSize, kCheckpointsToggleH};
+    const double panelH = kCheckpointsPad * 2.0 + kCheckpointsHereH +
+                          kMaxCheckpoints * (kCheckpointsRowH + kCheckpointsRowGap) + kCheckpointsPlaceH +
+                          kCheckpointsStatusH;
+    layout.panel = Rect{x, layout.toggle.bottom() + kCheckpointsGap, kMinimapSize, panelH};
+    const double inner = layout.panel.x + kCheckpointsPad;
+    const double innerW = layout.panel.w - kCheckpointsPad * 2.0;
+    double rowY = layout.panel.y + kCheckpointsPad + kCheckpointsHereH;
+    for (std::size_t i = 0; i < layout.rows.size(); ++i) {
+        layout.rows[i] = Rect{inner, rowY, innerW, kCheckpointsRowH};
+        const double buttonY = rowY + (kCheckpointsRowH - kCheckpointsButtonH) * 0.5;
+        layout.remove[i] = Rect{inner + innerW - 6.0 - kCheckpointsButtonH, buttonY, kCheckpointsButtonH,
+                                kCheckpointsButtonH};
+        layout.go[i] = Rect{layout.remove[i].x - 6.0 - kCheckpointsGoW, buttonY, kCheckpointsGoW,
+                            kCheckpointsButtonH};
+        rowY += kCheckpointsRowH + kCheckpointsRowGap;
+    }
+    layout.place = Rect{inner, rowY, innerW, kCheckpointsPlaceH};
+    return layout;
+}
+
+bool App::overCheckpoints(Vec2 pointer) const {
+    if (!checkpointsShown()) return false;
+    const CheckpointsLayout layout = checkpointsLayout();
+    return hit(layout.toggle, pointer) || (checkpointsOpen_ && hit(layout.panel, pointer));
+}
+
+bool App::updateCheckpoints() {
+    if (!checkpointsShown()) {
+        // Out of the realm, or the HUD put away: asked afresh on the way back.
+        checkpointsOpen_ = false;
+        checkpointsAsked_ = false;
+        checkpointsAwaitTeleport_ = false;
+        return false;
+    }
+    CheckpointState& state = net_.checkpoints();
+    if (!checkpointsAsked_) {
+        checkpointsAsked_ = true;
+        net_.requestCheckpoint(CheckpointOp::List);
+    }
+    // A teleport that went through closes the card; a refused one leaves it
+    // up with the reason on it.
+    if (checkpointsAwaitTeleport_ && state.revision != checkpointsAwaitRevision_) {
+        checkpointsAwaitTeleport_ = false;
+        if (state.reason.empty()) checkpointsOpen_ = false;
+    } else if (checkpointsAwaitTeleport_ && renderClockMillis() - checkpointsAwaitSince_ > 3000.0) {
+        checkpointsAwaitTeleport_ = false;
+    }
+
+    if (!window_.mousePressed(MouseButton::Left)) return false;
+    const Vec2 mouse{window_.mouseX(), window_.mouseY()};
+    if (!overCheckpoints(mouse)) return false;
+    // A panel or the tutorial over the dropdown has the press.
+    if (menus_.capturesMouse(mouse) || tutorial_.capturesMouse(mouse)) return false;
+    const CheckpointsLayout layout = checkpointsLayout();
+    if (hit(layout.toggle, mouse)) {
+        checkpointsOpen_ = !checkpointsOpen_;
+        // Fresh on every opening: the cooldown and the list as the server has them.
+        if (checkpointsOpen_) {
+            state.reason.clear();
+            net_.requestCheckpoint(CheckpointOp::List);
+        }
+        return true;
+    }
+    for (std::size_t i = 0; i < state.entries.size() && i < layout.rows.size(); ++i) {
+        if (hit(layout.go[i], mouse)) {
+            if (renderClockMillis() >= state.readyAtMillis && !checkpointsAwaitTeleport_) {
+                checkpointsAwaitTeleport_ = true;
+                checkpointsAwaitRevision_ = state.revision;
+                checkpointsAwaitSince_ = renderClockMillis();
+                net_.requestCheckpoint(CheckpointOp::Teleport, static_cast<int>(i));
+            }
+            return true;
+        }
+        if (hit(layout.remove[i], mouse)) {
+            net_.requestCheckpoint(CheckpointOp::Remove, static_cast<int>(i));
+            return true;
+        }
+    }
+    if (hit(layout.place, mouse)) {
+        const MapData* map = worldMaps_.forRealm(net_.view().realm());
+        const GeneratedSection here = map->endless()->sectionAt(net_.view().selfDrawnPosition());
+        if (placeCheck(state, here).ok) net_.requestCheckpoint(CheckpointOp::Place);
+    }
+    return true;
+}
+
+void App::drawCheckpoints(Canvas& canvas) {
+    if (!checkpointsShown()) return;
+    const CheckpointsLayout layout = checkpointsLayout();
+    const CheckpointState& state = net_.checkpoints();
+    const Vec2 mouse{window_.mouseX(), window_.mouseY()};
+    const PanelSkin& skin = kCheckpointsSkin;
+
+    canvas.save();
+    // The game's own buttons (ui::button), as the spawn picker draws the
+    // Infinite's: its pink, its outline, its hover and press.
+    const bool pressed = window_.mouseDown(MouseButton::Left);
+    ButtonStyle toggleStyle;
+    toggleStyle.fill = skin.fill;
+    toggleStyle.outlineWidth = 4.0;
+    toggleStyle.textSize = 14.0;
+    const std::string count =
+        state.known ? "  " + std::to_string(state.entries.size()) + "/" + std::to_string(kMaxCheckpoints) : "";
+    const bool overToggle = hit(layout.toggle, mouse);
+    button(canvas, layout.toggle, "Checkpoints" + count, overToggle, overToggle && pressed, toggleStyle);
+    // The dropdown's arrow, drawn rather than typed (the face has no
+    // triangle): down while shut, up while open.
+    {
+        const double cx = layout.toggle.right() - 14.0;
+        const double cy = layout.toggle.y + layout.toggle.h * 0.5;
+        const double half = 5.0;
+        const double dir = checkpointsOpen_ ? -1.0 : 1.0;
+        setFill(canvas, kPaper);
+        setStroke(canvas, kInk);
+        canvas.setLineWidth(1.5f);
+        canvas.beginPath();
+        canvas.moveTo(static_cast<float>(cx - half), static_cast<float>(cy - dir * half * 0.5));
+        canvas.lineTo(static_cast<float>(cx + half), static_cast<float>(cy - dir * half * 0.5));
+        canvas.lineTo(static_cast<float>(cx), static_cast<float>(cy + dir * half * 0.6));
+        canvas.closePath();
+        canvas.stroke();
+        canvas.fill();
+    }
+    if (!checkpointsOpen_) {
+        canvas.restore();
+        return;
+    }
+
+    const Rect& panel = layout.panel;
+    panelCard(canvas, panel, skin, 4.0);
+    const MapData* map = worldMaps_.forRealm(net_.view().realm());
+    const GeneratedSection here = map->endless()->sectionAt(net_.view().selfDrawnPosition());
+    const double inner = panel.x + kCheckpointsPad;
+    const double innerW = panel.w - kCheckpointsPad * 2.0;
+
+    // Where the flower stands, and how hard it is: what decides whether a
+    // checkpoint can go down here.
+    TextStyle hereStyle = labelStyle(12.0, kPaper);
+    hereStyle.align = Align::Left;
+    const std::string hereText = "Here: " + (here.name.empty() ? std::string("?") : here.name) + " (" +
+                                 std::to_string(static_cast<int>(here.difficulty)) + ")";
+    text(canvas, ellipsize(hereText, hereStyle.size, innerW), inner,
+         panel.y + kCheckpointsPad + kCheckpointsHereH * 0.5 - 2.0, hereStyle);
+
+    const double now = renderClockMillis();
+    const double wait = std::max(0.0, state.readyAtMillis - now);
+    for (std::size_t i = 0; i < layout.rows.size(); ++i) {
+        const Rect& row = layout.rows[i];
+        fillRound(canvas, row, kMenuRadius, skin.border);
+        if (i >= state.entries.size()) {
+            TextStyle empty = labelStyle(12.0, 0xD8E8E8u);
+            empty.align = Align::Left;
+            text(canvas, "Slot " + std::to_string(i + 1) + ": empty", row.x + 8.0, row.y + row.h * 0.5, empty);
+            continue;
+        }
+        const CheckpointState::Entry& entry = state.entries[i];
+        TextStyle name = labelStyle(13.0, kPaper);
+        name.align = Align::Left;
+        const double textW = layout.go[i].x - row.x - 12.0;
+        text(canvas, ellipsize(entry.name.empty() ? "Checkpoint " + std::to_string(i + 1) : entry.name, name.size, textW),
+             row.x + 8.0, row.y + 13.0, name);
+        TextStyle detail = labelStyle(11.0, 0xD8E8E8u);
+        detail.align = Align::Left;
+        text(canvas, "Difficulty " + std::to_string(entry.difficulty), row.x + 8.0, row.y + 29.0, detail);
+
+        ButtonStyle go;
+        go.fill = kCheckpointsGo;
+        go.outlineWidth = 3.0;
+        go.textSize = 12.0;
+        go.enabled = wait <= 0.0 && !checkpointsAwaitTeleport_;
+        const std::string goLabel =
+            wait > 0.0 ? std::to_string(static_cast<int>(std::ceil(wait / 1000.0))) + "s" : "Go";
+        const bool overGo = go.enabled && hit(layout.go[i], mouse);
+        button(canvas, layout.go[i], goLabel, overGo, overGo && pressed, go);
+
+        ButtonStyle remove;
+        remove.fill = kCloseFace;
+        remove.outlineWidth = 3.0;
+        const bool overRemove = hit(layout.remove[i], mouse);
+        button(canvas, layout.remove[i], "", overRemove, overRemove && pressed, remove);
+        closeCross(canvas, layout.remove[i], layout.remove[i].w * 0.2, 2.5, true);
+    }
+
+    const PlaceCheck check = placeCheck(state, here);
+    ButtonStyle place;
+    place.fill = kCheckpointsGo;
+    place.outlineWidth = 4.0;
+    place.textSize = 13.0;
+    place.enabled = check.ok;
+    const bool overPlace = check.ok && hit(layout.place, mouse);
+    button(canvas, layout.place, "Place checkpoint here", overPlace, overPlace && pressed, place);
+
+    // The last refusal, else why Place is off, else the teleport's wait.
+    std::string status;
+    std::uint32_t statusFill = kPaper;
+    if (!state.reason.empty()) {
+        status = state.reason;
+        statusFill = kCheckpointsRefused;
+    } else if (!check.ok) {
+        status = check.why;
+    } else if (wait > 0.0) {
+        status = "Teleport ready in " + std::to_string(static_cast<int>(std::ceil(wait / 1000.0))) + "s";
+    } else {
+        status = "Teleport ready";
+    }
+    TextStyle statusStyle = labelStyle(11.0, statusFill);
+    statusStyle.align = Align::Centre;
+    text(canvas, ellipsize(status, statusStyle.size, innerW), panel.x + panel.w * 0.5,
+         layout.place.bottom() + kCheckpointsStatusH * 0.5 + 1.0, statusStyle);
+    canvas.restore();
 }
 
 // ---------------------------------------------------------------------------

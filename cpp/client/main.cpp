@@ -66,6 +66,8 @@ void usage(const char* program) {
         "                     Prestige talent)\n"
         "  --login            ignore any stored session and show the login form\n"
         "  --dead             join, then show the death card straight away\n"
+        "  --world-map        join, then open the Infinite's fullscreen map\n"
+        "                     (with --spawn infinite)\n"
         "  --tutorial         join with the onboarding tutorial card up\n"
         "  --stats            show the frame/ping/position counters\n"
         "  --mobile           force the touch controls up, whatever the\n"
@@ -142,6 +144,7 @@ int main(int argc, char** argv) {
         else if (arg == "--prestige") config.autoPrestige = true;
         else if (arg == "--login") config.forceLogin = true;
         else if (arg == "--dead") config.autoDead = true;
+        else if (arg == "--world-map") config.autoWorldMap = true;
         else if (arg == "--tutorial") config.autoTutorial = true;
         else if (arg == "--stats") config.showStats = true;
         else if (arg == "--mobile") config.forceTouchControls = true;

@@ -124,6 +124,10 @@ inline constexpr int kMaxBots = 100;
 
 struct ServerConfig {
     std::uint16_t port = 2096;
+    /// How long a dropped player's flower waits in the world for them to come
+    /// back (GameServer::parkSession). 0 takes it out at once, as a disconnect
+    /// always used to; the test harness runs that way unless a test asks.
+    double reconnectGraceMillis = 10000.0;
     /// Empty keeps the deployed server's existing all-interface bind. Local
     /// testing passes 127.0.0.1 so an admin-enabled test database is never
     /// exposed to another machine on the LAN.
@@ -664,6 +668,19 @@ private:
     /// revoked, and the session and its view erased. onDisconnect's body, and
     /// the only place a session ends.
     void endSession(net::ConnectionId);
+    /// A dropped socket whose player is out in the world: instead of ending
+    /// the session, keeps it -- flower standing still where it was, its mob
+    /// damage and loot claims intact, able to take hits and die -- for
+    /// ServerConfig::reconnectGraceMillis. False when the session is not one to hold (not
+    /// playing, dead, split, in a trial, the ring or the waves, or a sharded
+    /// game), and endSession is the caller's to run.
+    bool parkSession(net::ConnectionId);
+    /// Ends every held session whose time is up or whose flower has died.
+    void reapParkedSessions();
+    /// Called once a socket has signed in: if the account has a held session
+    /// with a living flower, `session` becomes it and the client is put back
+    /// in the world exactly where it was. Ends a held session it cannot take.
+    void adoptParkedSession(Session&, net::Connection&);
     /// One `[disconnect]` line for a client connection that closed: who, at
     /// what stage, how long it was up and silent, what was queued, and why.
     void logDisconnect(const net::Connection& connection, const std::string& reason) const;
@@ -724,6 +741,32 @@ private:
     /// `/profile` may read this session's account, and answers with a
     /// Profile, whose account flags say what was stored.
     void handleSetProfileHidden(Session&, net::Connection&, ByteReader&);
+    /// The Infinite's checkpoints (shared/game/checkpoints.h, checkpoints.cpp):
+    /// list, place, teleport to or remove one, answered with Checkpoints.
+    void handleCheckpoint(Session&, net::Connection&, ByteReader&);
+    /// This session's checkpoints in the realm its flower stands in, the wait
+    /// before its next teleport, and `reason` when a request was refused.
+    void sendCheckpoints(Session&, net::Connection&, bool ok, const std::string& reason);
+    /// The endless realm's map a living flower of this session stands in, and
+    /// where (into `position`); null anywhere else, and for a corpse.
+    const MapData* checkpointMap(const Session&, Vec2* position = nullptr) const;
+    /// The indices into the record's checkpoints of the ones in realm `map`,
+    /// in slot order: what a slot number on the wire means.
+    std::vector<std::size_t> checkpointSlots(const Session&, const std::string& map) const;
+    /// The Infinite's discovered areas (shared/game/discovery.h,
+    /// discovery.cpp): the keys anyone has discovered in the endless realm
+    /// the asking flower stands in, inside the zone rectangle asked for,
+    /// answered with DiscoveredAreas.
+    void handleRequestDiscoveredAreas(Session&, net::Connection&, ByteReader&);
+    /// Every kDiscoveryCheckMillis: the area under every flower in an endless
+    /// realm this server simulates goes into that realm's set; every
+    /// kDiscoveryPersistMillis what is new goes into the database.
+    void serviceDiscoveredAreas(double nowMillis);
+    /// Reads the `discoveredAreas` table, once, on first use.
+    void restoreDiscoveredAreas();
+    /// Writes every realm's set whose contents changed since it was last
+    /// written into the `discoveredAreas` table. Also run before every save.
+    void persistDiscoveredAreas();
     /// Logs the ACCOUNT out, not just this connection: every token it holds is
     /// revoked, and every other connection signed into it is signed out too.
     void handleLogout(Session&);
@@ -1954,6 +1997,11 @@ private:
     /// refusal says "Desert" where the button says "Desert". Falls back to the
     /// raw id for a biome with no pickable door.
     std::string biomeLabel(const std::string& biome) const;
+    /// Every staged map realm a typed biome name means: its biome id
+    /// (biomeOfRealm, `prestige_` included), a map id, or its door's label,
+    /// case and `-`/`_`/space alike. Empty for anything else -- the generated
+    /// realms (arena, maze, waves, trials) have no bands to spawn from.
+    std::vector<Realm> realmsOfBiome(const std::string& name) const;
     /// The biome the body of `entity` is standing in, or empty.
     std::string biomeOfEntity(Entity) const;
 
@@ -2378,6 +2426,8 @@ private:
     std::unordered_map<std::string, double> oracleReadyAt_;
     /// When each account may next trade, the same way: memory only, by userId.
     std::unordered_map<std::string, double> traderReadyAt_;
+    /// When each account may next teleport to a checkpoint, the same way.
+    std::unordered_map<std::string, double> checkpointReadyAt_;
     /// Who holds each petal at universal, as last found or forged, and when
     /// (clockMillis_). See kTitanHolderMemoMillis.
     struct HolderMemo {
@@ -2634,6 +2684,17 @@ private:
     };
     std::vector<SavedBossClock> savedBossClocks_;
     bool bossClocksRestored_ = false;
+    /// The Infinite's discovered areas, by endless realm map id: every
+    /// GeneratedSection key anyone has stood in. `dirty` until the set is
+    /// next written into the `discoveredAreas` table.
+    struct DiscoveredAreas {
+        std::unordered_set<std::uint64_t> keys;
+        bool dirty = false;
+    };
+    std::unordered_map<std::string, DiscoveredAreas> discoveredAreas_;
+    bool discoveredAreasRestored_ = false;
+    double nextDiscoveryCheckMillis_ = 0;
+    double nextDiscoveryPersistMillis_ = 0;
     /// When Hel's next sacrifice appears, on clockMillis_; negative until the
     /// first tick reads or deals it. The second figure is what was last
     /// written to the database, so an unchanged clock costs a compare.

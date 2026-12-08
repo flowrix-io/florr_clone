@@ -141,6 +141,8 @@ EM_JS(void, flix_update_start, (const char* urlPtr), {
       // matches the server that is still running.
       const clientFiles = new Set(['index.html', 'bundle.html', 'bundle.js', 'bundle.js.bin',
                                    'bundle.wasm', 'bundle.wasm.bin', 'favicon.ico',
+                                   'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
+                                   'icon-maskable-512.png', 'apple-touch-icon.png',
                                    'offline.html', 'offline-asmjs.html']);
       const pending = path.join(runtimeDir, '.client-pending');
       // A pending client from an earlier install that never restarted belongs

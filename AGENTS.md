@@ -53,7 +53,8 @@ version; in `cpp/client/web/`, the text and markup code and
 - What is committed there is exactly what `npm run build` stages
   (`scripts/build-web.js`): `index.html`, `bundle.js`, `bundle.js.bin`,
   `bundle.wasm`, `bundle.wasm.bin`, `server.js`, `server.wasm`,
-  `favicon.ico`. `dist/inventory.json` (the live database) and the offline
+  `favicon.ico`, and the PWA files (`manifest.webmanifest`, `icon-192.png`,
+  `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`). `dist/inventory.json` (the live database) and the offline
   pages (`npm run build:offline`) are gitignored; never commit them.
 - Rebuild it with `npm run build` from a clean tree and commit it with the
   source change. A `.bin` always moves together with its plain file.

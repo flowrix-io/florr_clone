@@ -102,6 +102,26 @@
     pointer-events: none;
     text-shadow: 0 1px 2px #000a;
   }
+  input[type="search"] {
+    width: 100%;
+    padding: 9px;
+    color: white;
+    background: #07151e;
+    border: 1px solid #405765;
+    border-radius: 6px;
+  }
+  .find-status { margin-top: 6px; font-size: 11px; color: #8da5b2; min-height: 14px; }
+  .results { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+  .results button {
+    text-align: left;
+    padding: 6px 8px;
+    font-size: 12px;
+    line-height: 1.35;
+    background: #172d39;
+    border-color: #344c59;
+  }
+  .results button:hover, .results button.active { background: #2b4757; }
+  .results small { display: block; color: #8da5b2; font-size: 10.5px; }
   .crosshair {
     position: fixed;
     right: 18px;
@@ -120,11 +140,16 @@
   <div class="sub">Procedural map viewer · v2.0</div>
 
   <label>World seed</label>
-  <input id="seed" type="text" value="organic-world-001">
+  <input id="seed" type="text" value="FLOWRIX1">
 
   <label class="check">
     <input id="connectors" type="checkbox">
     Highlight carved connections
+  </label>
+
+  <label class="check">
+    <input id="names" type="checkbox" checked>
+    Show area names
   </label>
 
   <div class="buttons">
@@ -132,9 +157,17 @@
     <button id="home">Reset view</button>
   </div>
 
+  <label for="find">Find an area</label>
+  <input id="find" type="search" placeholder="e.g. Verdant Plains" autocomplete="off" spellcheck="false">
+  <div class="find-status" id="findStatus"></div>
+  <div class="results" id="results"></div>
+
   <div class="stats">
     <div>Cursor: <span id="position">0, 0</span></div>
     <div>Biome: <b id="biome">-</b></div>
+    <div>Area: <b id="area">-</b></div>
+    <div>Difficulty: <span id="difficulty">-</span></div>
+    <div>Mob density: <span id="density">-</span></div>
     <div>Zoom: <span id="zoom">100%</span></div>
     <div>Chunks loaded: <span id="chunks">0</span></div>
     <div>Generation: Cellular Automata</div>
@@ -145,7 +178,7 @@
 </div>
 
 <div class="help">
-  Drag to explore · Scroll to zoom · Touch supported
+  Drag to explore · Scroll to zoom · Touch supported · The game's realm is seed FLOWRIX1
 </div>
 <div class="crosshair">INFINITE PROCEDURAL TERRAIN</div>
 
@@ -205,7 +238,7 @@ const KIND_WALL = 0, KIND_WATER = 1, KIND_CHIP = 2;
 
 const GARDEN = 0, DESERT = 1, OCEAN = 2, COMPUTER = 3,
       ANT_HELL = 4, FIRE_ANT_HELL = 5, TERMITE = 6,
-      SEWERS = 7, INFINITE = 8;
+      SEWERS = 7, INFINITE = 8, JUNGLE = 9;
 
 // Colours are the maps' own tiles (maps/tiles/*.svg).
 const BIOMES = [
@@ -243,6 +276,10 @@ const BIOMES = [
   { id: "infinite", name: "Infinite", like: "(generated only)", map: "#ff7ad9",
     floor: ["#ff8a8a", "#ff8a8a"], wall: "#7b7f8c", wallEdge: "#a3a7b4",
     rainbow: true, minPocket: 8, tunnel: 2 },
+  // After the Infinite so every biome before it keeps its number.
+  { id: "jungle", name: "Jungle", like: "jungle.tmj", map: "#3aa049",
+    floor: ["#3aa049", "#379843"], wall: "#4f3422", wallEdge: "#69462e",
+    water: "#3f91cc", waterEdge: "#6aaedc", bridge: "#6e4b1a", minPocket: 12, tunnel: 2 },
 ];
 
 // -------------------------------------
@@ -269,6 +306,19 @@ function hash2(x, y, seed) {
 
 function rand2(x, y, seed) {
   return hash2(x, y, seed) / 4294967296;
+}
+
+// Value noise at (x, y), -1..1: a random value at each lattice point, blended
+// across the square with smoothstep. Smooth, and nothing but arithmetic, so
+// the game's port reads the same numbers.
+function smoothNoise(x, y, seed) {
+  const fx = Math.floor(x), fy = Math.floor(y);
+  const tx = x - fx, ty = y - fy;
+  const u = tx * tx * (3 - 2 * tx), v = ty * ty * (3 - 2 * ty);
+  const a = rand2(fx, fy, seed), b = rand2(fx + 1, fy, seed);
+  const c = rand2(fx, fy + 1, seed), d = rand2(fx + 1, fy + 1, seed);
+  const top = a + (b - a) * u, bottom = c + (d - c) * u;
+  return 2 * (top + (bottom - top) * v) - 1;
 }
 
 function clamp(v, lo, hi) {
@@ -461,7 +511,8 @@ function createGenerator(options) {
   // ---- Biome layout ----
 
   // Garden, Desert, Ocean, Computer, Ant Hell (any of the three kinds),
-  // Sewers, Infinite (a little rarer than the rest).
+  // Sewers, Infinite (a little rarer than the rest). The Jungle is not one
+  // of them: it grows in small patches inside the plains (jungleLevels).
   const MACRO = [GARDEN, DESERT, OCEAN, COMPUTER, ANT_HELL, SEWERS, INFINITE];
   const biomeLevels = multi(1, [1, 1, 1, 1, 1, 1, 0.6], [
     { scale: 128, iters: 1 },
@@ -484,16 +535,28 @@ function createGenerator(options) {
     { scale: 1, flip: 0.02, iters: 2 },
   ]);
 
+  // Where the plains turn to jungle: small, rare patches, read through the
+  // same warp as the layout so a patch's edge meanders with it.
+  // About one plain in twenty, as patches some 15 cells across (the odd one
+  // up to 40), so a little under 1% of the world.
+  const jungleLevels = binary(102, [
+    { scale: 16, p: 0.16, iters: 0 },
+    { scale: 8, iters: 1 },
+    { scale: 4, iters: 1 },
+    { scale: 2, iters: 1 },
+    { scale: 1, iters: 1 },
+  ]);
+
   // ---- Terrain: each biome's own automata ----
   // TERRAIN[b](x0, y0, w, h) -> { wall, kind } over that rect of world
   // cells: wall is 1/0, kind is a KIND_* per cell (or null).
 
-  // garden.tmj: about half wall, in broad winding banks of dirt and water
-  // around rolling open meadows.
+  // garden.tmj: a little over half wall, in winding banks of dirt and water
+  // that break the meadows up into paths and glades -- about as far from a
+  // wall as garden.tmj's ground is, rather than wide open plains.
   const gardenWalls = binary(10, [
-    { scale: 4, p: 0.5, iters: 2 },
-    { scale: 2, flip: 0.03, iters: 2 },
-    { scale: 1, iters: 3 },
+    { scale: 3, p: 0.51, iters: 2 },
+    { scale: 1, flip: 0.04, iters: 3 },
   ]);
   // Which banks are water rather than dirt.
   const waterLevels = binary(11, [
@@ -518,6 +581,20 @@ function createGenerator(options) {
     { scale: 16, flip: 0.04, iters: 2 },
     { scale: 8, flip: 0.03, iters: 2 },
     { scale: 4, iters: 2 },
+    { scale: 2, iters: 2 },
+    { scale: 1, iters: 2 },
+  ]);
+
+  // jungle.tmj: dirt thickets grown a cell at a time, so the paths between
+  // them wind and branch rather than open into glades, and the odd bank of
+  // them a pool.
+  const jungleWalls = binary(100, [
+    { scale: 1, p: 0.5, iters: 3 },
+  ]);
+  const swampLevels = binary(101, [
+    { scale: 16, p: 0.3, iters: 1 },
+    { scale: 8, flip: 0.04, iters: 2 },
+    { scale: 4, flip: 0.03, iters: 2 },
     { scale: 2, iters: 2 },
     { scale: 1, iters: 2 },
   ]);
@@ -600,6 +677,14 @@ function createGenerator(options) {
   TERRAIN[INFINITE] = (x0, y0, w, h) => ({
     wall: sample(prismWalls, x0, y0, w, h), kind: null,
   });
+
+  TERRAIN[JUNGLE] = (x0, y0, w, h) => {
+    const water = sample(swampLevels, x0, y0, w, h);
+    return {
+      wall: sample(jungleWalls, x0, y0, w, h),
+      kind: water.map(v => (v ? KIND_WATER : KIND_WALL)),
+    };
+  };
 
   TERRAIN[GARDEN] = (x0, y0, w, h) => {
     const water = sample(waterLevels, x0, y0, w, h);
@@ -773,22 +858,68 @@ function createGenerator(options) {
     return { wall, kind };
   };
 
+  // ---- Meandering borders ----
+  // The majority automaton settles the biome layout's borders into straight
+  // lines and clean diagonals. So every cell reads the layout at a point
+  // pushed aside by a smooth field -- a broad swell and a finer ripple, up to
+  // WARP cells in all -- and the borders wander.
+  const WARP = 32;
+  const CLEAN = 2;
+  const warpSeedX = sub(7), warpSeedY = sub(8);
+  const warp = (x, y, s) =>
+    24 * smoothNoise(x / 96, y / 96, s) + 8 * smoothNoise(x / 32, y / 32, (s ^ 0x5bd1e995) >>> 0);
+
   // Biome, wall and kind of every cell over a rect, straight from the
   // automata (before any joining).
   function raw(x0, y0, w, h) {
     const n = w * h;
-    const macro = sample(biomeLevels, x0, y0, w, h);
+    // The layout as each cell of the rect -- and of a CLEAN-cell halo round
+    // it -- reads it through the warp, then cleaned: rounding the push to
+    // whole cells can strand a speck of one biome inside another, which a
+    // couple of rounds of the layout's own majority rule wash out.
+    const ew = w + 2 * CLEAN, eh = h + 2 * CLEAN;
+    const P = WARP + CLEAN, pw = w + 2 * P, ph = h + 2 * P;
+    const macro = sample(biomeLevels, x0 - P, y0 - P, pw, ph);
+    const from = new Int32Array(ew * eh);
+    let warped = new Uint8Array(ew * eh);
+    let anyAnt = false, anyGarden = false;
+    for (let y = 0; y < eh; y++) {
+      for (let x = 0; x < ew; x++) {
+        const gx = x0 - CLEAN + x, gy = y0 - CLEAN + y;
+        const k = (y + WARP + Math.round(warp(gx, gy, warpSeedY))) * pw +
+                  (x + WARP + Math.round(warp(gx, gy, warpSeedX)));
+        from[y * ew + x] = k;
+        warped[y * ew + x] = macro[k];
+        if (MACRO[macro[k]] === ANT_HELL) anyAnt = true;
+        if (MACRO[macro[k]] === GARDEN) anyGarden = true;
+      }
+    }
+    warped = stepMajority(warped, ew, eh, MACRO.length, CLEAN);
+    let jungle = null;
+    if (anyGarden) {
+      const patches = sample(jungleLevels, x0 - P, y0 - P, pw, ph);
+      jungle = new Uint8Array(ew * eh);
+      for (let i = 0; i < ew * eh; i++) jungle[i] = patches[from[i]];
+      jungle = stepMajority(jungle, ew, eh, 2, CLEAN);
+    }
     let ant = null;
+    if (anyAnt) {
+      const nests = sample(antLevels, x0 - P, y0 - P, pw, ph);
+      ant = new Uint8Array(ew * eh);
+      for (let i = 0; i < ew * eh; i++) ant[i] = nests[from[i]];
+      ant = stepMajority(ant, ew, eh, 3, CLEAN);
+    }
     const biome = new Uint8Array(n);
     const present = new Set();
-    for (let i = 0; i < n; i++) {
-      let b = MACRO[macro[i]];
-      if (b === ANT_HELL) {
-        ant = ant || sample(antLevels, x0, y0, w, h);
-        b = ANT_HELL + ant[i];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const k = (y + CLEAN) * ew + x + CLEAN;
+        let b = MACRO[warped[k]];
+        if (b === ANT_HELL) b = ANT_HELL + ant[k];
+        else if (b === GARDEN && jungle[k]) b = JUNGLE;
+        biome[y * w + x] = b;
+        present.add(b);
       }
-      biome[i] = b;
-      present.add(b);
     }
     const wall = new Uint8Array(n);
     const kind = new Uint8Array(n);
@@ -875,6 +1006,81 @@ function createGenerator(options) {
 
   function carve(cells, i) {
     if (cells[i] === WALL) cells[i] = TUNNEL;
+  }
+
+  // Cuts a tunnel along a path as a smooth band rather than a staircase of
+  // square turns: the cells' centres are averaged over SMOOTH steps each way
+  // (fewer near the ends, so the ends stay on the cells they join), and every
+  // wall cell within the biome's half tunnel width of that curve -- never
+  // less than a cell -- is opened. The curve moves at most a cell a step and
+  // is stamped every quarter step, and a disc of radius 1 holds a 4-connected
+  // set of cell centres, so the band is unbroken end to end.
+  //
+  // Through the dirt of an open biome (PATH_RADIUS) a two-cell trench reads
+  // as dug, not grown, so there the band is a path as broad as the ground's
+  // own, swelling and narrowing along its length with a smooth noise of the
+  // world position (so a cut meets its neighbour's at a crossing at the same
+  // width). Water is cut at the tunnel width still: it is planked over, and a
+  // bridge is narrow.
+  const SMOOTH = 3;
+  // How broad, as a radius in cells, a cut through a biome's dirt is: from
+  // min where it pinches to max where it swells. 0 where a tunnel is a
+  // tunnel: the nests are burrows, the sewers and the board are built square.
+  const PATH_RADIUS = [
+    [2, 4],       // garden.tmj's paths run six to ten cells wide
+    [2.5, 4.5],   // the desert's corridors are broader still
+    [1.5, 3],     // the ocean's trenches
+    [0, 0],       // computer
+    [0, 0],       // ant hell
+    [0, 0],       // fire ant hell
+    [0, 0],       // termite mound
+    [0, 0],       // sewers
+    [2, 4],       // the Infinite's prism plains
+    [1.5, 2.5],   // the jungle's paths are narrow, between its thickets
+  ];
+  const pathSeed = sub(66);
+  function roundCut(cells, biome, kind, path, cx, cy) {
+    const n = path.length;
+    const qx = new Float64Array(n), qy = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const w = Math.min(SMOOTH, i, n - 1 - i);
+      let sx = 0, sy = 0;
+      for (let k = i - w; k <= i + w; k++) {
+        sx += path[k] % CHUNK;
+        sy += (path[k] / CHUNK) | 0;
+      }
+      qx[i] = sx / (2 * w + 1);
+      qy[i] = sy / (2 * w + 1);
+    }
+    const stamp = (x, y) => {
+      const b = biome[Math.round(y) * CHUNK + Math.round(x)];
+      const r = Math.max(1, BIOMES[b].tunnel / 2);
+      const [pmin, pmax] = PATH_RADIUS[b];
+      let rp = 0;
+      if (pmax > 0) {
+        const v = 0.5 + 0.5 * smoothNoise((cx * CHUNK + x) / 7, (cy * CHUNK + y) / 7, pathSeed);
+        rp = pmin + (pmax - pmin) * v;
+      }
+      const reach = Math.max(r, rp);
+      const x0 = Math.max(0, Math.ceil(x - reach)), x1 = Math.min(CHUNK - 1, Math.floor(x + reach));
+      const y0 = Math.max(0, Math.ceil(y - reach)), y1 = Math.min(CHUNK - 1, Math.floor(y + reach));
+      for (let py = y0; py <= y1; py++) {
+        for (let px = x0; px <= x1; px++) {
+          const i = py * CHUNK + px;
+          const d2 = (px - x) * (px - x) + (py - y) * (py - y);
+          if (d2 <= r * r || (d2 <= rp * rp && kind[i] !== KIND_WATER && PATH_RADIUS[biome[i]][1] > 0)) {
+            carve(cells, i);
+          }
+        }
+      }
+    };
+    for (let i = 0; i + 1 < n; i++) {
+      for (let s = 0; s < 4; s++) {
+        const t = s * 0.25;
+        stamp(qx[i] + (qx[i + 1] - qx[i]) * t, qy[i] + (qy[i + 1] - qy[i]) * t);
+      }
+    }
+    if (n > 0) stamp(qx[n - 1], qy[n - 1]);
   }
 
   // Join every open region of the chunk into one.
@@ -972,6 +1178,19 @@ function createGenerator(options) {
         if (best[c] < 0 || dist[i] < dist[best[c]]) best[c] = i;
       }
       for (let c = 0; c < count; c++) {
+        // The cheapest path back to the root, from its far end.
+        const path = [];
+        for (let j = best[c]; j >= 0; j = parent[j]) path.push(j);
+        // Through the sewers or the board it is cut square, as they are
+        // built; anywhere else, as a winding band.
+        let square = false;
+        for (const j of path) {
+          if (cells[j] === WALL && (biome[j] === SEWERS || biome[j] === COMPUTER)) square = true;
+        }
+        if (!square) {
+          roundCut(cells, biome, kind, path, cx, cy);
+          continue;
+        }
         let j = best[c];
         while (j >= 0) {
           const p = parent[j];
@@ -1023,7 +1242,8 @@ function createGenerator(options) {
         cells[i] = r.wall[j] ? WALL : FLOOR;
         biome[i] = r.biome[j];
         kind[i] = r.kind[j];
-        // Blotchy costs make tunnels wander. Sewers never bend: off the
+        // Rolling costs make tunnels wind along their valleys rather than
+        // run straight and turn square. Sewers never bend: off the
         // walkway grid a tunnel is all but forbidden, so joins run along
         // grid lines and only turn where two lines cross. Hugging the chunk
         // edge costs extra so tunnels do not trace it.
@@ -1033,7 +1253,8 @@ function createGenerator(options) {
         if (biome[i] === SEWERS) {
           shape = onSewerLine(gx) || onSewerLine(gy) ? 0 : 60;
         } else {
-          shape = 2.5 * rand2(gx >> 2, gy >> 2, costSeed);
+          const v = 0.5 + 0.5 * smoothNoise(gx / 4, gy / 4, costSeed);
+          shape = 12 * v * v;
         }
         cost[i] = 1 + shape + (edge < 3 ? 3 - edge : 0);
       }
@@ -1085,7 +1306,7 @@ function createGenerator(options) {
   }
 
   return {
-    chunk, peek, cellAt, prune,
+    chunk, peek, cellAt, prune, sub,
     get size() { return chunks.size; },
     detailSeed: sub(70),
   };
@@ -1094,6 +1315,311 @@ function createGenerator(options) {
 // =====================================================================
 // GENERATOR END
 // =====================================================================
+
+// =====================================================================
+// AREAS -- the realm's named areas, as the game draws them
+// =====================================================================
+//
+// A port of cpp/shared/game/generated_map.cpp's sections (zoneSeed, zoneOf,
+// blockBiome, zoneSections, zoneDifficulty, zoneDensity, areaName, the door), so the names
+// here are the ones a flower sees on its way in. The realm is cut into 4x4-cell
+// BLOCKS; each block joins the nearest of a jittered lattice of zone seeds 8
+// blocks apart, and takes the biome most of its cells are. An AREA is one
+// biome's blocks in one zone, named from its zone and biome alone.
+
+const AREA_WORDS = [
+  [["Plains", "Fields", "Garden", "Greens", "Grassland", "Hollow", "Downs", "Meadow"],
+   ["Verdant", "Blooming", "Sunlit", "Mossy", "Clover", "Dewy"]],
+  [["Dunes", "Sands", "Wastes", "Flats", "Barrens", "Expanse", "Mesa", "Oasis"],
+   ["Scorched", "Shifting", "Golden", "Sunbaked", "Dusty", "Endless"]],
+  [["Reef", "Shallows", "Lagoon", "Shoals", "Deeps", "Strait", "Atoll", "Coast"],
+   ["Sunken", "Coral", "Tidal", "Brackish", "Misty", "Azure"]],
+  [["Mainframe", "Circuit", "Grid", "Array", "Network", "Core", "Motherboard", "Datastream"],
+   ["Binary", "Glitched", "Humming", "Overclocked", "Static", "Encrypted"]],
+  [["Burrows", "Tunnels", "Colony", "Warrens", "Nest", "Chambers", "Hive", "Depths"],
+   ["Crawling", "Winding", "Teeming", "Earthen", "Shadowed", "Burrowed"]],
+  [["Embers", "Furnace", "Cinders", "Crucible", "Kiln", "Forge", "Hearth", "Ashes"],
+   ["Burning", "Smoldering", "Molten", "Blazing", "Ashen", "Seared"]],
+  [["Mound", "Spires", "Galleries", "Earthworks", "Towers", "Hives", "Combs", "Pillars"],
+   ["Gnawed", "Hollowed", "Crumbling", "Towering", "Riddled", "Sunbaked"]],
+  [["Drains", "Culverts", "Sluice", "Outflow", "Cisterns", "Gutters", "Pipes", "Channels"],
+   ["Murky", "Rusted", "Dripping", "Foul", "Echoing", "Slimy"]],
+  [["Prism", "Spectrum", "Expanse", "Aurora", "Kaleidoscope", "Radiance", "Horizon", "Refraction"],
+   ["Shimmering", "Radiant", "Iridescent", "Boundless", "Chromatic", "Dazzling"]],
+  [["Jungle", "Thicket", "Canopy", "Wilds", "Tangle", "Undergrowth", "Bayou", "Rainforest"],
+   ["Overgrown", "Tangled", "Humid", "Steaming", "Emerald", "Untamed"]],
+];
+const ANY_DESCRIBING = ["Whispering", "Forgotten", "Hidden", "Silent", "Lost", "Ancient", "Wandering", "Distant"];
+// Proper names alternate consonants and vowels: every start ends in a vowel,
+// every join is consonant-vowel, every end begins with a consonant.
+const NAME_STARTS = ["A", "E", "O", "Ma", "Ja", "Ca", "Li", "Lu", "Be", "Bra", "Cha", "Cla", "Co", "Da", "De", "Ga",
+  "Gre", "Ha", "He", "Jo", "Ju", "Ka", "Ke", "Mi", "Na", "No", "Ro", "Sa", "Se", "Ta", "The", "Vi"];
+const NAME_JOINS = ["li", "ri", "na", "la", "le", "ni", "ti", "mi"];
+const NAME_ENDS = ["na", "la", "ra", "ssa", "ny", "ly", "ry", "lie", "rie", "nah", "len", "ran", "wen", "son",
+  "ton", "rin", "lyn", "van", "dor", "lwyn"];
+const LOCATION_STARTS = ["Ma", "Ka", "Sa", "Ta", "Na", "Ra", "Am", "An", "Ar", "Da", "Di", "Fa", "Ha", "Hi", "In", "Ja",
+  "Ji", "Ke", "Ki", "La", "Le", "Lu", "Me", "Mi", "Mo", "Ni", "No", "Om", "Pa", "Re", "Ro", "Su"];
+const LOCATION_JOINS = ["ri", "na", "la", "ra", "mi", "ni", "ta", "ka", "sa", "ya", "va", "da", "ma", "no", "ro", "to",
+  "ki", "si", "zi", "sha", "li", "di", "ha", "ja", "ku", "mu", "nu", "ru", "su", "te", "ti", "vi"];
+const LOCATION_ENDS = ["a", "o", "i", "ra", "na", "la", "ta", "ka", "ya", "ma", "sa", "ri", "ni", "li", "ki", "mi",
+  "ro", "to", "no", "lo", "ko", "do", "an", "in", "en", "ar", "ir", "al", "el", "im", "am", "os"];
+const DOOR_AREA_NAME = "Infinite Beginnings";
+
+function createAreas(gen) {
+  const BLOCK = 4;              // cells a block
+  const ZONE = 8;               // blocks between zone seeds
+  const ZONE_REACH = ZONE + 2;  // how far a zone's blocks lie from its lattice cell
+  const raritySeed = gen.sub(301), zoneSeedHash = gen.sub(302);
+  const zoneJitter = gen.sub(303), difficultySeed = gen.sub(304), densitySeed = gen.sub(305);
+
+  // ---- Names ----
+
+  // The name of biome b's area in zone (i, j). Its 64-bit key is
+  // (i & 0xfffffff) << 36 | (j & 0xfffffff) << 8 | b + 1, hashed as its two
+  // 32-bit halves.
+  function areaName(b, i, j) {
+    const lo = (((j & 0xfffffff) << 8) | (b + 1)) >>> 0;
+    const hi = (((i & 0xfffffff) << 4) | ((j & 0xfffffff) >>> 24)) >>> 0;
+    let h = hash2(lo, hi, (raritySeed ^ 0xa4ea5) >>> 0);
+    const draw = n => {
+      h = hash2(h, 0x7a3e, raritySeed);
+      return h % n;
+    };
+    const [places, own] = AREA_WORDS[b];
+    const pick = list => list[draw(list.length)];
+    const place = pick(places);
+    const describing = () => (draw(3) < 2 ? pick(own) : pick(ANY_DESCRIBING));
+    const proper = () => {
+      let name = pick(NAME_STARTS);
+      if (draw(2) === 0) name += pick(NAME_JOINS);
+      return name + pick(NAME_ENDS);
+    };
+    const country = () => pick(LOCATION_STARTS) + pick(LOCATION_JOINS) + pick(LOCATION_ENDS);
+    switch (draw(8)) {
+      case 0: case 1: case 2: { const d = describing(); return d + " " + place + " (" + country() + ")"; }
+      case 3: case 4: return country() + " " + place;
+      case 5: return "The " + place + " of " + country();
+      case 6: return proper() + "'s " + place;
+      case 7: { const p = proper(); return p + " " + describing() + " " + place; }
+      default: return "The " + describing() + " " + place;
+    }
+  }
+
+  // ---- Zones ----
+
+  function zoneSeed(i, j) {
+    return [(i + 0.15 + 0.7 * rand2(i, j, zoneSeedHash)) * ZONE,
+            (j + 0.15 + 0.7 * rand2(j, i, (zoneSeedHash ^ 0x9e3779b9) >>> 0)) * ZONE];
+  }
+
+  // The zone block (bx, by) belongs to: the nearest seed to a point nudged up
+  // to most of a block, so the borders come out ragged rather than ruled.
+  function zoneOf(bx, by) {
+    const px = bx + 0.5 + (rand2(bx, by, zoneJitter) - 0.5) * 1.6;
+    const py = by + 0.5 + (rand2(by, bx, zoneJitter) - 0.5) * 1.6;
+    const ci = Math.floor(px / ZONE), cj = Math.floor(py / ZONE);
+    let best = 1e18, oi = ci, oj = cj;
+    for (let j = cj - 1; j <= cj + 1; j++) {
+      for (let i = ci - 1; i <= ci + 1; i++) {
+        const [sx, sy] = zoneSeed(i, j);
+        const d = (sx - px) * (sx - px) + (sy - py) * (sy - py);
+        if (d < best) { best = d; oi = i; oj = j; }
+      }
+    }
+    return [oi, oj];
+  }
+
+  const blockBiomes = new Map();
+  // The biome most of a block's 16 cells are (the lowest on a tie).
+  function blockBiome(bx, by) {
+    const key = bx + "," + by;
+    let b = blockBiomes.get(key);
+    if (b !== undefined) return b;
+    const votes = new Array(BIOMES.length).fill(0);
+    const cx = Math.floor(bx * BLOCK / CHUNK), cy = Math.floor(by * BLOCK / CHUNK);
+    const c = gen.chunk(cx, cy);  // a block never straddles a chunk: 48 = 12 blocks
+    for (let y = 0; y < BLOCK; y++) {
+      for (let x = 0; x < BLOCK; x++) {
+        const lx = bx * BLOCK + x - cx * CHUNK, ly = by * BLOCK + y - cy * CHUNK;
+        votes[c.biome[ly * CHUNK + lx]]++;
+      }
+    }
+    b = 0;
+    for (let k = 1; k < votes.length; k++) if (votes[k] > votes[b]) b = k;
+    if (blockBiomes.size > 400000) blockBiomes.clear();
+    blockBiomes.set(key, b);
+    return b;
+  }
+
+  // ---- Difficulty: fractal Perlin noise at the zone's seed ----
+
+  const TOP = 130, WAVELENGTH = 8, OCTAVES = 3, GAIN = 0.35, CONTRAST = 2.3;
+  const INFINITE_BONUS = 15, DOOR_CALM = 1.5, DOOR_RAMP = 8;
+  const D = 0.70710678118654752;
+  const GRADIENTS = [[1, 0], [-1, 0], [0, 1], [0, -1], [D, D], [-D, D], [D, -D], [-D, -D]];
+  function perlin(x, y, seed) {
+    const fx = Math.floor(x), fy = Math.floor(y);
+    const dx = x - fx, dy = y - fy;
+    const dot = (cx, cy) => {
+      const g = GRADIENTS[hash2(fx + cx, fy + cy, seed) & 7];
+      return g[0] * (dx - cx) + g[1] * (dy - cy);
+    };
+    const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
+    const u = fade(dx), v = fade(dy);
+    const top = dot(0, 0) + u * (dot(1, 0) - dot(0, 0));
+    const bottom = dot(0, 1) + u * (dot(1, 1) - dot(0, 1));
+    return top + v * (bottom - top);
+  }
+  function fractalNoise(x, y, seed) {
+    let sum = 0, amplitude = 1, total = 0, frequency = 1;
+    for (let octave = 0; octave < OCTAVES; octave++) {
+      sum += amplitude * perlin(x * frequency, y * frequency, hash2(octave, 0x0c7a, seed));
+      total += amplitude;
+      amplitude *= GAIN;
+      frequency *= 2;
+    }
+    return sum / (total * 0.7);
+  }
+  function zoneDifficulty(i, j, b) {
+    const [sx, sy] = zoneSeed(i, j);
+    const noise = fractalNoise(sx / ZONE / WAVELENGTH, sy / ZONE / WAVELENGTH, difficultySeed);
+    let d = TOP * clamp(0.5 + 0.5 * CONTRAST * noise, 0, 1);
+    if (b === INFINITE) d = Math.min(TOP, d + INFINITE_BONUS);
+    const [dx, dy] = zoneSeed(door().zone[0], door().zone[1]);
+    const away = Math.hypot(sx - dx, sy - dy) / ZONE;
+    const t = clamp((away - DOOR_CALM) / (DOOR_RAMP - DOOR_CALM), 0, 1);
+    return Math.round(d * (t * t * (3 - 2 * t)));
+  }
+
+  // ---- Mob density: a second, independent field at the zone's seed ----
+  // 0.8x to 2x the ordinary density: the field stretched over 0..1 and
+  // squared, so the middle is 1.1x and 2x is a rare peak.
+
+  const DENSITY_MIN = 0.8, DENSITY_MAX = 2, DENSITY_WAVELENGTH = 6, DENSITY_CONTRAST = 1.5;
+  function zoneDensity(i, j) {
+    const [sx, sy] = zoneSeed(i, j);
+    const noise = fractalNoise(sx / ZONE / DENSITY_WAVELENGTH, sy / ZONE / DENSITY_WAVELENGTH, densitySeed);
+    const t = clamp(0.5 + 0.5 * DENSITY_CONTRAST * noise, 0, 1);
+    return Math.round((DENSITY_MIN + (DENSITY_MAX - DENSITY_MIN) * (t * t)) * 100) / 100;
+  }
+
+  // ---- The door: where a flower comes in ----
+  // The roomy open ground of a plain, a desert or a reef nearest the origin.
+  let doorAt = null;
+  function door() {
+    if (doorAt) return doorAt;
+    const biomeAt = (x, y) => { const cx = Math.floor(x / CHUNK), cy = Math.floor(y / CHUNK);
+      return gen.chunk(cx, cy).biome[(y - cy * CHUNK) * CHUNK + x - cx * CHUNK]; };
+    const roomy = (x, y) => {
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) if (gen.cellAt(x + dx, y + dy) === WALL) return false;
+      return true;
+    };
+    let found = false, doorX = 0, doorY = 0;
+    for (let radius = 0; radius < 600 && !found; radius++) {
+      let best = 1e18;
+      for (let y = -radius; y <= radius; y++) {
+        for (let x = -radius; x <= radius; x++) {
+          if (Math.max(Math.abs(x), Math.abs(y)) !== radius) continue;
+          const b = biomeAt(x, y);
+          if (b !== GARDEN && b !== DESERT && b !== OCEAN) continue;
+          if (!roomy(x, y)) continue;
+          const d = Math.hypot(x, y);
+          if (d < best) { best = d; doorX = x; doorY = y; found = true; }
+        }
+      }
+    }
+    doorAt = { x: doorX, y: doorY, found, zone: zoneOf(Math.floor(doorX / BLOCK), Math.floor(doorY / BLOCK)) };
+    return doorAt;
+  }
+
+  function nameOf(b, i, j) {
+    const d = door().zone;
+    return i === d[0] && j === d[1] && b !== INFINITE ? DOOR_AREA_NAME : areaName(b, i, j);
+  }
+
+  // ---- The areas of a zone ----
+  // Each: its biome, name, difficulty, blocks, and the block deepest inside
+  // it, where its label goes.
+  const zones = new Map();
+  function zoneAreas(i, j) {
+    const key = i + "," + j;
+    let out = zones.get(key);
+    if (out) return out;
+    const bx0 = i * ZONE - ZONE_REACH, by0 = j * ZONE - ZONE_REACH, W = ZONE + 2 * ZONE_REACH;
+    const owner = new Int8Array(W * W).fill(-1);
+    const blocks = BIOMES.map(() => []);
+    for (let y = 0; y < W; y++) {
+      for (let x = 0; x < W; x++) {
+        const [zi, zj] = zoneOf(bx0 + x, by0 + y);
+        if (zi !== i || zj !== j) continue;
+        const b = blockBiome(bx0 + x, by0 + y);
+        owner[y * W + x] = b;
+        blocks[b].push(y * W + x);
+      }
+    }
+    out = [];
+    for (let b = 0; b < BIOMES.length; b++) {
+      if (!blocks[b].length) continue;
+      // The block furthest from any other area's (4-neighbour steps), the
+      // nearest the middle on a tie.
+      const depth = new Int32Array(W * W).fill(-1);
+      let queue = [];
+      for (const k of blocks[b]) {
+        const x = k % W, y = (k / W) | 0;
+        const edge = x === 0 || y === 0 || x === W - 1 || y === W - 1 ||
+          owner[k - 1] !== b || owner[k + 1] !== b || owner[k - W] !== b || owner[k + W] !== b;
+        if (edge) { depth[k] = 0; queue.push(k); }
+      }
+      while (queue.length) {
+        const next = [];
+        for (const k of queue) {
+          for (const n of [k - 1, k + 1, k - W, k + W]) {
+            if (n < 0 || n >= W * W || owner[n] !== b || depth[n] >= 0) continue;
+            depth[n] = depth[k] + 1;
+            next.push(n);
+          }
+        }
+        queue = next;
+      }
+      let mx = 0, my = 0;
+      for (const k of blocks[b]) { mx += k % W; my += (k / W) | 0; }
+      mx /= blocks[b].length;
+      my /= blocks[b].length;
+      let label = blocks[b][0], bestScore = -1e18;
+      for (const k of blocks[b]) {
+        const score = depth[k] * 1000 - Math.hypot(k % W - mx, ((k / W) | 0) - my);
+        if (score > bestScore) { bestScore = score; label = k; }
+      }
+      out.push({
+        biome: b, i, j,
+        name: nameOf(b, i, j),
+        difficulty: zoneDifficulty(i, j, b),
+        density: zoneDensity(i, j),
+        blocks: blocks[b].map(k => [bx0 + k % W, by0 + ((k / W) | 0)]),
+        // The label's spot, in cells.
+        x: (bx0 + (label % W) + 0.5) * BLOCK,
+        y: (by0 + ((label / W) | 0) + 0.5) * BLOCK,
+      });
+    }
+    if (zones.size > 6000) zones.clear();
+    zones.set(key, out);
+    return out;
+  }
+
+  // The area cell (x, y) lies in.
+  function areaAt(x, y) {
+    const bx = Math.floor(x / BLOCK), by = Math.floor(y / BLOCK);
+    const [i, j] = zoneOf(bx, by);
+    const b = blockBiome(bx, by);
+    return zoneAreas(i, j).find(a => a.biome === b) || null;
+  }
+
+  function hasZone(i, j) { return zones.has(i + "," + j); }
+
+  return { BLOCK, ZONE, areaName, nameOf, zoneOf, zoneSeed, blockBiome, zoneAreas, hasZone, areaAt, door };
+}
+
 
 (() => {
   const canvas = document.getElementById("map");
@@ -1106,12 +1632,22 @@ function createGenerator(options) {
   const zoomDisplay = document.getElementById("zoom");
   const chunksDisplay = document.getElementById("chunks");
   const legend = document.getElementById("legend");
+  const namesInput = document.getElementById("names");
+  const areaDisplay = document.getElementById("area");
+  const difficultyDisplay = document.getElementById("difficulty");
+  const densityDisplay = document.getElementById("density");
+  const findInput = document.getElementById("find");
+  const findStatus = document.getElementById("findStatus");
+  const resultsList = document.getElementById("results");
 
   const BASE_CELL = 8;   // screen px per cell at 100%
   const PX = 6;          // texture px per cell when zoomed in
   const HOME_ZOOM = 0.4; // wide enough to see a few biomes
 
-  let gen = createGenerator({ seed: "organic-world-001" });
+  let gen = createGenerator({ seed: "FLOWRIX1" });
+  let areas = createAreas(gen);
+  let showNames = true;
+  let focus = null;   // the area a search result flew to, outlined
   let cameraX = 0, cameraY = 0;
   let zoom = HOME_ZOOM;
   let cellSize = BASE_CELL * zoom;
@@ -1309,6 +1845,8 @@ function createGenerator(options) {
       ctx.drawImage(tex, x0, y0, x1 - x0, y1 - y0);
     }
 
+    if (showNames && drawAreas(w, h, start)) missing = true;
+
     // Keep the caches bounded around the view.
     const inRange = (cx, cy, pad) =>
       cx >= minCX - pad && cx <= maxCX + pad && cy >= minCY - pad && cy <= maxCY + pad;
@@ -1325,6 +1863,235 @@ function createGenerator(options) {
     return missing;
   }
 
+  // -------------------------------------
+  // AREAS: borders, names, the door
+  // -------------------------------------
+
+  const AREAS_FROM = 1.5;  // px a cell: further out, the names are too crowded to read
+
+  // Draws the named areas over the view. True while some are still to be
+  // worked out (they cost a frame's budget like the chunks).
+  function drawAreas(w, h, start) {
+    if (cellSize < AREAS_FROM) return false;
+    const B = areas.BLOCK, Z = areas.ZONE;
+    const sx = gx => w / 2 + (gx - cameraX) * cellSize;
+    const sy = gy => h / 2 + (gy - cameraY) * cellSize;
+    const bx0 = Math.floor((cameraX - w / (2 * cellSize)) / B) - 1;
+    const bx1 = Math.floor((cameraX + w / (2 * cellSize)) / B) + 1;
+    const by0 = Math.floor((cameraY - h / (2 * cellSize)) / B) - 1;
+    const by1 = Math.floor((cameraY + h / (2 * cellSize)) / B) + 1;
+
+    // Every area whose zone could reach the view (a block's zone is its own
+    // lattice cell's or a neighbour's).
+    let missing = false;
+    const list = [];
+    for (let j = Math.floor(by0 / Z) - 1; j <= Math.floor(by1 / Z) + 1; j++) {
+      for (let i = Math.floor(bx0 / Z) - 1; i <= Math.floor(bx1 / Z) + 1; i++) {
+        if (!areas.hasZone(i, j) && performance.now() - start > 24) { missing = true; continue; }
+        for (const a of areas.zoneAreas(i, j)) list.push(a);
+      }
+    }
+
+    // Which area owns each block in view, then a line wherever two meet.
+    const BW = bx1 - bx0 + 1, BH = by1 - by0 + 1;
+    const owner = new Int32Array(BW * BH).fill(-1);
+    list.forEach((a, n) => {
+      for (const [bx, by] of a.blocks) {
+        if (bx >= bx0 && bx <= bx1 && by >= by0 && by <= by1) owner[(by - by0) * BW + bx - bx0] = n;
+      }
+    });
+    const edges = new Path2D(), focusEdges = new Path2D();
+    const isFocus = n => n >= 0 && focus && list[n].i === focus.i && list[n].j === focus.j && list[n].biome === focus.biome;
+    for (let y = 0; y < BH; y++) {
+      for (let x = 0; x < BW; x++) {
+        const n = owner[y * BW + x];
+        if (n < 0) continue;
+        const X = sx((bx0 + x) * B), Y = sy((by0 + y) * B), S = B * cellSize;
+        if (x + 1 < BW) {
+          const m = owner[y * BW + x + 1];
+          if (m >= 0 && m !== n) {
+            const path = isFocus(n) || isFocus(m) ? focusEdges : edges;
+            path.moveTo(X + S, Y);
+            path.lineTo(X + S, Y + S);
+          }
+        }
+        if (y + 1 < BH) {
+          const m = owner[(y + 1) * BW + x];
+          if (m >= 0 && m !== n) {
+            const path = isFocus(n) || isFocus(m) ? focusEdges : edges;
+            path.moveTo(X, Y + S);
+            path.lineTo(X + S, Y + S);
+          }
+        }
+      }
+    }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(255,255,255,0.32)";
+    ctx.stroke(edges);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#ffd54a";
+    ctx.stroke(focusEdges);
+
+    // The door: where a flower comes in.
+    const door = areas.door();
+    if (door.found) {
+      const X = sx(door.x), Y = sy(door.y);
+      ctx.beginPath();
+      ctx.arc(X, Y, Math.max(4, cellSize * 1.2), 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#000000b0";
+      ctx.lineWidth = 2;
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // The names, biggest areas first; one that would overlap a name already
+    // placed, or not fit in its area, waits for a closer look.
+    const placed = [];
+    const order = list.map((a, n) => n).sort((p, q) => list[q].blocks.length - list[p].blocks.length);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    for (const n of order) {
+      const a = list[n];
+      const X = sx(a.x), Y = sy(a.y);
+      if (X < -200 || X > w + 200 || Y < -40 || Y > h + 40) continue;
+      const focused = isFocus(n);
+      ctx.font = (focused ? "700 13px" : "600 12px") + " system-ui, sans-serif";
+      const tw = ctx.measureText(a.name).width;
+      const room = a.blocks.length * (B * cellSize) * (B * cellSize);
+      if (!focused && room < tw * 16 * 1.5) continue;
+      const withDifficulty = cellSize >= 4 || focused;
+      const top = Y - 9, bottom = Y + (withDifficulty ? 20 : 9);
+      const box = [X - tw / 2 - 4, top, X + tw / 2 + 4, bottom];
+      if (!focused && placed.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
+      placed.push(box);
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = "rgba(0,0,0,0.78)";
+      ctx.strokeText(a.name, X, Y);
+      ctx.fillStyle = focused ? "#ffd54a" : "#ffffff";
+      ctx.fillText(a.name, X, Y);
+      if (withDifficulty) {
+        const line = "difficulty " + a.difficulty + " · " + a.density + "x mobs";
+        ctx.font = "500 10.5px system-ui, sans-serif";
+        ctx.strokeText(line, X, Y + 14);
+        ctx.fillStyle = "#cfe3ee";
+        ctx.fillText(line, X, Y + 14);
+      }
+    }
+    return missing;
+  }
+
+  // -------------------------------------
+  // FINDING AN AREA BY NAME
+  // -------------------------------------
+  // Out from the view's zone, ring by ring: a name is only hashing, so every
+  // biome's name in a zone is checked first, and only a zone with a match is
+  // generated to see whether that biome is really there. A slice of time at
+  // a go, so the page keeps moving.
+
+  const FIND_LIMIT = 40;     // results
+  const FIND_RINGS = 320;    // zones out (about 10,000 cells)
+  let search = null;
+  let searchTimer = 0;
+
+  function keepNearView(pad) {
+    const w = innerWidth, h = innerHeight;
+    const minCX = Math.floor((cameraX - w / (2 * cellSize)) / CHUNK) - pad;
+    const maxCX = Math.floor((cameraX + w / (2 * cellSize)) / CHUNK) + pad;
+    const minCY = Math.floor((cameraY - h / (2 * cellSize)) / CHUNK) - pad;
+    const maxCY = Math.floor((cameraY + h / (2 * cellSize)) / CHUNK) + pad;
+    return (cx, cy) => cx >= minCX && cx <= maxCX && cy >= minCY && cy <= maxCY;
+  }
+
+  function startSearch() {
+    clearTimeout(searchTimer);
+    const q = findInput.value.trim().toLowerCase();
+    resultsList.textContent = "";
+    search = null;
+    if (q.length < 2) {
+      findStatus.textContent = q ? "Type a little more…" : "";
+      return;
+    }
+    const B = areas.BLOCK;
+    const [oi, oj] = areas.zoneOf(Math.floor(cameraX / B), Math.floor(cameraY / B));
+    search = { q, oi, oj, ox: cameraX, oy: cameraY, ring: 0, queue: [], found: [], token: {} };
+    findStatus.textContent = "Searching…";
+    searchTimer = setTimeout(() => stepSearch(search.token), 0);
+  }
+
+  // The zones of ring r round (oi, oj).
+  function* ringZones(oi, oj, r) {
+    if (r === 0) { yield [oi, oj]; return; }
+    for (let k = -r; k <= r; k++) { yield [oi + k, oj - r]; yield [oi + k, oj + r]; }
+    for (let k = -r + 1; k <= r - 1; k++) { yield [oi - r, oj + k]; yield [oi + r, oj + k]; }
+  }
+
+  function stepSearch(token) {
+    const s = search;
+    if (!s || s.token !== token) return;
+    const until = performance.now() + 12;
+    while (performance.now() < until) {
+      if (s.queue.length) {
+        // A zone whose name matches: is that biome really in it?
+        const [i, j, b] = s.queue.shift();
+        const a = areas.zoneAreas(i, j).find(x => x.biome === b);
+        if (a) addResult(s, a);
+        if (s.found.length >= FIND_LIMIT) break;
+        continue;
+      }
+      if (s.ring > FIND_RINGS) break;
+      for (const [i, j] of ringZones(s.oi, s.oj, s.ring)) {
+        for (let b = 0; b < BIOMES.length; b++) {
+          if (areas.nameOf(b, i, j).toLowerCase().includes(s.q)) s.queue.push([i, j, b]);
+        }
+      }
+      s.ring++;
+    }
+    if (gen.size > 2500) gen.prune(keepNearView(4));
+    const cells = Math.round(s.ring * areas.ZONE * areas.BLOCK).toLocaleString();
+    const n = s.found.length;
+    const done = n >= FIND_LIMIT || (s.ring > FIND_RINGS && !s.queue.length);
+    if (done) {
+      findStatus.textContent = n === 0 ? "No area by that name within " + cells + " cells"
+        : n >= FIND_LIMIT ? "The nearest " + n + " — type more to narrow it down"
+        : n + (n === 1 ? " area" : " areas") + " within " + cells + " cells";
+      return;
+    }
+    findStatus.textContent = "Searching… " + n + " found, " + cells + " cells out";
+    searchTimer = setTimeout(() => stepSearch(token), 0);
+  }
+
+  function addResult(s, a) {
+    const d = Math.hypot(a.x - s.ox, a.y - s.oy);
+    const entry = { a, d };
+    let at = s.found.findIndex(e => e.d > d);
+    if (at < 0) at = s.found.length;
+    s.found.splice(at, 0, entry);
+    const el = document.createElement("button");
+    const name = document.createElement("b");
+    name.textContent = a.name;
+    const meta = document.createElement("small");
+    meta.textContent = BIOMES[a.biome].name + " · difficulty " + a.difficulty + " · " + a.density + "x mobs · " +
+      Math.round(a.x) + ", " + Math.round(a.y);
+    el.append(name, meta);
+    el.addEventListener("click", () => {
+      for (const other of resultsList.children) other.classList.remove("active");
+      el.classList.add("active");
+      flyTo(a);
+    });
+    resultsList.insertBefore(el, resultsList.children[at] || null);
+  }
+
+  function flyTo(a) {
+    cameraX = a.x;
+    cameraY = a.y;
+    zoom = Math.max(zoom, 0.8);
+    focus = a;
+    if (!showNames) { showNames = true; namesInput.checked = true; }
+    dirty = true;
+  }
+
   function updateHud() {
     zoomDisplay.textContent = Math.round(zoom * 100) + "%";
     chunksDisplay.textContent = gen.size;
@@ -1335,6 +2102,12 @@ function createGenerator(options) {
     const at = gen.peek(wx, wy);
     const b = at ? at[0].biome[at[1]] : -1;
     biomeDisplay.textContent = b >= 0 ? BIOMES[b].name : "-";
+    // Only where the ground is already made: working out an area can mean
+    // generating round it.
+    const a = at ? areas.areaAt(wx, wy) : null;
+    areaDisplay.textContent = a ? a.name : "-";
+    difficultyDisplay.textContent = a ? a.difficulty : "-";
+    densityDisplay.textContent = a ? a.density + "x" : "-";
     for (const el of legend.children) el.classList.toggle("here", Number(el.dataset.biome) === b);
   }
 
@@ -1418,12 +2191,39 @@ function createGenerator(options) {
     clearTextures();
   });
 
+  namesInput.addEventListener("change", () => {
+    showNames = namesInput.checked;
+    dirty = true;
+  });
+
+  findInput.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(startSearch, 250);
+  });
+  findInput.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+      findInput.value = "";
+      focus = null;
+      startSearch();
+      dirty = true;
+    } else if (e.key === "Enter") {
+      // Straight to the nearest match (searching now if the pause has not
+      // run out yet).
+      if (!search || search.q !== findInput.value.trim().toLowerCase()) startSearch();
+      const first = resultsList.querySelector("button");
+      if (first) first.click();
+    }
+  });
+
   document.getElementById("generate").addEventListener("click", () => {
     gen = createGenerator({ seed: seedInput.value.trim() || "new-world" });
+    areas = createAreas(gen);
+    focus = null;
     cameraX = 0;
     cameraY = 0;
     zoom = HOME_ZOOM;
     clearTextures();
+    if (findInput.value.trim()) startSearch();
   });
 
   document.getElementById("home").addEventListener("click", () => {

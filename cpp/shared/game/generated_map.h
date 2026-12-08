@@ -36,11 +36,15 @@
 //     generator laid that pattern in water (layer "computer_water"). A corner pair the tileset has no piece for (two opposite
 //     corners) is opened, in a fixed number of passes that read only a few
 //     cells around it, so a chunk bakes the same whatever is baked beside it.
+//     Before that, the same way, corners are opened wherever the sewers'
+//     decks, the board's squares or a river's planks would wall apart two
+//     cells the generator joined (joinGround), so every open cell is walked
+//     to as the generator promises, never squeezed through a point.
 //     A microchip is a prop on the board. The sewers are the exception, built
 //     as sewers.tmj is: sewage floor, grate decks over the walkways (a
 //     negate_collision layer) and the grate set's railings round them.
 //   - THE BRIDGES. Where the generator cut a tunnel through a river of the
-//     plains or the desert (a bridge corner), the river runs on under it and
+//     plains, the desert or the jungle (a bridge corner), the river runs on under it and
 //     planks lie over it, as garden.tmj lays them: bridge_r_0 at each bank,
 //     bridge_c_0/1 between, turned down for a crossing that runs down, on a
 //     topmost negate_collision layer -- so the planks are the walkable,
@@ -51,13 +55,21 @@
 //
 // THE SECTIONS (sectionsNear). The biome layout, read on a 4-tile lattice, is
 // cut into zones -- the cells of a jittered lattice of seeds about 32 tiles
-// apart -- and each biome inside one zone is a section with ONE rarity, rolled
-// from its own key and nothing to do with distance: common to ultra in the
-// ordinary biomes, epic to super in the Infinite, and common in the door's own
-// zone outside the Infinite. The Infinite's supers are stock, as a prestige
-// twin's are (SpawnZone::supersAreStock). A section
-// is a spawn band (a polygon, holes and all) at that rarity's whole-tier
-// difficulty, growing its biome's mob group (the Infinite grows every group).
+// apart -- and each biome inside one zone is a section with ONE difficulty, a
+// whole number from 0 to 130 read off one smooth field over the whole realm:
+// fractal Perlin noise sampled at the zone's seed (zoneDifficulty). So the
+// ground rises and falls steadily, about half a tier from zone to zone, in
+// hills of hard ground and valleys of easy, and each band is a blend of the
+// two tiers either side of its difficulty -- up to about 90% ultra and 10%
+// super at the top. The Infinite sits a little harder than the ground beside
+// it. Round the door the field eases down to common. Only this realm reads
+// the field; drawn maps keep their own bands. Supers here are stock, as a
+// prestige twin's are (SpawnZone::supersAreStock). A section is a spawn band
+// (a polygon, holes and all) at that difficulty, growing its biome's mob
+// group (the Infinite grows every group). A second field of the same kind,
+// independent of the first, sets how thick the band's mobs stand: 0.8 to 2
+// times the ordinary density, mostly about 1.1, the 2x swarms rare peaks
+// (zoneDensity).
 // The sections tile the world, so every point is in exactly one; the spawner
 // makes bands of the ones near someone and retires them when nobody is.
 // Each is an AREA with a name of its own, made from its key in its biome's
@@ -65,7 +77,7 @@
 // names the area the flower stands in.
 //
 // ONE DOOR, on open plain, desert or reef ground nearest the generator's
-// origin, in a section that is common.
+// origin, where the difficulty field is eased down to common.
 
 #include <cstdint>
 #include <list>
@@ -154,13 +166,39 @@ struct GeneratedCorners {
 struct GeneratedSection {
     std::uint64_t key = 0;   ///< stable across bakes: the zone and the biome; never 0
     int biome = 0;           ///< worldgen::Biome
-    int tier = 0;            ///< rarityIndex
+    int tier = 0;            ///< rarityIndex of the tier its difficulty mostly spawns
     double difficulty = 0;   ///< difficultyForTierValue(tier)
+    /// How thick its mobs stand: a multiplier on the ordinary density, 0.8
+    /// to 2, read off the realm's second smooth field (zoneDensity). Mostly
+    /// about 1.1; 2 only on the rare peaks.
+    double density = 1.0;
     std::string name;        ///< the area's own name, made from its key ("Verdant Glade")
     std::string mobs;        ///< the band's `mobs` distribution
+    bool noRareMobs = false; ///< worldgen::BiomeInfo::noRareMobs
     std::vector<Vec2> polygon;   ///< realm coordinates; holes joined by bridges
     Rect bounds;
+    /// Where its name goes on a map: the middle of the section's own block
+    /// nearest the middle of all of them, so it is always inside the
+    /// section, whatever its shape.
+    Vec2 label;
 };
+
+/// The side of a section ZONE, in tiles: zone (i, j)'s lattice cell is tiles
+/// [i * 32, i * 32 + 32) on each axis, and its sections lie within that cell
+/// and a block (4 tiles) round it. What a map culls zones by.
+inline constexpr int kSectionZoneTiles = 32;
+
+/// The zone a section key (GeneratedSection::key) was cut from. Keys hold
+/// each zone axis in 28 bits, signed; see sectionKey in generated_map.cpp.
+inline void sectionKeyZone(std::uint64_t key, int& i, int& j) {
+    const auto axis = [](std::uint64_t bits) {
+        std::int32_t v = static_cast<std::int32_t>(bits & 0xfffffffu);
+        if ((v & 0x8000000) != 0) v -= 0x10000000;
+        return static_cast<int>(v);
+    };
+    i = axis(key >> 36);
+    j = axis(key >> 8);
+}
 
 /// A least-recently-used cache by 64-bit key.
 template <typename T>
@@ -225,9 +263,24 @@ public:
     std::vector<GeneratedSection> sectionsNear(Vec2 at, double radius);
     /// The section holding `at`; key 0 off the realm.
     GeneratedSection sectionAt(Vec2 at);
+    /// Every section of zone (i, j) (see kSectionZoneTiles), whole. The
+    /// reference is good until the next call that bakes or trims.
+    const std::vector<GeneratedSection>& zoneSections(int i, int j);
 
     /// A chunk's corners, as bakeChunk reads them (realm chunk coordinates).
     GeneratedCorners corners(int cx, int cy);
+
+    /// The ground of tiles [x0, x0 + w) x [y0, y0 + h), row-major, one entry a
+    /// tile: the generator's cell at its top-left corner -- whether it is open,
+    /// its biome and what its wall is made of (worldgen::Cell, Biome, Kind).
+    /// What a map's overview is painted from: no art, no corners, just the
+    /// generator's own chunks, which the sections read anyway.
+    struct Ground {
+        std::uint8_t cell = 0;    ///< worldgen::Cell
+        std::uint8_t biome = 0;   ///< worldgen::Biome
+        std::uint8_t kind = 0;    ///< worldgen::Kind; meaningful on walls
+    };
+    void ground(int x0, int y0, int w, int h, std::vector<Ground>& out);
 
     /// Forgets all but the `keepChunks` most recently used baked chunks (and a
     /// proportionate share of the generator's chunks and the sections).
@@ -251,7 +304,12 @@ private:
     void zoneOf(int bx, int by, int& i, int& j) const;
     /// Seed (i, j)'s position, in blocks.
     Vec2 zoneSeed(int i, int j) const;
-    const std::vector<GeneratedSection>& zoneSections(int i, int j);
+    /// The difficulty of biome `biome`'s section of zone (i, j): the realm's
+    /// smooth field at the zone's seed, eased in round the door.
+    double zoneDifficulty(int i, int j, int biome) const;
+    /// The mob density of zone (i, j)'s sections: a second, independent
+    /// Perlin field at the zone's seed, 0.8 to 2, the top rare.
+    double zoneDensity(int i, int j) const;
 
     GeneratedMapSpec spec_;
     std::string dataDir_;
@@ -260,7 +318,8 @@ private:
     Json tilesetRef_;       ///< the tileset, embedded in every chunk's document
     Vec2 door_;
     int doorZoneI_ = 0, doorZoneJ_ = 0;
-    std::uint32_t variantSeed_ = 0, zoneSeed_ = 0, zoneJitter_ = 0, raritySeed_ = 0;
+    std::uint32_t variantSeed_ = 0, zoneSeed_ = 0, zoneJitter_ = 0, raritySeed_ = 0, difficultySeed_ = 0;
+    std::uint32_t densitySeed_ = 0;
 
     GeneratedLru<std::shared_ptr<const TiledMap>> baked_;
     GeneratedLru<std::shared_ptr<const worldgen::Chunk>> genChunks_;

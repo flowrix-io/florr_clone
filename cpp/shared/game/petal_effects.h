@@ -37,7 +37,7 @@ inline constexpr double kBatteryStrikeScale = 3.0;
 inline constexpr double kLightningCutterIntervalMillis = 500.0;
 
 /// The capacitor banks one point of shock per millisecond it spends against a
-/// mob, holds no more than 60, and throws all of it as one strike the moment
+/// mob, holds no more than kCapacitorMaxCharge, and throws all of it as one strike the moment
 /// the contact ends. A full second of unbroken contact discharges it too:
 /// without that, a capacitor that never LEAVES -- one latched onto a mob by
 /// attraction, one parked inside a boss -- would bank forever and never fire.

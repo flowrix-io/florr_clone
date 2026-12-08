@@ -100,6 +100,13 @@ inline constexpr PanelSkin kTrialsSkin{0x8A63D2u};
 /// could sit beside wears, so it reads as news rather than as a menu.
 inline constexpr PanelSkin kSquadInviteSkin{0xD47A93u};
 inline constexpr PanelSkin kRefreshingTrialsSkin{0x6A4AAEu};
+/// The Infinite's checkpoints dropdown under the minimap: the pink of the
+/// Infinite's own button on the spawn picker (its door's `color`, written in
+/// shared/game/map_elements.cpp), so it reads as that realm's control.
+inline constexpr PanelSkin kCheckpointsSkin{0xFF7AD9u};
+/// The Infinite's fullscreen map, opened from the minimap: a slate blue, a
+/// map's sea, so the coloured areas on its inset read as land on water.
+inline constexpr PanelSkin kWorldMapSkin{0x4F6F96u};
 
 // --- shared panel metrics ---------------------------------------------------
 

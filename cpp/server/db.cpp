@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
@@ -21,6 +22,7 @@
 
 #include "shared/core/civil_date.h"
 #include "shared/core/text.h"
+#include "shared/game/checkpoints.h"
 #include "shared/game/constants.h"
 #include "shared/game/player_flags.h"
 
@@ -226,6 +228,23 @@ PlayerRecord playerFromJson(const Json& value) {
         }
     }
 
+    if (value["checkpoints"].isArray()) {
+        for (const Json& stored : value["checkpoints"].items()) {
+            if (record.checkpoints.size() >= static_cast<std::size_t>(kMaxCheckpoints)) break;
+            if (!stored.isObject()) continue;
+            SavedCheckpoint checkpoint;
+            checkpoint.map = stored["map"].asString();
+            checkpoint.x = stored["x"].asDouble(0);
+            checkpoint.y = stored["y"].asDouble(0);
+            checkpoint.section = std::strtoull(stored["section"].asString().c_str(), nullptr, 16);
+            checkpoint.name = stored["name"].asString();
+            checkpoint.difficulty = stored["difficulty"].asInt(0);
+            // One that names no realm or no finite place leads nowhere.
+            if (checkpoint.map.empty() || !std::isfinite(checkpoint.x) || !std::isfinite(checkpoint.y)) continue;
+            record.checkpoints.push_back(std::move(checkpoint));
+        }
+    }
+
     if (value["inventory"].isObject()) record.inventory = value["inventory"];
     convertLegacyConsumables(record.inventory);
     if (value["mobKills"].isObject()) record.mobKills = value["mobKills"];
@@ -284,7 +303,7 @@ PlayerRecord playerFromJson(const Json& value) {
     }
 
     collectExtras(value, {"totalXP", "stars", "casinoChips", "casinoReadyAt", "dailyStreak", "lastStreakDate", "renderFlags",
-                          "equippedSkinId", "skinVotes", "favoriteSkins", "inventory", "mobKills", "loadout",
+                          "equippedSkinId", "skinVotes", "favoriteSkins", "checkpoints", "inventory", "mobKills", "loadout",
                           "loadoutInInventory", "loadoutPresets", "skills", "tp", "mazeTotalXP", "mazeSkills", "mazeTp"},
                   record.extra);
     return record;
@@ -370,6 +389,22 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
         Json favorites = Json::array();
         for (const std::string& id : record.favoriteSkins) favorites.push(Json(id));
         out["favoriteSkins"] = std::move(favorites);
+    }
+    if (!record.checkpoints.empty()) {
+        Json checkpoints = Json::array();
+        for (const SavedCheckpoint& checkpoint : record.checkpoints) {
+            Json entry = Json::object();
+            entry["map"] = checkpoint.map;
+            entry["x"] = checkpoint.x;
+            entry["y"] = checkpoint.y;
+            char key[17];
+            std::snprintf(key, sizeof key, "%016llx", static_cast<unsigned long long>(checkpoint.section));
+            entry["section"] = std::string(key);
+            entry["name"] = checkpoint.name;
+            entry["difficulty"] = checkpoint.difficulty;
+            checkpoints.push(std::move(entry));
+        }
+        out["checkpoints"] = std::move(checkpoints);
     }
     if (record.dailyStreak != 0) out["dailyStreak"] = record.dailyStreak;
     if (!record.lastStreakDate.empty()) out["lastStreakDate"] = record.lastStreakDate;

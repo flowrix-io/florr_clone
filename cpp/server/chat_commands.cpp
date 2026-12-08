@@ -1236,6 +1236,8 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
             command("apex (or trials) - Apex mobs alive, and who is in the Trial Grounds");
             command("spawn &lt;mobType&gt; &lt;rarity&gt; [x] [y] [amount] [stack|unstack] - "
                     "Spawn mobs (tiers 1-3)");
+            command("triggerspawn [biome] [rarity] - Make a biome spawn its own mob of that "
+                    "rarity in one of its bands now; default your biome and apex (tiers 1-3)");
             command("spawn_npc &lt;mobType&gt; [rarity] [players|hostile|neutral] - Any mob, as "
                     "an NPC where you stand (tiers 1-3)");
             command("arena - Hosted games: bring/return/map/empty/build/wall/floor/pvp");
@@ -2777,6 +2779,95 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
         out("Spawned " + (count > 1 ? std::to_string(count) + "x " : std::string()) + words[2] +
             " " + words[1] + where +
             (count > 1 ? (stack ? ", stacked" : ", unstacked") : ""));
+        return;
+    }
+
+    if (verb == "triggerspawn" || verb == "trigger_spawn" || verb == "trigger-spawn") {
+        if (lacks(AdminPower::SpawnMobs)) return;
+        // A biome's own spawn, made to happen now: the mob its bands would
+        // grow at that tier, somewhere in one of them (SpawnSystem::
+        // triggerSpawn). `spawn` puts a mob of your choosing where you say;
+        // this is the natural one, and an eternal or apex is the biome's boss
+        // for the next cooldown. The biome and the tier in either order, both
+        // optional: the biome you stand in, and its apex.
+        Rarity rarity = Rarity::Apex;
+        bool rarityGiven = false;
+        std::string biomeName;
+        for (std::size_t i = 1; i < words.size(); ++i) {
+            Rarity parsed = Rarity::Common;
+            if (!rarityGiven && parseRarityStrict(words[i], parsed)) {
+                rarity = parsed;
+                rarityGiven = true;
+                continue;
+            }
+            if (!biomeName.empty()) biomeName += " ";
+            biomeName += words[i];
+        }
+        // Biome names: every staged map's, once each, in map order.
+        const auto biomeList = [&] {
+            std::vector<std::string> names;
+            for (int i = 0; i < worldMaps_.count(); ++i) {
+                const std::string name = biomeOfRealm(worldRealm(i));
+                if (!name.empty() && std::find(names.begin(), names.end(), name) == names.end()) {
+                    names.push_back(name);
+                }
+            }
+            std::string text;
+            for (const std::string& name : names) text += (text.empty() ? "" : ", ") + name;
+            return text;
+        };
+
+        std::vector<Realm> realms;
+        if (biomeName.empty()) {
+            if (session.playing() && world_.isAlive(session.entity)) {
+                realms = realmsOfBiome(biomeOfRealm(realmOf(world_, session.entity)));
+            }
+            if (realms.empty()) {
+                out("Usage: triggerspawn [biome] [rarity]");
+                out("  Spawns the mob that biome's bands grow at that rarity, in one of its bands,");
+                out("  now. Default: the biome you stand in, and apex. An eternal or apex ignores");
+                out("  a cooling clock, then restarts it as a wild one would.");
+                out("Biomes: " + biomeList());
+                return;
+            }
+        } else {
+            realms = realmsOfBiome(biomeName);
+            if (realms.empty()) {
+                out("Unknown biome \"" + biomeName + "\". Biomes: " + biomeList());
+                return;
+            }
+        }
+
+        const std::string label = biomeLabel(biomeOfRealm(realms.front()));
+        using Outcome = SpawnSystem::TriggeredSpawn::Outcome;
+        const SpawnSystem::TriggeredSpawn spawned = spawning_->triggerSpawn(
+            world_, *terrain_, content(), realms, rarity, rng_, clockMillis_);
+        switch (spawned.outcome) {
+        case Outcome::Placed:
+            if (spawned.rarity == Rarity::Eternal || spawned.rarity == Rarity::Apex) {
+                persistBossClocks();
+            }
+            out(std::string("Spawned ") + adminRarityName(spawned.rarity) + " " +
+                content().mob(spawned.mobIndex).id + " in " + label + " at (" +
+                std::to_string(static_cast<long long>(spawned.at.x)) + ", " +
+                std::to_string(static_cast<long long>(spawned.at.y)) + ")");
+            return;
+        case Outcome::NoBand:
+            out(label + " has no spawn bands on this server.");
+            return;
+        case Outcome::BossStanding:
+            out(std::string("Refused: ") + label + " already has a wild " +
+                adminRarityName(rarity) + " standing (a second would be despawned)");
+            return;
+        case Outcome::Prestige:
+            out(std::string("Refused: no ") + adminRarityName(rarity) +
+                " can stand in a prestige biome");
+            return;
+        case Outcome::NoRoom:
+            out("No room: every spot tried in " + label +
+                "'s bands was walled in, crowded or too close to a flower. Try again.");
+            return;
+        }
         return;
     }
 

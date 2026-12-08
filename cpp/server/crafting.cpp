@@ -14,6 +14,7 @@
 
 #include "server/game_server_internal.h"
 #include "server/systems/combat.h"
+#include "shared/game/shop.h"
 #include "server/systems/npcs.h"
 #include "server/text.h"
 #include "shared/game/absorb.h"
@@ -65,18 +66,6 @@ std::int64_t countSuccesses(Rng& rng, std::int64_t trials, double chance) {
     }
     RngBits bits{rng};
     return std::binomial_distribution<std::int64_t>(trials, chance)(bits);
-}
-
-/// How long `userId` has left to wait in `readyAt` as of `now`, 0 when it
-/// need not. A lapsed wait is forgotten on the way.
-double waitLeft(std::unordered_map<std::string, double>& readyAt, const std::string& userId,
-                double now) {
-    const auto found = readyAt.find(userId);
-    if (found == readyAt.end()) return 0.0;
-    const double wait = found->second - now;
-    if (wait > 0.0) return wait;
-    readyAt.erase(found);
-    return 0.0;
 }
 
 } // namespace
@@ -360,8 +349,9 @@ void GameServer::handleAssemble(Session& session, net::Connection& connection,
         [&](const std::string& reason) { reply(0, reason); }, rarity);
     if (assembler == NULL_ENTITY) return;
 
-    // The station's rolled recipe and explicitly shared extras are the only
-    // offers. Location and tier are checked on the server for every request.
+    // The station's recipe for the hour (assemblerRecipe, a minute's grace
+    // either side of the turn) and the shared extras are the only offers.
+    // Location and tier are checked on the server for every request.
     const Npc& npc = world_.get<Npc>(assembler);
     const std::vector<AssemblyRecipe>& recipes = content().mob(npc.configIndex).npc.recipes;
     if (recipeIndex >= recipes.size()) {
@@ -370,8 +360,10 @@ void GameServer::handleAssemble(Session& session, net::Connection& connection,
     }
     const AssemblyRecipe& recipe = recipes[recipeIndex];
     const MapData* map = worldMaps_.forRealm(world_.get<Transform>(assembler).realm);
-    if ((recipeIndex != npc.recipe && !recipe.availableAtEveryStation) ||
-        !recipe.availableAt(npc.rarity, map != nullptr ? map->id() : std::string{})) {
+    const std::string mapId = map != nullptr ? map->id() : std::string{};
+    const bool offered = recipe.availableAtEveryStation || recipeIndex == npc.recipe ||
+                         assemblerOffersAt(recipes, recipeIndex, shopClockNow(), mapId, npc.rarity);
+    if (!offered || !recipe.availableAt(npc.rarity, mapId)) {
         reply(0, "The assembler does not make that here at this rarity.");
         return;
     }
@@ -574,11 +566,18 @@ void GameServer::handleTitanForge(Session& session, net::Connection& connection,
         return;
     }
 
+    // What comes out: this petal's universal, or the one its `forgesInto`
+    // names -- five apex Fragments make the Universal Mjolnir. Everything from
+    // here on that is about the UNIVERSAL is about `product`; only the five
+    // apex taken are `petalIndex`.
+    const std::uint16_t product = titanForgeProduct(content(), petalIndex);
+    const std::string& productName = content().petal(product).name;
+
     // One of each petal at universal, the forger's own included: forging the
     // one you already hold would only burn five apex for a second copy.
     PlayerRecord& record = liveRecord(session);
-    if (holdsUniversal(record, petalIndex)) {
-        reply(false, "You already have the Universal " + content().petal(petalIndex).name + ".");
+    if (holdsUniversal(record, product)) {
+        reply(false, "You already have the Universal " + productName + ".");
         return;
     }
 
@@ -590,11 +589,11 @@ void GameServer::handleTitanForge(Session& session, net::Connection& connection,
         resyncProfile(session, connection);
         return;
     }
-    giveToInventory(record, petalIndex, Rarity::Universal, 1);
+    giveToInventory(record, product, Rarity::Universal, 1);
     database_.markDirty();
     const bool tracked = tracksUniversals(session.userId);
     std::printf("[TITAN] %s forged a universal %s%s\n", session.username.c_str(),
-                content().petal(petalIndex).id.c_str(), tracked ? "" : " (admin, untracked)");
+                content().petal(product).id.c_str(), tracked ? "" : " (admin, untracked)");
 
     // The forger's account is now the one place a universal of it may be,
     // and the titan remembers it there. An admin's is outside the rule: the
@@ -603,12 +602,12 @@ void GameServer::handleTitanForge(Session& session, net::Connection& connection,
     if (tracked) {
         if (shard_) {
             // Every other account's is the gateway's to take.
-            shTitanForged(session, petalIndex);
+            shTitanForged(session, product);
         } else {
-            takeUniversals(petalIndex, session.userId);
-            universalHolders_[petalIndex] = HolderMemo{session.username, clockMillis_};
+            takeUniversals(product, session.userId);
+            universalHolders_[product] = HolderMemo{session.username, clockMillis_};
         }
-        announceRareCraft(session, petalIndex, Rarity::Universal);
+        announceRareCraft(session, product, Rarity::Universal);
     }
 
     reply(true, "");

@@ -37,6 +37,7 @@ TEST(every_control_starts_on_the_default_its_row_advertises) {
     // hotkey MenuSystem opens the panel from can never disagree.
     CHECK(settings.controlKey(ControlAction::Inventory) ==
           settings.hotkeys[static_cast<std::size_t>(MenuId::Inventory)]);
+    CHECK(settings.controlKey(ControlAction::ClearDummyDps) == Key::Delete);
 }
 
 TEST(binding_a_menu_row_moves_the_menu_key_and_takes_it_off_the_other_menu) {
@@ -63,6 +64,7 @@ TEST(a_rebound_control_survives_the_settings_file) {
     written.bindControl(ControlAction::ExtendPetals, Key::F);
     written.bindControl(ControlAction::ZoomIn, Key::Period);
     written.bindControl(ControlAction::Skills, Key::Y);
+    written.bindControl(ControlAction::ClearDummyDps, Key::End);
     // A row can be left bound to nothing, and must not come back as a default.
     written.bindControl(ControlAction::ToggleMouseControls, Key::Unknown);
     written.useMouseControls = false;
@@ -75,6 +77,7 @@ TEST(a_rebound_control_survives_the_settings_file) {
     CHECK(read.controlKey(ControlAction::ExtendPetals) == Key::F);
     CHECK(read.controlKey(ControlAction::ZoomIn) == Key::Period);
     CHECK(read.controlKey(ControlAction::Skills) == Key::Y);
+    CHECK(read.controlKey(ControlAction::ClearDummyDps) == Key::End);
     CHECK(read.controlKey(ControlAction::ToggleMouseControls) == Key::Unknown);
     CHECK(!read.useMouseControls);
     CHECK(read.invertAttack);

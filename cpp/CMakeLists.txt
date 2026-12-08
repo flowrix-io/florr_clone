@@ -161,6 +161,7 @@ add_library(flix_shared STATIC
   shared/game/admin_arena.cpp
   shared/game/worldgen.cpp
   shared/game/generated_map.cpp
+  shared/game/discovery.cpp
   shared/game/spatial.cpp
   shared/game/waves.cpp
   shared/game/chat_images.cpp
@@ -204,6 +205,8 @@ add_library(flix_server STATIC
   server/polls.cpp
   server/market.cpp
   server/chat_commands.cpp
+  server/checkpoints.cpp
+  server/discovery.cpp
   server/chat_moderation.cpp
   server/replication.cpp
   server/session.cpp
@@ -247,6 +250,7 @@ add_library(flix_client STATIC
   client/app_game.cpp
   client/app_hud.cpp
   client/app_minimap.cpp
+  client/app_world_map.cpp
   client/app_chat.cpp
   client/app_boss_leaderboards.cpp
   client/chat_bubbles.cpp
@@ -858,7 +862,9 @@ if(EMSCRIPTEN)
   )
   target_link_options(flowrix_offline PRIVATE
     ${FLIX_OFFLINE_LINK_OPTIONS}
-    "-msimd128")
+    "-msimd128"
+    "-sALLOW_MEMORY_GROWTH=1"
+    "-sINITIAL_MEMORY=684MB")
 
   # --- the offline build, without WebAssembly --------------------------------
   # The same page for a browser that has no wasm engine: -sWASM=0 runs the

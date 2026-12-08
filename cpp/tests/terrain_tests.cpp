@@ -112,8 +112,9 @@ TEST(out_of_bounds_reads_are_wall) {
 TEST(tile_coordinates_clamp_instead_of_overflowing) {
     // A runaway coordinate must not be cast out of int's range: that is
     // undefined behaviour, and downstream it becomes a loop that never ends.
-    CHECK(Terrain::toTileCoord(1e30) < (1 << 21));
-    CHECK(Terrain::toTileCoord(-1e30) > -(1 << 21));
+    // The limit is 2^30 tiles, wide enough for an endless realm.
+    CHECK(Terrain::toTileCoord(1e30) <= (1 << 30));
+    CHECK(Terrain::toTileCoord(-1e30) >= -(1 << 30));
     CHECK_EQ(Terrain::toTileCoord(kQuietNan), Terrain::toTileCoord(-1e30));
     CHECK_EQ(Terrain::toTileCoord(0.0), 0);
     CHECK_EQ(Terrain::toTileCoord(kTileSize - 0.001), 0);

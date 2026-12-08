@@ -106,11 +106,148 @@ std::uint8_t terrainOf(bool open, int biome, int kind) {
     return kDirt;
 }
 
-/// How far a chunk's corners reach past it for the diagonal passes: each pass
-/// reads one corner further, and the passes must settle the chunk's own
+/// How far a chunk's corners reach past it for the passes below: each pass
+/// reads a corner or two further, and the passes must settle the chunk's own
 /// corners from cells every bake of every neighbour sees alike.
 constexpr int kDiagonalPasses = 2;
-constexpr int kCornerMargin = kDiagonalPasses + 1;
+/// joinGround: one pass over the edges, then these over the corners; each
+/// reads and writes within two corners of where it decides.
+constexpr int kJoinCornerPasses = 2;
+constexpr int kJoinReach = 2 * (1 + kJoinCornerPasses);
+/// markBridges reads two corners further on.
+constexpr int kBridgeReach = 2;
+constexpr int kCornerMargin = kJoinReach + kDiagonalPasses + kBridgeReach;
+
+/// Whether an open generator cell is a bridge corner: a tunnel the generator
+/// cut through a river of the plains, the desert or the jungle, which the
+/// page draws as planks over the water.
+bool bridgeCell(int biome, int kind) {
+    return kind == KindWater && (biome == Garden || biome == Desert || biome == Jungle);
+}
+
+/// Makes the ground join wherever the generator's cells do.
+///
+/// Almost everywhere a cell is a tile CORNER, and two open corners side by
+/// side always leave room to walk between them, which is what the generator's
+/// joining counts on. Three kinds of tile break that:
+///   - a sewer tile is sewage -- solid -- unless all four of its corners are
+///     open and a grate deck covers it;
+///   - a circuit-board tile is a whole square, solid when its own (top-left)
+///     cell is wall;
+///   - a bridge corner is the river, walkable only on a tile planked over
+///     (markBridges: three corners open).
+/// There, open corners side by side join nothing unless a walkable tile lies
+/// along them, and two walkable tiles meeting only at a corner leave a gap no
+/// wider than a point: a sewer platform touching a walkway at its corner, a
+/// tunnel's elbow (a tunnel is widened to one side only), a one-cell crossing
+/// between chunks, a tunnel run in from the next biome, a walkway running into
+/// the board, a one-cell tunnel over a river. Each of those cut the world off,
+/// or left a flower squeezing through the point where two solid squares touch.
+///
+/// So, opening corners (the safe direction, as in openDiagonals; a river
+/// corner opened is planked over, as the generator's own crossings are):
+///   - every pair of open corners side by side gets a tile along it walkable
+///     at both, whichever needs fewer corners opened (the lower or right one
+///     on a tie);
+///   - round an open corner of the sewers or a bridge, tiles walkable at it
+///     across the corner from each other get one of the two between them made
+///     walkable (the board's own traces meet across corners by design).
+/// Each pass reads the corners as they were when it started, as
+/// openDiagonals' do, so a corner's fate depends only on cells within reach.
+void joinGround(GeneratedCorners& c) {
+    const int n = c.side;           // corners a side
+    const int tiles = n - 1;        // tiles a side
+    const auto biome = [&](int x, int y) { return c.biome[c.at(x, y)]; };
+    const auto corners = [&](int x, int y) {
+        return std::array<std::size_t, 4>{{c.at(x, y), c.at(x + 1, y), c.at(x + 1, y + 1), c.at(x, y + 1)}};
+    };
+    const auto bridge = [&](std::size_t i) { return (c.bridge[i] & kBridgeCorner) != 0; };
+    const auto closed = [&](int x, int y) {
+        int k = 0;
+        for (std::size_t i : corners(x, y)) k += c.open[i] ? 0 : 1;
+        return k;
+    };
+    const auto bridged = [&](int x, int y) {
+        for (std::size_t i : corners(x, y))
+            if (c.open[i] && bridge(i)) return true;
+        return false;
+    };
+    // Whether tile (x, y) can be walked on round its open corner i.
+    const auto walkableAt = [&](int x, int y, std::size_t i) {
+        if (biome(x, y) == Computer) return c.open[c.at(x, y)] != 0;
+        if (biome(x, y) == Sewers) return closed(x, y) == 0;
+        return !bridge(i) || closed(x, y) <= 1;
+    };
+    // How many corners open() opens to make tile (x, y) walkable round them
+    // all: a bridge is planked over all four, though three would do.
+    const auto cost = [&](int x, int y) {
+        if (biome(x, y) == Computer) return c.open[c.at(x, y)] ? 0 : 1;
+        if (biome(x, y) == Sewers) return closed(x, y);
+        return bridged(x, y) ? closed(x, y) : 0;
+    };
+    std::vector<std::size_t> opens;
+    const auto open = [&](int x, int y) {
+        if (biome(x, y) == Computer) {
+            opens.push_back(c.at(x, y));
+            return;
+        }
+        for (std::size_t i : corners(x, y))
+            if (!c.open[i]) opens.push_back(i);
+    };
+    const auto apply = [&] {
+        for (std::size_t i : opens) {
+            if (c.open[i]) continue;
+            c.open[i] = 1;
+            if (bridgeCell(c.biome[i], c.kind[i])) c.bridge[i] |= kBridgeCorner;
+        }
+        opens.clear();
+    };
+    const auto inside = [&](int x, int y) { return x >= 0 && y >= 0 && x < tiles && y < tiles; };
+
+    // Along every pair of open corners i, j side by side: tiles a and b lie
+    // either side of the pair, b below or right of it.
+    const auto along = [&](std::size_t i, std::size_t j, int ax, int ay, int bx, int by) {
+        const bool hasA = inside(ax, ay), hasB = inside(bx, by);
+        if (!hasA && !hasB) return;
+        const auto walkable = [&](int x, int y) { return walkableAt(x, y, i) && walkableAt(x, y, j); };
+        if ((hasA && walkable(ax, ay)) || (hasB && walkable(bx, by))) return;
+        if (hasB && (!hasA || cost(bx, by) <= cost(ax, ay))) open(bx, by);
+        else open(ax, ay);
+    };
+    for (int y = 0; y < n; ++y) {
+        for (int x = 0; x < n; ++x) {
+            const std::size_t i = c.at(x, y);
+            if (!c.open[i]) continue;
+            if (x + 1 < n && c.open[c.at(x + 1, y)]) along(i, c.at(x + 1, y), x, y - 1, x, y);
+            if (y + 1 < n && c.open[c.at(x, y + 1)]) along(i, c.at(x, y + 1), x - 1, y, x, y);
+        }
+    }
+    apply();
+
+    // Round every open corner: tiles walkable at it across the corner from
+    // each other, with neither between them walkable, get one between them
+    // opened (the one needing fewer corners; the upper one on a tie).
+    for (int pass = 0; pass < kJoinCornerPasses; ++pass) {
+        for (int y = 1; y < tiles; ++y) {
+            for (int x = 1; x < tiles; ++x) {
+                const std::size_t i = c.at(x, y);
+                if (!c.open[i]) continue;
+                const bool tl = walkableAt(x - 1, y - 1, i), tr = walkableAt(x, y - 1, i);
+                const bool br = walkableAt(x, y, i), bl = walkableAt(x - 1, y, i);
+                // The two tiles between, the upper first.
+                int ux, uy, lx, ly;
+                if (tl && br && !tr && !bl) { ux = x; uy = y - 1; lx = x - 1; ly = y; }
+                else if (tr && bl && !tl && !br) { ux = x - 1; uy = y - 1; lx = x; ly = y; }
+                else continue;
+                if (!bridge(i) && biome(ux, uy) != Sewers && biome(lx, ly) != Sewers) continue;
+                if (cost(ux, uy) <= cost(lx, ly)) open(ux, uy);
+                else open(lx, ly);
+            }
+        }
+        if (opens.empty()) break;
+        apply();
+    }
+}
 
 /// Opens one corner of every tile whose corners hold one Wang terrain on a
 /// diagonal only: the tileset has no piece for two opposite corners. Opening
@@ -333,6 +470,7 @@ constexpr std::array<FloorArt, kBiomeCount> kFloors{{
     {{"dirt2_c_0.svg", "dirt2_c_1.svg"}, 2},   // termite_mound.tmj's ground
     {{"sewage_c_0.svg"}, 1},
     {{"rainbow_c_0.svg"}, 1},   // the Infinite's turns through kRainbowTiles
+    {{"grass2_c_0.svg", "grass2_c_1.svg", "grass2_c_2.svg", "grass2_c_3.svg"}, 4},   // jungle.tmj's
 }};
 constexpr int kRainbowTiles = 12;
 
@@ -347,11 +485,98 @@ constexpr int kZone = 8;             // blocks between zone seeds (32 tiles)
 /// and the nudge is under a block, so a zone's blocks lie within a lattice
 /// cell and a block of its own.
 constexpr int kZoneReach = kZone + 2;
-/// How often each rarity is a section's, by the roll its key draws: the
-/// ordinary biomes common to ultra, falling off with the tier; the Infinite
-/// epic to super. Nothing about where the section is enters into it.
-constexpr std::array<double, 7> kOrdinaryTierWeights{{30, 22, 17, 12, 9, 6, 4}};   // common .. ultra
-constexpr std::array<double, 5> kInfiniteTierWeights{{25, 25, 20, 15, 15}};       // epic .. super
+static_assert(kZone * kBlock == kSectionZoneTiles, "generated_map.h names the zone's side");
+
+// ---- Difficulty -------------------------------------------------------------
+//
+// A section's difficulty is read off one smooth field laid over the whole
+// realm -- fractal Perlin noise, sampled at its zone's seed -- so it rises and
+// falls gradually from zone to zone, hills of hard ground and valleys of easy,
+// rather than every zone rolling a rarity of its own beside its neighbour's.
+// It is a whole number from 0 (all common) to kEndlessTopDifficulty, so a
+// section is a blend of the two tiers either side of it (difficulty.h) rather
+// than one tier: about 90% ultra and 10% super at the top (the spawner leans
+// toward ultra, spawnTierWeight). Only the endless
+// realm's sections read it; drawn maps keep the difficulties they were drawn
+// with.
+
+/// The hardest a section of the endless realm gets.
+constexpr double kEndlessTopDifficulty = 130.0;
+/// The field's broadest swell, in zones from hill to hill (about 256 tiles):
+/// the ground changes about half a tier a zone, so a flower walking a few
+/// zones on finds the rarities round it moving.
+constexpr double kDifficultyWavelengthZones = 8.0;
+/// Octaves of detail over it, each half the size and kDifficultyGain the
+/// height. A gain under a half keeps the detail from steepening the slopes:
+/// an octave's slope is its height times its frequency.
+constexpr int kDifficultyOctaves = 3;
+constexpr double kDifficultyGain = 0.35;
+/// How sharply the field's -1..1 is stretched over 0..top: the octaves' sum
+/// gathers round the middle, so it is spread out until both ends are reached
+/// over a fair share of the ground.
+constexpr double kDifficultyContrast = 2.3;
+/// The rainbow Infinite sits this much harder than the ground beside it
+/// (still no harder than the top).
+constexpr double kInfiniteDifficultyBonus = 15.0;
+/// Round the door the field is eased down to nothing: common within the
+/// first of these (in zones), its own value from the second on.
+constexpr double kDoorCalmZones = 1.5;
+constexpr double kDoorRampZones = 8.0;
+
+// ---- Mob density -------------------------------------------------------------
+//
+// A second field, its own noise, says how thick a section's mobs stand: a
+// multiplier on kTargetMobDensity (server/systems/spawning.h) from
+// kMinMobDensity to kMaxMobDensity. The noise is stretched by
+// kDensityContrast over 0..1 and then squared, so the field's middle is
+// 1.1x and most of the realm is near it (on the shipped seed: median 1.1x,
+// two thirds at 1.2x or under) and the swarms are the tops of the field's
+// high hills -- about 6% of sections at 1.5x or more, about one in a thousand
+// at 1.9x or more. Its
+// hills are smaller than the difficulty's and independent of them, so a
+// swarm can be on easy ground or hard.
+
+constexpr double kMinMobDensity = 0.8;
+constexpr double kMaxMobDensity = 2.0;
+/// The field's broadest swell, in zones from hill to hill (about 192 tiles).
+constexpr double kDensityWavelengthZones = 6.0;
+/// The -1..1 field is stretched by this over 0..1 before it is squared: kept
+/// low so the very top is a summit few hills reach. The square puts the
+/// middle at 1.1x and saves the top for the peaks.
+constexpr double kDensityContrast = 1.5;
+
+/// Perlin gradient noise at (x, y), about -0.7..0.7: a gradient at each
+/// lattice point, one of eight directions by its hash, blended with the
+/// quintic fade. Arithmetic only, so client and server read the same field.
+double perlin(double x, double y, std::uint32_t seed) {
+    static constexpr double kD = 0.70710678118654752;
+    static constexpr std::array<std::array<double, 2>, 8> kGradients{
+        {{{1, 0}}, {{-1, 0}}, {{0, 1}}, {{0, -1}}, {{kD, kD}}, {{-kD, kD}}, {{kD, -kD}}, {{-kD, -kD}}}};
+    const double fx = std::floor(x), fy = std::floor(y);
+    const int ix = static_cast<int>(fx), iy = static_cast<int>(fy);
+    const double dx = x - fx, dy = y - fy;
+    const auto dot = [&](int cx, int cy) {
+        const auto& g = kGradients[hash2(ix + cx, iy + cy, seed) & 7u];
+        return g[0] * (dx - cx) + g[1] * (dy - cy);
+    };
+    const auto fade = [](double t) { return t * t * t * (t * (t * 6.0 - 15.0) + 10.0); };
+    const double u = fade(dx), v = fade(dy);
+    const double top = dot(0, 0) + u * (dot(1, 0) - dot(0, 0));
+    const double bottom = dot(0, 1) + u * (dot(1, 1) - dot(0, 1));
+    return top + v * (bottom - top);
+}
+
+/// Fractal (fBm) Perlin noise at (x, y), normalised to about -1..1.
+double fractalNoise(double x, double y, std::uint32_t seed) {
+    double sum = 0.0, amplitude = 1.0, total = 0.0, frequency = 1.0;
+    for (int octave = 0; octave < kDifficultyOctaves; ++octave) {
+        sum += amplitude * perlin(x * frequency, y * frequency, hash2(octave, 0x0c7a, seed));
+        total += amplitude;
+        amplitude *= kDifficultyGain;
+        frequency *= 2.0;
+    }
+    return sum / (total * 0.7);
+}
 
 // ---- Area names -------------------------------------------------------------
 //
@@ -385,17 +610,22 @@ constexpr std::array<AreaWords, kBiomeCount> kAreaWords{{
      {{"Murky", "Rusted", "Dripping", "Foul", "Echoing", "Slimy"}}},
     {{{"Prism", "Spectrum", "Expanse", "Aurora", "Kaleidoscope", "Radiance", "Horizon", "Refraction"}},
      {{"Shimmering", "Radiant", "Iridescent", "Boundless", "Chromatic", "Dazzling"}}},
+    {{{"Jungle", "Thicket", "Canopy", "Wilds", "Tangle", "Undergrowth", "Bayou", "Rainforest"}},
+     {{"Overgrown", "Tangled", "Humid", "Steaming", "Emerald", "Untamed"}}},
 }};
 /// Said of any biome, beside its own words.
 constexpr std::array<const char*, 8> kAnyDescribing{
     {"Whispering", "Forgotten", "Hidden", "Silent", "Lost", "Ancient", "Wandering", "Distant"}};
+// A proper name alternates consonants and vowels so it can be said aloud: every
+// start ends in a vowel, every join is consonant-vowel, every end begins with a
+// consonant ("Thessa", "Kelwyn", "Halidor").
 constexpr std::array<const char*, 32> kNameStarts{
-    {"El", "Al", "Ma", "Ja", "Ca", "Li", "Lu", "Em", "Ev", "Ad", "An", "Ar", "Au", "A", "Be", "Br",
-     "Ch", "Cl", "Co", "Da", "De", "Ed", "Es", "Et", "Ga", "Gr", "Ha", "He", "Is", "Jo", "Ju", "Ka"}};
+    {"A", "E", "O", "Ma", "Ja", "Ca", "Li", "Lu", "Be", "Bra", "Cha", "Cla", "Co", "Da", "De", "Ga",
+     "Gre", "Ha", "He", "Jo", "Ju", "Ka", "Ke", "Mi", "Na", "No", "Ro", "Sa", "Se", "Ta", "The", "Vi"}};
 constexpr std::array<const char*, 8> kNameJoins{{"li", "ri", "na", "la", "le", "ni", "ti", "mi"}};
 constexpr std::array<const char*, 20> kNameEnds{
-    {"a", "na", "la", "ia", "ra", "ey", "o", "y", "lie", "rie", "ah", "en", "an", "on",
-     "son", "ton", "in", "yn", "yan", "er"}};
+    {"na", "la", "ra", "ssa", "ny", "ly", "ry", "lie", "rie", "nah", "len", "ran", "wen", "son",
+     "ton", "rin", "lyn", "van", "dor", "lwyn"}};
 constexpr std::array<const char*, 32> kLocationNameStarts{
     {"Ma", "Ka", "Sa", "Ta", "Na", "Ra", "Am", "An", "Ar", "Da", "Di", "Fa", "Ha", "Hi", "In", "Ja",
      "Ji", "Ke", "Ki", "La", "Le", "Lu", "Me", "Mi", "Mo", "Ni", "No", "Om", "Pa", "Re", "Ro", "Su"}};
@@ -433,26 +663,24 @@ std::string areaName(int biome, std::uint64_t key, std::uint32_t seed) {
         name += kLocationNameEnds[draw(kLocationNameEnds.size())];
         return name;
     };
+    // Each word drawn in its own statement: the operands of a + are evaluated
+    // in no set order, and every draw moves h, so a compiler that took the
+    // right-hand word first would name the area differently (worldgen.html
+    // draws them left to right).
     switch (draw(8)) {
-        case 0: case 1: case 2: return describing() + " " + place + " (" + country() + ")";         // Verdant Glade
-        case 3: case 4: return country() + " " + place;                      // Coradell Reef
+        case 0: case 1: case 2: {                                            // Verdant Plains (Marika)
+            const std::string first = describing();
+            return first + " " + place + " (" + country() + ")";
+        }
+        case 3: case 4: return country() + " " + place;                      // Marika Plains
         case 5: return "The " + place + " of " + country();                  // The Dunes of Korvalen
-        case 6: return proper() + "'s " + place;                            // Thessa's Mainframe
-        case 7: return proper() + " " + describing() + " " + place;   // Kelwyn's Molten Furnace
-        default: return "The " + describing() + " " + place;              // The Molten Furnace
+        case 6: return proper() + "'s " + place;                             // Thessa's Mainframe
+        case 7: {                                                            // Kelwyn Molten Furnace
+            const std::string first = proper();
+            return first + " " + describing() + " " + place;
+        }
+        default: return "The " + describing() + " " + place;                 // The Molten Furnace
     }
-}
-
-template <std::size_t N>
-int weightedPick(const std::array<double, N>& weights, double roll) {
-    double total = 0;
-    for (double w : weights) total += w;
-    double at = roll * total;
-    for (std::size_t i = 0; i < N; ++i) {
-        if (at < weights[i]) return static_cast<int>(i);
-        at -= weights[i];
-    }
-    return static_cast<int>(N) - 1;
 }
 
 int floorDiv(int a, int b) { return a / b - ((a % b != 0) && ((a < 0) != (b < 0)) ? 1 : 0); }
@@ -531,6 +759,8 @@ std::shared_ptr<GeneratedWorld> GeneratedWorld::create(const GeneratedMapSpec& s
     world->raritySeed_ = world->gen_->sub(301);
     world->zoneSeed_ = world->gen_->sub(302);
     world->zoneJitter_ = world->gen_->sub(303);
+    world->difficultySeed_ = world->gen_->sub(304);
+    world->densitySeed_ = world->gen_->sub(305);
 
     // ---- The tileset: read once, embedded in every chunk ----
     const std::string tilesetPath = dataDir + "/tileset.tsj";
@@ -631,6 +861,32 @@ GeneratedWorld::Cell GeneratedWorld::cell(int gx, int gy) {
     return Cell{c.cells[i], c.biome[i], c.kind[i]};
 }
 
+void GeneratedWorld::ground(int x0, int y0, int w, int h, std::vector<Ground>& out) {
+    out.assign(static_cast<std::size_t>(std::max(0, w)) * static_cast<std::size_t>(std::max(0, h)), Ground{});
+    if (w <= 0 || h <= 0) return;
+    // A generator chunk at a time, rather than a cache lookup a tile.
+    const int gcx0 = floorDiv(x0, kChunk), gcx1 = floorDiv(x0 + w - 1, kChunk);
+    const int gcy0 = floorDiv(y0, kChunk), gcy1 = floorDiv(y0 + h - 1, kChunk);
+    for (int gcy = gcy0; gcy <= gcy1; ++gcy) {
+        for (int gcx = gcx0; gcx <= gcx1; ++gcx) {
+            const Chunk& c = genChunk(gcx, gcy);
+            const int ax = std::max(x0, gcx * kChunk), bx = std::min(x0 + w, (gcx + 1) * kChunk);
+            const int ay = std::max(y0, gcy * kChunk), by = std::min(y0 + h, (gcy + 1) * kChunk);
+            for (int y = ay; y < by; ++y) {
+                for (int x = ax; x < bx; ++x) {
+                    const std::size_t from = static_cast<std::size_t>(y - gcy * kChunk) * kChunk +
+                                             static_cast<std::size_t>(x - gcx * kChunk);
+                    Ground& g = out[static_cast<std::size_t>(y - y0) * static_cast<std::size_t>(w) +
+                                    static_cast<std::size_t>(x - x0)];
+                    g.cell = c.cells[from];
+                    g.biome = c.biome[from];
+                    g.kind = c.kind[from];
+                }
+            }
+        }
+    }
+}
+
 GeneratedCorners GeneratedWorld::corners(int cx, int cy) {
     GeneratedCorners c;
     // Generator coordinates of the chunk's first tile, less the margin the
@@ -654,10 +910,10 @@ GeneratedCorners GeneratedWorld::corners(int cx, int cy) {
             c.kind[i] = at.kind;
             // The page draws a tunnel through water as planks in the two
             // biomes it gives a bridge colour, and as floor everywhere else.
-            if (at.cell == Tunnel && at.kind == KindWater && (at.biome == Garden || at.biome == Desert))
-                c.bridge[i] = kBridgeCorner;
+            if (at.cell == Tunnel && bridgeCell(at.biome, at.kind)) c.bridge[i] = kBridgeCorner;
         }
     }
+    joinGround(c);
     openDiagonals(c);
     markBridges(c);
     // Trim the margin: what is left is exactly the chunk's own 49 x 49.
@@ -887,6 +1143,31 @@ void GeneratedWorld::zoneOf(int bx, int by, int& outI, int& outJ) const {
     }
 }
 
+double GeneratedWorld::zoneDifficulty(int zi, int zj, int biome) const {
+    // In zones, from the zone's seed.
+    const Vec2 seed = zoneSeed(zi, zj);
+    const double x = seed.x / kZone, y = seed.y / kZone;
+    const double noise = fractalNoise(x / kDifficultyWavelengthZones, y / kDifficultyWavelengthZones, difficultySeed_);
+    double d = kEndlessTopDifficulty * std::clamp(0.5 + 0.5 * kDifficultyContrast * noise, 0.0, 1.0);
+    if (biome == Infinite) d = std::min(kEndlessTopDifficulty, d + kInfiniteDifficultyBonus);
+    // Eased in round the door: smoothstep from the calm to the ramp's end.
+    const Vec2 door = zoneSeed(doorZoneI_, doorZoneJ_);
+    const double away = std::hypot(seed.x - door.x, seed.y - door.y) / kZone;
+    const double t = std::clamp((away - kDoorCalmZones) / (kDoorRampZones - kDoorCalmZones), 0.0, 1.0);
+    d *= t * t * (3.0 - 2.0 * t);
+    return std::round(d);
+}
+
+double GeneratedWorld::zoneDensity(int zi, int zj) const {
+    const Vec2 seed = zoneSeed(zi, zj);
+    const double x = seed.x / kZone, y = seed.y / kZone;
+    const double noise = fractalNoise(x / kDensityWavelengthZones, y / kDensityWavelengthZones, densitySeed_);
+    const double t = std::clamp(0.5 + 0.5 * kDensityContrast * noise, 0.0, 1.0);
+    const double d = kMinMobDensity + (kMaxMobDensity - kMinMobDensity) * (t * t);
+    // To the hundredth, as the page shows it.
+    return std::round(d * 100.0) / 100.0;
+}
+
 const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj) {
     const std::uint64_t zoneKey = pairKey(zi, zj);
     if (const auto* had = zones_.find(zoneKey)) return *had;
@@ -928,22 +1209,15 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
         s.key = sectionKey(zi, zj, b);
         s.biome = b;
 
-        // One rarity, rolled from the section's own key -- the same wherever
-        // and whenever it is baked, and nothing to do with how far it is from
-        // anywhere. The ordinary biomes stop at ultra; the Infinite runs epic
-        // to super. The one exception is the door's own zone, common outside
-        // the Infinite, so a flower walking in is not met by ultras.
-        const double roll = rand2(zi * kBiomeCount + b, zj, raritySeed_);
-        if (b == Infinite) {
-            s.tier = rarityIndex(Rarity::Epic) + weightedPick(kInfiniteTierWeights, roll);
-        } else if (doorZone) {
-            s.tier = rarityIndex(Rarity::Common);
-        } else {
-            s.tier = rarityIndex(Rarity::Common) + weightedPick(kOrdinaryTierWeights, roll);
-        }
-        s.difficulty = difficultyForTierValue(static_cast<double>(s.tier));
-        s.name = areaName(b, s.key, raritySeed_);
+        // Its difficulty, off the field at its zone's seed -- the same
+        // wherever and whenever it is baked. The door's own zone is named for
+        // the beginning, and the field round it eases to common.
+        s.name = doorZone && b != Infinite ? "Infinite Beginnings" : areaName(b, s.key, raritySeed_);
+        s.difficulty = zoneDifficulty(zi, zj, b);
+        s.tier = rarityIndex(dominantTierForDifficulty(s.difficulty));
+        s.density = zoneDensity(zi, zj);
         s.mobs = biomeInfo(b).mobs;
+        s.noRareMobs = biomeInfo(b).noRareMobs;
 
         // The outline: every loop in one ring, each joined to the first by a
         // bridge walked out and back, so an even-odd test sees the bridges
@@ -969,6 +1243,25 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
         }
         const Vec2 lo = realmOfCorner(static_cast<double>(bx0 + x0) * kBlock, static_cast<double>(by0 + y0) * kBlock);
         s.bounds = {lo.x, lo.y, mw * kBlock * kTileSize, mh * kBlock * kTileSize};
+        // The label: the section's own block nearest the middle of its blocks.
+        double sumX = 0.0, sumY = 0.0;
+        for (int y = 0; y < mh; ++y)
+            for (int x = 0; x < mw; ++x)
+                if (mask[static_cast<std::size_t>(y) * mw + x] != 0) {
+                    sumX += x + 0.5;
+                    sumY += y + 0.5;
+                }
+        const double meanX = sumX / count[k], meanY = sumY / count[k];
+        double nearest = 1e18;
+        for (int y = 0; y < mh; ++y) {
+            for (int x = 0; x < mw; ++x) {
+                if (mask[static_cast<std::size_t>(y) * mw + x] == 0) continue;
+                const double d = (x + 0.5 - meanX) * (x + 0.5 - meanX) + (y + 0.5 - meanY) * (y + 0.5 - meanY);
+                if (d >= nearest) continue;
+                nearest = d;
+                s.label = realmOfCorner((bx0 + x0 + x + 0.5) * kBlock, (by0 + y0 + y + 0.5) * kBlock);
+            }
+        }
         sections.push_back(std::move(s));
     }
     return zones_.put(zoneKey, std::move(sections));

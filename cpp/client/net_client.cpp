@@ -95,6 +95,9 @@ const char* clientMessageName(std::uint8_t id) {
         case net::ClientMessage::GuildSetOfficer:     return "guildSetOfficer";
         case net::ClientMessage::Attach:              return "attach";
         case net::ClientMessage::SetMobDamageBoard:   return "setMobDamageBoard";
+        case net::ClientMessage::Checkpoint:          return "checkpoint";
+        case net::ClientMessage::RequestDiscoveredAreas: return "requestDiscoveredAreas";
+        case net::ClientMessage::SetExploring:        return "setExploring";
     }
     return "unknown";
 }
@@ -158,6 +161,9 @@ const char* serverMessageName(std::uint8_t id) {
         case net::ServerMessage::Redirect:            return "redirect";
         case net::ServerMessage::Attached:            return "attached";
         case net::ServerMessage::MobDamageBoard:      return "mobDamageBoard";
+        case net::ServerMessage::Checkpoints:         return "checkpoints";
+        case net::ServerMessage::DiscoveredAreas:     return "discoveredAreas";
+        case net::ServerMessage::AreaDiscovered:      return "areaDiscovered";
     }
     return "unknown";
 }
@@ -429,6 +435,9 @@ void NetClient::forgetAccount() {
     guild_ = GuildState{};
     guildInvite_ = GuildInvite{};
     squadInvite_ = SquadInvite{};
+    checkpoints_.reset();
+    discoveredAreas_.reset();
+    freshDiscoveries_.clear();
     trialProgress_ = TrialProgressView{};
     trial_ = TrialView{};
     trialReward_ = TrialRewardReceipt{};
@@ -752,6 +761,38 @@ void NetClient::setMobDamageBoardPrefs(bool wanted, bool includeSuper) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::SetMobDamageBoard);
     w.u8(bits);
+    send(w);
+}
+
+void NetClient::requestCheckpoint(CheckpointOp op, int slot) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::Checkpoint);
+    w.u8(static_cast<std::uint8_t>(op));
+    w.u8(static_cast<std::uint8_t>(std::clamp(slot, 0, 255)));
+    send(w);
+}
+
+void NetClient::setExploring(bool on) {
+    // Restated on entering a realm as well as on a change: in a cluster the
+    // endless realm's own server holds the setting, and a body handed to it
+    // arrives with a session that has never heard it.
+    const int realm = static_cast<int>(view().realm());
+    if (exploringSent_ == (on ? 1 : 0) && exploringSentRealm_ == realm) return;
+    exploringSent_ = on ? 1 : 0;
+    exploringSentRealm_ = realm;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::SetExploring);
+    w.u8(on ? 1 : 0);
+    send(w);
+}
+
+void NetClient::requestDiscoveredAreas(int zoneX0, int zoneY0, int zoneX1, int zoneY1) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::RequestDiscoveredAreas);
+    w.i32(zoneX0);
+    w.i32(zoneY0);
+    w.i32(zoneX1);
+    w.i32(zoneY1);
     send(w);
 }
 
@@ -1321,6 +1362,9 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ServerMessage::Leaderboard:  handleLeaderboard(reader); break;
         case net::ServerMessage::PlayerProfileView: handlePlayerProfileView(reader); break;
         case net::ServerMessage::MobDamageBoard: handleMobDamageBoard(reader); break;
+        case net::ServerMessage::Checkpoints: handleCheckpoints(reader); break;
+        case net::ServerMessage::DiscoveredAreas: handleDiscoveredAreas(reader); break;
+        case net::ServerMessage::AreaDiscovered: handleAreaDiscovered(reader); break;
         // Timed from when the bytes arrived, not from this read of them. The
         // client reads once a frame, so a reply that came straight back still
         // sat in the page until the next one, and the readout said the frame
@@ -2132,6 +2176,61 @@ void NetClient::handleMobDamageBoard(ByteReader& reader) {
     mobDamageBoard_ = std::move(board);
 }
 
+void NetClient::handleCheckpoints(ByteReader& reader) {
+    const bool ok = reader.boolean();
+    std::string reason = reader.str();
+    const std::uint32_t cooldown = reader.u32();
+    const std::uint8_t count = reader.u8();
+    std::vector<CheckpointState::Entry> entries;
+    entries.reserve(count);
+    for (std::uint8_t i = 0; i < count; ++i) {
+        CheckpointState::Entry entry;
+        entry.position.x = reader.f64();
+        entry.position.y = reader.f64();
+        entry.section = reader.u64();
+        entry.name = reader.str();
+        entry.difficulty = reader.u16();
+        entries.push_back(std::move(entry));
+    }
+    if (!reader.ok()) return;
+    checkpoints_.known = true;
+    checkpoints_.entries = std::move(entries);
+    checkpoints_.readyAtMillis = renderClockMillis() + cooldown;
+    checkpoints_.reason = ok ? std::string() : std::move(reason);
+    ++checkpoints_.revision;
+}
+
+void NetClient::handleDiscoveredAreas(ByteReader& reader) {
+    const std::int32_t x0 = reader.i32();
+    const std::int32_t y0 = reader.i32();
+    const std::int32_t x1 = reader.i32();
+    const std::int32_t y1 = reader.i32();
+    const std::uint32_t total = reader.u32();
+    const std::uint32_t count = reader.u32();
+    std::vector<std::uint64_t> keys;
+    keys.reserve(std::min<std::uint32_t>(count, 65536));
+    for (std::uint32_t i = 0; i < count && reader.ok(); ++i) keys.push_back(reader.u64());
+    if (!reader.ok()) return;
+    discoveredAreas_.known = true;
+    discoveredAreas_.x0 = x0;
+    discoveredAreas_.y0 = y0;
+    discoveredAreas_.x1 = x1;
+    discoveredAreas_.y1 = y1;
+    discoveredAreas_.total = total;
+    // Discoveries are never taken back, so what arrived joins what was there.
+    discoveredAreas_.keys.insert(keys.begin(), keys.end());
+    ++discoveredAreas_.revision;
+}
+
+void NetClient::handleAreaDiscovered(ByteReader& reader) {
+    const std::uint64_t key = reader.u64();
+    if (!reader.ok() || key == 0) return;
+    if (discoveredAreas_.keys.insert(key).second) ++discoveredAreas_.total;
+    ++discoveredAreas_.revision;
+    // Kept for the minimap and the map to celebrate; a handful at most.
+    if (freshDiscoveries_.size() < 16) freshDiscoveries_.push_back(key);
+}
+
 void NetClient::handleNotifications(ByteReader& reader) {
     const bool more = reader.boolean();
     const std::uint16_t count = reader.u16();
@@ -2316,6 +2415,7 @@ void NetClient::handleJoinAccepted(ByteReader& reader) {
     // new one that wants the board; forget what was sent so the next frame
     // restates the setting.
     mobDamageBoardPrefsSent_ = 3;
+    exploringSent_ = -1;
     trial_ = TrialView{};
     reader.u32();   // the body's net id: the first snapshot names it (SpawnIsSelf)
     const Vec2 spawn = reader.position();

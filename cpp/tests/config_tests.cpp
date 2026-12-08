@@ -618,21 +618,25 @@ TEST(projectile_reflection_damage_cap_climbs_the_petal_damage_ladder) {
     const auto prism = actual.petalIndex("prism_mirror");
     CHECK(prism != kInvalidIndex);
     if (prism == kInvalidIndex) return;
-    CHECK_NEAR(actual.petal(prism).projectileReflection.damageCap, 40.0, 1e-9);
+    CHECK_NEAR(actual.petal(prism).projectileReflection.damageCap, 70.0, 1e-9);
     for (int tier = 0; tier < kRarityCount; ++tier) {
         const Rarity rarity = static_cast<Rarity>(tier);
-        // Admin's petal damage is Universal's (buildPetalStats), so is its cap.
-        const double expected = 40.0 * petalStrengthScale(
-            rarity == Rarity::Admin ? Rarity::Universal : rarity);
+        // The cap climbs with the petal's base strength (buildPetalStats). For
+        // Admin that is apex x kAdminStrengthBoost / 25 -- the Admin block's
+        // 25x lands on damage and health, not on the cap -- which is where
+        // universal was before it became 3x apex.
+        const double scale = rarity == Rarity::Admin
+                                 ? petalStatScale(Rarity::Apex) * (kAdminStrengthBoost / 25.0)
+                                 : petalStrengthScale(rarity);
         CHECK_NEAR(r.petalStats(r.petalIndex("capped"), rarity).reflectionDamageCap,
-                   expected, 1e-6);
-        CHECK_NEAR(actual.petalStats(prism, rarity).reflectionDamageCap, expected, 1e-6);
+                   40.0 * scale, 1e-6);
+        CHECK_NEAR(actual.petalStats(prism, rarity).reflectionDamageCap, 70.0 * scale, 1e-6);
         CHECK_NEAR(r.petalStats(r.petalIndex("uncapped"), rarity).reflectionDamageCap, 0.0, 1e-9);
         CHECK_NEAR(r.petalStats(r.petalIndex("plain"), rarity).reflectionDamageCap, 0.0, 1e-9);
     }
-    CHECK_NEAR(actual.petalStats(prism, Rarity::Common).reflectionDamageCap, 40.0, 1e-9);
-    CHECK_NEAR(actual.petalStats(prism, Rarity::Uncommon).reflectionDamageCap, 120.0, 1e-9);
-    CHECK_NEAR(actual.petalStats(prism, Rarity::Apex).reflectionDamageCap, 787320.0, 1e-6);
+    CHECK_NEAR(actual.petalStats(prism, Rarity::Common).reflectionDamageCap, 70.0, 1e-9);
+    CHECK_NEAR(actual.petalStats(prism, Rarity::Uncommon).reflectionDamageCap, 210.0, 1e-9);
+    CHECK_NEAR(actual.petalStats(prism, Rarity::Apex).reflectionDamageCap, 1377810.0, 1e-6);
     CHECK(!warned(r, "damageCap"));
 }
 
@@ -857,12 +861,12 @@ TEST(player_modifiers_scale_by_kind) {
     CHECK_NEAR(r.petalStats(clover, Rarity::Common).modifiers.luck, 0.08, 1e-12);
     CHECK_NEAR(r.petalStats(clover, Rarity::Eternal).modifiers.luck, 1.5, 1e-12);
 
-    // Multiplicative: only the bonus above 1.0 scales. A cactus has its own
-    // curve -- the bonus grows 1.5x a tier -- so +10% is +356% at eternal.
+    // Multiplicative: only the bonus above 1.0 scales, on the passive curve
+    // (4x at eternal). This fixture's cactus names no maxHealthGrowth, so it
+    // takes that curve: +10% is +40% at eternal.
     const std::uint16_t cactus = r.petalIndex("cactus");
     CHECK_NEAR(r.petalStats(cactus, Rarity::Common).modifiers.maxHealth, 1.1, 1e-12);
-    CHECK_NEAR(r.petalStats(cactus, Rarity::Eternal).modifiers.maxHealth,
-               1.0 + 0.1 * std::pow(1.5, 8), 1e-12);
+    CHECK_NEAR(r.petalStats(cactus, Rarity::Eternal).modifiers.maxHealth, 1.4, 1e-12);
 
     // yin_yang is no multiplier at any tier: it turns the ring by how many
     // are worn, as gardn's does (petalCyclesRingSpin).
@@ -1294,9 +1298,10 @@ TEST(a_rolled_summon_draws_every_mob_whose_egg_can_drop) {
             std::find(pool.begin(), pool.end(), r.petal(egg).petMobIndex) != pool.end();
         CHECK(drawn == !mob.noEggDrop);
     }
+    // NPCs whose eggs drop (oracle, trader, hel_casino) are drawn like any
+    // other mob: their eggs are in the pool by design.
     for (const std::uint16_t index : pool) {
         CHECK(!r.mob(index).chainBody);
-        CHECK(!r.mob(index).npc.present);
     }
 }
 
@@ -1804,9 +1809,8 @@ TEST(the_shipped_square_stands_in_for_one_mob_in_100000_and_one_super_in_10000) 
     CHECK(mob.replaceBiomes.empty());
     CHECK(mob.replacesIn("anywhere at all"));
     // The stand-in rule is the only way one reaches the map: in no group, so no
-    // band's group roll produces it, and no egg, which would put it in the shop.
+    // band's group roll produces it. It does lay an egg (data/mobs.json).
     CHECK(mob.groups.empty());
-    CHECK(mob.noEggDrop);
     // gardn's: 20 health, 10 damage, a radius of 40.
     CHECK_NEAR(r.mobStats(square, Rarity::Common).radius, 40.0, 0.01);
     CHECK_EQ(r.mobStats(square, Rarity::Common).speed, 0.0);
@@ -2314,19 +2318,25 @@ TEST(an_egg_hatches_half_a_second_after_it_reaches_the_ring) {
     }
 }
 
-TEST(a_cactus_extra_health_grows_half_again_every_tier) {
+TEST(soil_and_cactus_extra_health_double_every_tier_with_cactus_at_half_the_soil) {
     const ContentRegistry& r = shipped().registry;
+    const std::uint16_t soil = r.petalIndex("soil");
     const std::uint16_t cactus = r.petalIndex("cactus");
-    CHECK(cactus != kInvalidIndex);
-    if (cactus == kInvalidIndex) return;
-    // The common bonus, times 1.5 per tier and never capped (user's rule,
-    // 2026-12-02): +30% at common is about +1153% at apex.
-    const double common = r.petalStats(cactus, Rarity::Common).modifiers.maxHealth - 1.0;
-    CHECK_NEAR(common, r.petal(cactus).modifiers.maxHealth - 1.0, 1e-12);
+    const std::uint16_t poisonCactus = r.petalIndex("poison_cactus");
+    CHECK(soil != kInvalidIndex && cactus != kInvalidIndex && poisonCactus != kInvalidIndex);
+    if (soil == kInvalidIndex || cactus == kInvalidIndex || poisonCactus == kInvalidIndex) return;
+    // The user's rule (2026-12-04): super soil is what super cactus used to be
+    // (+30% times 1.5^7, about +513%), doubling every tier from there with no
+    // cap; a cactus -- and a poison cactus -- gives half the soil of its tier.
+    const double oldSuperCactus = 0.3 * std::pow(1.5, 7);
+    CHECK_NEAR(r.petalStats(soil, Rarity::Super).modifiers.maxHealth - 1.0, oldSuperCactus, 1e-6);
+    const double common = r.petalStats(soil, Rarity::Common).modifiers.maxHealth - 1.0;
     for (int t = 0; t < kLadderRarityCount; ++t) {
         const Rarity tier = static_cast<Rarity>(t);
-        CHECK_NEAR(r.petalStats(cactus, tier).modifiers.maxHealth - 1.0,
-                   common * std::pow(1.5, t), 1e-9);
+        const double soilBonus = r.petalStats(soil, tier).modifiers.maxHealth - 1.0;
+        CHECK_NEAR(soilBonus, common * std::pow(2.0, t), 1e-6 * (1.0 + soilBonus));
+        CHECK_NEAR(r.petalStats(cactus, tier).modifiers.maxHealth - 1.0, soilBonus / 2.0, 1e-6 * (1.0 + soilBonus));
+        CHECK_NEAR(r.petalStats(poisonCactus, tier).modifiers.maxHealth - 1.0, soilBonus / 2.0, 1e-6 * (1.0 + soilBonus));
     }
 }
 

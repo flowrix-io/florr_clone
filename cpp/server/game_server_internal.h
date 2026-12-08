@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "server/db.h"
@@ -20,6 +21,19 @@
 #include "shared/game/rarity.h"
 
 namespace flix {
+
+/// How long `userId` has left to wait in `readyAt` as of `now`, 0 when it
+/// need not. A lapsed wait is forgotten on the way. The per-account cooldowns
+/// kept in server memory: the oracle's, the trader's, the checkpoints'.
+inline double waitLeft(std::unordered_map<std::string, double>& readyAt, const std::string& userId,
+                       double now) {
+    const auto found = readyAt.find(userId);
+    if (found == readyAt.end()) return 0.0;
+    const double wait = found->second - now;
+    if (wait > 0.0) return wait;
+    readyAt.erase(found);
+    return 0.0;
+}
 
 // --- the bag (inventory.cpp) ------------------------------------------------
 

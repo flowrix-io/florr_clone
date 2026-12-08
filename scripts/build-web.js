@@ -31,7 +31,8 @@
  *
  * bundle.html becomes dist/index.html because that is the name a web root is
  * served at. favicon.ico (cpp/client/web/favicon.ico) is copied too: the shell
- * references it, and it is not inside the wasm.
+ * references it, and it is not inside the wasm. So are the install manifest
+ * and its icons (PWA_FILES), for the same reason.
  *
  * The two files the page downloads are also staged deflated, as bundle.js.bin
  * and bundle.wasm.bin -- see compress() below. This is what the TypeScript
@@ -84,6 +85,18 @@ if (renderer !== 'canvas2d' && renderer !== 'skia') {
 const BUILD_DIR = path.join(CPP_DIR, renderer === 'skia' ? 'build-web-skia' : 'build-web');
 const DIST = path.join(ROOT, 'dist');
 
+// What the shell links for installing the page as an app: the manifest and
+// the icons it and the apple-touch-icon link name. Served by the listener
+// (web_channel.cpp servedFiles) and carried by /admin update
+// (auto_update.cpp clientFiles), which list the same names.
+const PWA_FILES = [
+    'manifest.webmanifest',
+    'icon-192.png',
+    'icon-512.png',
+    'icon-maskable-512.png',
+    'apple-touch-icon.png',
+];
+
 // cmake target -> the files it emits, as [name in cpp/build-web, name in dist].
 const TARGETS = {
     client: {
@@ -96,6 +109,9 @@ const TARGETS = {
         // Referenced by the shell, not part of the link.
         sidecars: [
             [path.join(CPP_DIR, 'client', 'web', 'favicon.ico'), 'favicon.ico'],
+            // The install manifest and its icons, for installing the page as
+            // an app (PWA). Drawn from cpp/client/web/app-icon*.svg.
+            ...PWA_FILES.map((name) => [path.join(CPP_DIR, 'client', 'web', name), name]),
         ],
         // Staged deflated beside themselves, as <name>.bin. These are the
         // two files the page pulls over the network; index.html is served

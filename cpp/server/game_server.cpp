@@ -520,6 +520,7 @@ bool GameServer::startBackgroundSave() {
         spawning_->noteStandingBosses(world_, commands_);
         persistBossClocks();
     }
+    persistDiscoveredAreas();
     return database_.backgroundSaveRunning() || database_.beginBackgroundSave();
 }
 
@@ -531,6 +532,7 @@ void GameServer::saveDatabase() {
         spawning_->noteStandingBosses(world_, commands_);
         persistBossClocks();
     }
+    persistDiscoveredAreas();
     database_.save();
 }
 
@@ -870,6 +872,7 @@ void GameServer::tick(double nowMillis) {
         nextSocketAuditMillis_ = nowMillis + 1000.0;
         reapSessionsWithoutSockets();
         reapUngreeted();
+        reapParkedSessions();
     }
 
     for (auto& entry : sessions_) refillAllowances(entry.second, nowMillis);
@@ -964,6 +967,7 @@ void GameServer::tick(double nowMillis) {
 
     runSystems(nowMillis, smoothedDeltaSeconds_);
     persistBossClocks();
+    serviceDiscoveredAreas(nowMillis);
     serviceSacrificeSpawn(nowMillis);
     serviceSacrificeRituals(nowMillis);
 

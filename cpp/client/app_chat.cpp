@@ -228,6 +228,7 @@ constexpr ChatCommand kChatCommands[] = {
     {"/admin set_max_enemies", "Set max enemy count", kForAdmins},
     {"/admin set_bot_count", "Set bot count (0-100, or \"default\")", kForAdmins},
     {"/admin spawn", "Spawn a mob: /admin spawn <mob> <rarity> [x y] [amount] [stack]", kForAdmins},
+    {"/admin triggerspawn", "Make a biome spawn its own mob now: /admin triggerspawn [biome] [rarity]", kForAdmins},
     {"/admin killall", "Kill all wild mobs (pets left intact)", kForAdmins},
     {"/admin spawn_npc", "Any mob as an NPC where you stand: /admin spawn_npc <mob> [rarity] [players|hostile|neutral]", kForAdmins},
     {"/admin clear_npcs", "Remove every NPC an admin spawned", kForAdmins},

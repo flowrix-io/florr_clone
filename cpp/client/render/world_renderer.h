@@ -221,6 +221,10 @@ public:
     /// Ages effects and retires expired ones.
     void update(double dt);
 
+    /// Forgets every target dummy's logged damage, so each reads DPS 0 until
+    /// it is hit again.
+    void clearDummyDps() { dummyDamage_.clear(); }
+
     /// The hit flash `netId` wears right now, premultiplied, for
     /// Canvas::setColorTint; alpha zero when it wears none. florr's: every
     /// frame's Damage events lay 150 ms of colour over the body, white for its
@@ -465,9 +469,29 @@ private:
     /// tile, every frame, and at the antennae's zoom tens of thousands of
     /// calls. False, having drawn nothing, when the canvas transform is not
     /// one the chunks can be blitted through texel for pixel.
-    bool drawTerrainChunks(Canvas&, const Camera&, const MapData& map,
-                           const std::vector<const SvgDocument*>& art, int x0, int y0, int x1,
-                           int y1) const;
+    ///
+    /// `source` is where the cells come from: a map file's layers, or the
+    /// endless realm's generated chunks. x0..y1 are the cells on screen.
+    struct TerrainSource {
+        /// What the chunks are OF: a chunk baked for one key is no use to
+        /// another, and the cache empties when it changes.
+        const void* key = nullptr;
+        /// The cells there are, inclusive. Negative in the endless realm.
+        int x0 = 0, y0 = 0, x1 = -1, y1 = -1;
+        /// Paints cells x0..x1, y0..y1 (inclusive, within the bounds above)
+        /// with `side` the bake side and `corner(tx, ty)` the top-left of a
+        /// cell on the canvas, on a whole device pixel.
+        std::function<void(Canvas&, int x0, int y0, int x1, int y1, double side,
+                           const std::function<Vec2(int, int)>& corner)>
+            paint;
+        /// Whether every cell of that span can be painted now. A chunk is
+        /// baked only from cells that are all there, or the hole would be
+        /// kept; one that is not is painted straight for the frame. Unset,
+        /// always.
+        std::function<bool(int x0, int y0, int x1, int y1)> ready;
+    };
+    bool drawTerrainChunks(Canvas&, const Camera&, const TerrainSource& source, int x0, int y0,
+                           int x1, int y1) const;
     /// The annotations of a realm: its entry in the catalogue. Null for the
     /// arena, the maze, any realm nothing was staged for, and every realm
     /// while no catalogue is set.
@@ -476,7 +500,9 @@ private:
     /// Returns an empty span when there is nothing to paint with.
     const std::vector<const SvgDocument*>& artFor(const MapData& map) const;
     /// An ENDLESS realm's ground (shared/game/generated_map.h): the world's
-    /// 48x48 chunks on screen, each painted straight from its Tiled document.
+    /// 48x48 chunks on screen, painted from their Tiled documents through the
+    /// same chunk cache a map file's cells go through when it is on, and
+    /// straight when it is off.
     void drawEndlessTerrain(Canvas&, const Camera&, const MapData& realmMap) const;
     /// The maze realm: its biome's flat ground colour under rrolf-style walls,
     /// every corridor junction rounded by a quarter-circle fillet, and the
@@ -997,8 +1023,9 @@ private:
     /// Advanced once per draw(). What mobEye's once-a-frame easing counts by.
     mutable std::uint64_t frame_ = 0;
 
-    /// The terrain chunk cache. Every chunk in it was baked for one map at one
-    /// scale and one chunk size; a frame that wants any other empties it.
+    /// The terrain chunk cache. Every chunk in it was baked for one source (a
+    /// map, or the endless world) at one scale and one chunk size; a frame
+    /// that wants any other empties it.
     struct TerrainChunk {
         Canvas bitmap;
         std::size_t bytes = 0;
@@ -1006,7 +1033,8 @@ private:
         std::uint64_t usedFrame = 0;
     };
     struct TerrainChunks {
-        const MapData* map = nullptr;
+        /// TerrainSource::key.
+        const void* source = nullptr;
         /// Device pixels per world unit.
         double scale = 0.0;
         /// Cells along a chunk's side.

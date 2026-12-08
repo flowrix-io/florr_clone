@@ -2135,7 +2135,7 @@
                 { "from": [{ "petal": "battery", "count": 3 }], "to": ["battery", "lightning"] },
                 { "from": ["honey", "light"], "to": "pollen" },
                 { "from": [{ "petal": "triangle", "count": 10 }], "to": "cutter" },
-                { "from": ["mimic", "ram"], "to": "sawblade" },
+                { "from": [{ "petal": "fragment", "count": 10 }, { "petal": "triangle", "count": 10 }, { "petal": "ram", "count": 5 }], "to": "sawblade" },
                 { "from": [{ "petal": "square", "count": 2 }], "to": "pentagon" },
                 { "from": [{ "petal": "computer_chip", "count": 30 }], "to": "c++" },
                 { "from": ["missile", "computer_chip"], "to": "guided_missile" },

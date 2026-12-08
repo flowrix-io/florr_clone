@@ -1667,15 +1667,15 @@ TEST(elemental_petal_cards_show_damage_at_the_selected_rarity) {
             return line.text == label;
         });
     };
-    CHECK(shows("stick_of_pyro", Rarity::Common, "Pyro elemental damage: 66.7"));
-    CHECK(shows("stick_of_glitch", Rarity::Common, "Crypto elemental damage: 50"));
-    CHECK(shows("stick_of_pyro", Rarity::Rare, "Pyro elemental damage: 600"));
-    CHECK(shows("raindrop", Rarity::Common, "Hydro elemental damage: 9.1 per aura hit"));
+    CHECK(shows("fire_stick", Rarity::Common, "Pyro elemental damage: 66.7"));
+    CHECK(shows("glitch_stick", Rarity::Common, "Crypto elemental damage: 50"));
+    CHECK(shows("fire_stick", Rarity::Rare, "Pyro elemental damage: 600"));
+    CHECK(shows("raindrop", Rarity::Common, "Hydro elemental damage: 12.5 per aura hit"));
     CHECK(shows("blood_leaf", Rarity::Common, "Pyro elemental damage: 39.7 per blast"));
     CHECK(shows("battery", Rarity::Common, "Electro elemental damage: 42.5 per discharge"));
     CHECK(shows("blue_iris", Rarity::Common, "Cryo elemental damage over time: 34 (17/s)"));
     CHECK(shows("iris", Rarity::Common, "Toxo elemental damage over time: 24 (8/s)"));
-    CHECK(shows("javascript", Rarity::Common, "Crypto elemental damage: 20.4"));
+    CHECK(shows("javascript", Rarity::Common, "Crypto elemental damage: 37.4"));
 
     for (const auto index : content().petalDisplayOrder()) {
         const auto type = content().petal(index).element;
@@ -1687,6 +1687,47 @@ TEST(elemental_petal_cards_show_damage_at_the_selected_rarity) {
             return line.labelColor == element.color && line.text.find(label) == 0 &&
                    line.text.find_first_of("0123456789") != std::string::npos;
         }));
+    }
+}
+
+TEST(a_multi_piece_petal_card_shows_the_whole_slots_damage) {
+    // Sand fields several grains per slot; its card's damage is every grain's
+    // hit added up, not one grain's. A single-piece petal is unchanged.
+    CHECK(ensureShippedContent());
+    const auto damageRow = [](const char* id) {
+        const std::uint16_t index = content().petalIndex(id);
+        if (index == kInvalidIndex) return std::string("<missing>");
+        for (const auto& line : ui::petalTooltip(index, Rarity::Rare, SkillSet{}, 1.0, 100.0)) {
+            if (line.altText.rfind("Damage: ", 0) == 0) return line.altText;
+        }
+        return std::string("<none>");
+    };
+    for (const char* id : {"sand", "basic"}) {
+        const std::uint16_t index = content().petalIndex(id);
+        CHECK(index != kInvalidIndex);
+        if (index == kInvalidIndex) continue;
+        const PetalStats stats = content().petalStats(index, Rarity::Rare);
+        char expected[48];
+        std::snprintf(expected, sizeof expected, "Damage: %.0f",
+                      std::round(stats.damage * std::max(1, stats.count)));
+        CHECK_EQ(damageRow(id), std::string(expected));
+    }
+    const std::uint16_t sand = content().petalIndex("sand");
+    if (sand != kInvalidIndex) {
+        const PetalStats stats = content().petalStats(sand, Rarity::Common);
+        CHECK(stats.count > 1);
+        // petals.json's damage is the whole slot's: the grains split it, and
+        // the card adds them back up to the authored figure.
+        CHECK(std::fabs(stats.damage * stats.count - content().petal(sand).damage) < 1e-9);
+        CHECK(std::fabs(stats.poisonPerSecond * stats.count -
+                        content().petal(sand).poisonPerSecond) < 1e-9);
+    }
+    const std::uint16_t grapes = content().petalIndex("grapes");
+    if (grapes != kInvalidIndex) {
+        const PetalStats stats = content().petalStats(grapes, Rarity::Common);
+        CHECK(stats.count > 1);
+        CHECK(std::fabs(stats.poisonPerSecond * stats.count -
+                        content().petal(grapes).poisonPerSecond) < 1e-12);
     }
 }
 
@@ -1719,13 +1760,13 @@ TEST(the_cards_show_what_scripted_petals_actually_do) {
     CHECK(shows("gas", "Toxo elemental damage over time: "));
     CHECK(shows("gas", "Shots: 10"));
     // The triangle's description is its own numbers at the card's tier: a rare
-    // one hits for 45, so each other one adds 22.5.
+    // one shows 63 damage, so each other one adds 31.5.
     const std::uint16_t triangle = content().petalIndex("triangle");
     CHECK(triangle != kInvalidIndex);
     if (triangle != kInvalidIndex) {
         bool said = false;
         for (const auto& line : ui::petalTooltip(triangle, Rarity::Rare, SkillSet{}, 1.0, 100.0)) {
-            if (line.text.find("adds +22.5 damage to every Triangle") != std::string::npos) {
+            if (line.text.find("adds +31.5 damage to every Triangle") != std::string::npos) {
                 said = true;
             }
         }

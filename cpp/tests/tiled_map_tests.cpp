@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -1038,7 +1039,9 @@ TEST(the_shipped_map_collides_with_authored_shapes_everywhere) {
     CHECK(sawPartialTile);
 }
 
-TEST(outside_the_map_repeats_solid_blocks) {
+// Past a map's edge the frame is left black: the boundary wall is not
+// repeated out there (dropped to keep the antennae zoom smooth).
+TEST(outside_the_map_is_black) {
     WorldMaps maps;
     Terrain terrain;
     std::string error;
@@ -1059,13 +1062,13 @@ TEST(outside_the_map_repeats_solid_blocks) {
     const auto pixels = canvas.getImageData(0, 0, 256, 256);
     CHECK(pixels.size() == 256u * 256u * 4u);
     if (pixels.size() != 256u * 256u * 4u) return;
-    CHECK(pixels[0] > 60 && pixels[1] > 60 && pixels[2] > 60);
+    CHECK(pixels[0] == 0 && pixels[1] == 0 && pixels[2] == 0);
     CHECK_EQ(pixels[3], std::uint8_t(255));
     const std::size_t last = pixels.size() - 4;
     CHECK(pixels[last] + pixels[last + 1] + pixels[last + 2] > 0);
 }
 
-TEST(outside_every_biome_and_instance_has_blocks_on_every_side) {
+TEST(outside_every_biome_and_instance_is_opaque_black_on_every_side) {
     WorldMaps maps;
     Terrain terrain;
     std::string error;
@@ -1078,6 +1081,8 @@ TEST(outside_every_biome_and_instance_has_blocks_on_every_side) {
     renderer.setWorldMaps(&maps);
     for (std::size_t i = 0; i < maps.maps().size(); ++i) {
         const auto& map = maps.maps()[i];
+        // An endless map has no outside to look at.
+        if (map.endless() != nullptr) continue;
         const double width = map.width() * kTileSize, height = map.height() * kTileSize;
         WorldView view;
         view.setRealm(worldRealm(static_cast<int>(i)));
@@ -1091,14 +1096,14 @@ TEST(outside_every_biome_and_instance_has_blocks_on_every_side) {
             const auto pixels = canvas.getImageData(0, 0, 32, 32);
             CHECK_EQ(pixels.size(), 32u * 32u * 4u);
             for (std::size_t p = 0; p + 3 < pixels.size(); p += 4) {
-                CHECK(pixels[p] + pixels[p+1] + pixels[p+2] > 0);
+                CHECK_EQ(pixels[p] + pixels[p+1] + pixels[p+2], 0);
                 CHECK_EQ(pixels[p+3], std::uint8_t(255));
             }
         }
     }
 }
 
-TEST(outside_the_admin_arena_repeats_walls_and_its_floor_stops_at_the_edge) {
+TEST(outside_the_admin_arena_is_black_and_its_floor_stops_at_the_edge) {
     Terrain terrain;
     CHECK(terrain.setTiles(std::vector<std::uint8_t>(16 * 16, static_cast<std::uint8_t>(Tile::Open)),
                            16, 16, kAdminArenaRealm));
@@ -1112,7 +1117,8 @@ TEST(outside_the_admin_arena_repeats_walls_and_its_floor_stops_at_the_edge) {
     const auto pixels = canvas.getImageData(0, 0, 256, 256);
     CHECK(pixels.size() == 256u * 256u * 4u);
     if (pixels.size() != 256u * 256u * 4u) return;
-    CHECK(pixels[0] > 60 && pixels[1] > 60 && pixels[2] > 60);
+    CHECK(pixels[0] == 0 && pixels[1] == 0 && pixels[2] == 0);
+    CHECK_EQ(pixels[3], std::uint8_t(255));
     // No sprites here, so the map shows its floor colour.
     const std::uint32_t floor = kAdminArenaThemes[terrain.adminArena.floor].color;
     const std::size_t last = pixels.size() - 4;
@@ -1315,4 +1321,60 @@ TEST(admin_arena_on_a_staged_layout_draws_exactly_like_that_map) {
         for (std::size_t i = 0; i + 3 < got.size(); i += 4) lit += (got[i] > 40 || got[i + 1] > 40 || got[i + 2] > 40);
         CHECK(lit > 256 * 256 / 4);
     }
+}
+
+TEST(admin_arena_keeps_its_terrain_chunks_from_frame_to_frame) {
+    // The arena is drawn through the chunk cache like any map. Each frame
+    // used to empty that cache before drawing, so every frame baked a few
+    // chunks, threw them away and painted the rest straight: dearer than a
+    // map with no cache at all. Its chunks now pile up until the screen is
+    // covered, and the picture is the straight one.
+    WorldMaps maps;
+    Terrain terrain;
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    CHECK(maps.load(testsupport::dataDir(), &terrain, error));
+    TiledMap built;
+    std::string path;
+    CHECK(buildAdminArenaMap(arenaLayout("hel", 64, 64), maps, built, path, error));
+    CHECK(terrain.loadTiledMap(built, path, error, kAdminArenaRealm));
+    MapData arena;
+    arena.setId(kAdminArenaMapId);
+    CHECK(arena.loadTiled(built, path, error, kAdminArenaRealm));
+    const std::uint32_t revision = 1;
+    SpriteCache sprites;
+    sprites.build(content(), testsupport::dataDir());
+    const auto renderer = [&](bool cached) {
+        auto made = std::make_unique<WorldRenderer>();
+        made->setSprites(&sprites);
+        made->setTerrain(&terrain);
+        made->setWorldMaps(&maps);
+        made->setAdminArenaMap(&arena, &revision);
+        made->setTerrainCache(cached);
+        return made;
+    };
+    const Vec2 at{32 * kTileSize, 32 * kTileSize};
+    constexpr int kSide = 1024;
+    const auto frame = [&](WorldRenderer& drawer) {
+        WorldView view;
+        view.setRealm(kAdminArenaRealm);
+        Camera camera = testsupport::frameCamera(kSide, at);
+        camera.userZoom = 0.25;
+        camera.snapTo(at);
+        Canvas canvas = Canvas::createVirtual(kSide, kSide);
+        drawer.draw(canvas, view, camera, at, 0);
+        return canvas.getImageData(0, 0, kSide, kSide);
+    };
+    const auto cached = renderer(true);
+    frame(*cached);
+    std::size_t first = 0, bytes = 0;
+    cached->terrainCacheStats(first, bytes);
+    CHECK(first > 0);
+    std::vector<std::uint8_t> last;
+    for (int i = 0; i < 40; ++i) last = frame(*cached);
+    std::size_t chunks = 0;
+    cached->terrainCacheStats(chunks, bytes);
+    CHECK(chunks > first);
+    const auto straight = renderer(false);
+    CHECK(testsupport::differingPixels(frame(*straight), last, 1) == 0);
 }

@@ -1899,7 +1899,7 @@ TEST(a_battery_ignores_a_mob_that_only_touches_the_ring) {
 
 /// PetalSystem's own capacitor figures, private to it and spelt out here for
 /// the reason the battery's are.
-constexpr double kCapacitorMaxCharge = 45.0;
+constexpr double kCapacitorMaxCharge = 60.0;
 constexpr double kCapacitorWindowMillis = 1000.0;
 
 /// A capacitor on a frozen ring, with a mob sitting on it. Off its centre by a
@@ -4190,11 +4190,12 @@ TEST(defending_drops_pollen_with_discrete_damage_and_consumes_it) {
     rig.tick();
 
     Query<GroundEffect, Lifetime> fields{rig.world};
-    // Rare pollen has two independently-consumed instances.
+    // Rare pollen has two independently-consumed instances, which split the
+    // slot's damage between them.
     CHECK_EQ(fields.count(), std::size_t(2));
     fields.each([&](Entity, GroundEffect& field, Lifetime& lifetime) {
         CHECK_EQ(field.kind, GroundEffectKind::Poison);
-        CHECK_NEAR(field.damagePerHit, 10.0 * petalStatScale(Rarity::Rare), 1e-9);
+        CHECK_NEAR(field.damagePerHit, 10.0 * petalStatScale(Rarity::Rare) / 2.0, 1e-9);
         // Once per mob: the re-bite never comes round before the puff is gone.
         CHECK(field.damageIntervalMillis >= lifetime.remainingSeconds * 1000.0);
         CHECK_NEAR(lifetime.remainingSeconds, 5.0, 1e-12);
@@ -6690,6 +6691,19 @@ TEST(a_relic_raises_max_health_by_a_tenth_a_tier_and_marks_the_flower_a_sharer) 
     CHECK(rig.modifiers().sharesDamage);
     CHECK_NEAR(fixture().registry.petalStats(petalId("relic"), Rarity::Ultra).modifiers.maxHealth,
                1.7, 1e-9);
+}
+
+TEST(flower_health_petals_add_up_rather_than_multiply) {
+    if (!contentLoaded()) return;
+    // Seven of them multiplied used to put a row of super cacti in the
+    // billions; each slot now adds its own bonus to the pool.
+    Rig rig;
+    rig.tick();
+    const double one =
+        fixture().registry.petalStats(petalId("relic"), Rarity::Rare).modifiers.maxHealth - 1.0;
+    for (int slot = 0; slot < 3; ++slot) rig.equip(slot, "relic", Rarity::Rare);
+    rig.tick();
+    CHECK_NEAR(rig.modifiers().maxHealthScale, 1.0 + 3.0 * one, 1e-9);
 }
 
 TEST(a_worn_cursor_hands_its_best_tier_to_the_pet_controls) {

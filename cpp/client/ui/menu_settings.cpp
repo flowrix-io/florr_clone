@@ -198,6 +198,8 @@ const char* keyLabel(Key key) {
         case Key::F4: return "F4"; case Key::F5: return "F5"; case Key::F6: return "F6";
         case Key::F7: return "F7"; case Key::F8: return "F8"; case Key::F9: return "F9";
         case Key::F10: return "F10"; case Key::F11: return "F11"; case Key::F12: return "F12";
+        case Key::Delete: return "Delete"; case Key::Home: return "Home";
+        case Key::End: return "End";
         default: return "";
     }
 }
@@ -450,13 +452,13 @@ constexpr std::array<CreditLine, 17> kCredits = {{
     {"Inspired By", 14.0, kGoldHeading, false, 10.0, 24.0},
     {"• florr.io by M28", 12.0, kPaper, false, 8.0, 28.0},
     {"Assets & Libraries", 14.0, kGoldHeading, false, 10.0, 24.0},
-    // CC BY 3.0 wants the authors and the licence named, not only the site.
-    // Every game-icons.net glyph in the client and its author is listed in
+    // CC BY wants the authors and the licence named, not only the site.
+    // Every icon in the client and where it came from is listed in
     // menu_icons.h; a new one from a new author adds a name here.
-    {"• Icons from game-icons.net (CC BY 3.0) and svgrepo.com", 12.0, kPaper, false, 8.0,
-     20.0},
-    {"• game-icons.net art by Lorc, Delapouite, Skoll and sbed", 12.0, kPaper, false, 8.0,
-     20.0},
+    {"• Menu icons by Font Awesome Free (fontawesome.com, CC BY 4.0)", 12.0, kPaper, false,
+     8.0, 20.0},
+    {"• game-icons.net (CC BY 3.0): Lorc, Delapouite; svgrepo.com", 12.0, kPaper,
+     false, 8.0, 20.0},
     {"• Ubuntu font by Canonical", 12.0, kPaper, false, 8.0, 20.0},
     {"• Assets extracted by Bismuth (github.com/trigonal-bacon/gardn)",
      12.0, kPaper, false, 8.0, 20.0},

@@ -2493,7 +2493,10 @@ TEST(every_biome_gets_its_own_boss_clocks_scattered_over_one_cooldown) {
     sim.tick({});
 
     std::set<std::string> biomes;
-    for (const MapData& map : shippedMaps().maps()) biomes.insert(map.biome());
+    // An endless realm keeps no clock: its supers are stock (spawning.cpp).
+    for (const MapData& map : shippedMaps().maps()) {
+        if (map.endless() == nullptr) biomes.insert(map.biome());
+    }
     const auto& clocks = sim.spawner.bossClocks();
     CHECK(biomes.size() > 1);
     CHECK_EQ(clocks.size(), biomes.size());
@@ -3120,6 +3123,48 @@ TEST(charging_a_clock_restarts_only_that_tier_in_that_biome) {
     CHECK_NEAR(shortest, kApexSpawnCooldownMinMillis, 60000.0);
     CHECK_NEAR(longest, kApexSpawnCooldownMaxMillis, 60000.0);
     CHECK_NEAR(total / kCharges, 2.0 * 3600000.0, 120000.0);
+}
+
+TEST(a_triggered_spawn_is_the_bands_own_mob_past_a_cooling_clock) {
+    // The console's `triggerspawn`: the biome spawns now what its band would,
+    // inside the band and awake, at the tier asked for -- an apex past a clock
+    // that is still cooling, which it then restarts as a wild one does. A
+    // second apex while the first stands is refused, not placed for the
+    // population pass to cull; a realm with no band places nothing.
+    SuperBand world;
+    world.deal();
+    SpawnSystem::BiomeBossClock& clock = onlyClock(world.sim);
+    clock.apexReadyMillis = world.sim.now + kApexSpawnCooldownMinMillis;
+    const double cooling = clock.apexReadyMillis;
+    const std::uint16_t bee = shipped().mobIndex("bee");
+    using Outcome = SpawnSystem::TriggeredSpawn::Outcome;
+    const auto trigger = [&](Rarity rarity, Realm realm = Realm::Overworld) {
+        return world.sim.spawner.triggerSpawn(world.sim.world, world.sim.terrain, shipped(),
+                                              {realm}, rarity, world.sim.rng, world.sim.now);
+    };
+
+    const SpawnSystem::TriggeredSpawn rare = trigger(Rarity::Rare);
+    CHECK(rare.outcome == Outcome::Placed);
+    CHECK(rare.entity != NULL_ENTITY);
+    CHECK_EQ(rare.mobIndex, bee);
+    CHECK(rare.rarity == Rarity::Rare);
+    CHECK(world.band.contains(rare.at));
+
+    const SpawnSystem::TriggeredSpawn apex = trigger(Rarity::Apex);
+    CHECK(apex.outcome == Outcome::Placed);
+    CHECK_EQ(apex.mobIndex, bee);
+    CHECK(apex.rarity == Rarity::Apex);
+    CHECK(world.band.contains(apex.at));
+    CHECK_EQ(animalsOfRarity(world.sim.world, Rarity::Apex).size(), std::size_t(1));
+    world.drainAnnouncements();
+    CHECK_EQ(world.announced[rarityIndex(Rarity::Apex)], 1);
+    // Restarted from now, not left where it was.
+    CHECK(onlyClock(world.sim).apexReadyMillis != cooling);
+    CHECK(onlyClock(world.sim).apexReadyMillis >= world.sim.now + kApexSpawnCooldownMinMillis);
+
+    CHECK(trigger(Rarity::Apex).outcome == Outcome::BossStanding);
+    CHECK_EQ(animalsOfRarity(world.sim.world, Rarity::Apex).size(), std::size_t(1));
+    CHECK(trigger(Rarity::Rare, Realm::Arena).outcome == Outcome::NoBand);
 }
 
 TEST(a_biome_with_no_clock_refuses_no_eternal) {
@@ -4195,8 +4240,18 @@ TEST(the_drop_table_links_cleanly_against_the_shipped_content) {
         const MobConfig& mob = shipped().mob(i);
         // A `consumable` line is not a drop at all: mobs drop none.
         std::vector<Json> lines;
+        std::vector<Json> bonusLines;
         for (const Json& line : authored[mob.id]["drops"].items()) {
-            if (line["type"].asString() != "consumable") lines.push_back(line);
+            if (line["type"].asString() == "consumable") continue;
+            // A bonus line is its own roll, held apart from the table.
+            (line["bonus"].asBool(false) ? bonusLines : lines).push_back(line);
+        }
+        const std::vector<DropTables::Entry>& bonus = tables.bonusForMob(i);
+        CHECK_EQ(bonus.size(), bonusLines.size());
+        for (std::size_t k = 0; k < std::min(bonus.size(), bonusLines.size()); ++k) {
+            CHECK(bonus[k].bonus);
+            CHECK_EQ(bonus[k].petalIndex,
+                     shipped().petalIndex(bonusLines[k]["itemType"].asString()));
         }
         const bool pet = mob.id.size() >= 4 && mob.id.compare(mob.id.size() - 4, 4, "_pet") == 0;
         const std::uint16_t egg = shipped().petalIndex(mob.id + "_egg");
@@ -5255,7 +5310,9 @@ TEST(common_mobs_roll_each_drop_row_at_most_once) {
     const std::uint16_t flower = shipped().mobIndex("glitch_flower");
     const Entity player = makePlayer(world, kCentre + Vec2{5000, 0});
     const DropTables tables = shippedTables();
-    const int rowCount = static_cast<int>(tables.forMob(flower).size());
+    // Its table rows and its bonus rows, each one roll at most.
+    const int rowCount =
+        static_cast<int>(tables.forMob(flower).size() + tables.bonusForMob(flower).size());
 
     int mostSeen = 0;
     for (int i = 0; i < 300; ++i) {
@@ -7671,6 +7728,49 @@ TEST(every_ambient_mob_on_the_shipped_map_stands_inside_a_band) {
     // centipede in it on any given day is the author's business.
     std::printf("  shipped map: %d mobs inside a band, %d escorts/segments outside one, %d loose\n",
                 inABand, children, loose);
+}
+
+// The Infinite rolls every group there is, so it keeps none of their rare
+// finds: C++ and C-- never come out of its computer row, and nothing weighted
+// under kRareGroupWeight comes out of any row -- while the same roll without
+// the flag still grows them.
+TEST(a_band_with_no_rare_mobs_never_rolls_a_groups_rare_finds) {
+    const ContentRegistry& content = shipped();
+    const std::uint16_t computer = content.mobGroupIndex("computer");
+    const std::uint16_t cpp = content.mobIndex("c++");
+    const std::uint16_t cmm = content.mobIndex("c--");
+    CHECK(computer != kInvalidIndex);
+    CHECK(cpp != kInvalidIndex);
+    CHECK(cmm != kInvalidIndex);
+
+    SpawnSystem spawner;
+    Rng rng(8086);
+    // At legendary, where C++ is ambient, ordinary members are there anyway.
+    int rare = 0, plainRare = 0, any = 0;
+    for (int i = 0; i < 40000; ++i) {
+        const std::uint16_t kept = spawner.chooseGroupMob(content, computer, Rarity::Legendary, rng, true);
+        if (kept != kInvalidIndex) ++any;
+        if (kept == cpp || kept == cmm) ++rare;
+        const std::uint16_t plain = spawner.chooseGroupMob(content, computer, Rarity::Legendary, rng);
+        if (plain == cpp) ++plainRare;
+    }
+    CHECK_EQ(rare, 0);
+    CHECK(any > 0);
+    CHECK(plainRare > 0);
+
+    // Every group, every tier: nothing under the line, ever.
+    for (std::size_t group = 0; group < content.mobGroupCount(); ++group) {
+        const MobGroup& members = content.mobGroup(group);
+        for (int tier = 0; tier < kLadderRarityCount; ++tier) {
+            for (int i = 0; i < 200; ++i) {
+                const std::uint16_t rolled = spawner.chooseGroupMob(
+                    content, static_cast<std::uint16_t>(group), clampRarity(tier), rng, true);
+                for (const MobGroupMember& member : members.members) {
+                    if (member.mob == rolled) CHECK(member.weight >= kRareGroupWeight);
+                }
+            }
+        }
+    }
 }
 
 TEST(a_neverambient_mob_never_comes_from_a_group_roll_however_hard_the_ground) {

@@ -123,6 +123,12 @@ Where whereHandled(net::ClientMessage id) {
         case net::ClientMessage::StartTrialChamber:
         case net::ClientMessage::Respawn:
         case net::ClientMessage::AdminDashboard:
+        // Moves the body, and changes the row the body's server holds.
+        case net::ClientMessage::Checkpoint:
+        // The discovered areas are kept where the endless realm runs.
+        case net::ClientMessage::RequestDiscoveredAreas:
+        // ...and so is who is exploring it.
+        case net::ClientMessage::SetExploring:
             return Where::There;
         // The handlers on the gateway that spend from the account, or change
         // what the body wears: run on the gateway's copy of the row, once

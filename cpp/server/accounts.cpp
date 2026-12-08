@@ -89,6 +89,9 @@ void GameServer::welcomeSignedIn(Session& session, net::Connection& connection) 
     // its Maze button by. The server picked it at boot (plus any admin
     // change), so the client's own clock can disagree.
     sendMazeInfo(connection);
+    // Last: a player whose socket dropped a moment ago goes straight back into
+    // the flower that has been waiting for them.
+    adoptParkedSession(session, connection);
 }
 
 void GameServer::handleRegister(Session& session, net::Connection& connection, ByteReader& reader) {
@@ -547,6 +550,9 @@ void GameServer::replaceOtherSessions(const Session& incoming, const std::string
     // two apart -- an exemption here would switch the rule off in production.
     for (auto& [id, other] : sessions_) {
         if (id == incoming.connection || !other.authenticated() || other.userId != userId) continue;
+        // A held session is not a second live connection: the sign-in that is
+        // running takes it over (adoptParkedSession) once it is welcomed.
+        if (other.parkedUntilMillis > 0) continue;
         net::Connection* connection = listener_.find(id);
         std::printf("[SESSION] %s signed in on connection %u; closing connection %u\n",
                     other.username.c_str(), static_cast<unsigned>(incoming.connection),

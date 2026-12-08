@@ -39,7 +39,7 @@ namespace flix::worldgen {
 /// Bump whenever a change here, or in generated_map.cpp, changes what a seed
 /// produces. Folded into the content hash (ContentRegistry), so a client
 /// built with one generator cannot join a server running another.
-inline constexpr int kWorldGenVersion = 7;  // Square circuit board, with water traces.
+inline constexpr int kWorldGenVersion = 12;  // Sections have a mob density field.
 
 inline constexpr int kChunk = 48;
 
@@ -67,8 +67,12 @@ enum Biome : std::uint8_t {
     Termite,
     Sewers,
     /// The rainbow biome: open prism plains between stone pillars, every mob
-    /// group there is, and the only ground that reaches super.
+    /// group there is, a little harder than the ground round it.
     Infinite,
+    /// jungle.tmj's ground: dense dirt thickets and the odd pool on darker
+    /// grass, in small rare patches inside the plains. After the Infinite so
+    /// every biome before it keeps its number.
+    Jungle,
     kBiomeCount,
 };
 
@@ -81,6 +85,12 @@ struct BiomeInfo {
     int minPocket;
     /// How wide a tunnel cut through it is.
     int tunnel;
+    /// Its bands leave out every group's rare finds: a member weighted under
+    /// kRareGroupWeight (server/systems/spawning.h) in its own group -- C++,
+    /// C--, the shiny ladybug, ... -- and the stand-ins (the square, the
+    /// magician, the folder). The Infinite: it rolls every group there is, and
+    /// a rare find in every group at once is not rare.
+    bool noRareMobs;
 };
 const BiomeInfo& biomeInfo(int biome);
 

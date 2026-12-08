@@ -100,7 +100,10 @@ bool holdsUniversal(const Profile& profile, std::uint16_t petalIndex) {
 /// already holds at universal, or one the titan never forges (the crown,
 /// titanMayForge) -- the server's rules, shown here first.
 bool forgesNone(const Profile& profile, std::uint16_t petalIndex) {
-    return holdsUniversal(profile, petalIndex) ||
+    // Held is about what comes OUT -- five apex Fragments make the Mjolnir.
+    const std::uint16_t product =
+        knownPetal(petalIndex) ? titanForgeProduct(content(), petalIndex) : petalIndex;
+    return holdsUniversal(profile, product) ||
            (knownPetal(petalIndex) && !titanMayForge(content().petal(petalIndex)));
 }
 
@@ -138,7 +141,9 @@ bool TitanPanel::render(MenuContext& ctx) {
     if (outcome.pending) {
         outcome.pending = false;
         if (outcome.success && knownPetal(outcome.petalIndex)) {
-            resultPetal_ = outcome.petalIndex;
+            // The universal that came out, which is not always the petal put
+            // in (titanForgeProduct).
+            resultPetal_ = titanForgeProduct(content(), outcome.petalIndex);
             // Mid-spin the result is only recorded: the spin decides when it
             // has run long enough. Anywhere else it lands now.
             if (phase_ == Phase::Forging) {
@@ -147,7 +152,7 @@ bool TitanPanel::render(MenuContext& ctx) {
                 phase_ = Phase::Result;
             }
             // It is this flower's now, and the titan remembers it so.
-            ctx.net.forgetTitanHolder(outcome.petalIndex);
+            ctx.net.forgetTitanHolder(resultPetal_);
             askedAt_ = -1.0;
         } else if (!outcome.success) {
             // Refused: nothing left the inventory, so the five go back into
@@ -317,7 +322,10 @@ bool TitanPanel::render(MenuContext& ctx) {
     if (hovered && phase_ == Phase::Idle && ctx.pressed()) {
         // Whatever is picked, the titan is asked afresh who it forged it for:
         // somebody may have forged it since it was last asked.
-        askedPetal_ = hovered->petalIndex;
+        // Of the universal it would make, which for a Fragment is the Mjolnir.
+        askedPetal_ = knownPetal(hovered->petalIndex)
+                          ? titanForgeProduct(content(), hovered->petalIndex)
+                          : hovered->petalIndex;
         askedAt_ = -1.0;
         ctx.net.forgetTitanHolder(askedPetal_);
         // A grey stack goes nowhere, quietly: its grey is the whole answer.

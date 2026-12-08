@@ -109,6 +109,7 @@ const std::array<ControlMeta, kControlCount> kControls = {{
     {"Extend petals",         Key::Space,      MenuId::None},
     {"Retract petals",        Key::LeftShift,  MenuId::None},
     {"Swap loadout rows",     Key::R,          MenuId::None},
+    {"Clear dummy DPS",       Key::Delete,     MenuId::None},
 }};
 
 /// The two icon groups, which are NOT the same button at two positions.
@@ -701,6 +702,7 @@ bool ClientSettings::load(const std::string& path) {
         else if (key == "superMessages") showSuperMessages = number != 0;
         else if (key == "mobDamageBoard") showMobDamageBoard = number != 0;
         else if (key == "mobDamageBoardSuper") showMobDamageBoardSuper = number != 0;
+        else if (key == "exploreInfinite") exploreInfinite = number != 0;
         // The key being on disk at all is the choice: an absent one leaves the
         // device to answer, which is what touchControlsWanted does with it.
         else if (key == "requestMobile") { requestMobile = number != 0; requestMobileChosen = true; }
@@ -765,6 +767,7 @@ bool ClientSettings::save(const std::string& path) const {
          << "superMessages " << (showSuperMessages ? 1 : 0) << '\n'
          << "mobDamageBoard " << (showMobDamageBoard ? 1 : 0) << '\n'
          << "mobDamageBoardSuper " << (showMobDamageBoardSuper ? 1 : 0) << '\n'
+         << "exploreInfinite " << (exploreInfinite ? 1 : 0) << '\n'
          << "tutorialDone " << (tutorialCompleted ? 1 : 0) << '\n'
          << "tutorialStep " << tutorialStep << '\n';
     // Written only once the player has actually chosen. Writing the resolved
@@ -812,8 +815,8 @@ void MenuSystem::toggle(MenuId id) {
     const bool opening = open_ != id;
     open_ = opening ? id : MenuId::None;
     drag_.clear();
-    // A panel opens at the top of its list, with no search text and nothing
-    // staged. Reopening onto whatever was left behind is how a player ends up
+    // A panel opens with no search text and nothing staged, and most at the
+    // top of their list -- not the crafting grid, which keeps its scroll. Reopening onto whatever was left behind is how a player ends up
     // staring at an empty grid because a filter they forgot is still applied.
     if (!opening) return;
     // From below the viewport every time, even when the card it replaces was
@@ -983,6 +986,12 @@ bool MenuSystem::handleKeys(Window& window, bool adminCursorEnabled) {
         }
         if (boundPressed(settings_.controlKey(ControlAction::ToggleHitboxes))) {
             settings_.render.hitboxes = !settings_.render.hitboxes;
+            return true;
+        }
+        // Recorded, not acted on: the DPS log is the world renderer's, which
+        // the app owns and this does not.
+        if (boundPressed(settings_.controlKey(ControlAction::ClearDummyDps))) {
+            dummyDpsClearRequested_ = true;
             return true;
         }
     }
