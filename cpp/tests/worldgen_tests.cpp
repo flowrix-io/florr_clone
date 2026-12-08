@@ -277,12 +277,47 @@ TEST(endless_terrain_answers_from_its_chunks_and_lets_them_go) {
     // The terrain keeps only grids and shapes: the whole TiledMap of each
     // chunk (ten times the size) is not left behind in the world's cache.
     CHECK_EQ(world->bakedChunkCount(), static_cast<std::size_t>(0));
+    // Moving away does not drop the old ring at once: it lingers until
+    // nothing has read it for kEndlessIdlePasses passes.
     const Vec2 far{door.x + 40 * kEndlessChunkTiles * kTileSize, door.y};
     terrain.streamChunks(Realm::Overworld, {far}, 1, 2, 100);
+    CHECK_EQ(terrain.residentChunkCount(Realm::Overworld), 18);
+    for (std::uint64_t i = 0; i < Terrain::kEndlessIdlePasses; ++i) {
+        terrain.streamChunks(Realm::Overworld, {far}, 1, 2, 100);
+    }
     CHECK_EQ(terrain.residentChunkCount(Realm::Overworld), 9);
     // A wall hit far from anywhere streamed in still answers.
     CHECK(terrain.blocked(far, Realm::Overworld) || !terrain.blocked(far, Realm::Overworld));
     CHECK(terrain.residentChunkCount(Realm::Overworld) >= 9);
+}
+
+// What production spent most of its tick on: a mob thinking far from every
+// flower (a boss lives wherever it stands) reads its chunk every tick, and
+// the streaming pass forgot that chunk at the top of every tick for being
+// far, so every tick baked it from scratch again. A chunk something keeps
+// reading stays; one nothing reads goes once it has sat idle.
+TEST(an_endless_chunk_read_every_tick_far_from_everyone_is_baked_once) {
+    auto world = shippedWorld();
+    CHECK(world != nullptr);
+    if (!world) return;
+    Terrain terrain;
+    terrain.setEndlessWorld(Realm::Overworld, world);
+    const Vec2 door = world->door();
+    const Vec2 boss{door.x + 40 * kEndlessChunkTiles * kTileSize, door.y};
+    terrain.streamChunks(Realm::Overworld, {door}, 0, 0, 100);
+    const std::uint64_t streamed = terrain.endlessBakeCount(Realm::Overworld);
+    for (int tick = 0; tick < 300; ++tick) {
+        terrain.streamChunks(Realm::Overworld, {door}, 0, 0, 100);
+        (void)terrain.blocked(boss, Realm::Overworld);
+    }
+    CHECK_EQ(terrain.endlessBakeCount(Realm::Overworld), streamed + 1);
+    CHECK_EQ(terrain.residentChunkCount(Realm::Overworld), 2);
+
+    // Nobody is in the realm and nothing reads it: it empties.
+    for (std::uint64_t i = 0; i <= Terrain::kEndlessIdlePasses; ++i) {
+        terrain.streamChunks(Realm::Overworld, {}, 0, 0, 100);
+    }
+    CHECK_EQ(terrain.residentChunkCount(Realm::Overworld), 0);
 }
 
 // Every section is one band, its difficulty read off one smooth field: a whole

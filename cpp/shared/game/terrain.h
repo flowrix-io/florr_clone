@@ -665,19 +665,31 @@ public:
     // the cell is in. A chunk nobody has streamed in is baked on the spot;
     // streamChunks() is what keeps that off the hot path and memory bounded.
 
+    /// How many streaming passes (ticks) a chunk nobody is near stays resident
+    /// after the last query that read it: about five seconds. Whatever keeps
+    /// thinking out there -- a boss, which lives wherever it stands, or a band
+    /// waiting out its sleep grace after its flower teleported away -- reads
+    /// its chunk every tick, and evicting by distance alone baked that chunk
+    /// again on every one of them.
+    static constexpr std::uint64_t kEndlessIdlePasses = 150;
+
     /// Makes `realm` endless, its chunks baked by `world`; null makes it an
     /// empty realm again. Drops whatever grid or chunks it held.
     void setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world);
     bool isEndless(Realm realm) const;
     const std::shared_ptr<GeneratedWorld>& endlessWorld(Realm realm) const;
 
-    /// Forgets the resident chunks further than `keepChunks` (on either axis)
-    /// from every point in `around`, then bakes up to `budget` of the missing
-    /// ones within `radiusChunks` of them, nearest first. Returns how many it
-    /// baked. Nothing for a realm that is not endless.
+    /// One streaming pass, called once a tick: forgets the resident chunks
+    /// further than `keepChunks` (on either axis) from every point in
+    /// `around` that no query has touched for kEndlessIdlePasses passes, then
+    /// bakes up to `budget` of the missing ones within `radiusChunks` of the
+    /// points, nearest first. Returns how many it baked. Nothing for a realm
+    /// that is not endless.
     int streamChunks(Realm realm, const std::vector<Vec2>& around, int radiusChunks, int keepChunks,
                      int budget);
     int residentChunkCount(Realm realm) const;
+    /// How many chunks this realm has baked since it was made endless.
+    std::uint64_t endlessBakeCount(Realm realm) const;
 
     // -- statistics ---------------------------------------------------------
 
@@ -912,6 +924,8 @@ private:
     struct EndlessChunk {
         Grid grid;
         ShapeGrid shapes;
+        /// The streaming pass of the last query that read this chunk.
+        std::uint64_t usedPass = 0;
     };
     struct Endless {
         std::shared_ptr<GeneratedWorld> world;
@@ -919,7 +933,11 @@ private:
         /// The chunk the last lookup found: nearly every run of queries is
         /// about one place.
         std::uint64_t lastKey = ~0ull;
-        const EndlessChunk* last = nullptr;
+        EndlessChunk* last = nullptr;
+        /// streamChunks() calls so far, the clock usedPass is read against.
+        std::uint64_t pass = 0;
+        /// Chunks baked, streamed or on the spot.
+        std::uint64_t bakes = 0;
     };
     /// The chunk holding tile (tx, ty), baked if it was not; null off the realm.
     const EndlessChunk* endlessChunk(Realm realm, int tx, int ty) const;
