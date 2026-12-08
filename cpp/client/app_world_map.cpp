@@ -5,9 +5,17 @@
 // biome-in-a-zone the minimap caption shows). The outlines are the client's
 // own, baked from the realm's seed exactly as the server cuts its spawn bands
 // (GeneratedWorld::zoneSections); the server sends only which areas anyone
-// has discovered (shared/game/discovery.h, server/discovery.cpp). A
-// discovered area is filled in its difficulty's colour -- the minimap's spawn
-// band palette -- and named; every other one is greyed out.
+// has discovered (shared/game/discovery.h, server/discovery.cpp). Under them
+// lies the ground itself, a pixel a tile in the colours of the tiles' art
+// (groundColour), painted from the generator's cells as the areas are baked.
+// A discovered area is washed in its difficulty's colour -- the minimap's
+// spawn band palette -- over that ground, and named; every other one is
+// greyed out over it.
+//
+// The Explore switch in the header is the player's: only while it is on does
+// their flower discover the areas it walks into (net::SetExploring). A
+// discovery of theirs goes off on the map over the area, the first time the
+// map shows it, with the forge's burst for a crafted upgrade.
 //
 // The world has no edge worth showing, so the map is a window that pans by
 // dragging and zooms with the wheel and the + and - buttons, never further
@@ -42,6 +50,7 @@
 #include "shared/game/difficulty.h"
 #include "shared/game/discovery.h"
 #include "shared/game/generated_map.h"
+#include "shared/game/worldgen.h"
 
 namespace flix {
 
@@ -68,10 +77,29 @@ constexpr double kWorldMapRefreshMillis = 4000.0;
 /// The soonest it asks again after an answer that did not cover the view.
 constexpr double kWorldMapRetryMillis = 1000.0;
 
-/// The inset's ground where no area is baked yet, the undiscovered areas, and
-/// the outlines over both.
+/// The undiscovered areas, hiding the ground; and the discovered ones' wash of
+/// their tier's colour, light enough for the ground to read through it.
 constexpr std::uint32_t kUndiscoveredFill = 0x7A7D84u;
-constexpr double kDiscoveredAlpha = 0.9;
+constexpr double kUndiscoveredAlpha = 1.0;
+constexpr double kDiscoveredAlpha = 0.45;
+/// The ground pictures kept past those on the map: a block's is 256 KB.
+constexpr std::size_t kWorldMapGroundCache = 64;
+/// A discovery's celebration: the forge's burst for a crafted upgrade (five
+/// times florr's grains for the tier, mostly rising, at any angle --
+/// menu_crafting.cpp's kBurstMultiplier and kBurst), and the area's outline
+/// glowing in the tier's colour for a moment after.
+constexpr int kDiscoveryBurstMultiplier = 5;
+constexpr SlotBurstShape kDiscoveryBurst{200.0, 0.0, kTau};
+constexpr double kDiscoveryGlowMillis = 1800.0;
+constexpr double kDiscoveryShownMillis = 2500.0;
+constexpr std::size_t kMaxDiscoveryCelebrations = 16;
+/// The minimap caption's pop when its area is discovered.
+constexpr double kCaptionPopMillis = 700.0;
+constexpr double kCaptionPopScale = 0.35;
+
+constexpr double kExploreChipW = 132.0;
+constexpr double kExploreChipH = 30.0;
+constexpr std::uint32_t kExploreOn = 0x45B85Au;
 
 constexpr double kWorldMapMargin = 24.0;
 constexpr double kWorldMapHeader = 56.0;
@@ -86,6 +114,50 @@ int floorDivInt(int a, int b) { return a / b - ((a % b != 0) && ((a < 0) != (b <
 
 int zoneOfWorld(double at) {
     return static_cast<int>(std::clamp(std::floor(at / kZoneWorld), -1e9, 1e9));
+}
+
+/// The colour a tile of the ground is drawn in on the map: the main colour of
+/// the art the generated realm paints it with (GeneratedWorld::bakeChunk's
+/// palette, maps/tiles/*.svg). Floors by biome; walls by what they are made
+/// of; a tunnel cut through water is the bridge's planks where the realm
+/// lays them and floor elsewhere.
+std::uint32_t groundColour(const GeneratedWorld::Ground& g, int tx, int ty) {
+    using namespace worldgen;
+    // rainbow_c_0.svg .. rainbow_c_11.svg, turning along the diagonal as
+    // bakeChunk lays them.
+    static constexpr std::array<std::uint32_t, 12> kRainbow = {
+        0xEF8780u, 0xEFBF80u, 0xE8EF80u, 0xB1EF80u, 0x80EF87u, 0x80EFBFu,
+        0x80E8EFu, 0x80B1EFu, 0x8780EFu, 0xBF80EFu, 0xEF80E8u, 0xEF80B1u,
+    };
+    const auto floorOf = [&](int biome) -> std::uint32_t {
+        switch (biome) {
+            case Garden: return 0x1EA761u;        // grass_c_*.svg
+            case Desert: return 0xEADBB8u;        // desert_c_*.svg
+            case Ocean: return 0x88B0C9u;         // ocean_c_*.svg
+            case Computer: return 0x161616u;      // computer_ground_black.svg
+            case AntHell:
+            case FireAntHell:
+            case Termite: return 0x8F5E3Eu;       // dirt2_c_*.svg
+            case Sewers: return 0x3A3A3Au;        // grate_c_0.svg, the walkway
+            case Infinite: return kRainbow[static_cast<std::size_t>(((tx + ty) % 12 + 12) % 12)];
+            case Jungle: return 0x3AA049u;        // grass2_c_*.svg
+            default: return 0x1EA761u;
+        }
+    };
+    if (g.cell == Wall) {
+        if (g.kind == KindChip) return 0x1F2A35u;                      // microchip.svg
+        if (g.kind == KindWater) {
+            if (g.biome == Sewers) return 0x666633u;                   // sewage_c_0.svg
+            if (g.biome == Computer) return 0x00A8D4u;                 // water_computer.svg
+            return 0x3F91CCu;                                          // water_c_0.svg
+        }
+        if (g.biome == Computer) return 0x1FB81Fu;                     // computer_ground_green.svg
+        if (g.biome == Infinite) return 0xF1EDFCu;                     // prism_c_0.svg
+        return 0x4F3422u;                                              // dirt_c_0.svg
+    }
+    if (g.cell == Tunnel && g.kind == KindWater && g.biome != Sewers && g.biome != Computer)
+        return 0x6E4B1Au;                                              // bridge_c_*.svg
+    return floorOf(g.biome);
 }
 
 std::uint32_t tierFill(const GeneratedSection& section) {
@@ -155,6 +227,8 @@ App::WorldMapLayout App::worldMapLayout() const {
     layout.zoomIn = Rect{bx, layout.map.y + 10.0, kWorldMapButton, kWorldMapButton};
     layout.zoomOut = Rect{bx, layout.zoomIn.bottom() + 6.0, kWorldMapButton, kWorldMapButton};
     layout.recentre = Rect{bx, layout.zoomOut.bottom() + 6.0, kWorldMapButton, kWorldMapButton};
+    layout.explore = Rect{layout.panel.x + inset, layout.panel.y + (kWorldMapHeader - kExploreChipH) * 0.5,
+                          kExploreChipW, kExploreChipH};
     return layout;
 }
 
@@ -231,7 +305,11 @@ bool App::updateWorldMap() {
             worldMapHoldsPointer_ = true;
             return true;
         }
-        if (hit(layout.zoomIn, mouse)) {
+        if (hit(layout.explore, mouse)) {
+            // Saved at once, as a favourite star is: a deliberate choice.
+            menus_.settings().exploreInfinite = !menus_.settings().exploreInfinite;
+            menus_.settings().save(settingsPath());
+        } else if (hit(layout.zoomIn, mouse)) {
             zoomAbout(kWorldMapZoomStep, middle);
         } else if (hit(layout.zoomOut, mouse)) {
             zoomAbout(1.0 / kWorldMapZoomStep, middle);
@@ -266,13 +344,21 @@ void App::bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1) {
     if (worldMapZonesOf_ != map->id()) {
         worldMapZones_.clear();
         worldMapTiles_.clear();
+        worldMapGround_.clear();
         worldMapZonesOf_ = map->id();
     }
+    const auto groundPainted = [&](int i, int j) {
+        const int tx = floorDivInt(i, kWorldMapTileZones), ty = floorDivInt(j, kWorldMapTileZones);
+        const auto found = worldMapGround_.find(zoneKey(tx, ty));
+        if (found == worldMapGround_.end()) return false;
+        const int bit = (i - tx * kWorldMapTileZones) + (j - ty * kWorldMapTileZones) * kWorldMapTileZones;
+        return ((found->second.painted >> bit) & 1u) != 0;
+    };
     const int cx = (zx0 + zx1) / 2, cy = (zy0 + zy1) / 2;
     std::vector<std::pair<int, std::pair<int, int>>> missing;
     for (int j = zy0; j <= zy1; ++j) {
         for (int i = zx0; i <= zx1; ++i) {
-            if (worldMapZones_.count(zoneKey(i, j)) != 0) continue;
+            if (worldMapZones_.count(zoneKey(i, j)) != 0 && groundPainted(i, j)) continue;
             missing.push_back({(i - cx) * (i - cx) + (j - cy) * (j - cy), {i, j}});
         }
     }
@@ -282,7 +368,10 @@ void App::bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1) {
     GeneratedWorld& world = *map->endless();
     for (const auto& zone : missing) {
         const int i = zone.second.first, j = zone.second.second;
-        worldMapZones_.emplace(zoneKey(i, j), world.zoneSections(i, j));
+        // The areas, then the ground under them: the areas read the same
+        // generator chunks, so the ground finds them still cached.
+        if (worldMapZones_.count(zoneKey(i, j)) == 0) worldMapZones_.emplace(zoneKey(i, j), world.zoneSections(i, j));
+        if (!groundPainted(i, j)) paintWorldMapGround(i, j);
         const double spent =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
         if (spent >= kWorldMapBakeMillis) break;
@@ -301,6 +390,84 @@ void App::bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1) {
         }
         worldMapTiles_.clear();
     }
+}
+
+void App::paintWorldMapGround(int i, int j) {
+    const MapData* map = worldMaps_.forRealm(net_.view().realm());
+    if (map == nullptr || map->endless() == nullptr) return;
+    constexpr int kZone = kSectionZoneTiles;
+    constexpr int kSide = kWorldMapTileZones * kZone;
+    const int tx = floorDivInt(i, kWorldMapTileZones), ty = floorDivInt(j, kWorldMapTileZones);
+    WorldMapGround& ground = worldMapGround_[zoneKey(tx, ty)];
+    if (!ground.picture) {
+        ground.picture = std::make_unique<Canvas>(Canvas::createVirtual(kSide, kSide));
+        ground.painted = 0;
+    }
+    thread_local std::vector<GeneratedWorld::Ground> cells;
+    thread_local std::vector<std::uint8_t> rgba;
+    const int x0 = i * kZone, y0 = j * kZone;
+    map->endless()->ground(x0, y0, kZone, kZone, cells);
+    rgba.resize(static_cast<std::size_t>(kZone) * kZone * 4);
+    for (int y = 0; y < kZone; ++y) {
+        for (int x = 0; x < kZone; ++x) {
+            const std::size_t k = static_cast<std::size_t>(y) * kZone + static_cast<std::size_t>(x);
+            const std::uint32_t c = groundColour(cells[k], x0 + x, y0 + y);
+            rgba[k * 4 + 0] = static_cast<std::uint8_t>((c >> 16) & 0xffu);
+            rgba[k * 4 + 1] = static_cast<std::uint8_t>((c >> 8) & 0xffu);
+            rgba[k * 4 + 2] = static_cast<std::uint8_t>(c & 0xffu);
+            rgba[k * 4 + 3] = 0xffu;
+        }
+    }
+    const int li = i - tx * kWorldMapTileZones, lj = j - ty * kWorldMapTileZones;
+    ground.picture->putImageData(rgba, kZone, kZone, li * kZone, lj * kZone);
+    ground.painted |= std::uint64_t{1} << (li + lj * kWorldMapTileZones);
+}
+
+void App::celebrateDiscoveries() {
+    const std::vector<std::uint64_t> fresh = net_.takeFreshDiscoveries();
+    if (fresh.empty()) return;
+    const MapData* map = worldMaps_.forRealm(net_.view().realm());
+    GeneratedWorld* world = map != nullptr ? map->endless() : nullptr;
+    for (const std::uint64_t key : fresh) {
+        // The area's tier, for the grains' colour: the one under the flower,
+        // nearly always, or else read off its zone.
+        int tier = 0;
+        if (world != nullptr) {
+            const GeneratedSection here = world->sectionAt(net_.view().selfDrawnPosition());
+            if (here.key == key) {
+                tier = here.tier;
+            } else {
+                int i = 0, j = 0;
+                sectionKeyZone(key, i, j);
+                for (const GeneratedSection& section : world->zoneSections(i, j))
+                    if (section.key == key) tier = section.tier;
+            }
+        }
+        const Rarity rarity = static_cast<Rarity>(std::clamp(tier, 0, kLadderRarityCount - 1));
+        captionFx_.burst({0.0, 0.0}, rarity, kDiscoveryBurstMultiplier * slotBurstGrains(rarity), kDiscoveryBurst);
+        captionPopAt_ = renderClockMillis();
+        if (worldMapCelebrations_.size() >= kMaxDiscoveryCelebrations)
+            worldMapCelebrations_.erase(worldMapCelebrations_.begin());
+        DiscoveryCelebration celebration;
+        celebration.key = key;
+        worldMapCelebrations_.push_back(std::move(celebration));
+    }
+}
+
+void App::drawCaptionCelebration(Canvas& canvas, Vec2 centre) {
+    const double now = renderClockMillis();
+    const double dtMs = captionFxClock_ < 0.0 ? 0.0 : std::clamp(now - captionFxClock_, 0.0, 100.0);
+    captionFxClock_ = now;
+    canvas.save();
+    canvas.translate(static_cast<float>(centre.x), static_cast<float>(centre.y));
+    captionFx_.drawGrains(canvas, dtMs);
+    canvas.restore();
+}
+
+double App::captionPop() const {
+    const double since = renderClockMillis() - captionPopAt_;
+    if (since < 0.0 || since >= kCaptionPopMillis) return 1.0;
+    return 1.0 + kCaptionPopScale * std::sin(kPi * since / kCaptionPopMillis);
 }
 
 void App::drawWorldMap(Canvas& canvas) {
@@ -360,6 +527,31 @@ void App::drawWorldMap(Canvas& canvas) {
     const int ty0 = floorDivInt(zy0, kWorldMapTileZones), ty1 = floorDivInt(zy1, kWorldMapTileZones);
     if (worldMapTiles_.size() > 512) worldMapTiles_.clear();
     const float pixelsPerTile = static_cast<float>(scale * kTileSize);
+    ++worldMapFrame_;
+
+    // The ground first, every block of it: an area reaches a block past its
+    // zone, so a block's areas lie over its neighbours' ground too.
+    constexpr float kGroundSide = static_cast<float>(kWorldMapTileZones * kSectionZoneTiles);
+    for (int ty = ty0; ty <= ty1; ++ty) {
+        for (int tx = tx0; tx <= tx1; ++tx) {
+            const auto found = worldMapGround_.find(zoneKey(tx, ty));
+            if (found == worldMapGround_.end() || !found->second.picture) continue;
+            found->second.drawnOn = worldMapFrame_;
+            const Vec2 at = toScreen({tx * kWorldMapTileZones * kZoneWorld, ty * kWorldMapTileZones * kZoneWorld});
+            canvas.save();
+            canvas.translate(static_cast<float>(at.x), static_cast<float>(at.y));
+            canvas.scale(pixelsPerTile, pixelsPerTile);
+            // A tile a pixel: kept square however near the map is zoomed.
+            canvas.setImageSmoothingEnabled(false);
+            canvas.drawCanvas(*found->second.picture, 0.0f, 0.0f, kGroundSide, kGroundSide);
+            canvas.restore();
+        }
+    }
+    // Only so many pictures are kept: the ones off the map go first.
+    if (worldMapGround_.size() > kWorldMapGroundCache) {
+        for (auto it = worldMapGround_.begin(); it != worldMapGround_.end();)
+            it = it->second.drawnOn == worldMapFrame_ ? std::next(it) : worldMapGround_.erase(it);
+    }
     std::vector<const WorldMapTile*> drawn;
     for (int ty = ty0; ty <= ty1; ++ty) {
         for (int tx = tx0; tx <= tx1; ++tx) {
@@ -416,7 +608,7 @@ void App::drawWorldMap(Canvas& canvas) {
             canvas.translate(static_cast<float>(at.x), static_cast<float>(at.y));
             canvas.scale(pixelsPerTile, pixelsPerTile);
             for (const auto& fill : tile.fills) {
-                setFill(canvas, fill.first, fill.first == kUndiscoveredFill ? 1.0 : kDiscoveredAlpha);
+                setFill(canvas, fill.first, fill.first == kUndiscoveredFill ? kUndiscoveredAlpha : kDiscoveredAlpha);
                 canvas.fill(fill.second, "evenodd");
             }
             setStroke(canvas, kInk, 0.35);
@@ -426,6 +618,67 @@ void App::drawWorldMap(Canvas& canvas) {
             canvas.restore();
             drawn.push_back(&tile);
         }
+    }
+
+    // This flower's discoveries: the forge's burst over the area the first
+    // time the map shows it, and its outline glowing in the tier's colour.
+    {
+        const double fxNow = renderClockMillis();
+        const double dtMs = worldMapFxClock_ < 0.0 ? 0.0 : std::clamp(fxNow - worldMapFxClock_, 0.0, 100.0);
+        worldMapFxClock_ = fxNow;
+        const auto sectionOf = [&](std::uint64_t key) -> const GeneratedSection* {
+            int i = 0, j = 0;
+            sectionKeyZone(key, i, j);
+            const auto found = worldMapZones_.find(zoneKey(i, j));
+            if (found == worldMapZones_.end()) return nullptr;
+            for (const GeneratedSection& section : found->second)
+                if (section.key == key) return &section;
+            return nullptr;
+        };
+        for (DiscoveryCelebration& c : worldMapCelebrations_) {
+            const GeneratedSection* section = sectionOf(c.key);
+            if (!c.burst) {
+                // Not baked yet, or off the map: it waits for the map to show it.
+                if (section == nullptr) continue;
+                const Vec2 at = toScreen(section->label);
+                if (!hit(map, at)) continue;
+                const Rarity rarity = static_cast<Rarity>(std::clamp(section->tier, 0, kLadderRarityCount - 1));
+                c.burst = true;
+                c.burstAt = fxNow;
+                c.label = section->label;
+                c.fx.burst({0.0, 0.0}, rarity, kDiscoveryBurstMultiplier * slotBurstGrains(rarity), kDiscoveryBurst);
+            }
+            const double since = fxNow - c.burstAt;
+            if (section != nullptr && since < kDiscoveryGlowMillis && section->polygon.size() >= 3) {
+                const double glow = 1.0 - since / kDiscoveryGlowMillis;
+                const Rarity rarity = static_cast<Rarity>(std::clamp(section->tier, 0, kLadderRarityCount - 1));
+                canvas.save();
+                canvas.beginPath();
+                eachOutlineLoop(section->polygon, [&](std::size_t from, std::size_t to) {
+                    for (std::size_t k = from; k <= to; ++k) {
+                        const Vec2 p = toScreen(section->polygon[k]);
+                        if (k == from) canvas.moveTo(static_cast<float>(p.x), static_cast<float>(p.y));
+                        else canvas.lineTo(static_cast<float>(p.x), static_cast<float>(p.y));
+                    }
+                });
+                setStroke(canvas, rarityColor(rarity), glow);
+                canvas.setLineWidth(static_cast<float>(2.0 + 3.0 * glow));
+                canvas.setLineJoin("round");
+                canvas.stroke();
+                canvas.restore();
+            }
+            const Vec2 at = toScreen(c.label);
+            canvas.save();
+            canvas.translate(static_cast<float>(at.x), static_cast<float>(at.y));
+            c.fx.drawGrains(canvas, dtMs);
+            canvas.restore();
+        }
+        worldMapCelebrations_.erase(
+            std::remove_if(worldMapCelebrations_.begin(), worldMapCelebrations_.end(),
+                           [&](const DiscoveryCelebration& c) {
+                               return c.burst && fxNow - c.burstAt > kDiscoveryShownMillis;
+                           }),
+            worldMapCelebrations_.end());
     }
 
     // The names of the discovered areas, once a zone is wide enough on screen
@@ -539,6 +792,27 @@ void App::drawWorldMap(Canvas& canvas) {
         const bool over = hit(r, mouse);
         button(canvas, r, label, over, over && pressed, control);
     };
+    // The Explore switch: green while this flower is discovering for
+    // everybody, the frame's shade while it is not.
+    {
+        const bool exploring = menus_.settings().exploreInfinite;
+        ChipStyle style;
+        style.fill = exploring ? kExploreOn : skin.border;
+        style.textSize = 14.0;
+        const bool over = hit(layout.explore, mouse);
+        chip(canvas, layout.explore, exploring ? "Exploring: On" : "Exploring: Off", over, style);
+        if (over) {
+            const std::string tip = exploring ? "The areas you walk into are discovered for everybody's map"
+                                              : "Turn on to discover the areas you walk into";
+            TextStyle tipText = labelStyle(13.0, kPaper);
+            tipText.align = Align::Left;
+            const double tipW = textWidth(canvas, tip, tipText.size) + 16.0;
+            const Rect tag{layout.explore.x, layout.explore.bottom() + 6.0, tipW, 24.0};
+            fillRound(canvas, tag, kMenuRadius, skin.border);
+            text(canvas, tip, tag.x + 8.0, tag.y + tag.h * 0.5, tipText);
+        }
+    }
+
     mapButton(layout.zoomIn, "+", 20.0);
     mapButton(layout.zoomOut, "-", 20.0);
     mapButton(layout.recentre, "Me", 12.0);

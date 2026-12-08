@@ -123,6 +123,9 @@ struct Session {
     bool boardWanted = true;
     /// Whether the board also covers Super mobs (the client's Super setting).
     bool boardSuper = true;
+    /// The fullscreen map's Explore setting (net::SetExploring): only then
+    /// does this flower discover the Infinite's areas (server/discovery.cpp).
+    bool exploring = false;
     /// The attack/defend bits the half of a split flower that is NOT being
     /// steered holds: what this player's flower does with no button held,
     /// from the InputInvertAttack / InputInvertDefend bits of their last input

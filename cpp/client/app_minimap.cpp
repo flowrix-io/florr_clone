@@ -595,11 +595,26 @@ void App::drawMinimap(Canvas& canvas) {
         // An endless realm is many areas, each named by the world: the one
         // the flower stands in. Those are written as names already ("The
         // Dunes of Korvalen") and are left as they are.
-        if (GeneratedWorld* endless = named->endless()) {
+        GeneratedWorld* endless = named->endless();
+        if (endless != nullptr) {
             const GeneratedSection area = endless->sectionAt(net_.view().selfDrawnPosition());
             if (!area.name.empty()) captionText = area.name;
         }
-        text(canvas, captionText, x + kMinimapSize * 0.5, y + kMinimapSize + 18.0, caption);
+        const Vec2 captionAt{x + kMinimapSize * 0.5, y + kMinimapSize + 18.0};
+        // An area this flower has just discovered: the caption pops, with the
+        // forge's burst for a crafted upgrade round it (app_world_map.cpp,
+        // celebrateDiscoveries).
+        const double pop = endless != nullptr ? captionPop() : 1.0;
+        const Vec2 middle{captionAt.x, captionAt.y - caption.size * 0.35};
+        canvas.save();
+        if (pop != 1.0) {
+            canvas.translate(static_cast<float>(middle.x), static_cast<float>(middle.y));
+            canvas.scale(static_cast<float>(pop), static_cast<float>(pop));
+            canvas.translate(static_cast<float>(-middle.x), static_cast<float>(-middle.y));
+        }
+        text(canvas, captionText, captionAt.x, captionAt.y, caption);
+        canvas.restore();
+        if (endless != nullptr) drawCaptionCelebration(canvas, middle);
     }
     drawCheckpoints(canvas);
 }

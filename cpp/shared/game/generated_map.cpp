@@ -861,6 +861,32 @@ GeneratedWorld::Cell GeneratedWorld::cell(int gx, int gy) {
     return Cell{c.cells[i], c.biome[i], c.kind[i]};
 }
 
+void GeneratedWorld::ground(int x0, int y0, int w, int h, std::vector<Ground>& out) {
+    out.assign(static_cast<std::size_t>(std::max(0, w)) * static_cast<std::size_t>(std::max(0, h)), Ground{});
+    if (w <= 0 || h <= 0) return;
+    // A generator chunk at a time, rather than a cache lookup a tile.
+    const int gcx0 = floorDiv(x0, kChunk), gcx1 = floorDiv(x0 + w - 1, kChunk);
+    const int gcy0 = floorDiv(y0, kChunk), gcy1 = floorDiv(y0 + h - 1, kChunk);
+    for (int gcy = gcy0; gcy <= gcy1; ++gcy) {
+        for (int gcx = gcx0; gcx <= gcx1; ++gcx) {
+            const Chunk& c = genChunk(gcx, gcy);
+            const int ax = std::max(x0, gcx * kChunk), bx = std::min(x0 + w, (gcx + 1) * kChunk);
+            const int ay = std::max(y0, gcy * kChunk), by = std::min(y0 + h, (gcy + 1) * kChunk);
+            for (int y = ay; y < by; ++y) {
+                for (int x = ax; x < bx; ++x) {
+                    const std::size_t from = static_cast<std::size_t>(y - gcy * kChunk) * kChunk +
+                                             static_cast<std::size_t>(x - gcx * kChunk);
+                    Ground& g = out[static_cast<std::size_t>(y - y0) * static_cast<std::size_t>(w) +
+                                    static_cast<std::size_t>(x - x0)];
+                    g.cell = c.cells[from];
+                    g.biome = c.biome[from];
+                    g.kind = c.kind[from];
+                }
+            }
+        }
+    }
+}
+
 GeneratedCorners GeneratedWorld::corners(int cx, int cy) {
     GeneratedCorners c;
     // Generator coordinates of the chunk's first tile, less the margin the

@@ -1,18 +1,21 @@
-// The Infinite's discovered areas (shared/game/discovery.h): every area any
-// flower has stood in, kept per endless realm for everybody, saved in the
-// database's `discoveredAreas` table and handed to the fullscreen map a zone
-// rectangle at a time.
+// The Infinite's discovered areas (shared/game/discovery.h): every area a
+// flower has stood in while its player had the fullscreen map's Explore
+// setting on (net::SetExploring), kept per endless realm for everybody, saved
+// in the database's `discoveredAreas` table and handed to the fullscreen map a
+// zone rectangle at a time. The player whose flower found one is told
+// (AreaDiscovered), for the minimap and the map to celebrate it.
 //
-// The table is { "<map id>": ["<hex key>", ...] }. It is written whole, so it
-// is written seldom: the set is held here and copied into the table every
-// kDiscoveryPersistMillis when something new was found, and before every
-// save. A crash loses at most that long of discoveries, and the areas are
-// found again the next time somebody walks through them.
+// The table is { "<map id>": "<encodeDiscoveredAreas string>" } -- a few
+// bytes a zone. Tables written before that hold a list of hex keys instead,
+// which is still read and is replaced by the string at the next write. It is
+// written whole, so it is written seldom: the set is held here and copied into
+// the table every kDiscoveryPersistMillis when something new was found, and
+// before every save. A crash loses at most that long of discoveries, and the
+// areas are found again the next time somebody explores them.
 
 #include "server/game_server.h"
 
 #include <algorithm>
-#include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -27,12 +30,7 @@ namespace {
 
 constexpr const char* kDiscoveredAreasTable = "discoveredAreas";
 
-std::string keyText(std::uint64_t key) {
-    char buffer[24];
-    std::snprintf(buffer, sizeof buffer, "%" PRIx64, key);
-    return buffer;
-}
-
+/// One key of the old list form.
 bool parseKey(const std::string& text, std::uint64_t& out) {
     if (text.empty() || text.size() > 16) return false;
     char* end = nullptr;
@@ -49,13 +47,23 @@ void GameServer::restoreDiscoveredAreas() {
     const Json& table = database_.storedTable(kDiscoveredAreasTable);
     if (!table.isObject()) return;
     for (const std::string& map : table.keys()) {
-        const Json& list = table[map];
-        if (!list.isArray()) continue;
+        const Json& stored = table[map];
         DiscoveredAreas& areas = discoveredAreas_[map];
-        areas.keys.reserve(list.size());
-        for (const Json& entry : list.items()) {
-            std::uint64_t key = 0;
-            if (entry.isString() && parseKey(entry.asString(), key)) areas.keys.insert(key);
+        if (stored.isString()) {
+            std::vector<std::uint64_t> keys;
+            if (!decodeDiscoveredAreas(stored.asString(), keys)) {
+                std::fprintf(stderr, "[discovery] %s: the stored areas are damaged; keeping the %zu read\n",
+                             map.c_str(), keys.size());
+            }
+            areas.keys.insert(keys.begin(), keys.end());
+        } else if (stored.isArray()) {
+            // The list form: rewritten as the string at the next persist.
+            areas.keys.reserve(stored.size());
+            for (const Json& entry : stored.items()) {
+                std::uint64_t key = 0;
+                if (entry.isString() && parseKey(entry.asString(), key)) areas.keys.insert(key);
+            }
+            areas.dirty = !areas.keys.empty();
         }
     }
 }
@@ -66,13 +74,10 @@ void GameServer::persistDiscoveredAreas() {
         DiscoveredAreas& areas = entry.second;
         if (!areas.dirty) continue;
         areas.dirty = false;
-        // Sorted, so the table reads the same for the same set and a diff of
-        // two snapshots shows what was found between them.
-        std::vector<std::uint64_t> keys(areas.keys.begin(), areas.keys.end());
-        std::sort(keys.begin(), keys.end());
-        Json list = Json::array();
-        for (const std::uint64_t key : keys) list.push(Json(keyText(key)));
-        database_.rawTable(kDiscoveredAreasTable)[entry.first] = std::move(list);
+        // The same set always encodes to the same string, in whatever order
+        // it was found.
+        database_.rawTable(kDiscoveredAreasTable)[entry.first] =
+            Json(encodeDiscoveredAreas(std::vector<std::uint64_t>(areas.keys.begin(), areas.keys.end())));
         database_.markDirty();
     }
 }
@@ -83,6 +88,9 @@ void GameServer::serviceDiscoveredAreas(double nowMillis) {
         nextDiscoveryCheckMillis_ = nowMillis + kDiscoveryCheckMillis;
         for (const auto& entry : sessions_) {
             const Session& session = entry.second;
+            // Only a player exploring: the rest walk the Infinite without
+            // drawing its map for everybody.
+            if (!session.exploring) continue;
             // A living flower only: a corpse lying in an area has not walked
             // into it, and a spectator is not there at all.
             Vec2 at;
@@ -91,7 +99,14 @@ void GameServer::serviceDiscoveredAreas(double nowMillis) {
             const GeneratedSection section = map->endless()->sectionAt(at);
             if (section.key == 0) continue;
             DiscoveredAreas& areas = discoveredAreas_[map->id()];
-            if (areas.keys.insert(section.key).second) areas.dirty = true;
+            if (!areas.keys.insert(section.key).second) continue;
+            areas.dirty = true;
+            if (net::Connection* connection = listener_.find(session.connection)) {
+                ByteWriter w;
+                w.u8(static_cast<std::uint8_t>(net::ServerMessage::AreaDiscovered));
+                w.u64(section.key);
+                connection->send(w);
+            }
         }
     }
     if (nowMillis >= nextDiscoveryPersistMillis_) {

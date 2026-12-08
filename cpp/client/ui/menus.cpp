@@ -702,6 +702,7 @@ bool ClientSettings::load(const std::string& path) {
         else if (key == "superMessages") showSuperMessages = number != 0;
         else if (key == "mobDamageBoard") showMobDamageBoard = number != 0;
         else if (key == "mobDamageBoardSuper") showMobDamageBoardSuper = number != 0;
+        else if (key == "exploreInfinite") exploreInfinite = number != 0;
         // The key being on disk at all is the choice: an absent one leaves the
         // device to answer, which is what touchControlsWanted does with it.
         else if (key == "requestMobile") { requestMobile = number != 0; requestMobileChosen = true; }
@@ -766,6 +767,7 @@ bool ClientSettings::save(const std::string& path) const {
          << "superMessages " << (showSuperMessages ? 1 : 0) << '\n'
          << "mobDamageBoard " << (showMobDamageBoard ? 1 : 0) << '\n'
          << "mobDamageBoardSuper " << (showMobDamageBoardSuper ? 1 : 0) << '\n'
+         << "exploreInfinite " << (exploreInfinite ? 1 : 0) << '\n'
          << "tutorialDone " << (tutorialCompleted ? 1 : 0) << '\n'
          << "tutorialStep " << tutorialStep << '\n';
     // Written only once the player has actually chosen. Writing the resolved

@@ -377,6 +377,7 @@ void App::sendInputFrame(double dt) {
 
     net_.sendInput(input);
     net_.setMobDamageBoardPrefs(settings.showMobDamageBoard, settings.showMobDamageBoardSuper);
+    net_.setExploring(settings.exploreInfinite);
 }
 
 void App::updatePlaying(double dt) {
@@ -389,6 +390,8 @@ void App::updatePlaying(double dt) {
     // that shut it does not also open the settings -- and the invite card and
     // the dropdown under the minimap are behind it.
     const bool worldMapUp = updateWorldMap();
+    // This flower's fresh discoveries, for the minimap and the map to show.
+    celebrateDiscoveries();
     if (!worldMapUp) {
         pressSquadInvite();
         updateCheckpoints();

@@ -506,6 +506,11 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
             }
             break;
         }
+        case net::ClientMessage::SetExploring: {
+            const std::uint8_t on = reader.u8();
+            if (reader.ok()) session->exploring = on != 0;
+            break;
+        }
         case net::ClientMessage::Checkpoint:    handleCheckpoint(*session, connection, reader); break;
         case net::ClientMessage::RequestDiscoveredAreas:
             handleRequestDiscoveredAreas(*session, connection, reader);
