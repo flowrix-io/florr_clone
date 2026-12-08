@@ -176,7 +176,9 @@ Vec2 CraftingPanel::size(const Profile& profile) {
 }
 
 void CraftingPanel::reset() {
-    grid_.reset();
+    // Deliberately not the grid's scroll: the window reopens where the player
+    // left it, rather than back at the top of a long bag (user, 2026-12-07).
+    holdingBag_ = false;
     stagedPetal_ = kNoPetal;
     stagedCount_ = 0;
     phase_ = Phase::Idle;
@@ -284,6 +286,8 @@ bool CraftingPanel::render(MenuContext& ctx) {
             phase_ = Phase::Idle;
         }
     }
+    // The bag held at Craft is let go the moment the outcome shows.
+    if (phase_ != Phase::Spinning) holdingBag_ = false;
 
     // The staged batch cannot outlive the petals behind it: another window, a
     // pickup, or the craft that just consumed them all change the stack. Never
@@ -487,7 +491,8 @@ bool CraftingPanel::render(MenuContext& ctx) {
             // fresh account.
             if (cell.count > 1) cell.badge = "x" + stackCountText(cell.count);
             return cell;
-        });
+        },
+        holdingBag_ ? &heldBag_ : nullptr);
 
     // Tiles on their way out go over everything.
     fx_.drawVanishing(canvas, ctx.sprites, ctx.dt * 1000.0);
@@ -526,6 +531,17 @@ bool CraftingPanel::render(MenuContext& ctx) {
         rollBaseMillis_ = rollBaseMillis(profile, stagedPetal_, stagedRarity_);
         rollMillis_ = rollBaseMillis_;
         ctx.net.requestCraft(stagedPetal_, stagedRarity_, stagedCount_);
+        // The grid keeps showing the bag as it is now, less the ring, until
+        // the spin reveals the outcome: the server's answer lands in the live
+        // profile long before that, and would give the result away.
+        heldBag_ = profile;
+        for (Profile::Stack& stack : heldBag_.inventory) {
+            if (stack.petalIndex == stagedPetal_ && stack.rarity == stagedRarity_) {
+                const auto staged = static_cast<std::uint32_t>(std::max(0, stagedCount_));
+                stack.count = stack.count > staged ? stack.count - staged : 0;
+            }
+        }
+        holdingBag_ = true;
         // Handed over, so the staging area is empty from here: the ring is
         // drawing the roll's copy, not something still takeable back.
         stagedPetal_ = kNoPetal;

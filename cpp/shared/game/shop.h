@@ -119,6 +119,61 @@ inline std::int64_t shopRotationEnd(std::int64_t rotation) {
     return (rotation + 1) * kShopRotationSeconds;
 }
 
+// ---------------------------------------------------------------------------
+// The assemblers' hourly recipe
+// ---------------------------------------------------------------------------
+//
+// Every assembler offers one ordinary recipe (beside the shared extras) and a
+// new one each hour, drawn on its own: each station -- its map and its tier
+// -- seeds the draw with the hour, so the twenty stations of the two computer
+// maps change independently. Hung off the shop's clock and derived on both
+// sides, as the store is, so the server never has to tell a client which.
+
+/// An assembler offering no ordinary recipe at all.
+inline constexpr std::uint8_t kNoAssemblerRecipe = 0xFF;
+
+/// How long either side of the hour the server still honours the other
+/// hour's recipe: a click that left a client just before the turn, or a
+/// client clock a little off the server's.
+inline constexpr std::int64_t kAssemblerRotationGraceSeconds = 60;
+
+/// The ordinary recipe the assembler at `mapId`, `tier` offers in `rotation`
+/// (shopRotation): one of the recipes that are not shared extras and that it
+/// may make there at all (AssemblyRecipe::availableAt), uniformly.
+inline std::uint8_t assemblerRecipe(const std::vector<AssemblyRecipe>& recipes,
+                                    std::int64_t rotation, const std::string& mapId,
+                                    Rarity tier) {
+    std::vector<std::uint8_t> pool;
+    for (std::size_t i = 0; i < recipes.size() && i < kNoAssemblerRecipe; ++i) {
+        if (!recipes[i].availableAtEveryStation && recipes[i].availableAt(tier, mapId)) {
+            pool.push_back(static_cast<std::uint8_t>(i));
+        }
+    }
+    if (pool.empty()) return kNoAssemblerRecipe;
+    std::uint64_t station = 1469598103934665603ull;   // FNV-1a over the map id
+    for (const unsigned char c : mapId) station = (station ^ c) * 1099511628211ull;
+    station ^= static_cast<std::uint64_t>(rarityIndex(tier) + 1) * 0xBF58476D1CE4E5B9ull;
+    Rng rng(static_cast<std::uint64_t>(rotation) * 0x9E3779B97F4A7C15ull ^ station);
+    return pool[rng.below(static_cast<std::uint32_t>(pool.size()))];
+}
+
+/// Whether that assembler offers ordinary recipe `index` at `unixSeconds`:
+/// the hour's, or the neighbouring hour's within the grace of the turn.
+inline bool assemblerOffersAt(const std::vector<AssemblyRecipe>& recipes, std::size_t index,
+                              std::int64_t unixSeconds, const std::string& mapId, Rarity tier) {
+    const std::int64_t rotation = shopRotation(unixSeconds);
+    const auto offers = [&](std::int64_t r) {
+        return assemblerRecipe(recipes, r, mapId, tier) == index;
+    };
+    if (offers(rotation)) return true;
+    const std::int64_t intoHour = unixSeconds - rotation * kShopRotationSeconds;
+    if (intoHour < kAssemblerRotationGraceSeconds && offers(rotation - 1)) return true;
+    if (kShopRotationSeconds - intoHour <= kAssemblerRotationGraceSeconds && offers(rotation + 1)) {
+        return true;
+    }
+    return false;
+}
+
 /// One card in the store.
 struct ShopOffer {
     std::uint16_t petalIndex = kNoPetal;

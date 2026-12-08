@@ -872,6 +872,7 @@ void GameServer::tick(double nowMillis) {
         nextSocketAuditMillis_ = nowMillis + 1000.0;
         reapSessionsWithoutSockets();
         reapUngreeted();
+        reapParkedSessions();
     }
 
     for (auto& entry : sessions_) refillAllowances(entry.second, nowMillis);

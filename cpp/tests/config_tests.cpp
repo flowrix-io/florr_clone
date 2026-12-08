@@ -861,12 +861,12 @@ TEST(player_modifiers_scale_by_kind) {
     CHECK_NEAR(r.petalStats(clover, Rarity::Common).modifiers.luck, 0.08, 1e-12);
     CHECK_NEAR(r.petalStats(clover, Rarity::Eternal).modifiers.luck, 1.5, 1e-12);
 
-    // Multiplicative: only the bonus above 1.0 scales. A cactus has its own
-    // curve -- the bonus grows 1.5x a tier -- so +10% is +356% at eternal.
+    // Multiplicative: only the bonus above 1.0 scales, on the passive curve
+    // (4x at eternal). This fixture's cactus names no maxHealthGrowth, so it
+    // takes that curve: +10% is +40% at eternal.
     const std::uint16_t cactus = r.petalIndex("cactus");
     CHECK_NEAR(r.petalStats(cactus, Rarity::Common).modifiers.maxHealth, 1.1, 1e-12);
-    CHECK_NEAR(r.petalStats(cactus, Rarity::Eternal).modifiers.maxHealth,
-               1.0 + 0.1 * std::pow(1.5, 8), 1e-12);
+    CHECK_NEAR(r.petalStats(cactus, Rarity::Eternal).modifiers.maxHealth, 1.4, 1e-12);
 
     // yin_yang is no multiplier at any tier: it turns the ring by how many
     // are worn, as gardn's does (petalCyclesRingSpin).
@@ -2318,19 +2318,25 @@ TEST(an_egg_hatches_half_a_second_after_it_reaches_the_ring) {
     }
 }
 
-TEST(a_cactus_extra_health_grows_half_again_every_tier) {
+TEST(soil_and_cactus_extra_health_double_every_tier_with_cactus_at_half_the_soil) {
     const ContentRegistry& r = shipped().registry;
+    const std::uint16_t soil = r.petalIndex("soil");
     const std::uint16_t cactus = r.petalIndex("cactus");
-    CHECK(cactus != kInvalidIndex);
-    if (cactus == kInvalidIndex) return;
-    // The common bonus, times 1.5 per tier and never capped (user's rule,
-    // 2026-12-02): +30% at common is about +1153% at apex.
-    const double common = r.petalStats(cactus, Rarity::Common).modifiers.maxHealth - 1.0;
-    CHECK_NEAR(common, r.petal(cactus).modifiers.maxHealth - 1.0, 1e-12);
+    const std::uint16_t poisonCactus = r.petalIndex("poison_cactus");
+    CHECK(soil != kInvalidIndex && cactus != kInvalidIndex && poisonCactus != kInvalidIndex);
+    if (soil == kInvalidIndex || cactus == kInvalidIndex || poisonCactus == kInvalidIndex) return;
+    // The user's rule (2026-12-04): super soil is what super cactus used to be
+    // (+30% times 1.5^7, about +513%), doubling every tier from there with no
+    // cap; a cactus -- and a poison cactus -- gives half the soil of its tier.
+    const double oldSuperCactus = 0.3 * std::pow(1.5, 7);
+    CHECK_NEAR(r.petalStats(soil, Rarity::Super).modifiers.maxHealth - 1.0, oldSuperCactus, 1e-6);
+    const double common = r.petalStats(soil, Rarity::Common).modifiers.maxHealth - 1.0;
     for (int t = 0; t < kLadderRarityCount; ++t) {
         const Rarity tier = static_cast<Rarity>(t);
-        CHECK_NEAR(r.petalStats(cactus, tier).modifiers.maxHealth - 1.0,
-                   common * std::pow(1.5, t), 1e-9);
+        const double soilBonus = r.petalStats(soil, tier).modifiers.maxHealth - 1.0;
+        CHECK_NEAR(soilBonus, common * std::pow(2.0, t), 1e-6 * (1.0 + soilBonus));
+        CHECK_NEAR(r.petalStats(cactus, tier).modifiers.maxHealth - 1.0, soilBonus / 2.0, 1e-6 * (1.0 + soilBonus));
+        CHECK_NEAR(r.petalStats(poisonCactus, tier).modifiers.maxHealth - 1.0, soilBonus / 2.0, 1e-6 * (1.0 + soilBonus));
     }
 }
 

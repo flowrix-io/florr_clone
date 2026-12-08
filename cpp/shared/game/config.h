@@ -903,6 +903,16 @@ struct PetalConfig {
     };
     std::vector<RarityFill> rarityFills;
 
+    /// `"rarityCounts": {"rare": 2, "eternal": 3}`: how many copies the petal
+    /// fields from a tier up, the highest entry at or below the tier winning
+    /// and `count` below the first. Each copy has the petal's full damage and
+    /// health. Sorted by tier.
+    struct RarityCount {
+        Rarity from = Rarity::Common;
+        int count = 1;
+    };
+    std::vector<RarityCount> rarityCounts;
+
     /// Balance buffs from a tier up, applied by buildPetalStats after every
     /// other rule for the petal: `"rarityBuffs": {"eternal": {"damage": 1.3},
     /// "apex": {"extraPets": 2}}`. Each entry covers its tier and every tier
@@ -937,6 +947,16 @@ struct PetalConfig {
     /// petal everywhere the world paints one, and never the `size` the
     /// simulation reaches, hits and orbits with.
     double visualScale = 1.0;
+    /// `world_scale`: a further multiplier on the artwork in the world only
+    /// (on a flower, a mob's ring, the ground, in flight). Item tiles and
+    /// icons ignore it, and like visualScale it never touches the hitbox.
+    double worldScale = 1.0;
+    /// `icon_scale`: a multiplier on the petal's picture in item tiles (the
+    /// cards on the bar, in the inventory and on the ground) only.
+    double iconScale = 1.0;
+    /// `icon_ring`: a multiplier on how far a multi-copy petal's icons sit
+    /// from the middle of an item tile. Below 1 draws the copies closer.
+    double iconRing = 1.0;
     double cooldownMillis = kDefaultPetalReloadMillis;   ///< reload after breaking
     int count = 1;              ///< petals spawned per equipped slot
 
@@ -947,6 +967,14 @@ struct PetalConfig {
 
     bool isAdminPetal = false;
     bool ownSource = false;
+    /// `"faceOutward": true`: on a flower's ring the artwork's TOP (its -Y
+    /// end) always points away from the flower, turning with the orbit -- a
+    /// hammer's head out, its handle in. Drawing only.
+    bool faceOutward = false;
+    /// `"forgesInto": "<petal id>"`: what the titan makes of five apex of this
+    /// petal -- that petal's universal rather than this one's. Empty for
+    /// "itself", which is every petal but a few. See titanForgeProduct.
+    std::string forgesInto;
     /// The lowest tier this petal comes at: nothing drops it, and the shop
     /// does not sell it, below this. One already held below it is still an
     /// item -- it crafts up like any other -- but its tier gives it nothing to
@@ -1168,6 +1196,10 @@ struct PetalConfig {
     /// default) keeps the two the same; the magic stick hatches four times a
     /// reload.
     double petSummonIntervalScale = 1.0;
+    /// Flower extra health growth a tier (`maxHealthGrowth`). 0 keeps the usual
+    /// passive curve; above 0, the common bonus (playerModifiers.maxHealth - 1)
+    /// is multiplied by this once per tier: soil, cactus and poison cactus.
+    double maxHealthGrowth = 0.0;
     /// Whether this petal summons anything, by name or by roll.
     bool hatchesPets() const { return petMobRandom || petMobIndex != kInvalidIndex; }
     /// What a rolled petal's next summon comes to, before its tier's multiples.
@@ -1919,6 +1951,18 @@ private:
     /// The maps half of load(): see there.
     void foldMapsIntoHash(const std::string& dataDir);
 };
+
+/// The petal whose universal the titan forges out of five apex of
+/// `petalIndex`: the one its `forgesInto` names (five apex Fragments make the
+/// Universal Mjolnir), or itself. Both sides read it -- the server to forge,
+/// the titan's panel to show what comes out and who holds it now.
+inline std::uint16_t titanForgeProduct(const ContentRegistry& registry, std::uint16_t petalIndex) {
+    if (petalIndex >= registry.petalCount()) return petalIndex;
+    const std::string& into = registry.petal(petalIndex).forgesInto;
+    if (into.empty()) return petalIndex;
+    const std::uint16_t product = registry.petalIndex(into);
+    return product < registry.petalCount() ? product : petalIndex;
+}
 
 /// The camera multiplier one worn petal asks for at `rarity`: below 1 pulls
 /// the camera out, 1 leaves it alone. Ordinary zoom petals keep the browser's

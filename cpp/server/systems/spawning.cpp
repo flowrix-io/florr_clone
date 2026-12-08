@@ -1649,9 +1649,14 @@ void SpawnSystem::takeCensus(World& world, const ContentRegistry& content,
         // goes soon; anything else is destroyed for good, so it gets longer.
         const bool sleeps = ambient.zone < zones_.size();
         const double graceMillis = sleeps ? kLatentSleepDelayMillis : kMobDespawnDelayMillis;
-        // An endless realm's super is its stock (SpawnZone::supersAreStock).
-        const bool stockSuper = sleeps && zones_[ambient.zone].supersAreStock &&
-                                type.rarity == Rarity::Super;
+        // An endless realm's super is its stock (SpawnZone::supersAreStock) --
+        // and so is one there that no band holds: a centipede's segments, a
+        // nest's queen, a chain's promoted head. Judged by the realm, not the
+        // band, or those were boss-awake forever, simulated wherever they
+        // were left and re-baking the far terrain under them every tick.
+        const bool stockSuper =
+            type.rarity == Rarity::Super &&
+            ((sleeps && zones_[ambient.zone].supersAreStock) || endlessRealm(transform.realm));
         if (nearAnyone) {
             ambient.lastNearPlayerMillis = nowMillis;
         } else if (nowMillis - ambient.lastNearPlayerMillis >= graceMillis &&

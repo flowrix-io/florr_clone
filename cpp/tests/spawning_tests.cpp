@@ -4240,8 +4240,18 @@ TEST(the_drop_table_links_cleanly_against_the_shipped_content) {
         const MobConfig& mob = shipped().mob(i);
         // A `consumable` line is not a drop at all: mobs drop none.
         std::vector<Json> lines;
+        std::vector<Json> bonusLines;
         for (const Json& line : authored[mob.id]["drops"].items()) {
-            if (line["type"].asString() != "consumable") lines.push_back(line);
+            if (line["type"].asString() == "consumable") continue;
+            // A bonus line is its own roll, held apart from the table.
+            (line["bonus"].asBool(false) ? bonusLines : lines).push_back(line);
+        }
+        const std::vector<DropTables::Entry>& bonus = tables.bonusForMob(i);
+        CHECK_EQ(bonus.size(), bonusLines.size());
+        for (std::size_t k = 0; k < std::min(bonus.size(), bonusLines.size()); ++k) {
+            CHECK(bonus[k].bonus);
+            CHECK_EQ(bonus[k].petalIndex,
+                     shipped().petalIndex(bonusLines[k]["itemType"].asString()));
         }
         const bool pet = mob.id.size() >= 4 && mob.id.compare(mob.id.size() - 4, 4, "_pet") == 0;
         const std::uint16_t egg = shipped().petalIndex(mob.id + "_egg");
@@ -5254,7 +5264,9 @@ TEST(common_mobs_roll_each_drop_row_at_most_once) {
     const std::uint16_t flower = shipped().mobIndex("glitch_flower");
     const Entity player = makePlayer(world, kCentre + Vec2{5000, 0});
     const DropTables tables = shippedTables();
-    const int rowCount = static_cast<int>(tables.forMob(flower).size());
+    // Its table rows and its bonus rows, each one roll at most.
+    const int rowCount =
+        static_cast<int>(tables.forMob(flower).size() + tables.bonusForMob(flower).size());
 
     int mostSeen = 0;
     for (int i = 0; i < 300; ++i) {

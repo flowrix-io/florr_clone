@@ -12,8 +12,10 @@
 
 #include "test.h"
 #include "shared/game/casino.h"
+#include "shared/game/shop.h"
 
 #include <algorithm>
+#include <set>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -2327,6 +2329,43 @@ TEST(the_titan_will_not_forge_the_champions_crown) {
     removeDataDir(dir);
 }
 
+TEST(five_apex_fragments_forge_the_universal_mjolnir_not_a_universal_fragment) {
+    const std::string dir = titanWorld("titan-mjolnir");
+    Harness h("titan-mjolnir", [](const std::string& path) {
+        seedAccount(path, "smith");
+        seedStack(path, "smith", "petal_fragment", Rarity::Apex, 6);
+    }, dir, 0);
+    if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
+    const std::uint16_t fragment = content().petalIndex("fragment");
+    const std::uint16_t mjolnir = content().petalIndex("mjolnir");
+    CHECK(fragment < content().petalCount());
+    CHECK(mjolnir < content().petalCount());
+    CHECK_EQ(titanForgeProduct(content(), fragment), mjolnir);
+    CHECK_EQ(titanForgeProduct(content(), mjolnir), mjolnir);
+    CHECK_EQ(titanForgeProduct(content(), content().petalIndex("rose")),
+             content().petalIndex("rose"));
+
+    NetClient client;
+    CHECK(joinAs(h, client, "smith"));
+    const std::vector<NetClient*> one{&client};
+    h.step(3, one);
+    CHECK(awaitProfile(h, client, [&](const Profile& p) {
+        return p.stackCount(fragment, Rarity::Apex) == 6u;
+    }));
+    standAtTitan(h, one, "smith");
+    client.requestTitanForge(fragment);
+    TitanForgeOutcome outcome;
+    CHECK(awaitForge(h, one, client, outcome));
+    CHECK(outcome.success);
+    // Five fragments out, the Mjolnir in, and no universal fragment at all.
+    CHECK(awaitProfile(h, client, [&](const Profile& p) {
+        return p.stackCount(fragment, Rarity::Apex) == 1u &&
+               p.stackCount(mjolnir, Rarity::Universal) == 1u &&
+               p.stackCount(fragment, Rarity::Universal) == 0u;
+    }));
+    removeDataDir(dir);
+}
+
 TEST(the_titan_names_whoever_holds_a_petal_at_universal) {
     CHECK_EQ(titanMemoryText("bob"),
              std::string("\"Ah, I remember forging that petal for a flower named bob...\""));
@@ -2789,7 +2828,7 @@ std::vector<Entity> assemblersIn(World& world) {
 
 } // namespace
 
-TEST(the_shipped_assembler_makes_a_sawblade_out_of_a_mimic_and_a_ram) {
+TEST(the_shipped_assembler_makes_a_sawblade_out_of_fragments_triangles_and_ram) {
     CHECK(ensureShippedContent());
     const std::uint16_t assembler = content().mobIndex("assembler");
     CHECK(assembler != kInvalidIndex);
@@ -2806,7 +2845,7 @@ TEST(the_shipped_assembler_makes_a_sawblade_out_of_a_mimic_and_a_ram) {
     CHECK(!config.beeFlight);
     CHECK_EQ(content().mobStats(assembler, Rarity::Common).speed, 0.0);
 
-    // The user's mimic + RAM = sawblade, and every one of florr's own recipes
+    // The user's sawblade recipe, and every one of florr's own recipes
     // (its client's table, 0x10234f910) whose petals all exist here -- ten of
     // its twenty (user, 2026-10-14) -- and two squares = pentagon (user,
     // 2026-10-26), the computer-chip recipe, and Prism's three tier-specific extras.
@@ -2815,9 +2854,11 @@ TEST(the_shipped_assembler_makes_a_sawblade_out_of_a_mimic_and_a_ram) {
     CHECK(saw >= 0);
     if (saw < 0) return;
     const AssemblyRecipe& recipe = config.npc.recipes[static_cast<std::size_t>(saw)];
-    CHECK_EQ(recipe.inputs.size(), std::size_t(2));
-    CHECK_EQ(recipe.takes(content().petalIndex("mimic")), std::int64_t(1));
-    CHECK_EQ(recipe.takes(content().petalIndex("ram")), std::int64_t(1));
+    // Ten fragments, ten triangles and five RAM (user, 2026-12-07).
+    CHECK_EQ(recipe.inputs.size(), std::size_t(3));
+    CHECK_EQ(recipe.takes(content().petalIndex("fragment")), std::int64_t(10));
+    CHECK_EQ(recipe.takes(content().petalIndex("triangle")), std::int64_t(10));
+    CHECK_EQ(recipe.takes(content().petalIndex("ram")), std::int64_t(5));
     CHECK_EQ(recipe.outputs.size(), std::size_t(1));
     // florr's counts come with them: three honey for a wax, a hundred
     // thousand rocks for a moon, three batteries for a battery and a bolt.
@@ -3101,19 +3142,20 @@ TEST(an_assembler_never_moves_or_turns_whoever_walks_round_or_into_it) {
     removeDataDir(dir);
 }
 
+// The rose + light = dahlia recipe stands in for any two-input one below.
 TEST(an_assembly_takes_one_of_each_input_per_run_at_the_assemblers_tier) {
     const std::string dir = assemblerWorld("assembler-make");
     Harness h("assembler-make", [](const std::string& path) {
         seedAccount(path, "builder");
-        seedStack(path, "builder", "petal_mimic", Rarity::Epic, 3);
-        seedStack(path, "builder", "petal_ram", Rarity::Epic, 2);
-        seedStack(path, "builder", "petal_mimic", Rarity::Rare, 4);
-        seedStack(path, "builder", "petal_ram", Rarity::Rare, 4);
+        seedStack(path, "builder", "petal_rose", Rarity::Epic, 3);
+        seedStack(path, "builder", "petal_light", Rarity::Epic, 2);
+        seedStack(path, "builder", "petal_rose", Rarity::Rare, 4);
+        seedStack(path, "builder", "petal_light", Rarity::Rare, 4);
     }, dir, 0);
     if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
-    const std::uint16_t mimic = content().petalIndex("mimic");
-    const std::uint16_t ram = content().petalIndex("ram");
-    const std::uint16_t saw = content().petalIndex("sawblade");
+    const std::uint16_t mimic = content().petalIndex("rose");
+    const std::uint16_t ram = content().petalIndex("light");
+    const std::uint16_t saw = content().petalIndex("dahlia");
 
     NetClient client;
     CHECK(joinAs(h, client, "builder"));
@@ -3123,7 +3165,7 @@ TEST(an_assembly_takes_one_of_each_input_per_run_at_the_assemblers_tier) {
     }));
 
     AssembleOutcome outcome;
-    const std::uint8_t recipe = offerRecipe(h, "sawblade");
+    const std::uint8_t recipe = offerRecipe(h, "dahlia");
     standBeside(h, client, "assembler");
     client.requestAssemble(Rarity::Epic, recipe, 2);
     CHECK(awaitAssemble(h, client, outcome));
@@ -3131,7 +3173,7 @@ TEST(an_assembly_takes_one_of_each_input_per_run_at_the_assemblers_tier) {
     CHECK(outcome.rarity == Rarity::Epic);
     CHECK_EQ(outcome.recipe, recipe);
     CHECK_EQ(outcome.made, 2);
-    // Two of each in, two sawblades out, all at the assembler's tier; the
+    // Two of each in, two dahlias out, all at the assembler's tier; the
     // rare stacks are another tier's, and untouched.
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(mimic, Rarity::Epic) == 1u && p.stackCount(ram, Rarity::Epic) == 0u &&
@@ -3150,15 +3192,15 @@ TEST(the_assembler_refuses_a_short_bag_and_a_flower_not_standing_at_it) {
     const std::string dir = assemblerWorld("assembler-refuse");
     Harness h("assembler-refuse", [](const std::string& path) {
         seedAccount(path, "builder");
-        seedStack(path, "builder", "petal_mimic", Rarity::Epic, 5);
-        seedStack(path, "builder", "petal_ram", Rarity::Epic, 2);
-        seedStack(path, "builder", "petal_mimic", Rarity::Rare, 5);
-        seedStack(path, "builder", "petal_ram", Rarity::Rare, 5);
+        seedStack(path, "builder", "petal_rose", Rarity::Epic, 5);
+        seedStack(path, "builder", "petal_light", Rarity::Epic, 2);
+        seedStack(path, "builder", "petal_rose", Rarity::Rare, 5);
+        seedStack(path, "builder", "petal_light", Rarity::Rare, 5);
     }, dir, 0);
     if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
-    const std::uint16_t mimic = content().petalIndex("mimic");
-    const std::uint16_t ram = content().petalIndex("ram");
-    const std::uint16_t saw = content().petalIndex("sawblade");
+    const std::uint16_t mimic = content().petalIndex("rose");
+    const std::uint16_t ram = content().petalIndex("light");
+    const std::uint16_t saw = content().petalIndex("dahlia");
 
     NetClient client;
     CHECK(joinAs(h, client, "builder"));
@@ -3168,14 +3210,14 @@ TEST(the_assembler_refuses_a_short_bag_and_a_flower_not_standing_at_it) {
     }));
 
     AssembleOutcome outcome;
-    const std::uint8_t recipe = offerRecipe(h, "sawblade");
-    // Three runs need three RAM: all or nothing, so not one mimic goes.
+    const std::uint8_t recipe = offerRecipe(h, "dahlia");
+    // Three runs need three Lights: all or nothing, so not one rose goes.
     standBeside(h, client, "assembler");
     client.requestAssemble(Rarity::Epic, recipe, 3);
     CHECK(awaitAssemble(h, client, outcome));
     CHECK(!outcome.success);
     CHECK_EQ(outcome.made, 0);
-    CHECK(outcome.reason.find("RAM") != std::string::npos);
+    CHECK(outcome.reason.find("Light") != std::string::npos);
     // A recipe it does not offer -- another of its mob's -- and no runs at all.
     standBeside(h, client, "assembler");
     client.requestAssemble(Rarity::Epic, static_cast<std::uint8_t>(recipe == 0 ? 1 : 0), 1);
@@ -3263,10 +3305,9 @@ TEST(florrs_counted_recipes_take_and_make_their_counts) {
     removeDataDir(dir);
 }
 
-TEST(each_assembler_rolls_one_recipe_and_the_client_is_told_which) {
-    // florr's assemblers each offer one recipe (user, 2026-10-14: "one
-    // random recipe each"): rolled when the assembler is put down, and sent
-    // with it, so the window shows the recipe this one makes.
+TEST(each_assembler_offers_its_own_recipe_and_draws_a_new_one_every_hour) {
+    // One ordinary recipe per station, drawn afresh each hour and on its own
+    // for every station (user, 2026-12-07), from the clock on both sides.
     CHECK(ensureShippedContent());
     WorldMaps maps;
     Terrain terrain;
@@ -3275,45 +3316,58 @@ TEST(each_assembler_rolls_one_recipe_and_the_client_is_told_which) {
     NpcSystem npcs;
     std::vector<std::string> warnings;
     npcs.loadSites(maps, content(), warnings);
-    World world;
-    npcs.placeMissing(world, terrain, content(), 0.0);
-    const std::size_t recipes =
-        content().mob(content().mobIndex("assembler")).npc.recipes.size();
-    std::vector<int> seen(recipes, 0);
-    for (const Entity e : assemblersIn(world)) {
-        const std::uint8_t recipe = world.get<Npc>(e).recipe;
-        CHECK(recipe < recipes);
-        if (recipe < recipes) {
-            CHECK(!content().mob(content().mobIndex("assembler")).npc.recipes[recipe].availableAtEveryStation);
-            ++seen[recipe];
+    const std::uint16_t assembler = content().mobIndex("assembler");
+    const std::vector<AssemblyRecipe>& recipes = content().mob(assembler).npc.recipes;
+
+    // An ultra, a super, an eternal and an apex assembler in each computer map.
+    for (const char* mapId : {"computer", "prestige_computer"}) {
+        for (const Rarity tier : {Rarity::Ultra, Rarity::Super, Rarity::Eternal, Rarity::Apex}) {
+            bool found = false;
+            for (const NpcSystem::Site& site : npcs.sites()) {
+                const MapData* map = maps.forRealm(site.realm);
+                if (site.mobIndex == assembler && site.rarity == tier && map != nullptr &&
+                    map->id() == mapId) {
+                    found = true;
+                }
+            }
+            CHECK(found);
         }
     }
-    // Ten rolls over eleven recipes are not all the same one.
-    int distinct = 0;
-    for (const int n : seen) distinct += n > 0 ? 1 : 0;
-    CHECK(distinct >= 2);
 
-    // On the wire: the client's copy of the NPC carries the server's roll.
-    const std::string dir = assemblerWorld("assembler-roll");
-    Harness h("assembler-roll", [](const std::string& path) { seedAccount(path, "builder"); },
-              dir, 0);
-    if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
-    NetClient client;
-    CHECK(joinAs(h, client, "builder"));
-    standBeside(h, client, "assembler");
-    const Entity npc = npcWearing(h.server.world(), "assembler");
-    CHECK(npc != NULL_ENTITY);
-    const std::uint32_t netId =
-        npc != NULL_ENTITY ? h.server.world().get<NetId>(npc).value : 0u;
-    CHECK(h.stepUntil({&client}, [&] {
-        return client.view().entities().count(netId) != 0;
-    }, 100));
-    const auto seenBy = client.view().entities().find(netId);
-    CHECK(seenBy != client.view().entities().end());
-    if (seenBy != client.view().entities().end() && npc != NULL_ENTITY) {
-        CHECK_EQ(seenBy->second.npcRecipe, h.server.world().get<Npc>(npc).recipe);
+    const std::int64_t hour = 494000;   // any rotation
+    std::set<int> acrossStations;
+    for (const NpcSystem::Site& site : npcs.sites()) {
+        if (site.mobIndex != assembler) continue;
+        const MapData* map = maps.forRealm(site.realm);
+        const std::string mapId = map != nullptr ? map->id() : std::string();
+        const std::uint8_t recipe = assemblerRecipe(recipes, hour, mapId, site.rarity);
+        CHECK(recipe < recipes.size());
+        if (recipe >= recipes.size()) continue;
+        CHECK(!recipes[recipe].availableAtEveryStation);
+        CHECK(recipes[recipe].availableAt(site.rarity, mapId));
+        // The same hour is the same answer, which is what lets the client
+        // work it out without being told.
+        CHECK_EQ(assemblerRecipe(recipes, hour, mapId, site.rarity), recipe);
+        acrossStations.insert(recipe);
     }
-    removeDataDir(dir);
+    CHECK(acrossStations.size() >= 3);
+
+    std::set<int> acrossHours;
+    for (std::int64_t r = hour; r < hour + 24; ++r) {
+        acrossHours.insert(assemblerRecipe(recipes, r, "computer", Rarity::Super));
+    }
+    CHECK(acrossHours.size() >= 3);
+
+    // A minute's grace either side of the turn, and no more.
+    std::int64_t turned = hour + 1;
+    while (assemblerRecipe(recipes, turned, "computer", Rarity::Super) ==
+           assemblerRecipe(recipes, turned - 1, "computer", Rarity::Super)) {
+        ++turned;
+    }
+    const std::uint8_t before = assemblerRecipe(recipes, turned - 1, "computer", Rarity::Super);
+    const std::int64_t turn = turned * kShopRotationSeconds;
+    CHECK(assemblerOffersAt(recipes, before, turn + 30, "computer", Rarity::Super));
+    CHECK(!assemblerOffersAt(recipes, before, turn + 120, "computer", Rarity::Super));
 }
 
 TEST(the_assembler_painter_draws_florrs_machine_and_turns_its_gears) {

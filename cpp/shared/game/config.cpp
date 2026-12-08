@@ -1341,6 +1341,36 @@ std::vector<PetalConfig::RarityFill> parseRarityFills(Ctx& ctx, const Json& src)
     return fills;
 }
 
+/// `"rarityCounts": {"rare": 2, "eternal": 3}` -- see PetalConfig::rarityCounts.
+/// An entry naming no tier, or a count that is not a whole number from 1 to
+/// 64 (count's own bounds), is dropped with a warning.
+std::vector<PetalConfig::RarityCount> parseRarityCounts(Ctx& ctx, const Json& src) {
+    std::vector<PetalConfig::RarityCount> counts;
+    if (!src.contains("rarityCounts")) return counts;
+    const Json& node = src["rarityCounts"];
+    if (!node.isObject()) {
+        ctx.warn(std::string("rarityCounts is ") + typeName(node) + "; ignored");
+        return counts;
+    }
+    for (const std::string& key : node.keys()) {
+        Rarity tier = Rarity::Common;
+        if (!tryParseRarity(key, tier)) {
+            ctx.warn("rarityCounts names an unknown rarity '" + key + "'; ignored");
+            continue;
+        }
+        const Json& value = node[key];
+        const double n = value.isNumber() ? value.asDouble() : 0.0;
+        if (n < 1.0 || n > 64.0 || n != std::floor(n)) {
+            ctx.warn("rarityCounts." + key + " is not a whole number from 1 to 64; ignored");
+            continue;
+        }
+        counts.push_back({tier, static_cast<int>(n)});
+    }
+    std::sort(counts.begin(), counts.end(),
+              [](const auto& a, const auto& b) { return a.from < b.from; });
+    return counts;
+}
+
 /// `"rarityBuffs": {"eternal": {"damage": 1.3}}` -- see PetalConfig::RarityBuff.
 /// An entry naming no tier, or one that is not an object, is dropped with a
 /// warning; an unknown field inside one is warned about and ignored.
@@ -1401,6 +1431,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.image = ctx.text(src, "image");
     p.colorRgba = readColor(ctx, src, "color", p.color);
     p.rarityFills = parseRarityFills(ctx, src);
+    p.rarityCounts = parseRarityCounts(ctx, src);
     p.rarityBuffs = parseRarityBuffs(ctx, src);
 
     // What one costs in the shop at the COMMON tier; shopPrice() runs the
@@ -1431,10 +1462,15 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     // Same key and same bounds as a mob's: a petal's artwork can be grown or
     // shrunk without moving the body the server damages from.
     p.visualScale = ctx.range(src, "visual_scale", 1.0, 0.0, kMaxSize);
+    p.worldScale = ctx.range(src, "world_scale", 1.0, 0.0, kMaxSize);
+    p.iconScale = ctx.range(src, "icon_scale", 1.0, 0.0, kMaxSize);
+    p.iconRing = ctx.range(src, "icon_ring", 1.0, 0.0, kMaxSize);
     p.cooldownMillis = ctx.range(src, "cooldown", kDefaultPetalReloadMillis, 0.0, kMaxCooldownMillis);
     p.count = ctx.integer(src, "count", 1, 0, 64);
     p.isAdminPetal = ctx.boolean(src, "isAdminPetal");
     p.ownSource = ctx.boolean(src, "ownSource");
+    p.faceOutward = ctx.boolean(src, "faceOutward");
+    p.forgesInto = ctx.text(src, "forgesInto");
     p.minRarity = ctx.rarity(src, "minRarity");
     p.tradable = ctx.boolean(src, "tradable", true);
 
@@ -1549,6 +1585,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.petLifetimeMillis = ctx.range(src, "petLifetimeMs", 0.0, 0.0, kMaxDurationMillis);
     p.petManaCost = ctx.range(src, "petManaCost", 0.0, 0.0, kMaxBaseStat);
     p.petSummonIntervalScale = ctx.range(src, "petSummonIntervalScale", 1.0, 0.01, 100.0);
+    p.maxHealthGrowth = ctx.range(src, "maxHealthGrowth", 0.0, 0.0, 10.0);
 
     p.slowFactor = ctx.range(src, "slowFactor", 1.0, 0.0, 1.0);
     p.slowDurationMillis = ctx.range(src, "slowDuration", 0.0, 0.0, kMaxDurationMillis);
@@ -1633,8 +1670,6 @@ inline constexpr double kEggStarsPerXp = 10.0;
 inline constexpr double kMinEggPrice = 10.0;
 /// A generated egg's secondary reload: how often it hatches once on the ring.
 inline constexpr double kEggHatchMillis = 500.0;
-/// Cactus extra health: the common figure grows this much a tier, uncapped.
-inline constexpr double kCactusHealthGrowth = 1.5;
 
 /// One synthesised `<mob>_egg`, exactly as src/petals.ts:784-820 builds it.
 ///
@@ -2319,6 +2354,11 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
         const auto t = static_cast<std::size_t>(rarityIndex(tier));
         s.count = lightCount ? kLightCount[t] : c.id == "pollen" ? kPollenCount[t] : kStingerCount[t];
     }
+    // A petal's own per-tier counts: the highest entry at or below the tier.
+    // `graded`, not the ladder rung, so an entry may name universal.
+    for (const PetalConfig::RarityCount& entry : c.rarityCounts) {
+        if (rarityIndex(graded) >= rarityIndex(entry.from)) s.count = entry.count;
+    }
     // Every multi-piece petal SPLITS its slot's damage rather than multiplying
     // it: petals.json's damage (and poison) is what the whole slot deals, on
     // the plain ladder, shared evenly among however many pieces the tier
@@ -2338,11 +2378,13 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
 
     s.modifiers = c.modifiers;
     s.modifiers.maxHealth = scaledMultiplier(c.modifiers.maxHealth, modifier);
-    // Cactus: its extra health grows 1.5x a tier from the common figure, with
-    // no cap -- +30% at common, ~+1150% at apex (user's rule, 2026-12-02).
-    if (c.id == "cactus" && c.modifiers.maxHealth > 1.0) {
-        s.modifiers.maxHealth =
-            1.0 + (c.modifiers.maxHealth - 1.0) * std::pow(kCactusHealthGrowth, rarityIndex(tier));
+    // A petal with `maxHealthGrowth` multiplies its common extra health by it
+    // once a tier, uncapped: soil, cactus and poison cactus double, so super
+    // soil is +513% and a cactus half the soil of its tier (user's rule,
+    // 2026-12-04).
+    if (c.maxHealthGrowth > 0.0 && c.modifiers.maxHealth > 1.0) {
+        s.modifiers.maxHealth = 1.0 + (c.modifiers.maxHealth - 1.0) *
+                                          std::pow(c.maxHealthGrowth, rarityIndex(tier));
     }
     // Relic: florr's Flower Health, +10% a tier on a flat step (+20% at
     // uncommon, florr's lowest, to +70% at ultra) rather than the passive
@@ -2378,16 +2420,14 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
         };
         s.modifiers.speed = values[ti];
     } else if (c.id == "soil") {
-        static constexpr std::array<double, kLadderRarityCount> health = {
-            1.1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9,
-        };
+        // Its health is the maxHealthGrowth rule above; the speed and size it
+        // costs stay a table.
         static constexpr std::array<double, kLadderRarityCount> speed = {
             0.95, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.6,
         };
         static constexpr std::array<double, kLadderRarityCount> radius = {
             1.05, 1.05, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8,
         };
-        s.modifiers.maxHealth = health[ti];
         s.modifiers.speed = speed[ti];
         s.modifiers.playerRadius = radius[ti];
     } else if (c.id == "air") {

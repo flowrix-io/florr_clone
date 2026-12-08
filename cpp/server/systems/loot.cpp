@@ -81,6 +81,7 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
             source.probability = clamp(entry["probability"].asDouble(), 0.0, 1.0);
             source.minCount = std::max(1, entry["minQuantity"].asInt(1));
             source.maxCount = std::max(source.minCount, entry["maxQuantity"].asInt(source.minCount));
+            source.bonus = entry["bonus"].asBool(false);
             loaded.push_back(std::move(source));
         }
     }
@@ -128,6 +129,7 @@ void DropTables::resolve(const ContentRegistry& content) {
     contentHash_ = content.contentHash();
 
     byMob_.assign(content.mobCount(), std::vector<Entry>{});
+    bonusByMob_.assign(content.mobCount(), std::vector<Entry>{});
     unresolved_.clear();
 
     for (const SourceEntry& source : source_) {
@@ -153,7 +155,10 @@ void DropTables::resolve(const ContentRegistry& content) {
         resolved.probability = source.probability;
         resolved.minCount = source.minCount;
         resolved.maxCount = source.maxCount;
-        byMob_[mobIndex].push_back(resolved);
+        resolved.bonus = source.bonus;
+        // A bonus row is no part of the mob's table: not a common mob's
+        // independent rolls, not a row the featured draw weighs.
+        (source.bonus ? bonusByMob_ : byMob_)[mobIndex].push_back(resolved);
     }
 
     // The TypeScript registry auto-generates a guaranteed common egg row for
@@ -260,6 +265,12 @@ const std::vector<DropTables::Entry>& DropTables::guaranteedForMob(std::uint16_t
     static const std::vector<Entry> kNothing;
     if (mobIndex >= mergedByMob_.size()) return kNothing;
     return mergedByMob_[mobIndex];
+}
+
+const std::vector<DropTables::Entry>& DropTables::bonusForMob(std::uint16_t mobIndex) const {
+    static const std::vector<Entry> kNothing;
+    if (mobIndex >= bonusByMob_.size()) return kNothing;
+    return bonusByMob_[mobIndex];
 }
 
 std::uint16_t DropTables::randomPetal(Rng& rng, Rarity rarity) const {
@@ -536,15 +547,27 @@ void LootSystem::run(World& world, const SpatialGrid& grid, const ContentRegistr
 
 void LootSystem::maintainDrops(double dt, CommandBuffer& commands) {
     expired_.clear();
-    drops_->each([&](Entity e, DropTag&, Transform& transform, Lifetime& lifetime) {
+    drops_->each([&](Entity e, DropTag&, Transform& transform, Lifetime& lifetime,
+                     DropItem& item) {
         // Nothing resolves the +-50 spawn scatter -- the reference does not
         // either, by design -- so this push is the only way a drop that landed
         // inside a rock, a wall or water ever becomes reachable again. Pickup
         // is a plain distance test, and a tile face is far wider than its reach.
-        if (terrain != nullptr) {
+        // Once per place it comes to rest: a drop that has not moved since the
+        // last push (only a magnet moves one) is where that push left it, and
+        // resolving every drop every tick was most of what this phase cost.
+        const bool moved = !item.settled || item.settledAt.x != transform.position.x ||
+                           item.settledAt.y != transform.position.y;
+        if (terrain != nullptr && moved) {
             transform.position =
                 terrain->resolveCircle(transform.position, kDropWallRadius, transform.realm);
+            if (terrain->outside(transform.position, transform.realm)) {
+                expired_.push_back(e);
+                return;
+            }
         }
+        item.settled = true;
+        item.settledAt = transform.position;
         lifetime.remainingSeconds -= dt;
         // Loot lying in a trial chamber goes the tick it is seen, however it
         // got there (spawnDrop already refuses to put any there).
@@ -558,10 +581,7 @@ void LootSystem::maintainDrops(double dt, CommandBuffer& commands) {
         // not save.
         // No terrain -- a harness driving the system on its own -- means no
         // realm rectangle to be outside of, so the drop only ever times out.
-        if (lifetime.remainingSeconds <= 0.0 ||
-            (terrain != nullptr && terrain->outside(transform.position, transform.realm))) {
-            expired_.push_back(e);
-        }
+        if (lifetime.remainingSeconds <= 0.0) expired_.push_back(e);
     });
     for (const Entity e : expired_) commands.destroy(e);
 }
@@ -820,6 +840,24 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
                     // the odds -- it caps what those odds can produce.
                     if (rarityIndex(rarity) > form.cap) rarity = clampRarity(form.cap);
                     outcomes_.push_back({form.petal, rarity, static_cast<std::uint32_t>(who)});
+                }
+            }
+
+            // Bonus rows: each its own chance, at every tier, on top of the
+            // table above -- and when one lands it is graded exactly as the
+            // featured row is, copies and all.
+            for (const DropTables::Entry& entry : tables_.bonusForMob(mobIndex)) {
+                if (!rng.chance(entry.probability)) continue;
+                const Rarity base = scaleDropRarity(clampRarity(entry.rarityOffset), mobRarity, rng);
+                for (int i = 0; i < copies; ++i) {
+                    if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
+                    Rarity rarity = finishDropRarity(base, mobRarity, rng);
+                    const std::uint16_t petalIndex = tables_.petalFor(entry, rng, rarity);
+                    if (petalIndex >= content.petalCount() ||
+                        !petalComesAt(content.petal(petalIndex), rarity)) {
+                        continue;
+                    }
+                    outcomes_.push_back({petalIndex, rarity, static_cast<std::uint32_t>(who)});
                 }
             }
 

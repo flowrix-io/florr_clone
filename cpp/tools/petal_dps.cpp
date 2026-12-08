@@ -21,6 +21,7 @@
 //
 // Usage: petal_dps [--petals a,b,c] [--tiers legendary,ultra,...] [--seconds 20]
 //                  [--armored] [--mobdamage 20] [--level N]
+//                  [--targets 1,5] [--builds plain,lentil]
 //                  [--content <dir with petals.json/mobs.json>]
 // Prints CSV: petal,tier,build,targets,dps,heal_per_s
 #include <algorithm>
@@ -88,6 +89,8 @@ int main(int argc, char** argv) {
     double mobDamage = 20.0;
     int level = 0;
     std::string contentDir;
+    std::vector<int> targetSets = {1, 5};
+    std::vector<bool> builds = {false, true};
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--petals" && i + 1 < argc) petalFilter = splitCommas(argv[++i]);
@@ -97,6 +100,13 @@ int main(int argc, char** argv) {
         else if (arg == "--mobdamage" && i + 1 < argc) mobDamage = std::atof(argv[++i]);
         else if (arg == "--level" && i + 1 < argc) level = std::atoi(argv[++i]);
         else if (arg == "--content" && i + 1 < argc) contentDir = argv[++i];
+        else if (arg == "--targets" && i + 1 < argc) {
+            targetSets.clear();
+            for (const std::string& n : splitCommas(argv[++i])) targetSets.push_back(std::atoi(n.c_str()));
+        } else if (arg == "--builds" && i + 1 < argc) {
+            builds.clear();
+            for (const std::string& b : splitCommas(argv[++i])) builds.push_back(b == "lentil");
+        }
     }
 
     // An empty walled room: no bands, so no wild mob ever wanders into the
@@ -211,8 +221,8 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "unknown tier %s\n", tierName.c_str());
             return 1;
         }
-        for (const int targets : {1, 5}) {
-            for (const bool withLentil : {false, true}) {
+        for (const int targets : targetSets) {
+            for (const bool withLentil : builds) {
                 for (const std::uint16_t petal : petals) {
                     const PetalConfig& config = content().petal(petal);
                     if (withLentil && petal == lentil) continue;

@@ -407,9 +407,10 @@ std::size_t SlotGrid::rows(const Profile& profile, bool withApex) {
 
 std::optional<SlotGrid::Pick> SlotGrid::render(
     MenuContext& ctx, const SlotCardLayout& layout, const PanelSkin& skin, bool withApex,
-    const std::function<SlotCell(std::uint16_t petalIndex, Rarity, std::uint32_t owned)>& look) {
+    const std::function<SlotCell(std::uint16_t petalIndex, Rarity, std::uint32_t owned)>& look,
+    const Profile* shown) {
     Canvas& canvas = ctx.canvas;
-    const Profile& profile = ctx.net.profile();
+    const Profile& profile = shown != nullptr ? *shown : ctx.net.profile();
     const Vec2 mouse = ctx.mouse();
     const std::size_t columns = tierColumns(withApex);
 
