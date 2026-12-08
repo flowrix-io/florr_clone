@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 112; // Exploring the Infinite: SetExploring, AreaDiscovered.
+inline constexpr std::uint16_t kProtocolVersion = 113; // Invisible mob state + Exploring the Infinite.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -1120,6 +1120,7 @@ enum EntityState : std::uint8_t {
     /// complete and whose mob is out: drawn whole, not traced. Shares the bit
     /// with StateAttacking, which only a flower sets. (Version 52.)
     StateRitualComplete = 1 << 5,
+    StateMobInvisible = 1 << 5, ///< Hide a mob's body, its ring petals, and its direction arrow.
     StateDead      = 1 << 6,   ///< playing its death animation
     /// A mob that has locked on. Costs no bytes -- it rides in the state byte
     /// that was already being sent -- and is what makes a chasing bug beat its

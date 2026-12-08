@@ -1,6 +1,40 @@
 #include "shared/net/admin_db.h"
 
+#include <algorithm>
+
+#include "shared/game/rarity.h"
+
 namespace flix::net {
+
+bool orderAdminDbInventory(Json& value, const AdminDbPath& path) {
+    if (path.size() > 2 || (!path.empty() && path[0] != "progress") ||
+        (path.size() == 2 && path[1] != "inventory")) return false;
+    Json* inventory = &value;
+    if (path.empty()) {
+        if (!inventory->contains("progress")) return false;
+        inventory = &(*inventory)["progress"];
+    }
+    if (path.size() < 2) {
+        if (!inventory->contains("inventory")) return false;
+        inventory = &(*inventory)["inventory"];
+    }
+    if (!inventory->isObject()) return false;
+
+    auto keys = inventory->keys();
+    const auto rank = [](const std::string& key) {
+        Rarity rarity = Rarity::Common;
+        return tryParseRarity(key, rarity) ? rarityIndex(rarity) : kRarityCount;
+    };
+    std::stable_sort(keys.begin(), keys.end(), [&](const auto& a, const auto& b) {
+        return rank(a) < rank(b);
+    });
+    if (keys == inventory->keys()) return false;
+
+    Json sorted = Json::object();
+    for (const auto& key : keys) sorted.set(key, std::move((*inventory)[key]));
+    *inventory = std::move(sorted);
+    return true;
+}
 
 namespace {
 

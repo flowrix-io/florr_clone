@@ -1127,10 +1127,14 @@ struct PetalConfig {
     /// one victim touched, nothing chained. Blueberries.
     bool lightningDamage = false;
     ElementalDamage element = ElementalDamage::None;
-    double elementalPower = 1.0;
+    /// Base elemental hit damage at Common, before rarity, talents and reactions.
+    /// If absent, a typed hit uses its regular damage and the default elemental scale.
+    std::optional<double> elementalDamage;
     ElementalHit elementalHit() const {
         if (element == ElementalDamage::None) return {};
-        return {element, elementalPetalScale(requiredMana > 0.0) * elementalPower};
+        if (elementalDamage) return {element};
+        const double balance = element == ElementalDamage::Glitch ? 1.0 : kElementalDamageReduction;
+        return {element, balance * elementalPetalScale(requiredMana > 0.0)};
     }
 
     /// Held at a fixed angle instead of orbiting. `has` distinguishes the
@@ -1366,6 +1370,7 @@ struct PetalStats {
     /// the heal: basil's +20% at common and 5% more a tier. Zero for every
     /// other petal.
     double healBonus = 0;
+    double manaRestoreBonus = 0; ///< Magic Basil's bonus to mana recovery
     /// The share a golden leaf takes off the reload of every petal on its
     /// bar, itself included: 2.5% a tier. Zero for every other petal. See
     /// barReloadCut.

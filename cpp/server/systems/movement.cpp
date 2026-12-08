@@ -740,6 +740,13 @@ void MovementSystem::moveMobs(World& world, const Terrain& terrain,
         // that paused in a river would never get out of it.
         double envScale = 1.0;
         if (terrain.inWater(transform.position, transform.realm)) envScale *= kMobWaterSpeedScale;
+        if (const MobType* type = world.tryGet<MobType>(e);
+            type && type->spawnOptions.speedScale != 1.0) {
+            const double speed = velocity.length();
+            if (speed > 0.0) {
+                envScale *= std::min(type->spawnOptions.speedScale, kMaxMovementSpeed / speed);
+            }
+        }
         // Slow already scales the desired speed in MobAiSystem. Applying it
         // again here squares the factor (a 0.5 web becomes 0.25 speed).
 
@@ -751,7 +758,8 @@ void MovementSystem::moveMobs(World& world, const Terrain& terrain,
         // published raw, or carried under gardn's friction or the drift
         // machine's own (mob_ai.h) -- and a knockback is positional, so it
         // does not alter this stored velocity at all.
-        motion.velocity = velocityAfterStep(attempted, out, dt, envScale);
+        motion.velocity = out.blocked ? velocityAfterStep(attempted, out, dt, envScale)
+                                      : velocity;
     });
 }
 

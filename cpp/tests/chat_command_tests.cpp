@@ -20,6 +20,7 @@
 #include "server/bot_identity.h"
 #include "server/chat_moderation.h"
 #include "server/db.h"
+#include "server/systems/combat.h"
 #include "server/systems/spawning.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/terrain.h"
@@ -448,6 +449,112 @@ TEST(spawn_places_a_mob_and_killall_clears_only_non_trial_mobs) {
     CHECK_EQ(liveMobs(), 1);
     CHECK(h.server.world().isAlive(protectedTrialMob));
     CHECK(sawText(client, "pets left intact"));
+}
+
+TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
+    Harness h("cmd-spawn-options", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient client;
+    CHECK(loginAs(h, client, "boss", "password7"));
+    client.joinGame(1920, 1080, {}, "Boss");
+    CHECK(h.stepUntil({&client}, [&] { return client.selfPlaced(); }, 200));
+
+    World& world = h.server.world();
+    const auto bee = content().mobIndex("bee");
+    Query<MobType> mobs{world};
+
+    CHECK(say(h, client, "/admin spawn bee rare 1 stack size=0 invisible=false"));
+    Entity tiny = NULL_ENTITY;
+    mobs.each([&](Entity e, MobType& type) {
+        if (type.configIndex == bee && type.spawnOptions.sizeScale == 0.0) tiny = e;
+    });
+    CHECK(tiny != NULL_ENTITY);
+    if (tiny != NULL_ENTITY) {
+        CHECK(!world.has<Intangible>(tiny));
+        CHECK_NEAR(world.get<Body>(tiny).radius * 2.0 * content().mob(bee).visualScale,
+                   1.0, 1e-9);
+        world.destroy(tiny);
+    }
+    CHECK(say(h, client, "/admin spawn bee common speed=-1"));
+    CHECK(sawText(client, "Invalid speed multiplier"));
+
+    CHECK(say(h, client, "/admin spawn bee super size=2 speed=0 invisible=true"));
+    Entity boss = NULL_ENTITY;
+    mobs.each([&](Entity e, MobType& type) {
+        if (type.configIndex == bee && type.spawnOptions.invisible) boss = e;
+    });
+    CHECK(boss != NULL_ENTITY);
+    if (boss == NULL_ENTITY) return;
+    CHECK_EQ(world.get<MobType>(boss).spawnOptions.speedScale, 0.0);
+    CHECK(!world.has<Intangible>(boss));
+    CHECK(world.has<ContactDamage>(boss));
+    const double radius = content().mobStats(bee, Rarity::Super).radius * 2.0;
+    CHECK_NEAR(world.get<Body>(boss).radius, radius, 1e-9);
+    CHECK(h.stepUntil({&client}, [&] {
+        const auto* id = world.tryGet<NetId>(boss);
+        if (!id) return false;
+        const auto& entities = client.view().entities();
+        const auto found = entities.find(id->value);
+        if (found == entities.end()) return false;
+        const RemoteEntity& received = found->second;
+        CHECK_NEAR(received.radius, radius, 0.01);
+        CHECK_EQ(received.rarity, Rarity::Super);
+        CHECK(received.healthFraction > 0.0);
+        return received.isInvisibleMobPart();
+    }));
+
+    const Entity player = onlyPlayer(world);
+    CHECK(player != NULL_ENTITY);
+    if (player == NULL_ENTITY) return;
+    const double initialHealth = world.get<Health>(player).max;
+    world.get<Health>(player) = Health{initialHealth, initialHealth};
+    world.get<ContactDamage>(boss).amount = initialHealth * 0.5;
+    world.get<Transform>(player).position = world.get<Transform>(boss).position;
+    CHECK(h.stepUntil({&client}, [&] {
+        const auto& health = world.get<Health>(player);
+        return health.current < initialHealth && health.hitCooldownUntilMillis > h.clock;
+    }, 5));
+
+    CombatSystem combat;
+    EventQueue combatEvents;
+    combat.beginTick(world, h.clock, 0.0, combatEvents);
+    const std::uint32_t bossId = world.get<NetId>(boss).value;
+    const double bossHealth = world.get<Health>(boss).current;
+    const double armor = world.get<Armor>(boss).amount;
+    CHECK(combat.applyDamage(world, boss, player, armor + bossHealth * 0.5, h.clock).applied > 0.0);
+    CHECK(combat.applyDamage(world, boss, player, armor + bossHealth, h.clock).killed);
+    CHECK(world.has<Dead>(boss));
+    CHECK(std::none_of(combatEvents.events().begin(), combatEvents.events().end(),
+                       [&](const WireEvent& event) {
+        return event.kind == net::EventKind::Damage && event.netId == bossId;
+    }));
+
+    world.get<Health>(player).invulnerableUntilMillis = h.clock + 30000.0;
+    CHECK(say(h, client, "/admin spawn dandelion epic invisible=true"));
+    const auto dandelion = content().mobIndex("dandelion");
+    Entity ringMob = NULL_ENTITY;
+    mobs.each([&](Entity e, MobType& type) {
+        if (type.configIndex == dandelion && type.spawnOptions.invisible) ringMob = e;
+    });
+    CHECK(ringMob != NULL_ENTITY);
+    if (ringMob != NULL_ENTITY) {
+        const auto* ring = world.tryGet<MobPetalRing>(ringMob);
+        CHECK(ring != nullptr && !ring->seats.empty());
+        if (ring != nullptr && !ring->seats.empty()) {
+            const Entity seed = ring->seats.front();
+            CHECK(world.has<ContactDamage>(seed));
+            CHECK(h.stepUntil({&client}, [&] {
+                const auto* id = world.tryGet<NetId>(seed);
+                if (!id) return false;
+                const auto& entities = client.view().entities();
+                const auto found = entities.find(id->value);
+                return found != entities.end() && found->second.isRingPetal() &&
+                       found->second.isInvisibleMobPart();
+            }));
+        }
+    }
 }
 
 TEST(triggerspawn_makes_a_named_biome_spawn_its_own_mob) {
@@ -1230,6 +1337,43 @@ TEST(kill_drops_a_flower_and_kick_sends_it_to_the_title_screen) {
     CHECK(h.stepUntil(all, [&] { return victim.dead(); }, 120));
     CHECK(say(h, boss, "/admin kill victim"));
     CHECK(sawText(boss, "already dead"));
+}
+
+TEST(admin_kill_all_and_revive_reach_playing_players) {
+    Harness h("cmd-kill-revive", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true, 1);
+        seedUser(path, "peer", "password7", true, 1);
+        seedUser(path, "alice", "password7");
+        seedUser(path, "bob", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient boss, peer, alice, bob;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(loginAs(h, peer, "peer", "password7"));
+    CHECK(loginAs(h, alice, "alice", "password7"));
+    CHECK(loginAs(h, bob, "bob", "password7"));
+    peer.joinGame(1920, 1080, {}, "Peer");
+    alice.joinGame(1920, 1080, {}, "Alice");
+    bob.joinGame(1920, 1080, {}, "Bob");
+    const std::vector<NetClient*> clients{&boss, &peer, &alice, &bob};
+    CHECK(h.stepUntil(clients, [&] {
+        return peer.status() == NetClient::Status::Playing &&
+               alice.status() == NetClient::Status::Playing &&
+               bob.status() == NetClient::Status::Playing;
+    }, 200));
+
+    CHECK(say(h, boss, "/admin kill all"));
+    CHECK(sawText(boss, "Killed 2 players."));
+    CHECK(h.stepUntil(clients, [&] { return alice.dead() && bob.dead(); }, 120));
+    CHECK(!peer.dead());
+    CHECK(say(h, boss, "/admin revive alice"));
+    CHECK(h.stepUntil(clients, [&] { return !alice.dead(); }, 120));
+    CHECK(bob.dead());
+    CHECK(say(h, boss, "/admin kill alice"));
+    CHECK(h.stepUntil(clients, [&] { return alice.dead(); }, 120));
+    CHECK(say(h, boss, "/admin revive all"));
+    CHECK(sawText(boss, "Revived 2 players."));
+    CHECK(h.stepUntil(clients, [&] { return !alice.dead() && !bob.dead(); }, 120));
 }
 
 TEST(mute_stops_chat_but_not_commands) {
@@ -3391,6 +3535,40 @@ TEST(guild_commands_reach_the_same_logic_as_the_guild_panel) {
     const ChatLine* joined = lineReading(leader, "member has joined the guild.");
     CHECK(joined != nullptr && joined->channel == net::ChatChannel::Guild &&
           joined->author.empty());
+}
+
+TEST(admin_guild_rename_allows_tier_one_and_the_owner_and_keeps_the_roster) {
+    Harness h("cmd-guild-tag", [](const std::string& path) {
+        seedUser(path, "owner", "password7", true, kOwnerAdminTier);
+        seedUser(path, "one", "password7", true, 1);
+        seedUser(path, "two", "password7", true, 2);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient owner, one, two;
+    CHECK(loginAs(h, owner, "owner", "password7"));
+    CHECK(loginAs(h, one, "one", "password7"));
+    CHECK(loginAs(h, two, "two", "password7"));
+    CHECK(say(h, owner, "/guild-create ABC12 Garden Club"));
+    CHECK(say(h, owner, "/guild-invite two"));
+    CHECK(say(h, two, "/admin guild rename ABC12 BAD"));
+    CHECK(sawText(two, "Tier 2 admins cannot rename guild tags"));
+    CHECK(say(h, one, "/admin guild rename ABC12 XX"));
+    CHECK(sawText(one, "3 to 5 letters or digits"));
+    CHECK(say(h, one, "/admin guild rename ABC12 ivy"));
+    CHECK(sawText(one, "Renamed guild [ABC12] to [IVY]"));
+    CHECK(say(h, two, "/guild-accept"));
+    CHECK(say(h, owner, "/admin guild rename ivy BUDS"));
+    CHECK(sawText(owner, "Renamed guild [IVY] to [BUDS]"));
+    const Json& guilds = h.server.database().storedTable("guilds");
+    CHECK(!guilds.contains("ABC12"));
+    CHECK(!guilds.contains("IVY"));
+    CHECK(!guilds.contains("BAD"));
+    CHECK_EQ(guilds["BUDS"]["name"].asString(), std::string("BUDS"));
+    CHECK_EQ(guilds["BUDS"]["displayName"].asString(), std::string("Garden Club"));
+    CHECK_EQ(guilds["BUDS"]["memberUsernames"].size(), std::size_t{2});
+    CHECK(h.stepUntil({&owner, &one, &two}, [&] {
+        return owner.guild().tag == "BUDS" && two.guild().tag == "BUDS";
+    }, 120));
 }
 
 TEST(a_whisper_reaches_one_player_and_echoes_to_the_sender) {

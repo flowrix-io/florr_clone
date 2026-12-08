@@ -804,6 +804,19 @@ TEST(mob_velocity_is_left_for_the_ai_phase_to_own) {
     CHECK_NEAR(fx.positionOf(mob).x, before + 600.0 * net::kTickSeconds, 1e-9);
 }
 
+TEST(admin_spawn_speed_scales_each_step_without_compounding) {
+    for (const double scale : {0.0, 0.5, 1.0, 2.0}) {
+        Fixture fx;
+        const Entity mob = fx.spawnMob({5000, 5000});
+        fx.world.add<MobType>(mob).spawnOptions.speedScale = scale;
+        fx.world.get<Motion>(mob).velocity = {100, 0};
+        fx.step(4);
+        CHECK_NEAR(fx.positionOf(mob).x, 5000.0 + 4.0 * net::kTickSeconds * 100.0 * scale,
+                   1e-9);
+        CHECK_NEAR(fx.velocityOf(mob).x, 100.0, 1e-9);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Projectiles
 // ---------------------------------------------------------------------------

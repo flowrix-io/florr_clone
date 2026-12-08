@@ -555,8 +555,15 @@ void saveText(State& s, AdminDbState& db, NetClient& net) {
         setStatus(s, "Not saved: that is not valid JSON -- " + error + ".", false);
         return;
     }
+    const bool ordered = db.scope == net::AdminDbScope::Account &&
+                         net::orderAdminDbInventory(edited, s.textPath);
     const std::string compact = edited.dump();
     if (compact == s.textBase) {
+        if (ordered) {
+            s.textEditor.reload(edited.dump(2));
+            setStatus(s, "Inventory sorted by rarity.", true);
+            return;
+        }
         setStatus(s, "Nothing to save: the text holds what it was opened with.", true);
         return;
     }
@@ -703,7 +710,7 @@ bool AdminDbPanel::render(MenuContext& ctx) {
         // the text is rebuilt from that. A refusal sends no Node, and the
         // admin's text is left for them to fix.
         s.textSaving = false;
-        if (db.nodeSeq != s.textSaveNode) reloadText(s, db);
+        if (db.resultOk || db.nodeSeq != s.textSaveNode) reloadText(s, db);
     } else if (s.texting && !s.textSaving && db.nodeSeq != s.textNodeSeq &&
                !s.textEditor.dirty()) {
         reloadText(s, db);

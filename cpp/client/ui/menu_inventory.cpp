@@ -287,6 +287,11 @@ std::string fineExact(double value) {
     return std::fabs(value) < 10.0 ? oneDecimal(value) : exactNumber(value);
 }
 
+std::string elementalNumber(double value, bool exact = false) {
+    if (std::fabs(value) < 1000.0) return oneDecimal(value);
+    return exact ? exactNumber(value) : abbreviate(value);
+}
+
 /// Seconds as florr's header prints them: always one decimal, "2.0s".
 std::string reloadSeconds(double millis) {
     char buffer[32];
@@ -318,11 +323,31 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // every piece's damage added up, not one piece's. HP stays per piece,
     // since each piece breaks on its own.
     const int pieces = std::max(1, skills.petalCopies(stats.count));
-    const double damageScale = skills.effectScale(SkillId::Damage);
-    const double pieceDamage = std::round(stats.damage * damageScale);
-    const double damage = std::round(stats.damage * damageScale * pieces);
+    const double talentDamage = skills.effectScale(SkillId::Damage);
+    const double pieceDamage = std::round(stats.damage * talentDamage);
+    const double damage = std::round(stats.damage * talentDamage * pieces);
+    const ElementalHit elementalHit = config.elementalHit();
+    const bool typed = elementalHit.damage != ElementalDamage::None;
+    const auto& element = elementalLabel(elementalHit.damage);
+    const bool rollsGlitchDamage = content().isGlitchForm(petalIndex);
+    const bool hasPoison = stats.poisonPerSecond > 0.0 && stats.poisonDurationMillis > 0.0;
 
     std::vector<TooltipLine> lines;
+    const auto addElementalDamage = [&](double base, const std::string& suffix = {}) {
+        const double amount = base * talentDamage * elementalHit.scale * pieces;
+        const auto format = [&](bool exact) {
+            if (rollsGlitchDamage && amount > 0.0) {
+                return elementalNumber(amount * 0.5, exact) + " ~ " +
+                       elementalNumber(amount * 1.7625, exact);
+            }
+            return elementalNumber(amount, exact);
+        };
+        const std::string label = std::string(element.name) + " elemental damage: ";
+        TooltipLine line{label + format(false) + suffix, 12.0};
+        line.altText = label + format(true) + suffix;
+        line.labelColor = element.color;
+        lines.push_back(std::move(line));
+    };
     // florr's header: on the name's right, what bringing the petal out costs
     // in mana and how long its reload is, then the wait between spawning and
     // acting -- a rose's heal, an orb's mana -- when it has one ("3.5s +
@@ -437,7 +462,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     }
     // A glitch form rolls every hit (glitchDamageScale): half, the plain
     // figure, or +76.25%. The card gives that range rather than one number.
-    if (content().isGlitchForm(petalIndex) && !config.lightningDamage) {
+    if (rollsGlitchDamage && !config.lightningDamage) {
         const double low = std::round(damage * 0.5);
         const double high = std::round(damage * 1.7625);
         hit.text = damageLabel + abbreviate(low) + " ~ " + abbreviate(high);
@@ -473,19 +498,27 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         // A privet's point of health is there only so that anything breaks
         // it; florr's card has no HP row for it, and neither does this one.
         if (stats.health > 0.0 && !petalSpentOnHit(config)) lines.push_back(hp);
-        if (stats.damage != 0.0 || config.damageFromMobBody) lines.push_back(hit);
-        const ElementalDamage element = config.element;
-        if (element != ElementalDamage::None) {
-            const auto& info = elementalLabel(element);
-            std::string label = std::string(info.name) + " elemental damage";
-            if (config.elementalPower > 1.0) {
-                label += " (" + oneDecimal(config.elementalHit().scale) + "x power)";
-            } else if (config.requiredMana > 0.0) {
-                label += " (mana-boosted)";
+        if ((!typed && (stats.damage != 0.0 || config.damageFromMobBody)) || stats.damage < 0.0) {
+            lines.push_back(hit);
+        }
+        const bool hasSeparateDamageLine = config.id == "bomb" || config.id == "explosive" ||
+                                           config.id == "battery" || config.id == "capacitor";
+        if (typed && !hasSeparateDamageLine && (stats.damage > 0.0 || !hasPoison)) {
+            std::string suffix;
+            double base = std::max(0.0, stats.damage);
+            const bool cutter = config.id == "lightning_cutter";
+            if (cutter || config.id == "lightning" || config.id == "glitch_lightning") {
+                if (base == 0.0 && !config.elementalDamage) {
+                    base = kLightningFallbackDamage * petalStrengthScale(rarity);
+                }
+                suffix = cutter ? " every " + oneDecimal(kLightningCutterIntervalMillis / 1000.0) + "s"
+                                : " per strike";
+            } else if (config.id == "raindrop") {
+                suffix = " per aura hit";
+            } else if (config.radiation.present) {
+                suffix = " max per pulse";
             }
-            TooltipLine elemental{label, 12.0};
-            elemental.labelColor = info.color;
-            lines.push_back(std::move(elemental));
+            addElementalDamage(base, suffix);
         }
         // The plain lightning's strike lands on this many mobs, its nearest
         // (florr's Petal/Attribute/Bounces). Its glitch form is uncapped.
@@ -521,16 +554,25 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // rate with no duration never lands, so it is not printed either. The
     // rate carries the Poison talent, as the server's does; the Damage talent
     // is not applied -- the server's poison does not carry it.
-    if (stats.poisonPerSecond > 0.0 && stats.poisonDurationMillis > 0.0) {
+    if (hasPoison) {
         // Summed over the slot's pieces, like the damage row: a bunch of
         // grapes poisons with all four.
-        const double perSecond = stats.poisonPerSecond * skills.poisonScale() * pieces;
+        const double perSecond = stats.poisonPerSecond * skills.poisonScale() *
+                                 elementalHit.forPoison().scale * pieces;
         const double total = perSecond * stats.poisonDurationMillis / 1000.0;
-        TooltipLine poison{"Poison: " + fineNumber(total) + " (" + fineNumber(perSecond) + "/s)",
-                           12.0};
-        poison.alpha = 0.56;
-        poison.labelColor = kStatPoison;
-        poison.altText = "Poison: " + fineExact(total) + " (" + fineExact(perSecond) + "/s)";
+        const std::string label = typed ? std::string(element.name) + " elemental damage over time: "
+                                        : "Poison: ";
+        const auto format = [&](bool exact) {
+            const auto number = [&](double value) {
+                if (typed) return elementalNumber(value, exact);
+                return exact ? fineExact(value) : fineNumber(value);
+            };
+            return label + number(total) + " (" + number(perSecond) + "/s)";
+        };
+        TooltipLine poison{format(false), 12.0};
+        if (!typed) poison.alpha = 0.56;
+        poison.labelColor = typed ? element.color : kStatPoison;
+        poison.altText = format(true);
         lines.push_back(poison);
         // Every hit on a mob lays its own dose, and they all tick together.
         TooltipLine stacks{"Poison stacks with every hit", 12.0};
@@ -606,6 +648,11 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         TooltipLine bonus{"Heal Bonus: +" + percentNumber(stats.healBonus) + "%", 12.0};
         bonus.alpha = 0.56;
         bonus.labelColor = kStatHeal;
+        lines.push_back(bonus);
+    }
+    if (stats.manaRestoreBonus > 0.0) {
+        TooltipLine bonus{"Mana Recovery: +" + percentNumber(stats.manaRestoreBonus) + "%", 12.0};
+        bonus.labelColor = kStatMana;
         lines.push_back(bonus);
     }
 
@@ -958,7 +1005,6 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             if (!alt.empty()) line.altText = alt;
             lines.push_back(line);
         };
-        const double talentDamage = skills.effectScale(SkillId::Damage);
         const double strength = petalStrengthScale(rarity);
         const double reach = adminReachScale(rarity);
         const auto secs = [](double millis) {
@@ -968,24 +1014,38 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         };
 
         if (config.id == "bomb" || config.id == "explosive") {
-            const double blast = std::round(kBombBlastDamage * strength * talentDamage);
-            effectLine("Blast Damage: " + abbreviate(blast), kStatDamage,
-                       "Blast Damage: " + exactNumber(blast));
+            const double base = config.elementalDamage ? stats.damage : kBombBlastDamage * strength;
+            if (typed) {
+                addElementalDamage(base, " per blast");
+            } else {
+                const double blast = std::round(base * talentDamage);
+                effectLine("Blast Damage: " + abbreviate(blast), kStatDamage,
+                           "Blast Damage: " + exactNumber(blast));
+            }
             effectLine("Blast Radius: " + abbreviate(stats.size * reach * kExplosionRadiusPerSize),
                        kStatGeneric);
         }
         if (config.id == "battery") {
             const double base = stats.damage > 0.0 ? stats.damage
                                                    : kLightningFallbackDamage * strength;
-            const double strike = std::round(base * kBatteryStrikeScale * talentDamage);
-            effectLine("Lightning: " + abbreviate(strike), kStatLightning,
-                       "Lightning: " + exactNumber(strike));
+            const double strike = config.elementalDamage ? stats.damage : base * kBatteryStrikeScale;
+            if (typed) {
+                addElementalDamage(strike, " per discharge");
+            } else {
+                effectLine("Lightning: " + abbreviate(strike * talentDamage), kStatLightning,
+                           "Lightning: " + exactNumber(strike * talentDamage));
+            }
             effectLine("Charges: " + std::to_string(kBatteryCharges), kStatGeneric);
         }
         if (config.id == "capacitor") {
-            const double strike = std::round(kCapacitorMaxCharge * strength * talentDamage);
-            effectLine("Lightning: up to " + abbreviate(strike), kStatLightning,
-                       "Lightning: up to " + exactNumber(strike));
+            const double base = config.elementalDamage ? stats.damage : kCapacitorMaxCharge * strength;
+            if (typed) {
+                addElementalDamage(base, " max per discharge");
+            } else {
+                const double strike = std::round(base * talentDamage);
+                effectLine("Lightning: up to " + abbreviate(strike), kStatLightning,
+                           "Lightning: up to " + exactNumber(strike));
+            }
         }
         if (config.id == "raindrop") {
             const double radius = (kRaindropAuraBaseRadius +
@@ -1009,10 +1069,17 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             }
         }
         if (config.id == "blood_leaf") {
-            const double blast = std::round(kBloodLeafBlastDamage * strength * talentDamage);
-            effectLine("Explosion: " + abbreviate(blast) + ", radius " +
-                           abbreviate(stats.size * reach * kExplosionRadiusPerSize),
-                       kStatDamage);
+            const double base = config.elementalDamage ? stats.damage : kBloodLeafBlastDamage * strength;
+            if (typed) {
+                addElementalDamage(base, " per blast");
+                effectLine("Blast Radius: " + abbreviate(stats.size * reach * kExplosionRadiusPerSize),
+                           kStatGeneric);
+            } else {
+                const double blast = std::round(base * talentDamage);
+                effectLine("Explosion: " + abbreviate(blast) + ", radius " +
+                               abbreviate(stats.size * reach * kExplosionRadiusPerSize),
+                           kStatDamage);
+            }
             if (rarity != Rarity::Admin) {
                 const double cost = std::pow(std::sqrt(3.0), ladderIndex(rarity)) *
                                     skills.effectScale(SkillId::Healing) * kBehaviourHealScale;

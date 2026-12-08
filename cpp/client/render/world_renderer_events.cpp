@@ -379,7 +379,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
     // A number thrown off a body that is not drawn would hang over nothing.
     const auto isHidden = [this, &view](std::uint32_t netId) {
         const auto it = view.entities().find(netId);
-        return it != view.entities().end() && hiddenByOptions(it->second);
+        return it != view.entities().end() && hiddenInWorld(it->second);
     };
     // The dummy exists to be hit at, so it reports what it is being hit for --
     // by YOU. The same ten-second window the browser build's server kept, but
@@ -567,7 +567,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
                         return e.netId == event.netId;
                     });
                 if (petal != removed.end()) {
-                    if (dyingPetals_.size() < kMaxDyingPetals && !hiddenByOptions(*petal)) {
+                    if (dyingPetals_.size() < kMaxDyingPetals && !hiddenInWorld(*petal)) {
                         dyingPetals_.push_back(DyingPetal{std::move(*petal), 0.0});
                     }
                     // Moved from, so it must not be found a second time.
@@ -798,7 +798,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
             continue;
         }
 
-        if (entity.kind != net::EntityKind::Petal || hiddenByOptions(entity)) continue;
+        if (entity.kind != net::EntityKind::Petal || hiddenInWorld(entity)) continue;
         if (randomUnit() >= chance) continue;
         pushSparkle(entity.position, entity.rarity, kSparkleCount, 0.5, 0.5, 2000.0, 1000.0, 1.0,
                     2.0, kSparkleLifeSeconds);

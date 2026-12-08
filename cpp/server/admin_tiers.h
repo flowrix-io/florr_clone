@@ -68,6 +68,7 @@ enum class AdminPower {
     SkinVotes,      ///< `skin_votes` and `clear_skin_votes`: who voted on a
                     ///< skin, and taking a dislike-bomber's votes back off
     RenameAccounts, ///< `rename`: changing another account's username
+    RenameGuilds,   ///< `guild rename`: changing a guild's tag
 };
 
 /// The lowest tier (the largest number) that still holds `power`.
@@ -81,6 +82,7 @@ constexpr int lowestTierWith(AdminPower power) {
         case AdminPower::MuteHistory: return 1;
         case AdminPower::SkinVotes: return 1;
         case AdminPower::RenameAccounts: return 1;
+        case AdminPower::RenameGuilds: return 1;
     }
     return kTopAdminTier;
 }
@@ -115,6 +117,7 @@ inline const char* adminPowerVerb(AdminPower power) {
         case AdminPower::MuteHistory: return "see who muted or unmuted a player";
         case AdminPower::SkinVotes: return "see or clear skin votes";
         case AdminPower::RenameAccounts: return "rename accounts";
+        case AdminPower::RenameGuilds: return "rename guild tags";
     }
     return "do that";
 }

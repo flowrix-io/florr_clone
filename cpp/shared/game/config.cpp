@@ -1544,7 +1544,10 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
         }
         if (p.element == ElementalDamage::None) ctx.warn("unknown petal element: " + name);
     }
-    p.elementalPower = ctx.range(src, "elementalPower", 1.0, 0.1, 4.0);
+    const double elementalDamage = ctx.range(src, "elementalDamage", -1.0, 0.0, kMaxBaseStat);
+    if (p.element != ElementalDamage::None && elementalDamage >= 0.0) {
+        p.elementalDamage = elementalDamage;
+    }
 
     if (src.contains("fixedDirection")) {
         p.hasFixedDirection = true;
@@ -1998,6 +2001,10 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
             // `glitch_egg` is the generated egg of the mob called glitch, not a
             // form of the petal called egg.
             if (base == "egg") continue;
+            // `glitch_stick` is the Crypto elemental stick, not a glitch form
+            // of the plain stick: it hits for its listed elemental damage and
+            // drops only through the `elemental_stick` row.
+            if (petalIsElementalStick(petals_[i])) continue;
             const auto found = petalIds_.find(base);
             if (found == petalIds_.end()) continue;
             form[found->second] = static_cast<std::uint16_t>(i);
@@ -2176,7 +2183,7 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     const double mana = petalManaScale(tier);
 
     PetalStats s;
-    s.damage = c.damage * strength;
+    s.damage = c.elementalDamage.value_or(c.damage) * strength;
     s.health = c.health * strength;
     // The plain 3x ladder, deliberately NOT kMobArmorScale: mob armour flattens
     // above ultra and a bur that flattened with it would be dead weight at the
@@ -2295,7 +2302,9 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     if (petalConvertsOverheal(c)) s.overhealShield = 0.05 * (rarityIndex(tier) + 1);
     // Basil: florr's Heal Bonus, 20% at common and 5% more a tier -- 45% at
     // mythic and 50% at ultra, the two tiers florr makes it at.
-    if (petalBoostsHealing(c)) s.healBonus = 0.2 + 0.05 * rarityIndex(tier);
+    const double basilBonus = 0.2 + 0.05 * rarityIndex(tier);
+    if (petalBoostsHealing(c)) s.healBonus = basilBonus;
+    if (c.id == "magic_basil") s.manaRestoreBonus = basilBonus;
     // Golden leaf: florr's Reload -2.5% at common and 2.5% more a tier.
     if (petalCutsReload(c)) s.reloadCut = 0.025 * (rarityIndex(tier) + 1);
     // Disc: florr's Collision Damage Resistance, 1 - 0.91^(tier+1) -- one more
@@ -2496,6 +2505,7 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
         s.webRadius *= boost;
         s.attractionForce *= boost;
         s.healBonus *= boost;
+        s.manaRestoreBonus *= boost;
         s.overhealShield *= boost;
         s.undeadMillis *= boost;
         s.unrevivableMillis *= 0.5;

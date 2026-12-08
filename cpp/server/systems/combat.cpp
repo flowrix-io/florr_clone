@@ -1182,7 +1182,11 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
         // touched, so the number rises off the bead the player is looking at
         // while the pool it came out of lives up at the head.
         const Entity shown = world.isAlive(struck) ? struck : victim;
-        if (const NetId* id = world.tryGet<NetId>(shown)) {
+        const MobType* mob = world.tryGet<MobType>(shown);
+        // The target may already be gone when the client handles a lethal hit.
+        // Suppress the number here while we still know it was invisible.
+        if (const NetId* id = world.tryGet<NetId>(shown);
+            id != nullptr && !(mob != nullptr && mob->spawnOptions.invisible)) {
             const Transform* transform = world.tryGet<Transform>(shown);
             std::uint8_t flags{0};
             if (kind == DamageKind::Poison) flags |= net::DamagePoison;
@@ -1874,10 +1878,7 @@ void CombatSystem::applyPoison(World& world, Entity victim, Entity source, doubl
     const Entity credited = creditedPlayer(world, source);
     const Entity attribution = credited != NULL_ENTITY ? credited : source;
 
-    // A Toxo petal's poison ticks at its own rate, unscaled: Toxo is what
-    // poison already is. Any other authored element keeps its scale.
-    const ElementalHit periodic =
-        elemental.damage == Element::Toxo ? ElementalHit{Element::Toxo} : elemental;
+    const ElementalHit periodic = elemental.forPoison();
     if (elemental.damage != Element::None && credited != NULL_ENTITY && !world.has<Dead>(victim) &&
         canDamage(world, source, victim)) {
         // Blue Iris and Iris can contribute on contact even with zero direct damage.

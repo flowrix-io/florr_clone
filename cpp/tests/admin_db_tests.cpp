@@ -957,6 +957,46 @@ TEST(the_database_editor_edits_a_raw_table) {
     CHECK_EQ(boss.adminDb().root.size, 1u);
 }
 
+TEST(admin_db_inventory_tree_and_saved_text_follow_rarity_order) {
+    Harness h("admindb-rarity-order", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "bob", "password7");
+        seedStack(path, "bob", "petal_rose", Rarity::Admin, 1);
+        seedStack(path, "bob", "petal_rose", Rarity::Eternal, 2);
+        seedStack(path, "bob", "petal_rose", Rarity::Common, 3);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    const auto& db = h.server.database();
+    const std::string bob = db.findUser("bob")->id;
+
+    NetClient boss;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(unlock(h, boss));
+    CHECK(openAccount(h, {&boss}, boss, "bob"));
+    const net::AdminDbPath path{"progress", "inventory"};
+    const auto* node = docNode(boss, path);
+    CHECK(node != nullptr);
+    if (node == nullptr) return;
+    Json opened;
+    CHECK(net::adminDbNodeJson(*node, opened));
+    CHECK(opened.keys() == (std::vector<std::string>{"common", "unique", "admin"}));
+    CHECK(boss.adminDbPatch(path, opened.dump(),
+        R"({"admin":{"petal_rose":4},"apex":{"petal_rose":5},"unique":{"petal_rose":2},"common":{"petal_rose":3}})"));
+    CHECK(awaitResult(h, {&boss}, boss));
+    node = docNode(boss, path);
+    CHECK(node != nullptr);
+    if (node == nullptr) return;
+    Json saved;
+    CHECK(net::adminDbNodeJson(*node, saved));
+    CHECK(saved.keys() == (std::vector<std::string>{"common", "unique", "apex", "admin"}));
+    CHECK_EQ(saved["admin"]["petal_rose"].asInt(), 4);
+    CHECK(saved.keys() == db.findProgress(bob)->inventory.keys());
+
+    Json pasted = Json::parseOrNull(R"({"admin":{},"unknown":{},"eternal":{},"common":{}})");
+    CHECK(net::orderAdminDbInventory(pasted, path));
+    CHECK(pasted.keys() == (std::vector<std::string>{"common", "eternal", "admin", "unknown"}));
+}
+
 TEST(the_text_view_saves_a_record_without_undoing_the_player) {
     Harness h("admindb-text", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);

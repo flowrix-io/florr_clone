@@ -1841,7 +1841,7 @@
         "type": "petal",
         "itemType": "elemental_stick",
         "rarity": "common",
-        "probability": 0.06,
+        "probability": 0.1,
         "minQuantity": 1,
         "maxQuantity": 1
       }

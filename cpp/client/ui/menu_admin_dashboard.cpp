@@ -145,6 +145,7 @@ enum class Act : std::uint8_t {
     PickItem,
     RarityDown,
     RarityUp,
+    ToggleSpawnInvisibility,
     Spawn,
     Give,
     Announce,
@@ -197,6 +198,9 @@ struct State {
     std::string selectedUsername;
     TextFieldState recipientField,spawnXField,spawnYField,arenaTargetField;
     std::string spawnX,spawnY,arenaTarget;
+    TextFieldState spawnSizeField, spawnSpeedField;
+    std::string spawnSize, spawnSpeed;
+    bool spawnInvisible = false;
     std::string selectedName;
     Scroller bag;
 
@@ -776,6 +780,17 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
             text(canvas,"Tile X / Y (blank = on you)",right.x+12,ry+10,label(kRowDetailSize));ry+=24;
             editField({right.x+12,ry,120,30},s.spawnX,s.spawnXField,"Tile X");
             editField({right.x+142,ry,120,30},s.spawnY,s.spawnYField,"Tile Y");ry+=42;
+            text(canvas, "Size multiplier", right.x + 12, ry + 10, label(kRowDetailSize));
+            text(canvas, "Speed multiplier", right.x + 142, ry + 10, label(kRowDetailSize));
+            ry += 24;
+            editField({right.x + 12, ry, 120, 30}, s.spawnSize, s.spawnSizeField, "1");
+            editField({right.x + 142, ry, 120, 30}, s.spawnSpeed, s.spawnSpeedField, "1");
+            ry += 42;
+            const Rect invisible{right.x + 12, ry, 160, kChipHeight};
+            chip(canvas, invisible, s.spawnInvisible ? "Invisible: On" : "Invisible: Off",
+                 invisible.contains(mouse), s.spawnInvisible ? kOnChip : kChip);
+            addRegion(invisible, Act::ToggleSpawnInvisibility);
+            ry += kChipHeight + 12;
         } else {
             text(canvas,"Recipient username",right.x+12,ry+10,label(kRowDetailSize));ry+=24;
             editField({right.x+12,ry,right.w-24,30},s.selectedUsername,s.recipientField,"Type any account username");ry+=42;
@@ -1026,8 +1041,28 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
                 coordinates=std::to_string((x+0.5)*kTileSize)+" "+std::to_string((y+0.5)*kTileSize)+" ";
             }catch(...){setStatus(s,"Enter valid tile X and Y coordinates.",false);return;}
         }
+        const auto validScale = [](const std::string& value) {
+            if (value.empty()) return true;
+            if (value.find_first_of(" \t\r\n") != std::string::npos) return false;
+            try {
+                std::size_t parsed = 0;
+                const double scale = std::stod(value, &parsed);
+                return parsed == value.size() && std::isfinite(scale) && scale >= 0.0;
+            } catch (...) {
+                return false;
+            }
+        };
+        if (!validScale(s.spawnSize) || !validScale(s.spawnSpeed)) {
+            setStatus(s, "Enter a size and speed of zero or more, or leave them blank.", false);
+            return;
+        }
+        std::string options;
+        if (!s.spawnSize.empty()) options += " size=" + s.spawnSize;
+        if (!s.spawnSpeed.empty()) options += " speed=" + s.spawnSpeed;
+        if (s.spawnInvisible) options += " invisible=true";
         const std::string rarity = rarityName(static_cast<Rarity>(form.rarity));
-        net.sendChat("/admin spawn " + form.picked + " " + rarity + " " + coordinates + form.amount);
+        net.sendChat("/admin spawn " + form.picked + " " + rarity + " " + coordinates +
+                     form.amount + options);
         setStatus(s, "Asked the server to spawn " + form.amount + " " + rarity + " " +
                          catalogueName(true, form.picked) + ". Its answer is in chat.",
                   true);
@@ -1106,6 +1141,14 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
             }
             if (escape) form.amountField.blur();
         }
+        if (s.tab == Tab::Spawn) {
+            for (TextFieldState* field : {&s.spawnXField, &s.spawnYField,
+                                          &s.spawnSizeField, &s.spawnSpeedField}) {
+                if (!field->focused) continue;
+                if (enter && validAmount(form.amount) && !form.picked.empty()) sendSpawn();
+                if (escape) field->blur();
+            }
+        }
     }
     if (announcementRect.w > 0) {
         trackTextMouse(ctx.window, s.announcementField, announcementRect,
@@ -1142,6 +1185,10 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
                 s.searchField.blur();
                 s.spawn.searchField.blur();
                 s.spawn.amountField.blur();
+                s.spawnXField.blur();
+                s.spawnYField.blur();
+                s.spawnSizeField.blur();
+                s.spawnSpeedField.blur();
                 s.give.searchField.blur();
                 s.give.amountField.blur();
                 s.announcementField.blur();
@@ -1204,6 +1251,9 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
                                          rarityCeiling(s.tab));
                 break;
             }
+            case Act::ToggleSpawnInvisibility:
+                s.spawnInvisible = !s.spawnInvisible;
+                break;
             case Act::Spawn:
                 sendSpawn();
                 break;
