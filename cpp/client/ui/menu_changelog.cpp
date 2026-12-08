@@ -881,6 +881,7 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Triangle Damage: 5 -> 7",
         "  Soil Extra Health: +10% (barely grew) -> +4%, doubles every rarity (+513% at Super)",
         "  Poison Cactus Extra Health: +6% -> +2%, doubles every rarity (+256% at Super)",
+        "  Buffed Prism Mirror",
         "Other changes:",
         "  Cactus Extra Health: +30% (x1.5 every rarity) -> +2% (x2 every rarity, half of Soil)",
         "  Petals with several pieces (Sand, Peas, Grapes, Orange, Light, Pollen, Magic Peas) now list the damage of the whole petal, shared between its pieces",
