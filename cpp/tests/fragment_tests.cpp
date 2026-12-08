@@ -43,14 +43,14 @@ TEST(a_fragment_fields_one_two_or_three_copies_by_tier_sharing_half_a_basic) {
     }
 }
 
-TEST(the_universal_mjolnir_hits_for_twenty_five_million_and_has_ten_million_health) {
+TEST(the_universal_mjolnir_hits_for_fifteen_million_and_has_ten_million_health) {
     const auto& data = testsupport::shippedContent();
     const std::uint16_t mjolnir = data.petalIndex("mjolnir");
     if (mjolnir == kInvalidIndex) { CHECK(false); return; }
     const PetalConfig& config = data.petal(mjolnir);
     CHECK_EQ(config.name, std::string("Mj\xC3\xB6lnir"));
     const PetalStats& stats = data.petalStats(mjolnir, Rarity::Universal);
-    CHECK(std::abs(stats.damage - 25e6) < 25e6 * 0.001);
+    CHECK(std::abs(stats.damage - 15e6) < 15e6 * 0.001);
     CHECK(std::abs(stats.health - 10e6) < 10e6 * 0.001);
     CHECK_NEAR(stats.reloadMillis, 17500.0, 1e-9);
     CHECK(config.faceOutward);

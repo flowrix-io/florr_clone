@@ -1898,7 +1898,7 @@ TEST(a_battery_ignores_a_mob_that_only_touches_the_ring) {
 
 /// PetalSystem's own capacitor figures, private to it and spelt out here for
 /// the reason the battery's are.
-constexpr double kCapacitorMaxCharge = 15.0;
+constexpr double kCapacitorMaxCharge = 60.0;
 constexpr double kCapacitorWindowMillis = 1000.0;
 
 /// A capacitor on a frozen ring, with a mob sitting on it. Off its centre by a

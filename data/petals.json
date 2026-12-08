@@ -29,7 +29,7 @@
     },
     "stinger": {
         "name": "Stinger",
-        "damage": 56.4,
+        "damage": 150,
         "health": 2,
         "size": 1,
         "cooldown": 10000,
@@ -44,7 +44,7 @@
     "blood_stinger": {
         "element": "Pyro",
         "name": "Blood Stinger",
-        "damage": 60,
+        "damage": 250,
         "health": 2,
         "size": 1,
         "cooldown": 7500,
@@ -71,7 +71,7 @@
     },
     "rock": {
         "name": "Rock",
-        "damage": 13,
+        "damage": 24,
         "health": 45,
         "size": 1,
         "cooldown": 3500,
@@ -83,7 +83,7 @@
     },
     "sand": {
         "name": "Sand",
-        "damage": 13.04,
+        "damage": 22,
         "health": 1.25,
         "size": 1,
         "cooldown": 800,
@@ -139,7 +139,7 @@
     "bone": {
         "name": "Bone",
         "health": 10,
-        "damage": 15.1,
+        "damage": 30,
         "petalArmor": 10,
         "size": 1,
         "world_scale": 2,
@@ -170,12 +170,12 @@
     "poison_cactus": {
         "element": "Toxo",
         "name": "Poison Cactus",
-        "damage": 3.88,
+        "damage": 15,
         "health": 15,
         "size": 1,
         "cooldown": 600,
         "price": 22,
-        "poison": 0.00207,
+        "poison": 0.008,
         "poisonDuration": 3000,
         "description": "Not very strong, but poisons enemies and gives extra health",
         "color": "#000000",
@@ -195,7 +195,7 @@
         "size": 0.7,
         "cooldown": 1000,
         "price": 18,
-        "poison": 0.00493,
+        "poison": 0.012,
         "poisonDuration": 3000,
         "description": "Very poisonous, but takes a little while to do its work.\n-50% damage vs other flowers.",
         "color": "#000000",
@@ -220,7 +220,7 @@
     },
     "dice": {
         "name": "Dice",
-        "damage": 8.35,
+        "damage": 23.6,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -233,7 +233,7 @@
     },
     "bean": {
         "name": "Bean",
-        "damage": 9.31,
+        "damage": 24,
         "health": 12,
         "size": 0.7,
         "cooldown": 2000,
@@ -263,7 +263,7 @@
     "lightning": {
         "element": "Electro",
         "name": "Lightning",
-        "damage": 16,
+        "damage": 24,
         "health": 10,
         "cooldown": 2500,
         "price": 25,
@@ -276,7 +276,7 @@
     },
     "missile": {
         "name": "Missile",
-        "damage": 36.4,
+        "damage": 55,
         "health": 10,
         "size": 1,
         "cooldown": 2000,
@@ -375,7 +375,7 @@
     },
     "wing": {
         "name": "Wing",
-        "damage": 17.1,
+        "damage": 40,
         "health": 20,
         "size": 1,
         "cooldown": 2500,
@@ -389,7 +389,7 @@
     },
     "square": {
         "name": "Square",
-        "damage": 12.8,
+        "damage": 31.6,
         "health": 10,
         "size": 1,
         "cooldown": 1000,
@@ -406,7 +406,7 @@
     },
     "pentagon": {
         "name": "Pentagon",
-        "damage": 15.8,
+        "damage": 38,
         "health": 20,
         "size": 1,
         "cooldown": 1000,
@@ -438,7 +438,7 @@
     "blood_leaf": {
         "element": "Pyro",
         "name": "Blood Leaf",
-        "damage": 0.227,
+        "damage": 0.6,
         "health": 500,
         "size": 1.5,
         "cooldown": 1500,
@@ -474,7 +474,7 @@
         "name": "Gas",
         "damage": 0.0,
         "health": null,
-        "poison": 0.0093,
+        "poison": 0.022,
         "poisonDuration": 5000,
         "size": 1,
         "cooldown": 10000,
@@ -526,7 +526,7 @@
     },
     "javascript": {
         "name": "JavaScript",
-        "damage": 18,
+        "damage": 44,
         "health": 32,
         "size": 1,
         "cooldown": 4000,
@@ -540,7 +540,7 @@
     },
     "c++": {
         "name": "C++",
-        "damage": 96,
+        "damage": 128,
         "health": 128,
         "size": 1,
         "cooldown": 2000,
@@ -574,7 +574,7 @@
     },
     "corn": {
         "name": "Corn",
-        "damage": 5.09,
+        "damage": 16,
         "health": 400,
         "size": 1,
         "cooldown": 7000,
@@ -669,7 +669,7 @@
     },
     "pollen": {
         "name": "Pollen",
-        "damage": 10,
+        "damage": 26,
         "health": 10,
         "size": 1,
         "cooldown": 1000,
@@ -713,7 +713,7 @@
     },
     "peas": {
         "name": "Peas",
-        "damage": 27.6,
+        "damage": 37.6,
         "health": 3.333333,
         "size": 1,
         "cooldown": 1000,
@@ -734,12 +734,12 @@
     },
     "grapes": {
         "name": "Grapes",
-        "damage": 0.584,
+        "damage": 2.5,
         "health": 10,
         "size": 1,
         "cooldown": 1000,
         "price": 15,
-        "poison": 0.01519,
+        "poison": 0.065,
         "poisonDuration": 1500,
         "description": "It goes poof. Now with a secret ingredient: poison.",
         "color": "#000000",
@@ -759,7 +759,7 @@
     "magic_peas": {
         "element": "Electro",
         "name": "Blueberries",
-        "damage": 8,
+        "damage": 32,
         "health": 10,
         "size": 1,
         "cooldown": 50,
@@ -929,7 +929,7 @@
     "raindrop": {
         "element": "Hydro",
         "name": "Raindrop",
-        "damage": 13,
+        "damage": 22,
         "health": 15,
         "size": 1,
         "cooldown": 2000,
@@ -1119,7 +1119,7 @@
     },
     "glass": {
         "name": "Glass",
-        "damage": 10.6,
+        "damage": 22,
         "health": null,
         "size": 1,
         "cooldown": 1000,
@@ -1179,7 +1179,7 @@
     },
     "guided_missile": {
         "name": "Guided Missile",
-        "damage": 50,
+        "damage": 85,
         "health": 5,
         "size": 1,
         "cooldown": 2000,
@@ -1206,7 +1206,7 @@
         "size": 0.7,
         "cooldown": 1500,
         "price": 10,
-        "poison": 0.00906,
+        "poison": 0.03,
         "poisonDuration": 2000,
         "description": "Deals its effects quicker than traditional irises",
         "color": "#000000",
@@ -1226,13 +1226,13 @@
         "count": 1,
         "petMobType": "sandstorm",
         "petMobRarity": "common",
-        "petCount": 1,
+        "petCount": 2,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-9.5 -13.5 17 27\" xmlns=\"http://www.w3.org/2000/svg\">\n  <g fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M 0 10 L 0 0 L 4 -7 M 0 0 L -6 -10\" stroke=\"#654a19\" stroke-width=\"7\" />\n    <path d=\"M 0 10 L 0 0 L 4 -7 M 0 0 L -6 -10\" stroke=\"#7d5b1f\" stroke-width=\"3\" />\n  </g>\n</svg>",
         "isAdminPetal": false
     },
     "pincer": {
         "name": "Pincer",
-        "damage": 5,
+        "damage": 8,
         "health": 5,
         "size": 1,
         "cooldown": 2500,
@@ -1294,7 +1294,7 @@
     },
     "rice": {
         "name": "Rice",
-        "damage": 2.41,
+        "damage": 5,
         "health": 2,
         "size": 1.3,
         "cooldown": 50,
@@ -1307,7 +1307,7 @@
     },
     "uranium": {
         "name": "Uranium",
-        "damage": 14.7,
+        "damage": 26,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -1376,7 +1376,7 @@
     },
     "bur": {
         "name": "Bur",
-        "damage": 2.03,
+        "damage": 8.6,
         "health": 5,
         "size": 1,
         "cooldown": 2000,
@@ -1712,9 +1712,9 @@
     },
     "claw": {
         "name": "Claw",
-        "damage": 13,
+        "damage": 5,
         "health": 10,
-        "clawCritDamage": 12,
+        "clawCritDamage": 200,
         "size": 1,
         "cooldown": 1750,
         "price": 18,
@@ -1726,7 +1726,7 @@
     },
     "fang": {
         "name": "Fang",
-        "damage": 25.2,
+        "damage": 50,
         "health": 1,
         "lifesteal": 0.35,
         "size": 1,
@@ -1768,7 +1768,7 @@
     },
     "coral": {
         "name": "Coral",
-        "damage": 24,
+        "damage": 70,
         "health": 10,
         "size": 1.25,
         "cooldown": 2500,
@@ -1782,7 +1782,7 @@
     },
     "orange": {
         "name": "Oranges",
-        "damage": 16.08,
+        "damage": 40,
         "health": 6.67,
         "size": 1.25,
         "cooldown": 2500,
@@ -1812,7 +1812,7 @@
     },
     "coin": {
         "name": "Coin",
-        "damage": 10.5,
+        "damage": 15,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -1838,7 +1838,7 @@
     },
     "triangle": {
         "name": "Triangle",
-        "damage": 2.5,
+        "damage": 7,
         "health": 10,
         "size": 1,
         "cooldown": 1000,
@@ -1862,7 +1862,7 @@
     },
     "plank": {
         "name": "Plank",
-        "damage": 18,
+        "damage": 45,
         "health": 15,
         "size": 3,
         "cooldown": 2500,
@@ -1896,7 +1896,7 @@
     },
     "carrot": {
         "name": "Carrot",
-        "damage": 25,
+        "damage": 42,
         "health": 18,
         "size": 1.4,
         "cooldown": 1000,
@@ -2005,7 +2005,7 @@
     },
     "ram": {
         "name": "RAM",
-        "damage": 17.4,
+        "damage": 50,
         "health": 25,
         "size": 1,
         "element": "Crypto",
@@ -2127,7 +2127,7 @@
     },
     "cube": {
         "name": "Cube",
-        "damage": 14.2,
+        "damage": 38,
         "health": 10,
         "size": 1,
         "cooldown": 1500,
@@ -2139,7 +2139,7 @@
     },
     "icosahedron": {
         "name": "Icosahedron",
-        "damage": 13.9,
+        "damage": 29,
         "health": 20,
         "petalArmor": 10,
         "size": 2,
@@ -2176,7 +2176,7 @@
     },
     "c--": {
         "name": "C--",
-        "damage": 96,
+        "damage": 128,
         "health": 128,
         "size": 1,
         "cooldown": 2000,
@@ -2250,7 +2250,7 @@
     },
     "glitch_lightning": {
         "name": "Glitch Lightning",
-        "damage": 6.66,
+        "damage": 18,
         "health": 10,
         "size": 0.9,
         "cooldown": 1200,
@@ -2263,7 +2263,7 @@
     },
     "glitch_missile": {
         "name": "Glitch Missile",
-        "damage": 34,
+        "damage": 70,
         "health": 10,
         "size": 1,
         "cooldown": 2000,
@@ -2446,7 +2446,7 @@
     },
     "file": {
         "name": "File",
-        "damage": 23,
+        "damage": 50,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -2544,8 +2544,8 @@
         "health": 5,
         "size": 1,
         "world_scale": 1,
-        "icon_scale": 0.5,
-        "icon_ring": 0.8,
+        "icon_scale": 0.6,
+        "icon_ring": 0.95,
         "cooldown": 2500,
         "price": 10,
         "description": "Maybe this could be used to forge something great...",
@@ -2557,7 +2557,7 @@
     },
     "mjolnir": {
         "name": "Mjölnir",
-        "damage": 423.38,
+        "damage": 254.03,
         "health": 169.35,
         "size": 2,
         "icon_scale": 0.72,
