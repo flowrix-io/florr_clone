@@ -320,10 +320,13 @@ ClusterShape clusterShape(const SpriteCache* sprites, std::uint16_t petalIndex, 
                                      content().petal(petalIndex).iconScale > 0.0
                                  ? content().petal(petalIndex).iconScale
                                  : 1.0;
+    // And its own `icon_ring`, on the spacing of a multi-copy cluster.
+    const double iconRing =
+        petalIndex < content().petalCount() ? content().petal(petalIndex).iconRing : 1.0;
     const GardnIcon* gardn = petalIndex < byIndex.size() ? byIndex[petalIndex] : nullptr;
     if (gardn != nullptr) {
         out.diameter = gardn->drawn / (gardn->box > 0 ? gardn->box : 1.0) * iconScale;
-        out.ring = count > 1 ? (gardn->clump > 0 ? gardn->clump : kClusterRing) : 0.0;
+        out.ring = count > 1 ? (gardn->clump > 0 ? gardn->clump : kClusterRing) * iconRing : 0.0;
         out.tilt = gardn->tilt;
         if (gardn->radius > kGardnShrinkAbove) out.shrink = kGardnShrinkAbove / gardn->radius;
         return out;
@@ -347,7 +350,7 @@ ClusterShape clusterShape(const SpriteCache* sprites, std::uint16_t petalIndex, 
     // radius is taken BEFORE visual_scale, which grows each icon and not the
     // ring: a ring grown with it set the oranges -- whose fruit covers barely
     // three fifths of its box -- so far apart they fell off the plate.
-    out.ring = count > 1 ? radius * kClusterRingPerRadius : 0.0;
+    out.ring = count > 1 ? radius * kClusterRingPerRadius * iconRing : 0.0;
     return out;
 }
 

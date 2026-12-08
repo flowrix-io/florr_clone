@@ -954,6 +954,9 @@ struct PetalConfig {
     /// `icon_scale`: a multiplier on the petal's picture in item tiles (the
     /// cards on the bar, in the inventory and on the ground) only.
     double iconScale = 1.0;
+    /// `icon_ring`: a multiplier on how far a multi-copy petal's icons sit
+    /// from the middle of an item tile. Below 1 draws the copies closer.
+    double iconRing = 1.0;
     double cooldownMillis = kDefaultPetalReloadMillis;   ///< reload after breaking
     int count = 1;              ///< petals spawned per equipped slot
 

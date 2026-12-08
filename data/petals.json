@@ -2545,6 +2545,7 @@
         "size": 1,
         "world_scale": 1,
         "icon_scale": 0.5,
+        "icon_ring": 0.8,
         "cooldown": 2500,
         "price": 10,
         "description": "Maybe this could be used to forge something great...",
@@ -2552,7 +2553,7 @@
         "count": 1,
         "rarityCounts": {"rare": 2, "eternal": 3},
         "forgesInto": "mjolnir",
-        "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">\n  <path d=\"M 24.466 1.448 Q 26.177 0.018 26.414 2.235 L 29.328 29.476 Q 29.565 31.694 27.617 30.907 L 3.684 21.237 Q 1.736 20.450 3.447 19.020 Z\" fill=\"#a3a3a3\" stroke=\"#686868\" stroke-width=\"1.3\"/>\n</svg>"
+        "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">\n  <path d=\"M 23.139 3.726 Q 24.584 2.519 24.785 4.391 L 27.241 27.365 Q 27.442 29.237 25.800 28.573 L 5.611 20.417 Q 3.968 19.753 5.413 18.546 Z\" fill=\"#a3a3a3\" stroke=\"#686868\" stroke-width=\"4.506\"/>\n</svg>"
     },
     "mjolnir": {
         "name": "Mjölnir",
