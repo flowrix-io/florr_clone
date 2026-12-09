@@ -472,6 +472,15 @@ PetalRingSpec parsePetalRing(Ctx& ctx, const Json& owner,
     spec.petalId = ctx.text(node, "petalType");
     spec.petalIndex = ctx.link(petalIds, spec.petalId, "petal_ring petalType");
     spec.count = ctx.integer(node, "count", 0, 0, 64);
+    spec.combatOrbit = ctx.boolean(node, "combatOrbit");
+    spec.countPerRarity = ctx.integer(node, "countPerRarity", 0, 0, 16);
+    spec.maxCount = ctx.integer(node, "maxCount", 64, 1, 64);
+    spec.orbitSpeed = ctx.range(node, "orbitSpeed", 1.5, 0.0, 10.0);
+    spec.reloadMillis = ctx.range(node, "reloadMillis", 2500, 250, 60000);
+    for (const Json& entry : node["petalTypes"].items()) {
+        const auto index = ctx.link(petalIds, entry.asString(), "petal_ring petalTypes");
+        if (index != kInvalidIndex) spec.petalIndices.push_back(index);
+    }
     spec.orbitScale = ctx.range(node, "orbit", kMobPetalRingOrbitScale, 0.0, 16.0);
     spec.petalScale = ctx.range(node, "petalScale", kMobPetalRingPetalScale, 0.0, 16.0);
     spec.hitScale = ctx.range(node, "hitScale", kMobPetalRingHitScale, 0.0, 16.0);
@@ -494,6 +503,7 @@ PetalRingSpec parsePetalRing(Ctx& ctx, const Json& owner,
     // seed left -- needs the petals to be where it says they are, and a
     // spinning ring's phase is the viewer's own clock. Refused here, once, so
     // no pass downstream has to carry the combination.
+    if (spec.combatOrbit) spec.shootOnHit = false;
     if (spec.shootOnHit && spec.spins) {
         ctx.warn("petal_ring is shootOnHit but spins; a ring that is ammunition must "
                  "declare \"spin\": false. Treating it as decoration");
@@ -1205,7 +1215,7 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
         m.petHealthScale = 0.5;
         m.petDamageScale = 0.5;
     }
-    if (id == "centipede" || id == "desert_centipede" || id == "evil_centipede" ||
+    if (id == "centipede" || id == "desert_centipede" || id == "evil_centipede" || id == "hel_centipede" ||
         id == "leech") {
         m.segmentBodyIndex = ctx.link(mobIds, id + "_body", "body segment");
         m.segmentCount = m.segmentBodyIndex != kInvalidIndex ? kCentipedeSegmentCount : 0;
@@ -1216,7 +1226,7 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
     m.sharedSegmentHealth = id == "leech" || id == "leech_body";
     // gardn's centipedes are bodies like any other; see MobConfig::gardnChain.
     // The beads carry it too: they are what collides and what gets pushed.
-    for (const char* centipede : {"centipede", "desert_centipede", "evil_centipede"}) {
+    for (const char* centipede : {"centipede", "desert_centipede", "evil_centipede", "hel_centipede"}) {
         if (id == centipede || id == std::string(centipede) + "_body") m.gardnChain = true;
     }
 
@@ -2012,6 +2022,13 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
         }
     };
     buildForms("magic_", magicForm_, magicSource_);
+    // The eye is named for its appearance, rather than magic_third_eye.
+    const auto eye = petalIds_.find("magic_eye");
+    const auto thirdEye = petalIds_.find("third_eye");
+    if (eye != petalIds_.end() && thirdEye != petalIds_.end()) {
+        magicForm_[thirdEye->second] = eye->second;
+        magicSource_[eye->second] = thirdEye->second;
+    }
     buildForms("glitch_", glitchForm_, glitchSource_);
     // Likewise every petal's stats at every tier: see petalStats().
     petalStats_.resize(petals_.size());

@@ -11,6 +11,7 @@
 // contributors are paid for a normal mob, and each of them rolls its table on
 // their own; flowers whose rolls agree share one drop, each collecting it once.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -104,6 +105,13 @@ public:
         /// drop is. So it never takes the featured slot from the mob's own
         /// loot, and the mob's own loot never dilutes it. See bonusForMob.
         bool bonus = false;
+        /// Lowest mob tier that may roll this row, ordinary or bonus. It is
+        /// filtered before the featured draw, so an ineligible row takes no
+        /// weight from the mob's eligible loot.
+        Rarity minMobRarity = Rarity::Common;
+        /// Bonus rows only: preserve the killed mob's tier rather than grade
+        /// it. The mob gate above never lifts a low-tier kill into a reward.
+        bool sameTier = false;
     };
 
     /// Parses `path`, then resolves its ids against `content`. The JSON's
@@ -128,7 +136,10 @@ public:
     /// 0.1", which used to be two independent chances at one item -- would
     /// otherwise pay out two roses per kill. The lines merge into one drop
     /// whose probability is the chance that either of them would have fired.
-    const std::vector<Entry>& guaranteedForMob(std::uint16_t mobIndex) const;
+    /// Only rows eligible at mobRarity contribute to that merge or its weight.
+    /// Apex is the complete catalogue view used by table inspectors.
+    const std::vector<Entry>& guaranteedForMob(std::uint16_t mobIndex,
+                                               Rarity mobRarity = Rarity::Apex) const;
 
     /// The mob's `bonus` rows, each rolled on its own at every tier (see
     /// Entry::bonus). Empty for almost every mob.
@@ -175,6 +186,8 @@ private:
         int minCount = 1;
         int maxCount = 1;
         bool bonus = false;
+        Rarity minMobRarity = Rarity::Common;
+        bool sameTier = false;
     };
 
     void resolve(const ContentRegistry& content);
@@ -182,7 +195,7 @@ private:
 
     std::vector<SourceEntry> source_;
     std::vector<std::vector<Entry>> byMob_;
-    std::vector<std::vector<Entry>> mergedByMob_;
+    std::array<std::vector<std::vector<Entry>>, kLadderRarityCount> mergedByTier_;
     std::vector<std::vector<Entry>> bonusByMob_;
     std::vector<std::string> unresolved_;
     std::vector<std::uint16_t> droppable_;
@@ -374,6 +387,8 @@ private:
     /// The clock run() was last handed: what a drop's magnetReadyAtMillis is
     /// stamped from and checked against.
     double nowMillis_ = 0.0;
+    /// Resolved from the active content each tick; Sacrifice only uses body reach.
+    std::uint16_t sacrificeIndex_ = kNoPetal;
     std::optional<Query<PlayerTag, Transform, PlayerModifiers>> collectors_;
     std::optional<Query<DropTag, Transform, Lifetime, DropItem>> drops_;
     std::optional<Query<MobTag, Dead, MobType, Transform>> corpses_;

@@ -102,6 +102,8 @@ struct PetalSlotState {
         /// snapshot stays a dumb copy. It is re-derived every tick, so a slot
         /// whose petal was swapped for one with nothing to say clears itself.
         double counter = -1;
+        /// Domino's two pips (a*7+b), or Card's suit, drawn only on reload.
+        std::uint8_t gamblingRoll = 255;
 
         /// When cluster member i comes back, or 0 when it is already out.
         /// Sized to the petal's count; meaningful only while `independent`.
@@ -124,6 +126,7 @@ struct PetalSlotState {
     /// Next time a lightning cutter may strike. The reference's limiter is per
     /// PLAYER rather than per petal, so two cutters share one cadence.
     double nextLightningMillis = 0;
+    double nextMagicEyeMillis = 0; ///< One shared cadence across all worn eyes.
 
     /// The flower's position at the END of the previous tick, which is the
     /// centre the ring orbits.
@@ -477,6 +480,8 @@ private:
     /// off. Centred on the flower, paced by the player's own limiter.
     void strikeWornLightning(World& world, const ContentRegistry& registry, Entity player,
                              double nowMillis);
+    void strikeMagicEye(World& world, const ContentRegistry& registry, Entity player,
+                        double nowMillis);
 
     /// The battery's discharge: the same strike, armed by the FLOWER's body
     /// touching a mob and paid for out of the petal's own charges.

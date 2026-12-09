@@ -33,7 +33,7 @@ namespace flix::cluster {
 /// Bump whenever anything below changes shape. Checked with the client
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
-inline constexpr std::uint32_t kLinkVersion = 7;
+inline constexpr std::uint32_t kLinkVersion = 8; // Gambling rolls travel with their ring slots.
 
 /// A frame between servers carries a whole guild table or a whole account.
 inline constexpr std::uint32_t kLinkMaxFrame = 64u << 20;
@@ -204,6 +204,7 @@ struct RingSlot {
     double reloadLeft = 0;
     double health = 1;
     std::vector<float> grainsLeft;
+    std::uint8_t gamblingRoll = 255;
 };
 
 /// A flower on its way to a server.

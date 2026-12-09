@@ -82,6 +82,18 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
             source.minCount = std::max(1, entry["minQuantity"].asInt(1));
             source.maxCount = std::max(source.minCount, entry["maxQuantity"].asInt(source.minCount));
             source.bonus = entry["bonus"].asBool(false);
+            if (entry.contains("minMobRarity") &&
+                (!entry["minMobRarity"].isString() ||
+                 !tryParseRarity(entry["minMobRarity"].asString(), source.minMobRarity) ||
+                 rarityIndex(source.minMobRarity) >= kLadderRarityCount)) {
+                errorOut = path + ": drop '" + itemId + "' has an invalid minimum mob rarity";
+                return false;
+            }
+            if (entry.contains("sameTier") && (!source.bonus || !entry["sameTier"].isBool())) {
+                errorOut = path + ": drop '" + itemId + "' has invalid bonus rarity options";
+                return false;
+            }
+            source.sameTier = entry["sameTier"].asBool(false);
             loaded.push_back(std::move(source));
         }
     }
@@ -156,6 +168,8 @@ void DropTables::resolve(const ContentRegistry& content) {
         resolved.minCount = source.minCount;
         resolved.maxCount = source.maxCount;
         resolved.bonus = source.bonus;
+        resolved.minMobRarity = source.minMobRarity;
+        resolved.sameTier = source.sameTier;
         // A bonus row is no part of the mob's table: not a common mob's
         // independent rolls, not a row the featured draw weighs.
         (source.bonus ? bonusByMob_ : byMob_)[mobIndex].push_back(resolved);
@@ -191,32 +205,38 @@ void DropTables::resolve(const ContentRegistry& content) {
     // two roses on the ground per kill. They are one drop TYPE, so they fold
     // into one row here, once, rather than per corpse. Built after the egg
     // pass above so a hand-authored egg row cannot come back as a second egg.
-    mergedByMob_.assign(byMob_.size(), std::vector<Entry>{});
-    for (std::size_t i = 0; i < byMob_.size(); ++i) {
-        std::vector<Entry>& merged = mergedByMob_[i];
-        for (const Entry& row : byMob_[i]) {
-            // Only a NAMED petal can collide. The `random` sentinel and an
-            // unknown id both resolve to kNoPetal, and folding those together
-            // would merge two unrelated rows.
-            Entry* into = nullptr;
-            if (row.kind == Kind::Petal && row.petalIndex != kNoPetal) {
-                for (Entry& candidate : merged) {
-                    if (candidate.kind == row.kind && candidate.petalIndex == row.petalIndex) {
-                        into = &candidate;
-                        break;
+    // Cache each tier's eligible merge once. Filtering after a merge would
+    // let a high-tier duplicate donate its weight/rarity to a low-tier row.
+    for (int tier = 0; tier < kLadderRarityCount; ++tier) {
+        auto& byMob = mergedByTier_[static_cast<std::size_t>(tier)];
+        byMob.assign(byMob_.size(), std::vector<Entry>{});
+        for (std::size_t i = 0; i < byMob_.size(); ++i) {
+            std::vector<Entry>& merged = byMob[i];
+            for (const Entry& row : byMob_[i]) {
+                if (tier < rarityIndex(row.minMobRarity)) continue;
+                // Only a NAMED petal can collide. The `random` sentinel and an
+                // unknown id both resolve to kNoPetal, and folding those together
+                // would merge two unrelated rows.
+                Entry* into = nullptr;
+                if (row.kind == Kind::Petal && row.petalIndex != kNoPetal) {
+                    for (Entry& candidate : merged) {
+                        if (candidate.kind == row.kind && candidate.petalIndex == row.petalIndex) {
+                            into = &candidate;
+                            break;
+                        }
                     }
                 }
+                if (into == nullptr) {
+                    merged.push_back(row);
+                    continue;
+                }
+                // The chance either authored line would have fired, which is what
+                // those two lines meant together before the merge.
+                into->probability = 1.0 - (1.0 - into->probability) * (1.0 - row.probability);
+                into->rarityOffset = std::max(into->rarityOffset, row.rarityOffset);
+                into->minCount = std::max(into->minCount, row.minCount);
+                into->maxCount = std::max(into->maxCount, row.maxCount);
             }
-            if (into == nullptr) {
-                merged.push_back(row);
-                continue;
-            }
-            // The chance either authored line would have fired, which is what
-            // those two lines meant together before the merge.
-            into->probability = 1.0 - (1.0 - into->probability) * (1.0 - row.probability);
-            into->rarityOffset = std::max(into->rarityOffset, row.rarityOffset);
-            into->minCount = std::max(into->minCount, row.minCount);
-            into->maxCount = std::max(into->maxCount, row.maxCount);
         }
     }
 
@@ -261,10 +281,12 @@ const std::vector<DropTables::Entry>& DropTables::forMob(std::uint16_t mobIndex)
     return byMob_[mobIndex];
 }
 
-const std::vector<DropTables::Entry>& DropTables::guaranteedForMob(std::uint16_t mobIndex) const {
+const std::vector<DropTables::Entry>& DropTables::guaranteedForMob(std::uint16_t mobIndex,
+                                                                Rarity mobRarity) const {
     static const std::vector<Entry> kNothing;
-    if (mobIndex >= mergedByMob_.size()) return kNothing;
-    return mergedByMob_[mobIndex];
+    const auto& byMob = mergedByTier_[static_cast<std::size_t>(rarityIndex(ladderRarity(mobRarity)))];
+    if (mobIndex >= byMob.size()) return kNothing;
+    return byMob[mobIndex];
 }
 
 const std::vector<DropTables::Entry>& DropTables::bonusForMob(std::uint16_t mobIndex) const {
@@ -402,10 +424,18 @@ LootSystem::WornOrbs wornOrbs(const World& world, const ContentRegistry& content
 /// What one flower's copy of a drop becomes. `magic` and `glitch` are the
 /// petal's forms, kInvalidIndex for one it does not have. A flower wearing both
 /// orbs, on a petal with both forms, gets the better orb's; a tie is glitch.
-LootSystem::OrbForm orbFormFor(const LootSystem::WornOrbs& worn, std::uint16_t petal,
+LootSystem::OrbForm orbFormFor(const ContentRegistry& content, const LootSystem::WornOrbs& worn,
+                               std::uint16_t petal, Rarity rarity,
                                std::uint16_t magic, std::uint16_t glitch) {
-    const bool useMagic = magic != kInvalidIndex && worn.magic != kRarityCount;
-    const bool useGlitch = glitch != kInvalidIndex && worn.glitch != kRarityCount;
+    // Some forms begin later than their original petal (Magic Eye begins at
+    // Mythic, Third Eye at Legendary). An insufficient orb or earned drop
+    // keeps the original item, never erases it or creates an impossible tier.
+    const auto available = [&](std::uint16_t form, int cap) {
+        return form < content.petalCount() && cap != kRarityCount &&
+               petalComesAt(content.petal(form), clampRarity(std::min(rarityIndex(rarity), cap)));
+    };
+    const bool useMagic = available(magic, worn.magic);
+    const bool useGlitch = available(glitch, worn.glitch);
     if (useGlitch && (!useMagic || worn.glitch >= worn.magic)) return {glitch, worn.glitch};
     if (useMagic) return {magic, worn.magic};
     return {petal, kRarityCount};
@@ -419,7 +449,7 @@ LootSystem::OrbForm orbFormFor(const LootSystem::WornOrbs& worn, std::uint16_t p
 
 void LootSystem::spawnPublicMobLoot(World& world,const ContentRegistry& content,Rng& rng,
                                     std::uint16_t mob,Rarity tier,Vec2 at,Realm realm) {
-    selected_.clear();rollTable(tables_.guaranteedForMob(mob),tier,rng);
+    selected_.clear();rollTable(tables_.guaranteedForMob(mob,tier),tier,rng);
     const auto featured=pickFeatured(rng);
     for(std::size_t row=0;row<selected_.size();++row){
         const auto& entry=*selected_[row];
@@ -533,6 +563,7 @@ void LootSystem::run(World& world, const SpatialGrid& grid, const ContentRegistr
     tables_.link(content);
     pickups_.clear();
     nowMillis_ = nowMillis;
+    sacrificeIndex_ = content.petalIndex(kSacrificePetalId);
 
     maintainDrops(dt, commands);
     collectPickups(world, grid, commands, events);
@@ -635,7 +666,11 @@ void LootSystem::tryCollect(World& world, Entity player, Vec2 playerPosition, Re
     // A magnet reaches only for loot that has lain half a second: a fresh kill's
     // drops are seen on the ground first. Loot already lying there when the
     // magnet goes on is old enough, and comes in at once.
-    const double reach = nowMillis_ >= drop->magnetReadyAtMillis ? reachSq : baseReachSq;
+    // Sacrifice must be reached in person, regardless of its age or the
+    // collector's magnet petals and talents. Both pickup passes come here.
+    const bool magnetApplies = drop->configIndex != sacrificeIndex_ &&
+                               nowMillis_ >= drop->magnetReadyAtMillis;
+    const double reach = magnetApplies ? reachSq : baseReachSq;
     if (distanceSq(at->position, playerPosition) > reach) return;
     const PlayerAccount* taker = world.tryGet<PlayerAccount>(player);
     const net::ConnectionId owner = taker != nullptr ? taker->connection : 0;
@@ -745,7 +780,7 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
         // it leaves one of every drop it has, from the merged table.
         const std::vector<DropTables::Entry>& table = mobRarity == Rarity::Common
                                                           ? tables_.forMob(mobIndex)
-                                                          : tables_.guaranteedForMob(mobIndex);
+                                                          : tables_.guaranteedForMob(mobIndex, mobRarity);
 
         // Marked before a single drop is rolled: a corpse with an empty table
         // must be just as finished as one that paid out.
@@ -832,7 +867,7 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
                     if (!petalComesAt(content.petal(petalIndex), rarity)) continue;
                     OrbForm form{petalIndex, kRarityCount};
                     if (wearsOrb) {
-                        form = orbFormFor(worn, petalIndex, content.magicFormOf(petalIndex),
+                        form = orbFormFor(content, worn, petalIndex, rarity, content.magicFormOf(petalIndex),
                                           content.glitchFormOf(petalIndex));
                     }
                     // The orb's gate. Applied AFTER the ordinary roll rather
@@ -847,11 +882,13 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
             // table above -- and when one lands it is graded exactly as the
             // featured row is, copies and all.
             for (const DropTables::Entry& entry : tables_.bonusForMob(mobIndex)) {
+                if (rarityIndex(mobRarity) < rarityIndex(entry.minMobRarity)) continue;
                 if (!rng.chance(entry.probability)) continue;
-                const Rarity base = scaleDropRarity(clampRarity(entry.rarityOffset), mobRarity, rng);
+                const Rarity base = entry.sameTier ? ladderRarity(mobRarity)
+                    : scaleDropRarity(clampRarity(entry.rarityOffset), mobRarity, rng);
                 for (int i = 0; i < copies; ++i) {
                     if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
-                    Rarity rarity = finishDropRarity(base, mobRarity, rng);
+                    Rarity rarity = entry.sameTier ? base : finishDropRarity(base, mobRarity, rng);
                     const std::uint16_t petalIndex = tables_.petalFor(entry, rng, rarity);
                     if (petalIndex >= content.petalCount() ||
                         !petalComesAt(content.petal(petalIndex), rarity)) {
@@ -954,6 +991,7 @@ void LootSystem::rollTable(const std::vector<DropTables::Entry>& table, Rarity m
     // nothing at all.
     if (mobRarity == Rarity::Common) {
         for (const DropTables::Entry& entry : table) {
+            if (rarityIndex(mobRarity) < rarityIndex(entry.minMobRarity)) continue;
             if (rng.chance(entry.probability)) selected_.push_back(&entry);
         }
         return;

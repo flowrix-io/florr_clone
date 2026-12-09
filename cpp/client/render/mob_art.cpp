@@ -309,6 +309,10 @@ namespace flix
             {"beetle_hel", MobArt::BeetleHel},
             {"hornet", MobArt::Hornet},
             {"wasp", MobArt::Wasp},
+            {"wasp_hel", MobArt::WaspHel},
+            {"spider_hel", MobArt::SpiderHel},
+            {"centipede_hel", MobArt::CentipedeHel},
+            {"centipede_hel_body", MobArt::CentipedeHelBody},
             {"centipede", MobArt::Centipede},
             {"centipede_body", MobArt::CentipedeBody},
             {"centipede_evil", MobArt::CentipedeEvil},
@@ -989,6 +993,7 @@ namespace flix
         }
 
         case MobArt::Spider:
+        case MobArt::SpiderHel:
         {
             // gardn's spider, drawn at gardn's own body radius of 15: the legs
             // are 35 long against that 15, so they stay the same length against
@@ -1042,6 +1047,21 @@ namespace flix
             canvas.fill();
             canvas.stroke();
 
+            if (art == MobArt::SpiderHel) {
+                // A jagged ivory bite and four ember eyes distinguish this
+                // hunter even when the scene is too dark to read its colour.
+                ui::setFill(canvas, 0x23090Eu);
+                canvas.beginPath(); canvas.moveTo(6, -10); canvas.lineTo(14, -6);
+                canvas.lineTo(9, -3); canvas.lineTo(15, 0); canvas.lineTo(9, 3);
+                canvas.lineTo(14, 6); canvas.lineTo(6, 10); canvas.closePath(); canvas.fill();
+                ui::setFill(canvas, 0xFFE0B4u);
+                for (float y : {-6.0f, 6.0f}) {
+                    canvas.beginPath(); canvas.moveTo(7, y); canvas.lineTo(16, y * .45f);
+                    canvas.lineTo(9, y * .4f); canvas.closePath(); canvas.fill();
+                }
+                ui::setFill(canvas, 0xFFBE64u);
+                for (float y : {-8.0f,-3.0f,3.0f,8.0f}) canvas.fillCircle(2, y, 1.5f);
+            }
             canvas.restore();
             break;
         }
@@ -1821,6 +1841,7 @@ namespace flix
         }
 
         case MobArt::Wasp:
+        case MobArt::WaspHel:
         {
             // gardn has no wasp, so it is florr's: drawn for a radius of 30. A
             // sting, two amber bands bowed back at the middle cut to the body,
@@ -1867,7 +1888,7 @@ namespace flix
             // in the world the loaded missile is drawn on the tail by the
             // world renderer instead, so it can leave and grow back. See the
             // hornet.
-            if (!attr.inWorld)
+            if (!attr.inWorld && art != MobArt::WaspHel)
             {
                 ui::setFill(canvas, 0x333333u);
                 ui::setStroke(canvas, 0x333333u);
@@ -1879,14 +1900,14 @@ namespace flix
                 canvas.restore();
             }
 
-            ui::setFill(canvas, bodyColor(attr, 0xC8803Cu));
+            ui::setFill(canvas, bodyColor(attr, art == MobArt::WaspHel ? 0xAD272Au : 0xC8803Cu));
             canvas.fill(body);
             canvas.save();
             canvas.clip(body);
             ui::setFill(canvas, 0x333333u);
             canvas.fill(stripes);
             canvas.restore();
-            ui::setStroke(canvas, rimColor(attr, 0xB77334u));
+            ui::setStroke(canvas, rimColor(attr, art == MobArt::WaspHel ? 0x791A24u : 0xB77334u));
             canvas.stroke(body);
 
             ui::setFill(canvas, 0x333333u);
@@ -1901,6 +1922,18 @@ namespace flix
                 canvas.stroke(feeler);
                 canvas.restore();
             }
+            if (art == MobArt::WaspHel) {
+                ui::setFill(canvas, 0xF5D2BBu); ui::setStroke(canvas, 0x50151Fu);
+                canvas.setLineWidth(1.5f);
+                for (int tooth = -2; tooth <= 2; ++tooth) {
+                    const float y = tooth * 6.0f;
+                    canvas.beginPath(); canvas.moveTo(23, y - 2.5f);
+                    canvas.lineTo(41 - std::abs(tooth) * 2, y * 1.3f);
+                    canvas.lineTo(23, y + 2.5f); canvas.closePath(); canvas.fill(); canvas.stroke();
+                }
+                ui::setFill(canvas, 0xFFCF6Eu);
+                canvas.fillCircle(16, -10, 2); canvas.fillCircle(16, 10, 2);
+            }
             canvas.restore();
             break;
         }
@@ -1911,17 +1944,20 @@ namespace flix
         case MobArt::CentipedeEvilBody:
         case MobArt::CentipedeDesert:
         case MobArt::CentipedeDesertBody:
+        case MobArt::CentipedeHel:
+        case MobArt::CentipedeHelBody:
         {
             // gardn's centipedes, drawn for their radius of 35: a dark foot
             // either side, the body ringed in its 0.8 shade, and on a head two
             // antennae, each a stalk ending in a bead.
             const bool head = art == MobArt::Centipede || art == MobArt::CentipedeEvil ||
-                              art == MobArt::CentipedeDesert;
+                              art == MobArt::CentipedeDesert || art == MobArt::CentipedeHel;
+            const bool hel = art == MobArt::CentipedeHel || art == MobArt::CentipedeHelBody;
             const std::uint32_t own =
                 art == MobArt::CentipedeEvil || art == MobArt::CentipedeEvilBody ? 0x905DB0u
                 : art == MobArt::CentipedeDesert || art == MobArt::CentipedeDesertBody
                     ? 0xD4C66Eu
-                    : 0x8AC255u;
+                    : hel ? 0xA62129u : 0x8AC255u;
             const std::uint32_t base = bodyColor(attr, own);
 
             canvas.save();
@@ -1944,6 +1980,14 @@ namespace flix
             ui::setStroke(canvas, outlineOf(base));
             canvas.stroke();
 
+            if (hel) {
+                ui::setStroke(canvas, 0x5C111Cu); canvas.setLineWidth(3.5f);
+                canvas.beginPath(); canvas.moveTo(-20, -22); canvas.lineTo(-10, -8);
+                canvas.lineTo(-18, 4); canvas.lineTo(-5, 17); canvas.stroke();
+                ui::setFill(canvas, 0xE9584Du);
+                canvas.fillCircle(10, -13, 5); canvas.fillCircle(16, 10, 3);
+            }
+
             if (head)
             {
                 ui::setStroke(canvas, 0x333333u);
@@ -1953,10 +1997,10 @@ namespace flix
                 {
                     canvas.beginPath();
                     canvas.moveTo(25.0f, 10.0f * side);
-                    canvas.quadraticCurveTo(45.0f, 10.0f * side, 55.0f, 30.0f * side);
+                    canvas.quadraticCurveTo(hel ? 38.0f : 45.0f, 10.0f * side, hel ? 43.0f : 55.0f, 30.0f * side);
                     canvas.stroke();
                     canvas.beginPath();
-                    canvas.arc(55.0f, 30.0f * side, 5.0f, 0.0f, static_cast<float>(kTau));
+                    canvas.arc(hel ? 43.0f : 55.0f, 30.0f * side, hel ? 3.0f : 5.0f, 0.0f, static_cast<float>(kTau));
                     canvas.fill();
                 }
             }

@@ -341,6 +341,16 @@ struct PetalRingSpec {
     std::string petalId;
     std::uint16_t petalIndex = kInvalidIndex;
     int count = 0;
+    // A combat ring has real orbiting, breakable petals rather than decoration.
+    bool combatOrbit = false;
+    int countPerRarity = 0;
+    int maxCount = 64;
+    std::vector<std::uint16_t> petalIndices;
+    double orbitSpeed = 1.5;
+    double reloadMillis = 2500;
+    int countAt(Rarity rarity) const {
+        return std::min(maxCount, count + countPerRarity * ladderIndex(rarity));
+    }
     /// Where the ring sits, as a multiple of the mob's own radius. The glitch
     /// flower's 2.4 is the default because it was the only ring in the game
     /// when this became a knob; a dandelion wears its seeds much closer in.

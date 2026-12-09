@@ -586,9 +586,28 @@ void GameServer::shEnter(Session& session, net::Connection& connection, const Fl
     session.adminArenaReturnRealm = state.arenaReturnRealm;
     session.adminArenaReturnPosition = state.arenaReturnPosition;
     session.adminArenaReturnChoice = state.arenaReturnChoice;
+    const bool confinedToHel = helConfinementRemaining(session) > 0;
+    if (confinedToHel) {
+        session.spawnChoice.clear();
+        session.prestige = false;
+    }
+
+    // A returning lease cannot bypass a Dark Mark by carrying an old walk
+    // destination. The account row is authoritative across every shard.
+    if (state.how == FlowerState::How::Walk && confinedToHel &&
+        state.realm != spawnRealmFor(session)) {
+        FlowerState redirected = state;
+        redirected.how = FlowerState::How::Fresh;
+        redirected.realm = spawnRealmFor(session);
+        redirected.trialFloor = 0;
+        redirected.spawnChoice.clear();
+        redirected.prestige = false;
+        shReturnLease(session, &redirected);
+        return;
+    }
 
     if (state.how != FlowerState::How::Walk) {
-        if (state.trialFloor > 0) {
+        if (state.trialFloor > 0 && !confinedToHel) {
             for (int i = 0; i < kTrialRealmCount; ++i) {
                 if (trials_[static_cast<std::size_t>(i)].phase != TrialPhase::Idle) continue;
                 session.trialFloor = state.trialFloor;
@@ -645,6 +664,7 @@ void GameServer::shEnter(Session& session, net::Connection& connection, const Fl
                                                   state.realm)
                         : terrain_->resolveCircle(state.position, kPlayerBaseRadius, state.realm);
     const Entity body = createPlayerBody(session, state.realm, at);
+    restoreHelCorruption(session, body);
     session.entity = body;
     session.stage = SessionStage::Playing;
     session.deathReported = false;

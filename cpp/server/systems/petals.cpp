@@ -14,6 +14,8 @@
 #include "server/systems/movement.h"
 #include "server/systems/spawning.h"
 #include "shared/game/petal_effects.h"
+#include "shared/game/gambling_petals.h"
+#include "shared/game/hel.h"
 #include "shared/game/terrain.h"
 
 namespace flix {
@@ -686,6 +688,7 @@ void PetalSystem::run(World& world, const ContentRegistry& registry, double nowM
         applyRaindropAura(world, registry, player, world.get<PetalSlotState>(player), aggregate,
                           nowMillis);
         strikeWornLightning(world, registry, player, nowMillis);
+        strikeMagicEye(world, registry, player, nowMillis);
         updateRing(world, player, aggregate, dt);
         placePetals(world, registry, player, aggregate, nowMillis, dt, terrain);
         runActions(world, registry, player, nowMillis, dt);
@@ -794,6 +797,7 @@ std::vector<cluster::RingSlot> PetalSystem::captureRing(World& world,
         carried.rarity = static_cast<std::uint8_t>(slot.rarity);
         carried.broken = slot.broken;
         carried.reloadLeft = std::max(0.0, slot.reloadReadyAtMillis - nowMillis);
+        carried.gamblingRoll = held.gamblingRoll;
         // The pool as the last fold left it, less what has landed since: the
         // instances hold the newer figure.
         double taken = 0.0;
@@ -835,6 +839,12 @@ void PetalSystem::restoreRing(World& world, const ContentRegistry& registry, Ent
         if (slot.empty() || slot.configIndex != carried.petal ||
             static_cast<std::uint8_t>(slot.rarity) != carried.rarity) {
             continue;
+        }
+        const EquippedPetal equipped = equippedPetal(registry, *worn, static_cast<int>(i));
+        const std::string& id = registry.petal(equipped.configIndex).id;
+        if (validGamblingRoll(id, carried.gamblingRoll)) {
+            held.gamblingRoll = carried.gamblingRoll;
+            held.poolMax = std::round(held.poolMax * gamblingHealthScale(id, held.gamblingRoll));
         }
         if (held.independent) {
             for (std::size_t k = 0; k < held.instanceReadyAtMillis.size(); ++k) {
@@ -1158,6 +1168,10 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
         // break it again on the next tick.
         if (slot.broken && !slotState.independent && nowMillis >= slot.reloadReadyAtMillis &&
             spendMana(world, player, stats.requiredMana)) {
+            if (petalRollsOnReload(config.id)) {
+                slotState.gamblingRoll = static_cast<std::uint8_t>(rng_.below(config.id == "domino" ? 49 : 4));
+                slotState.poolMax = std::round(stats.health * gamblingHealthScale(config.id, slotState.gamblingRoll));
+            }
             slot.broken = false;
             slot.reloadReadyAtMillis = 0;
             slotState.poolHealth = slotState.poolMax;
@@ -1279,6 +1293,8 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
         else if (stats.armorPerStack > 0.0) slotState.counter = bankedArmorStacks;
         else if (stats.killHealPerSecond > 0.0) slotState.counter = activeKillHeals;
         else if (petalLendsBasic(config)) slotState.counter = crownLoansOutOf(player);
+        else if (validGamblingRoll(config.id, slotState.gamblingRoll) && !slot.broken)
+            slotState.counter = gamblingDamageScale(config.id, slotState.gamblingRoll);
         else slotState.counter = -1.0;
     }
 
@@ -1546,6 +1562,9 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
     // the ring. Its cooldown begins only after an actual shot.
     instance.nextProjectileMillis = config.projectile.present ? nowMillis : 0.0;
     instance.spawnedAtMillis = nowMillis;
+    if (ringState != nullptr && slot < kLoadoutSlots) {
+        instance.gamblingDamageScale = gamblingDamageScale(config.id, ringState->slots[slot].gamblingRoll);
+    }
     // What the client is sent to draw it at (replicatedAngle), and for a loose
     // petal nothing ever rewrites it: placePetals skips one.
     instance.facingAngle = restAngle;
@@ -1570,6 +1589,7 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
     instance.ricochet.enabled = config.id == "icosahedron";
     instance.ricochet.maxHits = static_cast<std::uint8_t>(icosahedronMaxHits(rarity));
     world.add<PetalInstance>(petal, instance);
+    if (config.id == "chip") world.add<Evasion>(petal, Evasion{kChipEvasion, true});
     if (loose) world.add<LoosePetal>(petal);
     // The moon: the ring's centre while it is out, and the only petal with
     // momentum -- a bubble popped on its ring throws it, and the movement pass
@@ -3625,6 +3645,54 @@ void PetalSystem::applyRaindropAura(World& world, const ContentRegistry& registr
     emitDamageBurst(world, player, transform->position, bestRadius,
                     bestDamage * aggregate.modifiers.petalDamageScale, false, false, {},
                     elemental);
+}
+
+void PetalSystem::strikeMagicEye(World& world, const ContentRegistry& registry,
+                                  Entity player, double nowMillis) {
+    const auto eyeIndex = registry.petalIndex("magic_eye");
+    const auto* input = world.tryGet<PlayerInput>(player);
+    const auto* loadout = world.tryGet<Loadout>(player);
+    const auto* at = world.tryGet<Transform>(player);
+    auto* pool = world.tryGet<ManaPool>(player);
+    auto* state = world.tryGet<PetalSlotState>(player);
+    if (eyeIndex == kInvalidIndex || !input || !input->current.attacking() ||
+        !loadout || !at || !pool || !state || !(pool->current > 0.0) ||
+        !std::isfinite(pool->current) || nowMillis < state->nextMagicEyeMillis) return;
+
+    int best = -1;
+    Rarity tier = Rarity::Common;
+    for (int i = 0; i < kLoadoutActiveSlots; ++i) {
+        const EquippedPetal slot = equippedPetal(registry, *loadout, i);
+        if (slot.configIndex != eyeIndex || !petalComesAt(registry.petal(eyeIndex), slot.rarity)) continue;
+        if (best < 0 || rarityIndex(slot.rarity) > rarityIndex(tier)) { best = i; tier = slot.rarity; }
+    }
+    if (best < 0 || loadout->slots[best].broken) return;
+    Entity eye = NULL_ENTITY;
+    std::uint8_t subIndex = 0;
+    for (Entity petal : loadout->spawned) {
+        const auto* instance = world.tryGet<PetalInstance>(petal);
+        if (instance && instance->slot == best && instance->configIndex == eyeIndex &&
+            !world.has<Dead>(petal)) { eye = petal; subIndex = instance->subIndex; break; }
+    }
+    // The best copy must finish its normal equip/reload; weaker copies never
+    // fill the gap while it is spent, so extra eyes cannot multiply output.
+    if (eye == NULL_ENTITY) return;
+    const Vec2 origin = at->position;
+    const double radius = kLightningRadius * adminReachScale(tier);
+    std::vector<Entity> targets;
+    collectStrikeTargets(world, at->realm, origin, radius, kMagicEyeTargets, targets);
+    if (targets.empty()) return; // Holding attack in empty space costs nothing.
+    const double spent = pool->current * .5;
+    const auto* mods = world.tryGet<PlayerModifiers>(player);
+    const double damage = spent * magicEyeDamagePerMana(tier) * (mods ? mods->petalDamageScale : 1.0);
+    pool->current -= spent;
+    const auto stats = registry.petalStats(eyeIndex, tier);
+    state->nextMagicEyeMillis = nowMillis + reloadMillisFor(stats, reloadScaleOf(world, registry, player));
+    // Everything referenced above is copied before creating the burst or
+    // moving the petal to a different archetype.
+    spendPetal(world, registry, player, eye, static_cast<std::uint8_t>(best), subIndex, stats, nowMillis);
+    reportLightning(world, player, origin, radius, false, &targets);
+    emitDamageBurst(world, player, origin, radius, damage, true, false, std::move(targets));
 }
 
 void PetalSystem::strikeWornLightning(World& world, const ContentRegistry& registry,

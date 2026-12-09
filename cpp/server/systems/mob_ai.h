@@ -693,7 +693,7 @@ public:
     /// Deliberately NOT gated on being seen: the seeds are real bodies, and a
     /// ring left un-carried would be a hitbox sitting where the mob used to
     /// be.
-    void tickPetalRings(World& world, CommandBuffer& commands);
+    void tickPetalRings(World& world, CommandBuffer& commands, double nowMillis = 0);
 
     /// Pulls every chain segment back to its spacing behind the one ahead of
     /// it, turned to face it. Run AFTER movement, where gardn places its
@@ -766,6 +766,7 @@ private:
         bool gardnMotion = false;
         /// Has a projectile block, so the volley path is worth entering.
         bool shoots = false;
+        bool combatOrbit = false;
         /// How far one of this mob's shots travels at this tier, world units.
         /// Computed here rather than in fireVolley so the standoff and the
         /// volley cannot disagree about how far the weapon reaches.
