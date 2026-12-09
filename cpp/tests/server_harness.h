@@ -924,6 +924,35 @@ inline Entity onlyPlayer(World& world) {
 /// Defined here and nowhere else, so every test file that includes this one
 /// shares the one definition.
 struct GameServerPeer {
+    static void enterFromShard(GameServer& server, const std::string& name,
+                               net::Connection& connection, const cluster::FlowerState& state) {
+        if (Session* session = sessionOf(server, name)) server.shEnter(*session, connection, state);
+    }
+    static void serviceHel(GameServer& server, double now) {
+        server.clockMillis_ = now;
+        server.serviceHelPetals(now);
+    }
+    static auto& darkMarks(GameServer& server) { return server.darkMarks_; }
+    static bool placeDarkMark(GameServer& server, Entity petal, Entity target, double now) {
+        server.clockMillis_ = now;
+        return server.placeDarkMark(petal, target, now);
+    }
+    static void activateHelCorruption(GameServer& server, const std::string& name) {
+        if (Session* session = sessionOf(server, name)) server.activateHelCorruption(*session);
+    }
+    static void applyAccount(GameServer& server, const std::string& name) {
+        if (Session* session = sessionOf(server, name)) server.applyAccountToSession(*session);
+    }
+    static void clearHelCorruption(GameServer& server, const std::string& name) {
+        if (Session* session = sessionOf(server, name)) server.clearHelCorruption(*session);
+    }
+    static void restoreHelCorruption(GameServer& server, const std::string& name, Entity body) {
+        if (Session* session = sessionOf(server, name)) server.restoreHelCorruption(*session, body);
+    }
+    static Realm spawnRealmFor(GameServer& server, const std::string& name) {
+        Session* session = sessionOf(server, name);
+        return session ? server.spawnRealmFor(*session) : Realm::Overworld;
+    }
     /// The one game of waves.
     static auto& waves(GameServer& server) { return server.waves_; }
     /// The Trial Grounds runs, one per trial realm, and the clock they run on.

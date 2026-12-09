@@ -21,6 +21,7 @@
 #include "client/ui/text_input.h"
 #include "shared/core/text.h"
 #include "shared/game/config.h"
+#include "shared/game/hel.h"
 #include "shared/game/petal_effects.h"
 
 namespace flix {
@@ -353,7 +354,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // acting -- a rose's heal, an orb's mana -- when it has one ("3.5s +
     // 1.5s"). A worn petal has no reload and florr prints nothing for it.
     TooltipLine title{config.name, 20.0};
-    if (!config.noPhysics) {
+    if (config.id == "corruption") {
+        title.badges.push_back({rarity == Rarity::Super ? "1 use" : "Reusable", kPaper});
+    } else if (!config.noPhysics) {
         if (stats.requiredMana > 0.0) {
             // Paid on spawn, not on use -- see PetalConfig::requiredMana.
             title.badges.push_back({oneDecimal(stats.requiredMana), kStatMana, TooltipIcon::Mana});
@@ -365,7 +368,8 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         // petal's own unscaled reload times petSummonIntervalScale), so an
         // egg reads "5s + 0.5s".
         const double charge =
-            stats.mana > 0.0                         ? stats.manaChargeMillis
+            config.id == "dark_mark"                 ? darkMarkActivationMillis(rarity)
+            : stats.mana > 0.0                       ? stats.manaChargeMillis
             : (stats.heal > 0.0 || stats.shield > 0.0) ? stats.healChargeMillis
             : config.hatchesPets() ? stats.reloadMillis * config.petSummonIntervalScale
                                    : 0.0;
@@ -435,6 +439,17 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     hit.alpha = 0.56;
     hit.labelColor = kStatDamage;
     hit.altText = damageLabel + exactNumber(damage);
+    if (config.id == "domino") {
+        const double maximum = std::round(stats.damage * talentDamage * pieces * 36);
+        hit.text = damageLabel + "0 ~ " + abbreviate(maximum);
+        hit.altText = damageLabel + "0 ~ " + exactNumber(maximum) + " (rolled each reload)";
+    } else if (config.id == "card") {
+        const double maximum = std::round(stats.damage * talentDamage * pieces * 4);
+        hit.text = damageLabel + abbreviate(damage) + " ~ " + abbreviate(maximum);
+        hit.altText = damageLabel + exactNumber(damage) + " ~ " + exactNumber(maximum) + " (by suit)";
+        hp.text = "HP: " + abbreviate(health * .5) + " ~ " + abbreviate(health);
+        hp.altText = "HP: " + exactNumber(health * .5) + " ~ " + exactNumber(health) + " (by suit)";
+    }
     // A tomato's hit grows while it is out, so the card gives the range it
     // grows through, as florr's does.
     if (petalGrowsOverTime(config)) {
@@ -890,6 +905,21 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         regen.labelColor = kStatMana;
         regen.altText = "Mana/s: " + exactNumber(stats.passiveManaPerSecond);
         lines.push_back(regen);
+    }
+
+    if (config.id == "magic_eye") {
+        const double coefficient = magicEyeDamagePerMana(rarity) * skills.effectScale(SkillId::Damage);
+        TooltipLine power{"Damage / mana: " + oneDecimal(coefficient), 12.0};
+        power.alpha = 0.56;
+        power.labelColor = kStatLightning;
+        power.altText = "Damage / mana: " + exactNumber(coefficient);
+        lines.push_back(power);
+        TooltipLine cost{"Mana cost: 50% of current mana", 12.0};
+        cost.alpha = 0.56; cost.labelColor = kStatMana;
+        lines.push_back(cost);
+        TooltipLine targets{"Lightning targets: 7", 12.0};
+        targets.alpha = 0.56; targets.labelColor = kStatLightning;
+        lines.push_back(targets);
     }
 
     // Everything else a petal changes about the flower or what it touches,

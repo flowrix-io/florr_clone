@@ -3284,7 +3284,10 @@ TEST(hel_has_open_band_ground_to_lay_a_sacrifice_on) {
         Vec2 at;
         CHECK(sim.spawner.randomBandPoint(sim.terrain, hel, sim.rng, at));
         CHECK(!sim.terrain.blocked(at, hel));
-        CHECK(sim.spawner.difficultyAt(hel, at) == kRandomDifficulty);
+        // Hel has a west-to-east rarity progression. Sacrifice placement
+        // still accepts any open band, including its Common entry chamber.
+        const double difficulty = sim.spawner.difficultyAt(hel, at);
+        CHECK(difficulty >= 0 && difficulty <= 100);
     }
 }
 
@@ -6108,6 +6111,64 @@ TEST(magnetism_widens_the_pickup_radius_without_moving_the_drop) {
     commands.flush();
     CHECK_EQ(loot.pickups().size(), std::size_t(1));
     CHECK(!world.isAlive(drop));
+}
+
+TEST(a_sacrifice_ignores_magnetism_but_can_be_collected_by_walking_over_it) {
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    EventQueue events;
+    Rng rng(20);
+
+    const Vec2 dropAt = kCentre + Vec2{300.0, 0.0};
+    const Entity player = makePlayer(world, kCentre, 5000.0, 1);
+    world.add<PlayerAccount>(player, PlayerAccount{"acct-1", "one", 41, false});
+    const Entity bot = makePlayer(world, dropAt, 5000.0, 2);
+    const auto sacrificeIndex = shipped().petalIndex(kSacrificePetalId);
+    const auto roseIndex = shipped().petalIndex("rose");
+    CHECK(sacrificeIndex != kNoPetal);
+    const Entity sacrifice = loot.spawnDrop(world, sacrificeIndex, Rarity::Apex,
+                                             dropAt, Realm::Overworld, {});
+    const Entity rose = loot.spawnDrop(world, roseIndex, Rarity::Common,
+                                      dropAt, Realm::Overworld, {});
+    // Public loot uses these flags too: Sacrifice alone loses magnet reach.
+    for (const Entity drop : {sacrifice, rose}) {
+        world.get<DropItem>(drop).singleCopy = true;
+        world.get<DropItem>(drop).humansOnly = true;
+    }
+
+    // Well past the fresh-drop delay, the ordinary drop is collected from
+    // afar. Sacrifice remains, even with a bot standing directly over it.
+    rebuildGrid(world, grid);
+    loot.run(world, grid, shipped(), rng, 10 * kMagnetPickupDelayMillis, 0.0, commands, events);
+    commands.flush();
+    CHECK_EQ(loot.pickups().size(), std::size_t(1));
+    if (!loot.pickups().empty()) {
+        CHECK_EQ(loot.pickups().front().player, player);
+        CHECK_EQ(loot.pickups().front().petalIndex, roseIndex);
+    }
+    CHECK(!world.isAlive(rose));
+    CHECK(world.isAlive(sacrifice));
+    if (world.isAlive(sacrifice)) CHECK(world.get<Transform>(sacrifice).position == dropAt);
+    world.destroy(bot);
+
+    // Walking into ordinary body reach takes the one shared copy; the large
+    // magnet does not prevent direct pickup or create another copy next tick.
+    world.get<Transform>(player).position = dropAt;
+    rebuildGrid(world, grid);
+    loot.run(world, grid, shipped(), rng, 11 * kMagnetPickupDelayMillis, 0.0, commands, events);
+    commands.flush();
+    CHECK_EQ(loot.pickups().size(), std::size_t(1));
+    if (!loot.pickups().empty()) {
+        CHECK_EQ(loot.pickups().front().player, player);
+        CHECK_EQ(loot.pickups().front().petalIndex, sacrificeIndex);
+    }
+    CHECK(!world.isAlive(sacrifice));
+    rebuildGrid(world, grid);
+    loot.run(world, grid, shipped(), rng, 12 * kMagnetPickupDelayMillis, 0.0, commands, events);
+    commands.flush();
+    CHECK(loot.pickups().empty());
 }
 
 TEST(a_fresh_drop_under_the_flower_is_taken_at_once_magnet_or_not) {

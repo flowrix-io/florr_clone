@@ -304,10 +304,18 @@ void WorldRenderer::drawRendererMobPicture(Canvas& canvas, std::uint16_t mobInde
     // gardn's still face, as drawDiggerPicture's: eyes 3 forward, a 15 smile.
     // A ring flower's face is its ring's, else the mob's own colour.
     const bool ring = config.petalRing.present;
-    drawFace(canvas, !ring || config.petalRing.squareEyes ? FaceSquareEyes : 0, EquipNone, 3.0,
+    drawFace(canvas, config.petalRing.combatOrbit ? FaceHasCorruption :
+             (!ring || config.petalRing.squareEyes ? FaceSquareEyes : 0), EquipNone, 3.0,
              0.0, 15.0, timeSeconds, ring ? config.petalRing.faceColor : (config.colorRgba >> 8));
     canvas.restore();
-    if (ring) drawDecorativeRing(canvas, config, rarity, radius, timeSeconds);
+    if (ring) {
+        // The gallery has no replicated ring entities, so show the complete
+        // loadout here while the world draws only the actual surviving petals.
+        MobConfig picture = config;
+        picture.petalRing.shootOnHit = false;
+        picture.petalRing.combatOrbit = false;
+        drawDecorativeRing(canvas, picture, rarity, radius, timeSeconds);
+    }
 }
 
 void WorldRenderer::drawPetalRingMob(Canvas& canvas, const MobConfig& config, const MobDraw& mob,
@@ -328,7 +336,7 @@ void WorldRenderer::drawPetalRingMob(Canvas& canvas, const MobConfig& config, co
         canvas.save();
         canvas.scale(static_cast<float>(scale), static_cast<float>(scale));
         const Vec2 eye = mobEye(mob);
-        drawFace(canvas, config.petalRing.squareEyes ? FaceSquareEyes : 0, EquipNone, eye.x, eye.y,
+        drawFace(canvas, config.petalRing.combatOrbit ? FaceHasCorruption : (config.petalRing.squareEyes ? FaceSquareEyes : 0), EquipNone, eye.x, eye.y,
                  14.5, timeSeconds, config.petalRing.faceColor);
         canvas.restore();
     } else {
@@ -359,8 +367,8 @@ void WorldRenderer::drawDecorativeRing(Canvas& canvas, const MobConfig& config, 
     // Only a DECORATIVE ring is painted here. A ring that is ammunition is
     // made of real entities, each replicated and drawn as a petal anchored to
     // this mob, so painting it again would double every seed.
-    if (config.petalRing.shootOnHit) return;
-    const int count = static_cast<int>(clamp(config.petalRing.count, 0, 16));
+    if (config.petalRing.shootOnHit || config.petalRing.combatOrbit) return;
+    const int count = static_cast<int>(clamp(config.petalRing.countAt(rarity), 0, 16));
     if (count <= 0) return;
 
     // Every distance is a multiple of the mob's own radius, so the ring grows
@@ -377,8 +385,6 @@ void WorldRenderer::drawDecorativeRing(Canvas& canvas, const MobConfig& config, 
     const double artScale = config.visualScale > 0 ? config.visualScale : 1.0;
     const double ringRadius = radius / artScale;
     const double orbit = ringRadius * config.petalRing.orbitScale;
-    const double size =
-        ringRadius * config.petalRing.petalScale * petal.size * petalArtScale(&petal);
     const double speed = petal.speed > 0 ? petal.speed : 1.0;
     // The RING's own spin, which has nothing to do with the mob's facing. A
     // ring that is part of the BODY does not have one: a dandelion's seed head
@@ -395,7 +401,11 @@ void WorldRenderer::drawDecorativeRing(Canvas& canvas, const MobConfig& config, 
         // stem -- points back into the body. An upright petal is what the
         // glitch flower's squares want, so this is per ring.
         const double facing = config.petalRing.followRotation ? angle : 0.0;
-        sprites_->drawPetal(canvas, index, rarity, std::cos(angle) * orbit,
+        const auto& types = config.petalRing.petalIndices;
+        const auto shown = types.empty() ? index : types[static_cast<std::size_t>(i) % types.size()];
+        const auto& drawn = content_->petal(shown);
+        const double size = ringRadius * config.petalRing.petalScale * drawn.size * petalArtScale(&drawn);
+        sprites_->drawPetal(canvas, shown, rarity, std::cos(angle) * orbit,
                             std::sin(angle) * orbit, size, facing, timeSeconds);
     }
 }

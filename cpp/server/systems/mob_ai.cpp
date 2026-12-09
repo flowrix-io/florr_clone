@@ -2,6 +2,7 @@
 
 #include "server/systems/combat.h"
 #include "server/systems/movement.h"
+#include "server/systems/spawning.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
 #include "shared/game/rarity.h"
@@ -388,6 +389,7 @@ MobAiSystem::Drive MobAiSystem::driveFor(std::uint16_t configIndex, Rarity rarit
         drive.gardnMotion = stats.gardnMotion;
         drive.shoots = config.projectile.present &&
                        config.projectile.ammoPetalIndex != kInvalidIndex;
+        drive.combatOrbit = config.petalRing.combatOrbit;
         // Stated in COMMON-TIER units: `distance` IS the reach a common shooter
         // gets, and a higher tier reaches further in proportion to its body.
         // See kProjectileReachReferenceScale. Deliberately the tier scale and
@@ -1442,6 +1444,34 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
     // super wasp's is 3,355 units against a 436-unit body.
     const double range = ai.aggroRange > 0.0 ? ai.aggroRange : kEnemyChaseRange;
 
+    // Gamblers fight living creatures on either faction, but never chase their
+    // own ring or friendly NPC services. A spatial query bounds this to their
+    // ordinary awareness circle; visibility still controls target acquisition.
+    if (drive.combatOrbit) {
+        if (ai.target != NULL_ENTITY &&
+            (!CombatSystem::canDamage(world, self, ai.target) ||
+             !holdTarget(world, terrain, transform.position, transform.realm, ai, range, nowMillis)))
+            ai.target = NULL_ENTITY;
+        if (ai.target == NULL_ENTITY) {
+            grid.query(transform.realm, transform.position, range, gridScratch_);
+            double nearest = range * range;
+            for (Entity candidate : gridScratch_) {
+                if (candidate == self || (!world.has<MobTag>(candidate) && !world.has<PlayerTag>(candidate))) continue;
+                if (!isStanding(world, candidate) || CombatSystem::burrowed(world, candidate) ||
+                    !CombatSystem::canDamage(world, self, candidate)) continue;
+                const auto* at = world.tryGet<Transform>(candidate);
+                if (!at || at->realm != transform.realm) continue;
+                const double gap = distanceSq(transform.position, at->position);
+                if (gap >= nearest || terrain.segmentBlocked(transform.position, at->position, transform.realm)) continue;
+                nearest = gap;
+                ai.target = candidate;
+            }
+        }
+        if (ai.target == NULL_ENTITY) return false;
+        return pursueTarget(world, self, type, transform, body, ai, drive, chaseSpeed,
+                            nowMillis, dt, desired, facing, commands);
+    }
+
     // Provocation first, which is where gardn has it: over there it happens in
     // the damage phase (inflict_damage targets the attacker of any mob with no
     // live target) and the AI merely validates what it left behind, so a
@@ -1544,6 +1574,18 @@ bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
     const double threatRadius = threatBody != nullptr ? threatBody->radius : 0.0;
     const double reach = body.radius + threatRadius + kMobContactSlack;
     if (gap <= reach) stampAttack(world, self, ai, nowMillis, drive);
+
+    if (drive.combatOrbit) {
+        const auto* ring = world.tryGet<MobPetalRing>(self);
+        const double orbit = ring ? ring->orbit : body.radius * 2.8;
+        const double wanted = orbit + threatRadius * .7;
+        const double tolerance = body.radius * .25;
+        const Vec2 direction = gap > 0 ? toTarget / gap : Vec2::fromAngle(transform.angle);
+        desired = gap > wanted + tolerance ? direction * chaseSpeed
+                  : gap < wanted - tolerance ? direction * (-chaseSpeed * .65) : Vec2{};
+        facing = direction;
+        return true;
+    }
 
     if (drive.crabStrafe) {
         desired = steerCrab(ai, toTarget, body.radius, chaseSpeed, nowMillis, facing);
@@ -2462,7 +2504,7 @@ void MobAiSystem::fireRingPetal(World& world, Entity self, const PetalRingSpec& 
     commands.defer([shot](World& deferred) { spawnShot(deferred, shot); });
 }
 
-void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands) {
+void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double nowMillis) {
     // Orphans first, and from the SEED's side.
     //
     // A seed is a piece of an animal and goes when the animal does -- but the
@@ -2503,6 +2545,8 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands) {
         const Transform* transform = world.tryGet<Transform>(self);
         const MobType* type = world.tryGet<MobType>(self);
         if (transform == nullptr || type == nullptr) continue;
+        const PetalRingSpec& spec = content().mob(type->configIndex).petalRing;
+        if (ring->orbiting) ring->phase = std::fmod(nowMillis * .001 * spec.orbitSpeed, kTau);
 
         // Sweep first, and unconditionally. A seed is an entity like any
         // other: a flower's petals can break it, and the reaper destroys it
@@ -2513,6 +2557,7 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands) {
             if (seed == NULL_ENTITY) continue;
             if (!world.isAlive(seed) || world.tryGet<Dead>(seed) != nullptr) {
                 ring->seats[i] = NULL_ENTITY;
+                if (ring->orbiting) ring->reloadAtMillis[i] = nowMillis + spec.reloadMillis;
                 continue;
             }
             // Carried, not eased: the seat is a rigid offset from the mob, so
@@ -2522,6 +2567,24 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands) {
                 at->angle = ring->bearing(i);
                 at->realm = transform->realm;
             }
+        }
+
+        if (ring->orbiting) {
+            ring->pending = 0;
+            bool reload = false;
+            for (std::size_t i = 0; i < ring->seats.size(); ++i)
+                reload = reload || (ring->seats[i] == NULL_ENTITY && nowMillis >= ring->reloadAtMillis[i]);
+            if (reload) {
+                const auto rarity = type->rarity;
+                const auto stats = content().mobStats(type->configIndex, rarity);
+                const auto nextId = allocateNetId;
+                commands.defer([self, spec, stats, rarity, nextId, nowMillis](World& deferred) {
+                    if (!isStanding(deferred, self)) return;
+                    spawnMobRingSeeds(deferred, content(), self, spec, stats.damage, stats.mass,
+                                      rarity, nextId, nowMillis);
+                });
+            }
+            continue;
         }
 
         if (ring->pending <= 0) continue;
@@ -2559,7 +2622,6 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands) {
         // every pass that walks either.
         if (world.isAlive(seed)) world.add<Dead>(seed);
 
-        const PetalRingSpec& spec = content().mob(type->configIndex).petalRing;
         fireRingPetal(world, self, spec, *type, transform->position, ring->orbit,
                       ring->seedRadius, transform->realm, aim, commands);
     }

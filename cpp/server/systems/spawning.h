@@ -1402,7 +1402,8 @@ private:
 /// hands out network ids (0 or an empty function: none).
 void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
                        const PetalRingSpec& spec, double contactDamage, double mass,
-                       Rarity rarity, const std::function<std::uint32_t()>& nextNetId);
+                       Rarity rarity, const std::function<std::uint32_t()>& nextNetId,
+                       double nowMillis = 0);
 
 } // namespace flix
 

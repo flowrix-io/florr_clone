@@ -1071,6 +1071,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     // playerModifiers system sits in Phase.Input, ahead of playerMovement).
     // Folded only inside the petal phase below, a speed or size petal would not
     // reach movement until the tick after it was equipped.
+    for (auto& entry : sessions_) activateHelCorruption(entry.second);
     petals_->foldModifiers(world_, content());
 
     serviceAdminPhase();
@@ -1078,6 +1079,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     stepTrialSecretDiscovery();
     markTickPhase("players");
     petals_->run(world_, content(), nowMillis, dt, commands_, terrain_.get(), &events_);
+    serviceHelPetals(nowMillis);
     markTickPhase("petals");
 
     // Mob targeting must see the flowers' newly committed positions. Refresh
@@ -1140,7 +1142,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     // AFTER the mobs have moved, for the reason a flower's ring is placed
     // after its own movement: a seat is a rigid offset from the body, and a
     // ring carried before the body moves trails it by a tick.
-    mobAi_->tickPetalRings(world_, commands_);
+    mobAi_->tickPetalRings(world_, commands_, nowMillis);
 
     // Combat exact-tests current transforms, but its candidate set comes from
     // this grid. Rebuild after mob/projectile flight so a cell crossing cannot
@@ -1266,6 +1268,7 @@ void GameServer::reapDead() {
         if (isPlayer) {
             if (session != nullptr) {
                 session->deathReported = true;
+                clearHelCorruption(*session);
                 // In the ring a death hands the run over to the killer before
                 // anything is written down.
                 if (session->arena) settleArenaDeath(*session, world_.get<Dead>(e).killer);

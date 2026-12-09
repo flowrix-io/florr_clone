@@ -1,0 +1,238 @@
+#include "test.h"
+#include "server_harness.h"
+#include "server/game_server_internal.h"
+#include "shared/game/hel.h"
+#include "shared/game/petal_effects.h"
+
+using namespace flix;
+using namespace flix::testsupport;
+
+namespace {
+
+bool joinHelTest(Harness& h, NetClient& client, const char* name) {
+    if (!loginNew(h, client, name, "password7")) return false;
+    client.joinGame(1280, 720);
+    return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; });
+}
+
+void wearCorruption(Harness& h, const char* name, Rarity rarity, std::size_t slot = 0) {
+    auto& record = GameServerPeer::record(h.server, name);
+    record.loadout.resize(kLoadoutSlots);
+    record.loadout[slot] = petalItem("corruption", rarity);
+    GameServerPeer::applyAccount(h.server, name);
+}
+
+Entity markingPetal(Harness& h, Entity owner, Entity corpse, Rarity rarity) {
+    World& world = h.server.world();
+    const Transform at = world.get<Transform>(corpse);
+    const Entity petal = world.create();
+    PetalInstance instance;
+    instance.owner = owner;
+    instance.configIndex = content().petalIndex("dark_mark");
+    instance.rarity = rarity;
+    instance.slot = 0;
+    world.add<PetalTag>(petal);
+    world.add<PetalInstance>(petal, instance);
+    world.add<Transform>(petal, at);
+    world.add<Health>(petal, Health{100, 100});
+    world.add<Body>(petal, Body{12, 1});
+    world.add<Faction>(petal, Faction{Team::Players, false});
+    return petal;
+}
+
+void down(Harness& h, Entity body) {
+    h.server.world().get<Health>(body).current = 0;
+    h.server.world().ensure<Dead>(body);
+}
+
+} // namespace
+
+TEST(hel_corruption_super_spends_one_equipped_copy_not_the_bag_and_never_retriggers) {
+    Harness h("hel-corruption-super", {}, dataDir(), 0);
+    CHECK(h.ready); if (!h.ready) return;
+    NetClient alice; CHECK(joinHelTest(h, alice, "alice"));
+    const Entity body = GameServerPeer::bodyOf(h.server, "alice");
+    GameServerPeer::record(h.server, "alice").setItemCount(Rarity::Super, "petal_corruption", 4);
+    wearCorruption(h, "alice", Rarity::Super);
+    GameServerPeer::activateHelCorruption(h.server, "alice");
+    CHECK(!GameServerPeer::record(h.server, "alice").loadout[0]);
+    CHECK_EQ(GameServerPeer::record(h.server, "alice").itemCount(Rarity::Super, "petal_corruption"), 4);
+    CHECK(h.server.world().get<PlayerVisuals>(body).corrupted);
+    CHECK(h.server.world().get<PlayerVisuals>(body).corruptionHarmless);
+    const double grace = h.server.world().get<PlayerVisuals>(body).corruptionHarmlessUntilMillis;
+    // Equipping a second copy while already corrupted leaves that copy alone.
+    wearCorruption(h, "alice", Rarity::Super);
+    for (int i = 0; i < 5; ++i) GameServerPeer::activateHelCorruption(h.server, "alice");
+    CHECK(GameServerPeer::record(h.server, "alice").loadout[0].has_value());
+    CHECK_EQ(h.server.world().get<PlayerVisuals>(body).corruptionHarmlessUntilMillis, grace);
+    CHECK(GameServerPeer::record(h.server, "alice").extra[kHelCorruptionKey].asBool());
+}
+
+TEST(hel_corruption_eternal_and_higher_are_reusable_but_reserve_and_lower_rarities_do_nothing) {
+    Harness h("hel-corruption-reusable", {}, dataDir(), 0);
+    CHECK(h.ready); if (!h.ready) return;
+    NetClient alice; CHECK(joinHelTest(h, alice, "alice"));
+    const Entity body = GameServerPeer::bodyOf(h.server, "alice");
+    wearCorruption(h, "alice", Rarity::Super, kLoadoutActiveSlots);
+    GameServerPeer::activateHelCorruption(h.server, "alice");
+    CHECK(!h.server.world().get<PlayerVisuals>(body).corrupted);
+    CHECK(GameServerPeer::record(h.server, "alice").loadout[kLoadoutActiveSlots].has_value());
+    wearCorruption(h, "alice", Rarity::Ultra);
+    GameServerPeer::activateHelCorruption(h.server, "alice");
+    CHECK(!h.server.world().get<PlayerVisuals>(body).corrupted);
+    for (const Rarity tier : {Rarity::Eternal, Rarity::Apex, Rarity::Universal, Rarity::Admin}) {
+        wearCorruption(h, "alice", tier);
+        GameServerPeer::activateHelCorruption(h.server, "alice");
+        CHECK(h.server.world().get<PlayerVisuals>(body).corrupted);
+        CHECK(GameServerPeer::record(h.server, "alice").loadout[0].has_value());
+        CHECK_EQ(GameServerPeer::record(h.server, "alice").loadout[0]->rarity, tier);
+        GameServerPeer::clearHelCorruption(h.server, "alice");
+        CHECK(!h.server.world().get<PlayerVisuals>(body).corrupted);
+        GameServerPeer::activateHelCorruption(h.server, "alice");
+        CHECK(h.server.world().get<PlayerVisuals>(body).corrupted);
+        GameServerPeer::clearHelCorruption(h.server, "alice");
+    }
+}
+
+TEST(hel_corruption_carries_the_same_life_without_buying_new_grace_and_death_clears_it) {
+    Harness h("hel-corruption-life", {}, dataDir(), 0);
+    CHECK(h.ready); if (!h.ready) return;
+    NetClient alice; CHECK(joinHelTest(h, alice, "alice"));
+    const Entity body = GameServerPeer::bodyOf(h.server, "alice");
+    wearCorruption(h, "alice", Rarity::Super);
+    GameServerPeer::activateHelCorruption(h.server, "alice");
+    const Entity arriving = h.server.world().create();
+    h.server.world().add<PlayerVisuals>(arriving);
+    GameServerPeer::record(h.server, "alice").extra[kHelCorruptionGraceKey] =
+        static_cast<double>(h.server.database().nowMillis()) - 1;
+    GameServerPeer::restoreHelCorruption(h.server, "alice", arriving);
+    CHECK(h.server.world().get<PlayerVisuals>(arriving).corrupted);
+    CHECK(!h.server.world().get<PlayerVisuals>(arriving).corruptionHarmless);
+    down(h, body);
+    h.step(1, {&alice});
+    CHECK(!GameServerPeer::record(h.server, "alice").extra[kHelCorruptionKey].asBool());
+    CHECK(!h.server.world().get<PlayerVisuals>(body).corrupted);
+    CHECK(!GameServerPeer::record(h.server, "alice").loadout[0]);
+}
+
+TEST(hel_dark_mark_waits_then_revives_in_hel_and_confinement_blocks_escape_and_respawn_choices) {
+    Harness h("hel-mark-complete", {}, dataDir(), 0);
+    CHECK(h.ready); if (!h.ready) return;
+    NetClient alice, bob;
+    CHECK(joinHelTest(h, alice, "alice")); CHECK(joinHelTest(h, bob, "bob"));
+    const Entity owner = GameServerPeer::bodyOf(h.server, "alice");
+    const Entity target = GameServerPeer::bodyOf(h.server, "bob");
+    const Vec2 before = h.server.world().get<Transform>(target).position;
+    down(h, target);
+    const Entity source = markingPetal(h, owner, target, Rarity::Super);
+    CHECK(GameServerPeer::placeDarkMark(h.server, source, target, h.clock));
+    CHECK_EQ(GameServerPeer::darkMarks(h.server).size(), 1u);
+    const auto placed = GameServerPeer::darkMarks(h.server).front();
+    CHECK_EQ(placed.activatesAtMillis - h.clock, 4000);
+    CHECK(h.server.world().has<LoosePetal>(placed.petal));
+    CHECK_EQ(h.server.world().get<Health>(source).current, 0);
+    GameServerPeer::serviceHel(h.server, placed.activatesAtMillis - 1);
+    CHECK(h.server.world().has<Dead>(target));
+    CHECK(h.server.world().get<Transform>(target).realm == Realm::Overworld);
+    GameServerPeer::serviceHel(h.server, placed.activatesAtMillis);
+    CHECK(GameServerPeer::darkMarks(h.server).empty());
+    CHECK(!h.server.world().isAlive(placed.petal));
+    CHECK(!h.server.world().has<Dead>(target));
+    CHECK(h.server.world().get<Health>(target).current > 0);
+    bool found = false;
+    const Realm hel = h.server.worldMaps().realmOfId("hel", found);
+    CHECK(found);
+    CHECK(h.server.world().get<Transform>(target).realm == hel);
+    CHECK(GameServerPeer::spawnRealmFor(h.server, "bob") == hel);
+    const double until = GameServerPeer::record(h.server, "bob").extra[kHelConfinementKey].asDouble();
+    CHECK_NEAR(until - h.server.database().nowMillis(), kDarkMarkConfinementMillis, 1000);
+    GameServerPeer::carry(h.server, "bob", Realm::Overworld, before);
+    CHECK(h.server.world().get<Transform>(target).realm == hel);
+    GameServerPeer::record(h.server, "bob").extra[kHelConfinementKey] =
+        static_cast<double>(h.server.database().nowMillis()) - 1;
+    GameServerPeer::carry(h.server, "bob", Realm::Overworld, before);
+    CHECK(h.server.world().get<Transform>(target).realm == Realm::Overworld);
+}
+
+TEST(hel_dark_mark_destroyed_or_revived_target_never_completes_and_does_not_retarget) {
+    Harness h("hel-mark-cancel", {}, dataDir(), 0);
+    CHECK(h.ready); if (!h.ready) return;
+    NetClient alice, bob;
+    CHECK(joinHelTest(h, alice, "alice")); CHECK(joinHelTest(h, bob, "bob"));
+    const Entity owner = GameServerPeer::bodyOf(h.server, "alice");
+    const Entity target = GameServerPeer::bodyOf(h.server, "bob");
+    down(h, target);
+    for (int reason = 0; reason < 4; ++reason) {
+        const Entity source = markingPetal(h, owner, target, Rarity::Apex);
+        CHECK(GameServerPeer::placeDarkMark(h.server, source, target, h.clock));
+        const auto placed = GameServerPeer::darkMarks(h.server).back();
+        if (reason == 0) h.server.world().get<Health>(placed.petal).current = 0;
+        if (reason == 1) {
+            h.server.world().remove<Dead>(target);
+            h.server.world().get<Health>(target).current = 100;
+        }
+        if (reason == 2) h.server.world().get<Transform>(target).realm = Realm::Maze;
+        if (reason == 3) h.server.world().ensure<Unrevivable>(target).untilMillis =
+            placed.activatesAtMillis + 10000;
+        GameServerPeer::serviceHel(h.server, placed.activatesAtMillis + 1);
+        CHECK(GameServerPeer::darkMarks(h.server).empty());
+        CHECK(!h.server.world().isAlive(placed.petal));
+        CHECK_EQ(GameServerPeer::record(h.server, "bob").extra[kHelConfinementKey].asDouble(), 0);
+        h.server.world().get<Transform>(target).realm = Realm::Overworld;
+        if (h.server.world().has<Unrevivable>(target)) h.server.world().remove<Unrevivable>(target);
+        down(h, target);
+    }
+}
+
+TEST(hel_dark_mark_disconnect_invalidates_the_placed_target) {
+    Harness h("hel-mark-disconnect", {}, dataDir(), 0);
+    CHECK(h.ready); if (!h.ready) return;
+    NetClient alice, bob;
+    CHECK(joinHelTest(h, alice, "alice")); CHECK(joinHelTest(h, bob, "bob"));
+    const Entity owner = GameServerPeer::bodyOf(h.server, "alice");
+    const Entity target = GameServerPeer::bodyOf(h.server, "bob");
+    down(h, target);
+    const Entity source = markingPetal(h, owner, target, Rarity::Super);
+    CHECK(GameServerPeer::placeDarkMark(h.server, source, target, h.clock));
+    const auto placed = GameServerPeer::darkMarks(h.server).front();
+    bob.disconnect();
+    CHECK(h.stepUntil({&alice}, [&] { return GameServerPeer::sessionOf(h.server, "bob") == nullptr; }));
+    GameServerPeer::serviceHel(h.server, placed.activatesAtMillis + 1);
+    CHECK(GameServerPeer::darkMarks(h.server).empty());
+    CHECK(!h.server.world().isAlive(placed.petal));
+}
+
+TEST(hel_confined_shard_arrival_ignores_stale_trial_and_preserves_corruption_only_for_walks) {
+    for (const auto how : {cluster::FlowerState::How::Join, cluster::FlowerState::How::Walk}) {
+        Harness h("hel-shard-arrival", {}, dataDir(), 0);
+        CHECK(h.ready); if (!h.ready) return;
+        NetClient alice;
+        CHECK(loginNew(h, alice, "alice", "password7"));
+        auto& record = GameServerPeer::record(h.server, "alice");
+        record.extra[kHelConfinementKey] = static_cast<double>(h.server.database().nowMillis()) + 300000;
+        record.extra[kHelCorruptionKey] = true;
+        record.extra[kHelCorruptionGraceKey] = static_cast<double>(h.server.database().nowMillis()) - 1;
+        bool found = false;
+        const Realm hel = h.server.worldMaps().realmOfId("hel", found);
+        CHECK(found);
+        cluster::FlowerState state;
+        state.how = how;
+        state.realm = hel;
+        state.trialFloor = 1;
+        state.spawnChoice = kTrialsSpawnChoice;
+        state.prestige = true;
+        net::Connection* connection = h.serverEndOf(alice);
+        CHECK(connection != nullptr); if (!connection) return;
+        GameServerPeer::enterFromShard(h.server, "alice", *connection, state);
+        const Session* session = GameServerPeer::sessionOf(h.server, "alice");
+        CHECK(session != nullptr); if (!session) return;
+        CHECK(session->playing());
+        CHECK_EQ(session->trialFloor, 0);
+        CHECK(!session->prestige);
+        CHECK(session->spawnChoice.empty());
+        CHECK(h.server.world().get<Transform>(session->entity).realm == hel);
+        const PlayerVisuals& visuals = h.server.world().get<PlayerVisuals>(session->entity);
+        CHECK_EQ(visuals.corrupted, how == cluster::FlowerState::How::Walk);
+        CHECK(!visuals.corruptionHarmless);
+    }
+}

@@ -223,6 +223,8 @@ struct DropDef {
     /// A `"bonus": true` row: its own chance at every tier, outside the
     /// table's draw (DropTables::Entry::bonus).
     bool bonus = false;
+    Rarity minMobRarity = Rarity::Common;
+    bool sameTier = false;
 };
 
 /// The staged content directory.
@@ -315,6 +317,8 @@ std::vector<std::vector<DropDef>> loadDropTables() {
             def.probability = entry["probability"].asDouble(0.0);
             def.maxQuantity = entry["maxQuantity"].asInt(1);
             def.bonus = entry["bonus"].asBool(false);
+            def.minMobRarity = parseRarity(entry["minMobRarity"].asString("common"));
+            def.sameTier = entry["sameTier"].asBool(false);
             def.petalIndex = content().petalIndex(def.itemType);
             if (def.itemType == kElementalStickDropId) {
                 for (const std::uint16_t petal : content().petalDisplayOrder()) {
@@ -430,9 +434,13 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     // they neither weigh in its draw nor count among its rows.
     std::vector<const DropDef*> table;
     std::vector<const DropDef*> bonusRows;
-    for (const DropDef& drop : fullTable) (drop.bonus ? bonusRows : table).push_back(&drop);
-
     const int tier = rarityIndex(mobRarity);
+    // Match the server's tier-specific merge: locked rows contribute neither
+    // a visible drop nor weight in the featured draw of eligible rows.
+    for (const DropDef& drop : fullTable) {
+        if (tier < rarityIndex(drop.minMobRarity)) continue;
+        (drop.bonus ? bonusRows : table).push_back(&drop);
+    }
     const double upgradeMultiplier = dropUpgradeMultiplier(mobRarity);
     // Server-side floor on the graded drop: a rare mob never grades below one
     // tier under it, an epic or better below two. Chaff passes floorTier 0 --
@@ -526,7 +534,12 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     // a tier under the mob 90% of the time.
     const auto addBonusRows = [&] {
         for (const DropDef* drop : bonusRows) {
+            if (tier < rarityIndex(drop->minMobRarity)) continue;
             const double chance = clamp(drop->probability, 0.0, 1.0);
+            if (drop->sameTier) {
+                push(*drop, clampRarity(tier), chance * 100.0);
+                continue;
+            }
             if (tier <= rarityIndex(Rarity::Uncommon)) {
                 outcomes(drop->rarity, chance, *drop);
                 continue;
