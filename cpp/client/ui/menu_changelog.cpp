@@ -897,24 +897,6 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Less lag zoomed out (Antennae): tiny far-away mobs are drawn simpler, and names and health bars hide when too small to read"
       }
     },
-    {"December 8, 2026",
-      {
-        "Petal health update: tanky petals can now take hits from Apex mobs",
-        "Petals now trade hits with mobs twice as fast: a petal that survives a hit hits again right away",
-        "  Petals that break in one hit are unchanged; petals with lots of health deal their damage 2x as fast (and break 2x as fast)",
-        "Health buffs (Common stats):",
-        "  Corn Health: 400 -> 1000",
-        "  Heaviest Health: 150 -> 400",
-        "  Jelly Health: 100 -> 250",
-        "  Rock Health: 45 -> 150",
-        "  Pearl Health: 50 -> 150",
-        "  Moon Health: 1000 -> 2000",
-        "  Wax Health: 1000 -> 2000",
-        "  On top of that, from Eternal up: Corn x6, Heaviest x10, Jelly x12, Rock x20, Pearl x20, Moon x2.5, Wax x2.5 health",
-        "  (an Eternal Corn now takes about 6 hits from an average Apex mob, Rock and Pearl about 3)",
-        "Admins: new /admin take <player> <petal> <rarity|all> [amount|all] command to remove petals from an account"
-      }
-    },
     {"December 9, 2026",
       {
         "Rarity ladder update: the biggest balance update yet",
@@ -924,10 +906,12 @@ constexpr ChangelogEntry kChangelog[] = {
         "  The rest keep their order: harder-to-get petals sit higher, easy drops lower, Coin and Basic at the bottom",
         "  Healers too: Azalea, the best, heals about as much as a Rose one rarity up",
         "New mechanics:",
+        "  Petals now trade hits with mobs twice as fast: a petal that survives a hit hits again right away",
+        "    Petals that break in one hit are unchanged; petals with lots of health deal their damage 2x as fast (and break 2x as fast)",
         "  Apex mobs still hit flowers 50x harder than Eternal mobs, but petals and pets now take the normal 3x step from them",
         "    (before, every petal broke on its first touch of an Apex mob, so the best petals stopped being the best there)",
         "  Tank petals can't be broken in fewer than a set number of hits, at every rarity and against any mob:",
-        "    Corn 6, Moon 5, Wax 5, Heaviest 4, Rock 3, Pearl 3, Jelly 3 (replaces the December 8 Eternal health buffs)",
+        "    Corn 6, Moon 5, Wax 5, Heaviest 4, Rock 3, Pearl 3, Jelly 3",
         "  Prism Mirror copies a mob's damage at the Prism's own rarity: a hard-hitting mob is still worth more, a higher-rarity one isn't",
         "  Prism Mirror body hits: 10-70% of the mob's damage up to Super, 400% Eternal, 40000% Apex -> 240% up to Epic, 260% Legendary, 160% Mythic, 142% Ultra and up",
         "    (reflected shots are unchanged)",
@@ -969,6 +953,13 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Pearl Damage: 20 -> 40",
         "  Egg Damage (every mob egg, the egg itself): 10 -> 36",
         "  Bomb Blast Damage: 30 -> 39",
+        "  Corn Health: 400 -> 1000",
+        "  Heaviest Health: 150 -> 400",
+        "  Jelly Health: 100 -> 250",
+        "  Rock Health: 45 -> 150",
+        "  Pearl Health: 50 -> 150",
+        "  Moon Health: 1000 -> 2000",
+        "  Wax Health: 1000 -> 2000",
         "Nerfs (Common stats):",
         "  Stinger Damage: 150 -> 129",
         "  Blood Stinger Damage: 250 -> 187",
@@ -1012,7 +1003,8 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Blood Leaf Blast Damage: 70 -> 48",
         "  Glitch Flower pets (Glitch Flower Egg, Spaceship): 58% damage",
         "  Spaceship Pet Damage: 100% -> 83% (on top of the Glitch Flower change)",
-        "Not changed: utility petals (Lentil, Clover, Faster, ...), Magic Stick, Shell, Mjölnir"
+        "Not changed: utility petals (Lentil, Clover, Faster, ...), Magic Stick, Shell, Mjölnir",
+        "Admins: new /admin take <player> <petal> <rarity|all> [amount|all] command to remove petals from an account"
       }
     }
 };
