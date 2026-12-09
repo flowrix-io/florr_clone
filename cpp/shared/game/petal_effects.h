@@ -44,7 +44,7 @@ inline constexpr double kLightningCutterIntervalMillis = 500.0;
 ///
 /// Common figures. The strike goes up the same 3x petal ladder a lightning
 /// petal's does, so an apex capacitor charges at 3^n points a millisecond.
-inline constexpr double kCapacitorChargePerMillis = 1.0;
+inline constexpr double kCapacitorChargePerMillis = 1.5;
 inline constexpr double kCapacitorMaxCharge = 60.0;
 inline constexpr double kCapacitorWindowMillis = 1000.0;
 

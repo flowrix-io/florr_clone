@@ -999,10 +999,16 @@ namespace flix
             // are 35 long against that 15, so they stay the same length against
             // the body at every tier rather than a fixed number of units that a
             // mythic's body would swallow.
-            constexpr double kDesignRadius = 15.0;
+            //
+            // gardn has no hel spider, so it is florr's (spider_hel, mob 58):
+            // the same eight legs in #1F1F1F, drawn for a radius of 17 rather
+            // than 15, so its body of 15 sits a little inside the hitbox. A
+            // body with a bite out of its front and four fangs in the bite.
+            const bool hel = art == MobArt::SpiderHel;
+            const double designRadius = hel ? 17.0 : 15.0;
             canvas.save();
-            canvas.scale(static_cast<float>(attr.radius / kDesignRadius),
-                         static_cast<float>(attr.radius / kDesignRadius));
+            canvas.scale(static_cast<float>(attr.radius / designRadius),
+                         static_cast<float>(attr.radius / designRadius));
 
             // --- legs ------------------------------------------------------
             // Eight curves out of the centre, all one path under the body. As
@@ -1024,7 +1030,7 @@ namespace flix
                 0.3 - s,
                 0.9 - c,
             };
-            ui::setStroke(canvas, 0x333333u);
+            ui::setStroke(canvas, hel ? 0x1F1F1Fu : 0x333333u);
             roundStrokes(canvas, 5.0);
             canvas.beginPath();
             for (const double angle : legAngles)
@@ -1037,31 +1043,61 @@ namespace flix
             }
             canvas.stroke();
 
-            // --- body ------------------------------------------------------
-            const std::uint32_t body = bodyColor(attr, attr.baseColor);
-            ui::setFill(canvas, body);
-            ui::setStroke(canvas, outlineOf(body));
-            canvas.beginPath();
-            canvas.arc(0.0f, 0.0f, static_cast<float>(kDesignRadius), 0.0f,
-                       static_cast<float>(kTau), false);
-            canvas.fill();
-            canvas.stroke();
-
-            if (art == MobArt::SpiderHel) {
-                // A jagged ivory bite and four ember eyes distinguish this
-                // hunter even when the scene is too dark to read its colour.
-                ui::setFill(canvas, 0x23090Eu);
-                canvas.beginPath(); canvas.moveTo(6, -10); canvas.lineTo(14, -6);
-                canvas.lineTo(9, -3); canvas.lineTo(15, 0); canvas.lineTo(9, 3);
-                canvas.lineTo(14, 6); canvas.lineTo(6, 10); canvas.closePath(); canvas.fill();
-                ui::setFill(canvas, 0xFFE0B4u);
-                for (float y : {-6.0f, 6.0f}) {
-                    canvas.beginPath(); canvas.moveTo(7, y); canvas.lineTo(16, y * .45f);
-                    canvas.lineTo(9, y * .4f); canvas.closePath(); canvas.fill();
-                }
-                ui::setFill(canvas, 0xFFBE64u);
-                for (float y : {-8.0f,-3.0f,3.0f,8.0f}) canvas.fillCircle(2, y, 1.5f);
+            if (!hel)
+            {
+                // --- body --------------------------------------------------
+                const std::uint32_t body = bodyColor(attr, attr.baseColor);
+                ui::setFill(canvas, body);
+                ui::setStroke(canvas, outlineOf(body));
+                canvas.beginPath();
+                canvas.arc(0.0f, 0.0f, 15.0f, 0.0f,
+                           static_cast<float>(kTau), false);
+                canvas.fill();
+                canvas.stroke();
+                canvas.restore();
+                break;
             }
+
+            // --- fangs -----------------------------------------------------
+            // Four slivers 0.16 rad wide, rooted 0.42 rad apart on a circle of
+            // radius 15 about (20, 0) -- the curve of the bite -- each reaching
+            // 0.6 of the way to that centre, give or take 0.04, on its own
+            // phase. Outlined only, at a width of 2.
+            ui::setStroke(canvas, 0x1F1F1Fu);
+            roundStrokes(canvas, 2.0);
+            {
+                constexpr double kCentreX = 20.0;
+                constexpr double kArc = 15.0;
+                const double phase = 0.3 * attr.clockMs + 0.5 * attr.aggroMs;
+                for (int i = 0; i < 4; ++i)
+                {
+                    const double at = (i / 3.0 - 0.5) * 2.0 * 0.63;
+                    const double a0 = at + 0.08, a1 = at - 0.08;
+                    const Pt root0{kCentreX - kArc * std::cos(a0), -kArc * std::sin(a0)};
+                    const Pt root1{kCentreX - kArc * std::cos(a1), -kArc * std::sin(a1)};
+                    const double reach = 0.6 + std::sin(phase * 0.015 + 0.72 * i) * 0.04;
+                    const Pt mid{(root0.x + root1.x) * 0.5, (root0.y + root1.y) * 0.5};
+                    const Pt tip{kCentreX + (mid.x - kCentreX) * reach, mid.y * reach};
+                    canvas.beginPath();
+                    canvas.moveTo(static_cast<float>(root0.x), static_cast<float>(root0.y));
+                    canvas.lineTo(static_cast<float>(root1.x), static_cast<float>(root1.y));
+                    canvas.lineTo(static_cast<float>(tip.x), static_cast<float>(tip.y));
+                    canvas.closePath();
+                    canvas.stroke();
+                }
+            }
+
+            // --- body ------------------------------------------------------
+            // A circle of 15 opened 40.1 degrees either side of the nose, the
+            // mouth closed by a curve pulled in to (2, 0). Outlined in 0.9.
+            static const Path2D bitten =
+                svgPathData("M11.473 9.663A15 15 0 1 1 11.473-9.663Q2 0 11.473 9.663Z");
+            const std::uint32_t body = bodyColor(attr, 0x552C24u);
+            ui::setFill(canvas, body);
+            canvas.fill(bitten);
+            ui::setStroke(canvas, shadeOf(body, 0.9));
+            roundStrokes(canvas, 5.0);
+            canvas.stroke(bitten);
             canvas.restore();
             break;
         }
@@ -1841,7 +1877,6 @@ namespace flix
         }
 
         case MobArt::Wasp:
-        case MobArt::WaspHel:
         {
             // gardn has no wasp, so it is florr's: drawn for a radius of 30. A
             // sting, two amber bands bowed back at the middle cut to the body,
@@ -1888,7 +1923,7 @@ namespace flix
             // in the world the loaded missile is drawn on the tail by the
             // world renderer instead, so it can leave and grow back. See the
             // hornet.
-            if (!attr.inWorld && art != MobArt::WaspHel)
+            if (!attr.inWorld)
             {
                 ui::setFill(canvas, 0x333333u);
                 ui::setStroke(canvas, 0x333333u);
@@ -1900,14 +1935,14 @@ namespace flix
                 canvas.restore();
             }
 
-            ui::setFill(canvas, bodyColor(attr, art == MobArt::WaspHel ? 0xAD272Au : 0xC8803Cu));
+            ui::setFill(canvas, bodyColor(attr, 0xC8803Cu));
             canvas.fill(body);
             canvas.save();
             canvas.clip(body);
             ui::setFill(canvas, 0x333333u);
             canvas.fill(stripes);
             canvas.restore();
-            ui::setStroke(canvas, rimColor(attr, art == MobArt::WaspHel ? 0x791A24u : 0xB77334u));
+            ui::setStroke(canvas, rimColor(attr, 0xB77334u));
             canvas.stroke(body);
 
             ui::setFill(canvas, 0x333333u);
@@ -1922,17 +1957,94 @@ namespace flix
                 canvas.stroke(feeler);
                 canvas.restore();
             }
-            if (art == MobArt::WaspHel) {
-                ui::setFill(canvas, 0xF5D2BBu); ui::setStroke(canvas, 0x50151Fu);
-                canvas.setLineWidth(1.5f);
-                for (int tooth = -2; tooth <= 2; ++tooth) {
-                    const float y = tooth * 6.0f;
-                    canvas.beginPath(); canvas.moveTo(23, y - 2.5f);
-                    canvas.lineTo(41 - std::abs(tooth) * 2, y * 1.3f);
-                    canvas.lineTo(23, y + 2.5f); canvas.closePath(); canvas.fill(); canvas.stroke();
-                }
-                ui::setFill(canvas, 0xFFCF6Eu);
-                canvas.fillCircle(16, -10, 2); canvas.fillCircle(16, 10, 2);
+            canvas.restore();
+            break;
+        }
+
+        case MobArt::WaspHel:
+        {
+            // gardn has no hel wasp, so it is florr's (wasp_hel, mob 61), drawn
+            // for a radius of 30 like the wasp: the wasp's oval with a round
+            // bite out of its nose, five fangs set in the bite showing through
+            // it, three straight #1F1F1F bands, a #330000 rim round the whole
+            // oval -- bite and all -- and the wasp's two feelers. No sting.
+            //
+            // florr draws the body 1.3 times its radius, as it does the
+            // wasp's; that lives in mobs.json's visual_scale, as the wasp's
+            // does, so the numbers below are florr's with the 1.3 taken out.
+            static const Path2D oval = []
+            {
+                Path2D path;
+                path.ellipse(0.0f, 0.0f, 30.0f, 20.0f, 0.0f, 0.0f, static_cast<float>(kTau));
+                return path;
+            }();
+            // florr subtracts "M30-20A1 1 0 0030 20L44 20 44-20Z" -- a half
+            // disc of 20 about (30, 0) reaching back to x = 10, and the box
+            // ahead of it -- from the oval. Filled even-odd inside a clip to
+            // the oval, the two contours leave exactly that difference.
+            static const Path2D bitten = []
+            {
+                Path2D path;
+                path.ellipse(0.0f, 0.0f, 30.0f, 20.0f, 0.0f, 0.0f, static_cast<float>(kTau));
+                path.addPath(svgPathData("M30-20A1 1 0 0030 20L44 20 44-20Z"));
+                return path;
+            }();
+            static const Path2D stripes =
+                svgPathData("M10-20 20-20 20 20 10 20Z"
+                            "M-10-20 0-20 0 20-10 20Z"
+                            "M-30-20-20-20-20 20-30 20Z");
+            static const Path2D fang = svgPathData("M11 0-11-6-11 6Z");
+            static const Path2D feeler = svgPathData("M0 0Q15 5 25 10 15 0 0 0Z");
+
+            canvas.save();
+            const double s = attr.radius / 30.0;
+            canvas.scale(static_cast<float>(s), static_cast<float>(s));
+
+            // --- fangs -----------------------------------------------------
+            // Placed in florr's unenlarged units: where each sits and how far
+            // it is turned, each scaled to 4/11 with a width-5 outline of its
+            // own colour.
+            constexpr double kFangs[5][3] = {
+                {28.0, -16.0, 0.3}, {22.0, -9.0, -0.1}, {20.0, 2.0, 0.2},
+                {24.0, 12.0, -0.4}, {28.0, 18.0, 0.1},
+            };
+            ui::setFill(canvas, 0x1F1F1Fu);
+            ui::setStroke(canvas, 0x1F1F1Fu);
+            roundStrokes(canvas, 5.0);
+            for (const auto &f : kFangs)
+            {
+                canvas.save();
+                canvas.scale(static_cast<float>(1.0 / 1.3), static_cast<float>(1.0 / 1.3));
+                canvas.translate(static_cast<float>(f[0]), static_cast<float>(f[1]));
+                canvas.rotate(static_cast<float>(f[2]));
+                canvas.scale(static_cast<float>(4.0 / 11.0), static_cast<float>(4.0 / 11.0));
+                canvas.fill(fang);
+                canvas.stroke(fang);
+                canvas.restore();
+            }
+
+            // --- body ------------------------------------------------------
+            canvas.save();
+            canvas.clip(oval);
+            ui::setFill(canvas, bodyColor(attr, 0xAD1717u));
+            canvas.fill(bitten, "evenodd");
+            ui::setFill(canvas, 0x1F1F1Fu);
+            canvas.fill(stripes);
+            canvas.restore();
+            ui::setStroke(canvas, rimColor(attr, 0x330000u));
+            roundStrokes(canvas, 5.0);
+            canvas.stroke(oval);
+
+            // --- feelers ---------------------------------------------------
+            ui::setStroke(canvas, 0x000000u);
+            canvas.setLineWidth(3.0f);
+            for (const float side : {-1.0f, 1.0f})
+            {
+                canvas.save();
+                canvas.translate(25.0f, 5.0f * side);
+                canvas.scale(1.0f, side);
+                canvas.stroke(feeler);
+                canvas.restore();
             }
             canvas.restore();
             break;
@@ -1950,14 +2062,20 @@ namespace flix
             // gardn's centipedes, drawn for their radius of 35: a dark foot
             // either side, the body ringed in its 0.8 shade, and on a head two
             // antennae, each a stalk ending in a bead.
-            const bool head = art == MobArt::Centipede || art == MobArt::CentipedeEvil ||
-                              art == MobArt::CentipedeDesert || art == MobArt::CentipedeHel;
+            //
+            // gardn has no hel centipede, so it is florr's (centipede_hel and
+            // its body, mobs 59 and 60), drawn the same way for the same
+            // radius: #1F1F1F feet, an #AD1717 body ringed in its 0.9 shade,
+            // and no antennae -- florr cuts both beads away, so its head
+            // looks just like a body segment.
             const bool hel = art == MobArt::CentipedeHel || art == MobArt::CentipedeHelBody;
+            const bool head = art == MobArt::Centipede || art == MobArt::CentipedeEvil ||
+                              art == MobArt::CentipedeDesert;
             const std::uint32_t own =
                 art == MobArt::CentipedeEvil || art == MobArt::CentipedeEvilBody ? 0x905DB0u
                 : art == MobArt::CentipedeDesert || art == MobArt::CentipedeDesertBody
                     ? 0xD4C66Eu
-                    : hel ? 0xA62129u : 0x8AC255u;
+                    : hel ? 0xAD1717u : 0x8AC255u;
             const std::uint32_t base = bodyColor(attr, own);
 
             canvas.save();
@@ -1965,7 +2083,7 @@ namespace flix
             canvas.scale(static_cast<float>(s), static_cast<float>(s));
             roundStrokes(canvas, 7.0);
 
-            ui::setFill(canvas, 0x333333u);
+            ui::setFill(canvas, hel ? 0x1F1F1Fu : 0x333333u);
             for (const float y : {-30.0f, 30.0f})
             {
                 canvas.beginPath();
@@ -1977,16 +2095,8 @@ namespace flix
             canvas.arc(0.0f, 0.0f, 35.0f, 0.0f, static_cast<float>(kTau));
             ui::setFill(canvas, base);
             canvas.fill();
-            ui::setStroke(canvas, outlineOf(base));
+            ui::setStroke(canvas, hel ? shadeOf(base, 0.9) : outlineOf(base));
             canvas.stroke();
-
-            if (hel) {
-                ui::setStroke(canvas, 0x5C111Cu); canvas.setLineWidth(3.5f);
-                canvas.beginPath(); canvas.moveTo(-20, -22); canvas.lineTo(-10, -8);
-                canvas.lineTo(-18, 4); canvas.lineTo(-5, 17); canvas.stroke();
-                ui::setFill(canvas, 0xE9584Du);
-                canvas.fillCircle(10, -13, 5); canvas.fillCircle(16, 10, 3);
-            }
 
             if (head)
             {
@@ -1997,10 +2107,10 @@ namespace flix
                 {
                     canvas.beginPath();
                     canvas.moveTo(25.0f, 10.0f * side);
-                    canvas.quadraticCurveTo(hel ? 38.0f : 45.0f, 10.0f * side, hel ? 43.0f : 55.0f, 30.0f * side);
+                    canvas.quadraticCurveTo(45.0f, 10.0f * side, 55.0f, 30.0f * side);
                     canvas.stroke();
                     canvas.beginPath();
-                    canvas.arc(hel ? 43.0f : 55.0f, 30.0f * side, hel ? 3.0f : 5.0f, 0.0f, static_cast<float>(kTau));
+                    canvas.arc(55.0f, 30.0f * side, 5.0f, 0.0f, static_cast<float>(kTau));
                     canvas.fill();
                 }
             }

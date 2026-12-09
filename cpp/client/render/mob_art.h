@@ -115,7 +115,7 @@ enum class MobArt : std::uint8_t {
     /// mob's id. The world renderer paints it (WorldRenderer::drawGarbagePile)
     /// through the same hook as Flower; this case paints nothing.
     Garbage,
-    // Original Hel variations using the game's existing animated anatomy.
+    // florr's hel wasp, spider and centipede (head and body segment).
     WaspHel, SpiderHel, CentipedeHel, CentipedeHelBody,
 };
 
