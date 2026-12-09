@@ -3356,6 +3356,9 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                     }
                 }
             }
+            // Before the dice and the glitch roll, which a second exchange
+            // (kPetalContactExchanges, below) rolls afresh.
+            const double steadySwing = swing;
             swing = rollDiceDamage(swing, source.diceChance);
             if (source.hitKind == DamageKind::Glitch) swing = rollGlitchDamage(swing);
             DamageResult hit =
@@ -3499,6 +3502,42 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                     }
                 }
                 applyDamage(world, source.attacker, victim, recoil, nowMillis, DamageKind::Recoil);
+
+                // Contact runs at kPetalContactExchanges times the tick: a
+                // petal that came through the exchange above trades again,
+                // straight away -- its damage for the mob's bite. One that
+                // broke on the first is untouched; one with the health for
+                // many hits lands them, and breaks, that much sooner. Damage
+                // only: the riders above (poison, slow, knockback) are
+                // refreshed by the first exchange and would only stack here.
+                // Not for a ricochet, whose bounce counts hits; a yin yang or
+                // divider, whose queued change wants the victim as it is; a
+                // claw, whose crit was decided off the health before the
+                // first; or a zero swing, which would only break sooner.
+                const bool exchangesAgain =
+                    !hit.killed && !zeroSwing && !source.spentOnHit && !copiesBody &&
+                    source.critDamage <= 0.0 && source.convertsFrom == kInvalidIndex &&
+                    source.dividesInto <= 0;
+                const auto* ricochet = world.tryGet<PetalInstance>(source.attacker);
+                for (int exchange = 1; exchangesAgain && exchange < kPetalContactExchanges &&
+                                       !(ricochet != nullptr && ricochet->ricochet.enabled);
+                     ++exchange) {
+                    if (!world.isAlive(source.attacker) || world.has<Dead>(source.attacker)) break;
+                    if (!world.isAlive(victim) || world.has<Dead>(victim)) break;
+                    if (!canHit(world, victim, source.attacker, nowMillis)) break;
+                    double again = rollDiceDamage(steadySwing, source.diceChance);
+                    if (source.hitKind == DamageKind::Glitch) again = rollGlitchDamage(again);
+                    const DamageResult next = applyDamage(world, victim, source.attacker, again,
+                                                          nowMillis, source.hitKind,
+                                                          source.elemental);
+                    if (next.dodged || next.refused) break;
+                    if (source.lifesteal > 0.0 && next.applied > 0.0) {
+                        stealLife(world, source.owner, next.applied * source.lifesteal, nowMillis);
+                    }
+                    if (next.killed) break;
+                    applyDamage(world, source.attacker, victim, contactDamageOf(world, victim),
+                                nowMillis, DamageKind::Recoil);
+                }
             }
 
             // Re-fetched, never cached across the calls above: adding Dead or

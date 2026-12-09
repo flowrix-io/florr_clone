@@ -72,14 +72,19 @@
     "rock": {
         "name": "Rock",
         "damage": 24,
-        "health": 45,
+        "health": 150,
         "size": 1,
         "cooldown": 3500,
         "price": 18,
         "description": "Extremely durable, but takes a bit longer to recharge.",
         "color": "#8B0000",
         "count": 1,
-        "image": "<svg width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" xmlns=\"http://www.w3.org/2000/svg\">\n  <polygon\n    points=\"16,1.4 30.6,12.3 25,29.6 7,29.6 1.4,12.3\"\n    fill=\"#777777\"\n    stroke=\"#606060\"\n    stroke-width=\"2\"\n    stroke-linecap=\"round\"\n  />\n</svg>"
+        "image": "<svg width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" xmlns=\"http://www.w3.org/2000/svg\">\n  <polygon\n    points=\"16,1.4 30.6,12.3 25,29.6 7,29.6 1.4,12.3\"\n    fill=\"#777777\"\n    stroke=\"#606060\"\n    stroke-width=\"2\"\n    stroke-linecap=\"round\"\n  />\n</svg>",
+        "rarityBuffs": {
+            "eternal": {
+                "health": 20
+            }
+        }
     },
     "sand": {
         "name": "Sand",
@@ -296,7 +301,7 @@
     "jelly": {
         "name": "Jelly",
         "damage": 1,
-        "health": 100,
+        "health": 250,
         "size": 1,
         "cooldown": 1000,
         "price": 20,
@@ -305,7 +310,12 @@
         "color": "#000000",
         "count": 1,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n<circle cx=\"16\" cy=\"16\" r=\"14.5\" fill=\"rgba(255, 128, 255, 0.2)\" stroke=\"rgba(255, 128, 255, 0.5)\" stroke-width=\"3\"/>\n<circle cx=\"12\" cy=\"12\" r=\"2\" fill=\"rgba(255, 128, 255, 0.5)\"/>\n<circle cx=\"25\" cy=\"17\" r=\"3\" fill=\"rgba(255, 128, 255, 0.5)\"/>\n<circle cx=\"12\" cy=\"25\" r=\"2.5\" fill=\"rgba(255, 128, 255, 0.5)\"/>\n</svg>",
-        "isAdminPetal": false
+        "isAdminPetal": false,
+        "rarityBuffs": {
+            "eternal": {
+                "health": 12
+            }
+        }
     },
     "yucca": {
         "name": "Yucca",
@@ -575,7 +585,7 @@
     "corn": {
         "name": "Corn",
         "damage": 16,
-        "health": 400,
+        "health": 1000,
         "size": 1,
         "cooldown": 7000,
         "price": 10,
@@ -583,7 +593,12 @@
         "color": "#000000",
         "count": 1,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M 8 29 \n           Q -8 3 16 3 \n           Q 40 3 24 29 \n           Q 16 19 8 29 Z\" \n        fill=\"#ffe419\" \n        stroke=\"#cfb914\" \n        stroke-width=\"2\" \n        stroke-linejoin=\"round\"\n        stroke-linecap=\"round\"/>\n</svg>",
-        "isAdminPetal": false
+        "isAdminPetal": false,
+        "rarityBuffs": {
+            "eternal": {
+                "health": 6
+            }
+        }
     },
     "third_eye": {
         "name": "Third Eye",
@@ -1251,7 +1266,7 @@
     "moon": {
         "name": "Moon",
         "damage": 1,
-        "health": 1000,
+        "health": 2000,
         "size": 2.6,
         "cooldown": 10000,
         "price": 211,
@@ -1259,7 +1274,12 @@
         "color": "#878787",
         "count": 1,
         "image": "$moon",
-        "isAdminPetal": false
+        "isAdminPetal": false,
+        "rarityBuffs": {
+            "eternal": {
+                "health": 2.5
+            }
+        }
     },
     "lotus": {
         "name": "Lotus",
@@ -1281,7 +1301,7 @@
     "heaviest": {
         "name": "Heaviest",
         "damage": 13,
-        "health": 150,
+        "health": 400,
         "size": 1.3,
         "cooldown": 15000,
         "price": 10,
@@ -1290,7 +1310,12 @@
         "color": "#333333",
         "count": 1,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-17.5 -17.5 35 35\" xmlns=\"http://www.w3.org/2000/svg\">\n  <circle cx=\"0\" cy=\"0\" r=\"16\" fill=\"#333333\" stroke=\"#292929\" stroke-width=\"3\" />\n  <circle cx=\"6\" cy=\"-6\" r=\"4.6\" fill=\"#cccccc\" />\n</svg>",
-        "isAdminPetal": false
+        "isAdminPetal": false,
+        "rarityBuffs": {
+            "eternal": {
+                "health": 10
+            }
+        }
     },
     "rice": {
         "name": "Rice",
@@ -1755,7 +1780,7 @@
     "pearl": {
         "name": "Pearl",
         "damage": 20,
-        "health": 50,
+        "health": 150,
         "size": 1.25,
         "cooldown": 4000,
         "price": 34,
@@ -1764,7 +1789,12 @@
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\"><g transform=\"translate(16 16)scale(.91428)\"><circle r=\"17.5\" fill=\"#cfcca9\"/><circle r=\"14.5\" fill=\"#fffcd1\"/><circle cx=\"5\" cy=\"-5\" r=\"4\" fill=\"#fff\"/></g></svg>",
         "color": "#000000",
         "count": 1,
-        "element": "Hydro"
+        "element": "Hydro",
+        "rarityBuffs": {
+            "eternal": {
+                "health": 20
+            }
+        }
     },
     "coral": {
         "name": "Coral",
@@ -1826,7 +1856,7 @@
     "wax": {
         "name": "Wax",
         "damage": 0,
-        "health": 1000,
+        "health": 2000,
         "size": 1,
         "cooldown": 30000,
         "price": 65,
@@ -1834,7 +1864,12 @@
         "color": "#ffff00",
         "count": 1,
         "visual_scale": 1,
-        "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\"><path d=\"m30.546 16-7.273 12.597H8.727L1.454 16 8.728 3.403h14.546Z\" fill=\"#f7cf2f\" stroke=\"#c8a826\" stroke-width=\"2.909\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+        "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\"><path d=\"m30.546 16-7.273 12.597H8.727L1.454 16 8.728 3.403h14.546Z\" fill=\"#f7cf2f\" stroke=\"#c8a826\" stroke-width=\"2.909\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "rarityBuffs": {
+            "eternal": {
+                "health": 2.5
+            }
+        }
     },
     "triangle": {
         "name": "Triangle",
@@ -2567,7 +2602,10 @@
         "description": "Maybe this could be used to forge something great...",
         "color": "#A3A3A3",
         "count": 1,
-        "rarityCounts": {"rare": 2, "eternal": 3},
+        "rarityCounts": {
+            "rare": 2,
+            "eternal": 3
+        },
         "forgesInto": "mjolnir",
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">\n  <path d=\"M 23.139 3.726 Q 24.584 2.519 24.785 4.391 L 27.241 27.365 Q 27.442 29.237 25.800 28.573 L 5.611 20.417 Q 3.968 19.753 5.413 18.546 Z\" fill=\"#a3a3a3\" stroke=\"#686868\" stroke-width=\"4.506\"/>\n</svg>"
     },

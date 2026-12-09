@@ -3219,8 +3219,29 @@ TEST(the_assembler_refuses_a_short_bag_and_a_flower_not_standing_at_it) {
     CHECK_EQ(outcome.made, 0);
     CHECK(outcome.reason.find("Light") != std::string::npos);
     // A recipe it does not offer -- another of its mob's -- and no runs at all.
+    // Looked up rather than assumed: the hourly rotation (assemblerOffersAt)
+    // may be offering any one of them right now.
+    std::uint8_t notOffered = recipe;
+    {
+        World& world = h.server.world();
+        const Entity station = npcWearing(world, "assembler");
+        if (station != NULL_ENTITY) {
+            const Npc& npc = world.get<Npc>(station);
+            const auto& recipes = content().mob(npc.configIndex).npc.recipes;
+            const MapData* map =
+                h.server.worldMaps().forRealm(world.get<Transform>(station).realm);
+            const std::string mapId = map != nullptr ? map->id() : std::string();
+            for (std::size_t i = 0; i < recipes.size(); ++i) {
+                if (i == recipe || recipes[i].availableAtEveryStation) continue;
+                if (assemblerOffersAt(recipes, i, shopClockNow(), mapId, npc.rarity)) continue;
+                notOffered = static_cast<std::uint8_t>(i);
+                break;
+            }
+        }
+    }
+    CHECK(notOffered != recipe);
     standBeside(h, client, "assembler");
-    client.requestAssemble(Rarity::Epic, static_cast<std::uint8_t>(recipe == 0 ? 1 : 0), 1);
+    client.requestAssemble(Rarity::Epic, notOffered, 1);
     CHECK(awaitAssemble(h, client, outcome));
     CHECK(!outcome.success);
     CHECK(outcome.reason.find("does not make") != std::string::npos);

@@ -296,15 +296,19 @@ TEST(a_glitch_petals_hits_are_green_and_come_at_the_three_rolled_amounts) {
     for (int i = 0; i < 4000; ++i) {
         const double before = sim.world.get<Health>(mob).current;
         sim.step();
+        // One number per exchange (kPetalContactExchanges), each rolled.
         const std::vector<WireEvent> numbers = sim.numbersOn(mob);
-        CHECK_EQ(numbers.size(), std::size_t(1));
-        if (numbers.empty()) continue;
-        CHECK(isGreen(numbers[0]));
-        tally.add(numbers[0].amount);
-        // The number is what the bar actually lost, not a repainted label.
-        CHECK_NEAR(before - sim.world.get<Health>(mob).current, numbers[0].amount, 1e-6);
+        CHECK_EQ(numbers.size(), std::size_t(kPetalContactExchanges));
+        double lost = 0.0;
+        for (const WireEvent& number : numbers) {
+            CHECK(isGreen(number));
+            tally.add(number.amount);
+            lost += number.amount;
+        }
+        // The numbers are what the bar actually lost, not repainted labels.
+        CHECK_NEAR(before - sim.world.get<Health>(mob).current, lost, 1e-6);
     }
-    CHECK_EQ(tally.total(), 4000);
+    CHECK_EQ(tally.total(), 4000 * kPetalContactExchanges);
     checkShares(tally);
 }
 
@@ -319,10 +323,11 @@ TEST(an_ordinary_petals_hits_are_never_green_and_never_rolled) {
     for (int i = 0; i < 200; ++i) {
         sim.step();
         const std::vector<WireEvent> numbers = sim.numbersOn(mob);
-        CHECK_EQ(numbers.size(), std::size_t(1));
-        if (numbers.empty()) continue;
-        CHECK(!isGreen(numbers[0]));
-        CHECK_NEAR(numbers[0].amount, kPetalDamage, 1e-9);
+        CHECK_EQ(numbers.size(), std::size_t(kPetalContactExchanges));
+        for (const WireEvent& number : numbers) {
+            CHECK(!isGreen(number));
+            CHECK_NEAR(number.amount, kPetalDamage, 1e-9);
+        }
     }
 }
 
@@ -372,10 +377,10 @@ TEST(a_glitch_form_is_green_even_when_it_copied_a_lightning_petal) {
 
     sim.step();
     const std::vector<WireEvent> numbers = sim.numbersOn(mob);
-    CHECK_EQ(numbers.size(), std::size_t(1));
-    if (!numbers.empty()) {
-        CHECK(isGreen(numbers[0]));
-        CHECK((numbers[0].flag & net::DamageLightning) == 0);
+    CHECK_EQ(numbers.size(), std::size_t(kPetalContactExchanges));
+    for (const WireEvent& number : numbers) {
+        CHECK(isGreen(number));
+        CHECK((number.flag & net::DamageLightning) == 0);
     }
 }
 
@@ -478,19 +483,23 @@ TEST(a_colony_shares_one_glitch_roll_rather_than_rolling_per_termite) {
         const std::vector<WireEvent> a = sim.numbersOn(struck);
         const std::vector<WireEvent> b = sim.numbersOn(left);
         const std::vector<WireEvent> c = sim.numbersOn(right);
-        CHECK_EQ(a.size(), std::size_t(1));
-        CHECK_EQ(b.size(), std::size_t(1));
-        CHECK_EQ(c.size(), std::size_t(1));
-        if (a.empty() || b.empty() || c.empty()) continue;
-        // One hit, split evenly: three shares of the same roll, all green.
-        CHECK_NEAR(a[0].amount, b[0].amount, 1e-6);
-        CHECK_NEAR(a[0].amount, c[0].amount, 1e-6);
-        CHECK(isGreen(a[0]));
-        CHECK(isGreen(b[0]));
-        CHECK(isGreen(c[0]));
-        tally.add(a[0].amount + b[0].amount + c[0].amount);
+        // One number per exchange (kPetalContactExchanges) on each.
+        const std::size_t hits = std::size_t(kPetalContactExchanges);
+        CHECK_EQ(a.size(), hits);
+        CHECK_EQ(b.size(), hits);
+        CHECK_EQ(c.size(), hits);
+        if (a.size() != hits || b.size() != hits || c.size() != hits) continue;
+        for (std::size_t h = 0; h < hits; ++h) {
+            // One hit, split evenly: three shares of the same roll, all green.
+            CHECK_NEAR(a[h].amount, b[h].amount, 1e-6);
+            CHECK_NEAR(a[h].amount, c[h].amount, 1e-6);
+            CHECK(isGreen(a[h]));
+            CHECK(isGreen(b[h]));
+            CHECK(isGreen(c[h]));
+            tally.add(a[h].amount + b[h].amount + c[h].amount);
+        }
     }
-    CHECK_EQ(tally.total(), 4000);
+    CHECK_EQ(tally.total(), 4000 * kPetalContactExchanges);
     checkShares(tally);
 }
 

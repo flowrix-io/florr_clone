@@ -896,6 +896,24 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Less lag on big screens: the game lowers its own resolution past about an iPad's (Settings can still lower it further)",
         "  Less lag zoomed out (Antennae): tiny far-away mobs are drawn simpler, and names and health bars hide when too small to read"
       }
+    },
+    {"December 8, 2026",
+      {
+        "Petal health update: tanky petals can now take hits from Apex mobs",
+        "Petals now trade hits with mobs twice as fast: a petal that survives a hit hits again right away",
+        "  Petals that break in one hit are unchanged; petals with lots of health deal their damage 2x as fast (and break 2x as fast)",
+        "Health buffs (Common stats):",
+        "  Corn Health: 400 -> 1000",
+        "  Heaviest Health: 150 -> 400",
+        "  Jelly Health: 100 -> 250",
+        "  Rock Health: 45 -> 150",
+        "  Pearl Health: 50 -> 150",
+        "  Moon Health: 1000 -> 2000",
+        "  Wax Health: 1000 -> 2000",
+        "  On top of that, from Eternal up: Corn x6, Heaviest x10, Jelly x12, Rock x20, Pearl x20, Moon x2.5, Wax x2.5 health",
+        "  (an Eternal Corn now takes about 6 hits from an average Apex mob, Rock and Pearl about 3)",
+        "Admins: new /admin take <player> <petal> <rarity|all> [amount|all] command to remove petals from an account"
+      }
     }
 };
 

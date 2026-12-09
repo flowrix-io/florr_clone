@@ -7635,7 +7635,7 @@ TEST(golden_leaves_cut_a_shovel_even_below_its_talent_floor) {
     CHECK_NEAR(ReloadScale(1.0, 0.5).apply(basic, 1000.0), 500.0, 1e-9);
 }
 
-TEST(the_only_shipped_tier_buffs_are_the_glitch_and_egg_abilities) {
+TEST(the_only_shipped_tier_buffs_are_abilities_and_the_tank_petals_health) {
     const ContentRegistry& content = testsupport::shippedContent();
     if (content.petalCount() == 0) return;
     const auto stats = [&](const char* id, Rarity r) {
@@ -7644,10 +7644,30 @@ TEST(the_only_shipped_tier_buffs_are_the_glitch_and_egg_abilities) {
     // The per-tier stat buffs were reverted (user's rule, 2026-12-02): every
     // tier is the plain 3x ladder again. What stays are two abilities that are
     // not stats -- an apex egg's two extra pets and an eternal glitch healing
-    // its wearer's own pets.
+    // its wearer's own pets. And one stat came back (user's call, 2026-12-08):
+    // the health-heavy petals' health from eternal up, so an eternal one can
+    // take a few hits from an apex mob, whose bite is 50x eternal's.
+    const auto tank = [](const std::string& id) {
+        return id == "corn" || id == "rock" || id == "pearl" || id == "heaviest" ||
+               id == "jelly" || id == "moon" || id == "wax";
+    };
     for (std::uint16_t i = 0; i < content.petalCount(); ++i) {
         const PetalConfig& petal = content.petal(i);
         if (petal.id == "egg" || petal.id == "glitch") continue;
+        if (tank(petal.id)) {
+            // Health from eternal, and nothing else.
+            CHECK_EQ(petal.rarityBuffs.size(), std::size_t(1));
+            if (petal.rarityBuffs.empty()) continue;
+            const PetalConfig::RarityBuff& buff = petal.rarityBuffs.front();
+            CHECK(buff.from == Rarity::Eternal);
+            CHECK(buff.health > 1.0);
+            CHECK_NEAR(buff.damage, 1.0, 1e-12);
+            CHECK_NEAR(stats(petal.id.c_str(), Rarity::Super).health,
+                       petal.health * petalStatScale(Rarity::Super), 1e-6);
+            CHECK_NEAR(stats(petal.id.c_str(), Rarity::Eternal).health,
+                       petal.health * petalStatScale(Rarity::Eternal) * buff.health, 1e-6);
+            continue;
+        }
         if (!petal.rarityBuffs.empty()) {
             std::printf("    %s still has a tier buff\n", petal.id.c_str());
             CHECK(false);

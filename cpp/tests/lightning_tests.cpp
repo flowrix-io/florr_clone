@@ -735,7 +735,7 @@ TEST(a_contact_striker_throws_nothing_when_a_petal_hits_it) {
     sim.step(10000.0, content.registry);
 
     // The petal landed...
-    CHECK_NEAR(sim.health(mob), 490.0, 1e-9);
+    CHECK_NEAR(sim.health(mob), 500.0 - kPetalContactExchanges * 10.0, 1e-9);
     // ...and nothing came back. Being HIT is not a trigger; a firefly is not a
     // thorn.
     CHECK(sim.bolts().empty());
@@ -756,7 +756,7 @@ TEST(a_ranged_striker_shocks_on_proximity_even_while_a_petal_is_hitting_it) {
     // The mirror of the test above, and the reason that one is about the
     // TRIGGER rather than about petals: a jellyfish shocks because a flower is
     // near it, and being swatted neither causes that nor prevents it.
-    CHECK_NEAR(sim.health(mob), 490.0, 1e-9);
+    CHECK_NEAR(sim.health(mob), 500.0 - kPetalContactExchanges * 10.0, 1e-9);
     CHECK_EQ(sim.bolts().size(), std::size_t(1));
     CHECK_NEAR(sim.health(player), 480.0, 1e-9);
 }
@@ -791,9 +791,9 @@ TEST(a_lightning_damage_petal_hits_as_lightning_and_strikes_nothing_else) {
     sim.step(10000.0, content.registry);
 
     // The blueberry's own hit, and only that: cyan, on the mob it touched.
-    CHECK_NEAR(sim.health(mob), 490.0, 1e-9);
+    CHECK_NEAR(sim.health(mob), 500.0 - kPetalContactExchanges * 10.0, 1e-9);
     const std::vector<const WireEvent*> cyan = sim.cyanNumbers();
-    CHECK_EQ(cyan.size(), std::size_t(1));
+    CHECK_EQ(cyan.size(), std::size_t(kPetalContactExchanges));
     if (!cyan.empty()) CHECK_EQ(cyan[0]->netId, sim.world.get<NetId>(mob).value);
     // No strike: nothing drawn, nobody else hurt.
     CHECK(sim.bolts().empty());
@@ -823,7 +823,7 @@ TEST(a_lightning_damage_petals_shot_hits_as_lightning_and_strikes_nothing_else) 
 
     sim.step(10000.0, content.registry);
 
-    CHECK_NEAR(sim.health(mob), 490.0, 1e-9);
+    CHECK_NEAR(sim.health(mob), 500.0 - kPetalContactExchanges * 10.0, 1e-9);
     const std::vector<const WireEvent*> cyan = sim.cyanNumbers();
     CHECK_EQ(cyan.size(), std::size_t(1));
     if (!cyan.empty()) CHECK_EQ(cyan[0]->netId, sim.world.get<NetId>(mob).value);

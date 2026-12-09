@@ -2195,7 +2195,7 @@ TEST(a_triangle_hits_harder_for_every_other_triangle_worn) {
         const Entity mob = a.mob({1040, 1000}, 1000.0);
         equipPetal(a, player, f.triangle, Rarity::Common, {1025, 1000});
         a.step(0.0, f.registry);
-        CHECK_NEAR(a.health(mob), 1000.0 - 10.0 * triangleStackScale(worn), 1e-9);
+        CHECK_NEAR(a.health(mob), 1000.0 - kPetalContactExchanges * 10.0 * triangleStackScale(worn), 1e-9);
     }
     CHECK_NEAR(triangleStackScale(1), 1.0, 1e-12);
     CHECK_NEAR(triangleStackScale(2), 1.5, 1e-12);
@@ -2430,13 +2430,15 @@ TEST(a_petal_lands_the_poison_and_slow_its_config_carries) {
     CHECK_EQ(venomed.poisonSource, player);
     CHECK_NEAR(slowFactorOf(a.world, chilled), 0.5, 1e-9);
 
-    // The direct hit is 1. The next tick costs another 1 -- a petal with no
-    // `damageCooldown` in its config bites on every tick it stays in contact,
-    // which is what makes a ring held on a mob a damage-per-second weapon --
-    // plus one tick of the poison it left behind.
-    CHECK_NEAR(a.health(poisoned), 499.0, 1e-9);
+    // The direct hit is 1, traded kPetalContactExchanges times a tick. The
+    // next tick costs as much again -- a petal with no `damageCooldown` in its
+    // config bites on every tick it stays in contact, which is what makes a
+    // ring held on a mob a damage-per-second weapon -- plus one tick of the
+    // poison it left behind.
+    const double bite = kPetalContactExchanges * 1.0;
+    CHECK_NEAR(a.health(poisoned), 500.0 - bite, 1e-9);
     a.step(net::kTickMillis, f.registry);
-    CHECK_NEAR(a.health(poisoned), 499.0 - 1.0 - 10.0 * net::kTickSeconds, 1e-6);
+    CHECK_NEAR(a.health(poisoned), 500.0 - 2.0 * bite - 10.0 * net::kTickSeconds, 1e-6);
 }
 
 TEST(a_zero_damage_petal_still_lands_its_riders_and_still_pays_for_them) {
@@ -3035,7 +3037,7 @@ TEST(a_bur_strips_armor_on_contact_even_when_armor_ate_its_damage) {
     // Once stripped below the swing, the same petal starts landing.
     a.world.get<Armor>(mob).amount = 1.0;
     a.step(net::kTickMillis, f.registry);
-    CHECK_NEAR(a.health(mob), 500.0 - (5.0 - (1.0 - 1.5)), 1e-9);
+    CHECK_NEAR(a.health(mob), 500.0 - kPetalContactExchanges * (5.0 - (1.0 - 1.5)), 1e-9);
 }
 
 TEST(a_burs_strip_rides_the_plain_three_times_ladder) {
@@ -4221,7 +4223,8 @@ TEST(a_bones_armor_blunts_the_bite_it_pays_for_every_hit) {
         if (armored) a.world.add<Armor>(petal, Armor{10.0});
 
         a.step(0.0, f.registry);
-        CHECK_NEAR(a.health(petal), armored ? 45.0 : 35.0, 1e-9);
+        // Once for each of the tick's exchanges (kPetalContactExchanges).
+        CHECK_NEAR(a.health(petal), 50.0 - kPetalContactExchanges * (armored ? 5.0 : 15.0), 1e-9);
         // Still a silent cost: the ring does not flash for paying it.
         CHECK_NEAR(a.world.get<Health>(petal).flashUntilMillis, 0.0, 1e-12);
     }
@@ -4229,15 +4232,15 @@ TEST(a_bones_armor_blunts_the_bite_it_pays_for_every_hit) {
     // A bite the armour covers whole costs the bone nothing at all.
     Arena a;
     const Entity player = a.player({1000, 1000});
-    const Entity mob = a.mob({1040, 1000}, 500.0);
+    const Entity mob = a.mob({1040, 1000}, 1000.0);
     a.world.add<ContactDamage>(mob, ContactDamage{4.0, 0.0});
     const Entity bone = equipPetal(a, player, f.boney, Rarity::Common, {1025, 1000});
     a.world.add<Health>(bone, Health{10.0, 10.0, 0.0, 0.0});
     a.world.add<Armor>(bone, Armor{10.0});
     for (int tick = 0; tick < 30; ++tick) a.step(tick * net::kTickMillis, f.registry);
     CHECK_NEAR(a.health(bone), 10.0, 1e-9);
-    // And it kept swinging the whole time: 14 a tick, thirty ticks.
-    CHECK_NEAR(a.health(mob), 500.0 - 14.0 * 30, 1e-9);
+    // And it kept swinging the whole time: 14 an exchange, thirty ticks.
+    CHECK_NEAR(a.health(mob), 1000.0 - kPetalContactExchanges * 14.0 * 30, 1e-9);
 }
 
 TEST(a_bones_armor_blunts_a_shot_but_not_a_drip) {
@@ -4279,7 +4282,7 @@ TEST(a_dice_with_enough_luck_always_lands_its_multiplier) {
     const Entity mob = a.mob({1040, 1000}, 500.0);
     equipPetal(a, player, f.dice, Rarity::Common, {1025, 1000});
     a.step(0.0, f.registry);
-    CHECK_NEAR(a.health(mob), 500.0 - 5.0 * kDiceDamageScale, 1e-9);
+    CHECK_NEAR(a.health(mob), 500.0 - kPetalContactExchanges * 5.0 * kDiceDamageScale, 1e-9);
 }
 
 TEST(the_luck_talent_adds_its_points_to_a_dice_roll) {
@@ -4300,7 +4303,7 @@ TEST(the_luck_talent_adds_its_points_to_a_dice_roll) {
     const Entity mob = a.mob({1040, 1000}, 500.0);
     equipPetal(a, player, f.dice, Rarity::Common, {1025, 1000});
     a.step(0.0, f.registry);
-    CHECK_NEAR(a.health(mob), 500.0 - 5.0 * kDiceDamageScale, 1e-9);
+    CHECK_NEAR(a.health(mob), 500.0 - kPetalContactExchanges * 5.0 * kDiceDamageScale, 1e-9);
     // Dice-only: the flower's luck, which spawns and drops read, is untouched.
     CHECK_NEAR(a.world.get<PlayerModifiers>(player).luck, modifiers.luck, 1e-12);
 }
@@ -4324,9 +4327,10 @@ TEST(the_poison_talent_scales_a_petals_poison_rate_and_nothing_else) {
     CHECK_NEAR(venomed.poisonPerSecond, 30.0, 1e-9);
     CHECK_NEAR(venomed.poisonUntilMillis, 2000.0, 1e-9);
     // The direct hit is untouched: that is the Damage talent's.
-    CHECK_NEAR(a.health(mob), 499.0, 1e-9);
+    const double bite = kPetalContactExchanges * 1.0;
+    CHECK_NEAR(a.health(mob), 500.0 - bite, 1e-9);
     a.step(net::kTickMillis, f.registry);
-    CHECK_NEAR(a.health(mob), 499.0 - 1.0 - 30.0 * net::kTickSeconds, 1e-6);
+    CHECK_NEAR(a.health(mob), 500.0 - 2.0 * bite - 30.0 * net::kTickSeconds, 1e-6);
 }
 
 TEST(the_poison_talent_scales_the_poison_a_petal_shot_leaves) {
@@ -4388,12 +4392,12 @@ TEST(a_bean_hits_harder_only_while_no_other_player_is_in_view) {
         const Entity other = a.player({1000, 1100});
         a.world.add<Dead>(other);
     });
-    CHECK_NEAR(alone, 5.0 * kBeanAloneDamageScale, 1e-9);
-    CHECK_NEAR(company, 5.0, 1e-9);
+    CHECK_NEAR(alone, kPetalContactExchanges * 5.0 * kBeanAloneDamageScale, 1e-9);
+    CHECK_NEAR(company, kPetalContactExchanges * 5.0, 1e-9);
     CHECK_NEAR(outOfView, alone, 1e-9);
     CHECK_NEAR(narrowView, alone, 1e-9);
     CHECK_NEAR(otherRealm, alone, 1e-9);
-    CHECK_NEAR(duellist, 5.0, 1e-9);
+    CHECK_NEAR(duellist, kPetalContactExchanges * 5.0, 1e-9);
     CHECK_NEAR(downed, alone, 1e-9);
 }
 
@@ -4416,8 +4420,8 @@ TEST(a_group_bonus_petal_hits_only_its_groups_mobs_harder) {
     const Entity outsider = mobOf({3040, 1000}, f.grunt);
     equipPetal(a, player, f.clip, Rarity::Common, {3025, 1000});
     a.step(0.0, f.registry);
-    CHECK_NEAR(a.health(member), 470.0, 1e-9);
-    CHECK_NEAR(a.health(outsider), 490.0, 1e-9);
+    CHECK_NEAR(a.health(member), 500.0 - kPetalContactExchanges * 30.0, 1e-9);
+    CHECK_NEAR(a.health(outsider), 500.0 - kPetalContactExchanges * 10.0, 1e-9);
 }
 
 TEST(a_bonus_group_no_mob_lists_refuses_the_load) {
@@ -4511,15 +4515,17 @@ TEST(a_fang_heals_its_flower_a_fraction_of_what_the_hit_took_off) {
     equipPetal(a, player, f.fangy, Rarity::Common, {1025, 1000});
 
     a.step(0.0, f.registry);
-    CHECK_NEAR(a.health(mob), 485.0, 1e-9);
-    CHECK_NEAR(a.health(player), 50.0 + 15.0 * 0.35, 1e-9);
+    // Each of the tick's exchanges feeds it.
+    const double swung = kPetalContactExchanges * 15.0;
+    CHECK_NEAR(a.health(mob), 500.0 - swung, 1e-9);
+    CHECK_NEAR(a.health(player), 50.0 + swung * 0.35, 1e-9);
 
     // What the bar LOST, not what was swung: finishing a mob with 4 left
     // drinks 4's worth.
     a.world.get<Health>(mob).current = 4.0;
     a.step(net::kTickMillis, f.registry);
     CHECK(a.world.has<Dead>(mob));
-    CHECK_NEAR(a.health(player), 50.0 + 15.0 * 0.35 + 4.0 * 0.35, 1e-9);
+    CHECK_NEAR(a.health(player), 50.0 + swung * 0.35 + 4.0 * 0.35, 1e-9);
 }
 
 TEST(a_fang_heals_nothing_through_armor_a_lockout_or_a_full_bar) {
@@ -4548,7 +4554,7 @@ TEST(a_fang_heals_nothing_through_armor_a_lockout_or_a_full_bar) {
         const Entity mob = a.mob({1040, 1000}, 500.0);
         equipPetal(a, player, f.fangy, Rarity::Common, {1025, 1000});
         a.step(0.0, f.registry);
-        CHECK_NEAR(a.health(mob), 485.0, 1e-9);
+        CHECK_NEAR(a.health(mob), 500.0 - kPetalContactExchanges * 15.0, 1e-9);
         CHECK_NEAR(a.health(player), 50.0, 1e-9);
     }
     // And a full bar stays exactly full.
@@ -4558,7 +4564,7 @@ TEST(a_fang_heals_nothing_through_armor_a_lockout_or_a_full_bar) {
         const Entity mob = a.mob({1040, 1000}, 500.0);
         equipPetal(a, player, f.fangy, Rarity::Common, {1025, 1000});
         a.step(0.0, f.registry);
-        CHECK_NEAR(a.health(mob), 485.0, 1e-9);
+        CHECK_NEAR(a.health(mob), 500.0 - kPetalContactExchanges * 15.0, 1e-9);
         CHECK_NEAR(a.health(player), 100.0, 1e-9);
     }
 }
@@ -5085,14 +5091,14 @@ TEST(a_plank_hits_a_shot_twenty_times_as_hard_as_a_mob) {
     const Fixture& f = fixture();
     CHECK(f.ok);
     if (!f.ok) return;
-    // Against a mob it is an ordinary 18.
+    // Against a mob it is an ordinary 18, traded kPetalContactExchanges times.
     {
         Arena a;
         const Entity player = a.player({1000, 1000});
         const Entity mob = a.mob({1100, 1000}, 1000.0);
         equipPetal(a, player, f.plank, Rarity::Common, {1100, 1000});
         a.step(1000.0, f.registry);
-        CHECK_NEAR(a.health(mob), 1000.0 - 18.0, 1e-9);
+        CHECK_NEAR(a.health(mob), 1000.0 - kPetalContactExchanges * 18.0, 1e-9);
     }
     // Against a shot, 20x -- where a plain petal of the same damage is not.
     CHECK(shotLossFrom(f.plank) >= 18.0 * kPlankShotDamageScale - 1e-9);
@@ -5132,7 +5138,7 @@ TEST(a_basil_and_a_mob_pass_through_each_other) {
         const Entity mob = a.mob({1100, 1000}, 1000.0);
         wear(a, player, f.plain, {1100, 1000});
         a.step(1000.0, f.registry);
-        CHECK_NEAR(a.health(mob), 1000.0 - 10.0, 1e-9);
+        CHECK_NEAR(a.health(mob), 1000.0 - kPetalContactExchanges * 10.0, 1e-9);
     }
 
     // A mob's shot flies through it, and it does not swing at the shot.
@@ -5165,9 +5171,9 @@ TEST(a_tomato_grows_a_base_hit_a_second_up_to_fourteen) {
     const Entity mob = a.mob({1100, 1000}, 1000.0);
     const Entity tomato = equipPetal(a, player, f.tomato, Rarity::Common, {1100, 1000});
     a.world.get<PetalInstance>(tomato).spawnedAtMillis = 0.0;
-    // Out for five seconds: six base hits.
+    // Out for five seconds: six base hits, traded kPetalContactExchanges times.
     a.step(5000.0, f.registry);
-    CHECK_NEAR(a.health(mob), 1000.0 - 5.0 * 6.0, 1e-9);
+    CHECK_NEAR(a.health(mob), 1000.0 - kPetalContactExchanges * 5.0 * 6.0, 1e-9);
 }
 
 TEST(a_relic_splits_a_hit_over_the_squads_other_wearers) {
@@ -5553,12 +5559,12 @@ TEST(prism_mirror_body_hits_on_an_apex_hornet_stop_at_the_damage_cap_before_armo
     CHECK_NEAR(hornet.damage, 16402500.0, 1e-9);
     CHECK_NEAR(hornet.armor, 729.0, 1e-9);
     // Uncapped, a Super, Eternal and Apex mirror would return 0.7x, 4x and
-    // 400x of that 16.4M body. The cap (70 at common, on the 3x petal damage
+    // 400x of that 16.4M body. The cap (350 at common, on the 3x petal damage
     // ladder) is reached first, and armour comes off what is left.
     const struct { Rarity rarity; double netHit; } cases[] = {
-        {Rarity::Super, 153090.0 - 729.0},
-        {Rarity::Eternal, 459270.0 - 729.0},
-        {Rarity::Apex, 1377810.0 - 729.0}
+        {Rarity::Super, 765450.0 - 729.0},
+        {Rarity::Eternal, 2296350.0 - 729.0},
+        {Rarity::Apex, 6889050.0 - 729.0}
     };
     for (const auto& sample : cases) {
         CHECK_NEAR(prismDamageCap(sample.rarity) - hornet.armor, sample.netHit, 1e-9);
@@ -5658,8 +5664,8 @@ TEST(prism_mirror_phases_through_mobs_without_recoil_or_knockback_like_glass) {
     const Entity mirror = equipPrismMirror(a, owner, {1000, 1000});
 
     a.step(1000.0, content);
-    // 10% of a 10000 body, held to common's cap of 70.
-    CHECK_NEAR(a.health(mob), 19930.0, 1e-9);
+    // 10% of a 10000 body, held to common's cap of 350.
+    CHECK_NEAR(a.health(mob), 19650.0, 1e-9);
     CHECK(!a.world.has<Health>(mirror));
     CHECK(!a.world.has<Dead>(mirror));
     CHECK(!a.world.has<Knockback>(mob));
@@ -5670,7 +5676,7 @@ TEST(prism_mirror_phases_through_mobs_without_recoil_or_knockback_like_glass) {
     movement.run(a.world, terrain, 1200.0, 0.1);
     CHECK_NEAR(a.world.get<Transform>(mob).position.x, 1040.0, 1e-9);
     CHECK_NEAR(a.world.get<Transform>(mirror).position.x, 1000.0, 1e-9);
-    CHECK_NEAR(a.health(mob), 19930.0, 1e-9);
+    CHECK_NEAR(a.health(mob), 19650.0, 1e-9);
     CHECK(!a.world.has<Dead>(mirror));
 }
 
