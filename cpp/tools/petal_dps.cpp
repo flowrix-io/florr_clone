@@ -7,9 +7,10 @@
 // poison, lightning, pets, everything the server does -- and the health the
 // flower gains back from half is its heal per second.
 //
-// Two builds per petal: a plain row, and the row with a lentil in its first
-// slot, which pulls every attacking petal onto the nearest mob and holds it
-// there (how most players actually fight). Two target sets: one rock, and a
+// Builds: a plain row; the row with a lentil in its first slot, which pulls
+// every attacking petal onto the nearest mob and holds it there (how most
+// players actually fight); and `mana`, the lentil row with three magic orbs
+// behind it to feed a petal that casts on mana. Two target sets: one rock, and a
 // crowd of five, which is where area damage shows.
 //
 // The rocks are a real mob: their body hits back at the tier's mob damage, so
@@ -20,8 +21,8 @@
 // and a bean is always alone: read those two as best cases.
 //
 // Usage: petal_dps [--petals a,b,c] [--tiers legendary,ultra,...] [--seconds 20]
-//                  [--armored] [--mobdamage 20] [--level N]
-//                  [--targets 1,5] [--builds plain,lentil]
+//                  [--armored] [--mobdamage 20] [--level N] [--mobshift -1|0|1]
+//                  [--targets 1,5] [--builds plain,lentil,mana]
 //                  [--content <dir with petals.json/mobs.json>]
 // Prints CSV: petal,tier,build,targets,dps,heal_per_s
 #include <algorithm>
@@ -88,9 +89,10 @@ int main(int argc, char** argv) {
     bool armored = false;
     double mobDamage = 20.0;
     int level = 0;
+    int mobShift = 0;
     std::string contentDir;
     std::vector<int> targetSets = {1, 5};
-    std::vector<bool> builds = {false, true};
+    std::vector<std::string> builds = {"plain", "lentil"};
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--petals" && i + 1 < argc) petalFilter = splitCommas(argv[++i]);
@@ -99,13 +101,14 @@ int main(int argc, char** argv) {
         else if (arg == "--armored") armored = true;
         else if (arg == "--mobdamage" && i + 1 < argc) mobDamage = std::atof(argv[++i]);
         else if (arg == "--level" && i + 1 < argc) level = std::atoi(argv[++i]);
+        else if (arg == "--mobshift" && i + 1 < argc) mobShift = std::atoi(argv[++i]);
         else if (arg == "--content" && i + 1 < argc) contentDir = argv[++i];
         else if (arg == "--targets" && i + 1 < argc) {
             targetSets.clear();
             for (const std::string& n : splitCommas(argv[++i])) targetSets.push_back(std::atoi(n.c_str()));
         } else if (arg == "--builds" && i + 1 < argc) {
             builds.clear();
-            for (const std::string& b : splitCommas(argv[++i])) builds.push_back(b == "lentil");
+            for (const std::string& b : splitCommas(argv[++i])) builds.push_back(b);
         }
     }
 
@@ -160,6 +163,7 @@ int main(int argc, char** argv) {
     SpawnSystem& spawner = GameServerPeer::spawning(h.server);
     const std::uint16_t rockIndex = content().mobIndex("rock");
     const std::uint16_t lentil = content().petalIndex("lentil");
+    const std::uint16_t orb = content().petalIndex("magic_orb");
     if (rockIndex == kInvalidIndex || lentil == kInvalidIndex) return 1;
 
     std::vector<std::uint16_t> petals;
@@ -221,8 +225,14 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "unknown tier %s\n", tierName.c_str());
             return 1;
         }
+        // The rocks' tier: the petal's, or `--mobshift` tiers away from it, so
+        // a petal can be set against the mob a tier above or below its own.
+        const Rarity mobTier = static_cast<Rarity>(std::clamp(
+            rarityIndex(tier) + mobShift, 0, rarityIndex(Rarity::Universal)));
         for (const int targets : targetSets) {
-            for (const bool withLentil : builds) {
+            for (const std::string& build : builds) {
+                const bool withLentil = build != "plain";
+                const bool withMana = build == "mana";
                 for (const std::uint16_t petal : petals) {
                     const PetalConfig& config = content().petal(petal);
                     if (withLentil && petal == lentil) continue;
@@ -235,7 +245,7 @@ int main(int argc, char** argv) {
                     std::vector<Rock> rocks;
                     for (int r = 0; r < targets; ++r) {
                         const Entity rock = spawner.spawnMob(world, h.server.terrain(), content(),
-                                                             rockIndex, tier, home + Vec2{3000, 0},
+                                                             rockIndex, mobTier, home + Vec2{3000, 0},
                                                              realm, h.clock, h.probeRng, false);
                         if (rock == NULL_ENTITY) continue;
                         rocks.push_back({rock, {}});
@@ -266,12 +276,12 @@ int main(int argc, char** argv) {
                             // A typical mob's body hit, not a rock's soft 10:
                             // what a petal survives decides how often it hits.
                             if (ContactDamage* hit = world.tryGet<ContactDamage>(rock.entity)) {
-                                hit->amount = mobDamage * mobDamageScale(tier);
+                                hit->amount = mobDamage * mobDamageScale(mobTier);
                             }
                             if (armored) {
                                 world.ensure<Armor>(rock.entity).amount =
                                     10.0 * kMobArmorScale[static_cast<std::size_t>(
-                                               ladderIndex(tier))];
+                                               ladderIndex(mobTier))];
                             } else if (Armor* armor = world.tryGet<Armor>(rock.entity)) {
                                 armor->amount = 0.0;
                             }
@@ -281,7 +291,9 @@ int main(int argc, char** argv) {
 
                     Loadout& loadout = world.get<Loadout>(body);
                     for (int slot = 0; slot < kLoadoutActiveSlots; ++slot) {
-                        const std::uint16_t wear = (withLentil && slot == 0) ? lentil : petal;
+                        const std::uint16_t wear = (withLentil && slot == 0) ? lentil
+                                                 : (withMana && slot >= 1 && slot <= 3) ? orb
+                                                                                       : petal;
                         loadout.slots[slot] = LoadoutSlot{wear, tier, 0.0, false};
                     }
 
@@ -301,7 +313,7 @@ int main(int argc, char** argv) {
                         }
                     }
                     std::printf("%s,%s,%s,%d,%.6g,%.6g\n", config.id.c_str(), tierName.c_str(),
-                                withLentil ? "lentil" : "plain", targets, dealt / seconds,
+                                build.c_str(), targets, dealt / seconds,
                                 healed / seconds);
                     std::fflush(stdout);
                     for (const Rock& rock : rocks) {

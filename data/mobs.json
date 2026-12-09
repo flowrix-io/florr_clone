@@ -1541,6 +1541,7 @@
         "name": "Glitch Flower",
         "health": 400,
         "damage": 30,
+        "petDamageScale": 0.58,
         "size": 0.6667,
         "visual_scale": 1,
         "speed": 1.0,

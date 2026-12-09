@@ -207,6 +207,12 @@ struct ProjectileReflectionSpec {
     /// above 1 that amplify damage (finite, up to 1000x). Special tiers use
     /// Apex's multiplier.
     std::array<std::optional<double>, kLadderRarityCount> damageMultiplierByRarity{};
+    /// What a copied mob-BODY hit is multiplied by, per tier, where it should
+    /// differ from the returned-shot share above (unset: the same share). A
+    /// body hit is read at the prism's own tier (CombatSystem), so this is the
+    /// prism's melee strength on the rarity ladder; a returned shot keeps the
+    /// share above.
+    std::array<std::optional<double>, kLadderRarityCount> bodyDamageMultiplierByRarity{};
     double reloadDivisorPerRarity = 1.35;
     /// Positive milliseconds subtracted after the reload curve, with a 1 ms
     /// minimum (the runtime treats zero as an unspecified reload).
@@ -1010,6 +1016,17 @@ struct PetalConfig {
     /// mob takes. Bone's "Sturdy". Stated at the common tier and scaled on
     /// petalStatScale, the full 3x ladder, with no cap.
     double petalArmor = 0;
+    /// The fewest hits that can break this petal: no single hit takes more
+    /// than its max health over this, so a tank lands at least this many
+    /// trades with anything -- an Apex mob included, whose body damage jumps
+    /// fifty-fold past Eternal and would otherwise break any petal on contact.
+    /// Against an ordinary hit it changes nothing. Zero: no floor (every petal
+    /// but the tanks). Flat at every tier.
+    int minHitsToBreak = 0;
+    /// A summoner's pets hit for this times what the animal would: how a
+    /// stick, a wand or a spaceship is tuned without touching the mob it
+    /// calls (whose own egg keeps the mob's figure). 1 for every other petal.
+    double petDamageScale = 1.0;
     /// What a claw adds to its swing while the victim is still above
     /// kClawCritHealthFraction of its health, before rarity. A flat figure
     /// on the petal damage ladder, added to `damage` rather than replacing it.
@@ -1331,6 +1348,9 @@ struct PetalStats {
     /// Multiplier applied to reflected projectile and copied mob-body damage.
     /// Exact rarity overrides can exceed one. Zero for ordinary petals.
     double reflectionDamageMultiplier = 0;
+    /// The share of a mob's body damage a copied body hit deals (Prism
+    /// Mirror's melee): bodyDamageMultiplierByRarity, else the shot share.
+    double reflectionBodyMultiplier = 0;
     /// The most one reflected shot or copied body hit may deal, on the petal
     /// damage ladder. Zero: uncapped (and every ordinary petal).
     double reflectionDamageCap = 0;

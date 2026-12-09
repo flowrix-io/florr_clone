@@ -395,6 +395,29 @@ double contactDamageOf(const World& world, Entity mob) {
     return contact != nullptr ? contact->amount : 1.0;
 }
 
+/// A body's damage moved from its own tier to a prism's: over the mob's
+/// damage ladder, onto the petal strength ladder (see resolveMelee). 1 for a
+/// body with no tier (an NPC).
+double mirrorTierScale(const World& world, Entity body, Rarity prismRarity) {
+    const MobType* type = world.tryGet<MobType>(body);
+    if (type == nullptr) return 1.0;
+    return petalStrengthScale(prismRarity) / mobDamageScale(type->rarity);
+}
+
+/// What a wild mob's hit is worth against a PETAL or a PET, over what it is
+/// worth against a flower: the plain 3x petal ladder over the mob damage
+/// ladder. 1 at every tier but apex (and universal, which reads apex), where
+/// mob damage jumps fifty-fold over eternal for the flowers' sake. Petals and
+/// pets climb 3x a tier, and an apex bite at the full jump broke every one of
+/// them on contact -- so at apex the order of petals stopped being the order
+/// of how good they are (user's rarity-ladder rule, 2026-12-09).
+double petalSideMobScale(const World& world, Entity mob) {
+    const MobType* type = world.tryGet<MobType>(mob);
+    if (type == nullptr || world.has<Pet>(mob)) return 1.0;
+    const Rarity tier = ladderRarity(clampRarity(rarityIndex(type->rarity)));
+    return petalStatScale(tier) / mobDamageScale(tier);
+}
+
 /// The hit a mob's body currently deals, before the victim's defences. The
 /// spawner already applies mob rarity and division to ContactDamage; looking
 /// at live state also follows later changes. Unlike recoil's fallback above,
@@ -833,6 +856,15 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
         }
     }
 
+    // An apex mob bites a petal or a pet on the petal ladder (see
+    // petalSideMobScale); flowers still take the full apex jump.
+    // Once per blow: a colony's or a relic's shares come back through here
+    // already scaled.
+    if (amount > 0.0 && !sharingColonyHit_ && !sharingRelicHit_ &&
+        (world.has<PetalInstance>(victim) || world.has<Pet>(victim))) {
+        amount *= petalSideMobScale(world, source);
+    }
+
     Element element = elemental.damage;
     bool bypassArmor = bypassesElementalArmor(element);
     const auto resolveElement = [&] {
@@ -1000,6 +1032,15 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     if (armorBlunts(kind) && !sharingColonyHit_ && !bypassArmor) {
         const double armor = effectiveArmor(world, victim, nowMillis);
         if (armor != 0.0) amount = std::max(0.0, amount - armor);
+    }
+
+    // A tank's floor (PetalConfig::minHitsToBreak): no one hit takes more than
+    // its pool over that many, so corn trades six times even with an Apex.
+    if (const PetalInstance* struckPetal = world.tryGet<PetalInstance>(victim);
+        struckPetal != nullptr && struckPetal->minHitsToBreak > 0) {
+        if (const Health* pool = world.tryGet<Health>(victim); pool != nullptr && pool->max > 0.0) {
+            amount = std::min(amount, pool->max / static_cast<double>(struckPetal->minHitsToBreak));
+        }
     }
 
     const bool directPlayerHit = isDirectHit(kind) && world.has<PlayerTag>(victim);
@@ -2980,6 +3021,8 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         source.reflectionSpeedMultiplier = stats.reflectionSpeedMultiplier;
         source.reflectionDamageMultiplier = config.projectileReflection.present
                                                 ? stats.reflectionDamageMultiplier : 1.0;
+        source.reflectionBodyMultiplier = config.projectileReflection.present
+                                              ? stats.reflectionBodyMultiplier : 1.0;
         source.reflectionDamageCap = config.projectileReflection.present
                                          ? stats.reflectionDamageCap : 0.0;
         source.isLoose = loose;
@@ -3318,8 +3361,17 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                                     (world.has<MobTag>(victim) || world.has<NpcTag>(victim));
             // Prism returns the same rarity-dependent share of a body's
             // damage as of a projectile's, before normal target defences.
+            //
+            // The body's damage is read at the PRISM's tier, not the mob's:
+            // the mob's own figure over its tier's damage ladder, times the
+            // prism's strength. So a prism still hits harder off a mob that
+            // hits harder -- a hornet over a ladybug -- but a mob a tier up is
+            // not worth three times as much to it, which made a prism one
+            // tier down worth more than any petal one tier up (user's rarity-
+            // ladder rule, 2026-12-09).
             double swing = copiesBody ? mirroredBodyDamage(world, victim) *
-                                           source.reflectionDamageMultiplier
+                                           mirrorTierScale(world, victim, source.rarity) *
+                                           source.reflectionBodyMultiplier
                                      : swingDamage(world, source.damage, source.critDamage, victim);
             // ...and no more than the Prism's damage cap for its tier.
             if (copiesBody && source.reflectionDamageCap > 0.0) {

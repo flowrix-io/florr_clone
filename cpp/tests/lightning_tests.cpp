@@ -823,7 +823,7 @@ TEST(a_lightning_damage_petals_shot_hits_as_lightning_and_strikes_nothing_else) 
 
     sim.step(10000.0, content.registry);
 
-    CHECK_NEAR(sim.health(mob), 500.0 - kPetalContactExchanges * 10.0, 1e-9);
+    CHECK_NEAR(sim.health(mob), 490.0, 1e-9);
     const std::vector<const WireEvent*> cyan = sim.cyanNumbers();
     CHECK_EQ(cyan.size(), std::size_t(1));
     if (!cyan.empty()) CHECK_EQ(cyan[0]->netId, sim.world.get<NetId>(mob).value);

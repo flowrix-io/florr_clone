@@ -386,6 +386,20 @@ ProjectileReflectionSpec parseProjectileReflection(Ctx& ctx, const Json& owner) 
             }
         }
     }
+    if (node.contains("bodyDamageMultiplierByRarity")) {
+        const Json& shares = node["bodyDamageMultiplierByRarity"];
+        if (!shares.isObject()) {
+            ctx.warn(std::string("bodyDamageMultiplierByRarity is ") + typeName(shares) +
+                     ", not an object; ignored");
+        } else {
+            for (int tier = 0; tier < kLadderRarityCount; ++tier) {
+                const char* name = kRarityNames[static_cast<std::size_t>(tier)];
+                if (!shares.contains(name)) continue;
+                spec.bodyDamageMultiplierByRarity[static_cast<std::size_t>(tier)] =
+                    ctx.range(shares, name, 1.0, 0.0, kMaxReflectionDamageMultiplier);
+            }
+        }
+    }
     spec.reloadDivisorPerRarity =
         ctx.range(node, "reloadDivisorPerRarity", 1.35, 1.0, 2.0);
     if (node.contains("reloadReductionMillisByRarity")) {
@@ -1201,9 +1215,13 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
     // despawn sweep has to repeat a string compare per tick.
     m.neverAmbient = id == "target_dummy";
     m.glitchInfecting = id == "glitch" || id == "glitch_flower";
+    // A summoned copy's health and damage over the wild animal's, from the
+    // JSON (default 1), so an egg can be tuned without touching the mob.
+    m.petHealthScale = ctx.range(src, "petHealthScale", 1.0, 0.0, 1000.0);
+    m.petDamageScale = ctx.range(src, "petDamageScale", 1.0, 0.0, 1000.0);
     if (id == "digger") {
-        m.petHealthScale = 0.5;
-        m.petDamageScale = 0.5;
+        m.petHealthScale *= 0.5;
+        m.petDamageScale *= 0.5;
     }
     if (id == "centipede" || id == "desert_centipede" || id == "evil_centipede" ||
         id == "leech") {
@@ -1484,6 +1502,8 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.armorReduction = ctx.range(src, "armorReduction", 0.0, 0.0, kMaxBaseStat);
     p.armorPerStack = ctx.range(src, "armorPerStack", 0.0, 0.0, kMaxBaseStat);
     p.petalArmor = ctx.range(src, "petalArmor", 0.0, 0.0, kMaxBaseStat);
+    p.minHitsToBreak = static_cast<int>(ctx.range(src, "minHitsToBreak", 0.0, 0.0, 1000.0));
+    p.petDamageScale = ctx.range(src, "petDamageScale", 1.0, 0.0, 1000.0);
     p.clawCritDamage = ctx.range(src, "clawCritDamage", 0.0, 0.0, kMaxBaseStat);
     p.bonusMobGroup = ctx.text(src, "bonusMobGroup");
     p.bonusMobGroupDamage = ctx.range(src, "bonusMobGroupDamage", 1.0, 0.0, kMaxBaseStat);
@@ -1673,6 +1693,8 @@ inline constexpr double kEggStarsPerXp = 10.0;
 inline constexpr double kMinEggPrice = 10.0;
 /// A generated egg's secondary reload: how often it hatches once on the ring.
 inline constexpr double kEggHatchMillis = 500.0;
+/// A generated egg's own contact damage at common (see eggPetal).
+inline constexpr double kEggDamage = 36.0;
 
 /// One synthesised `<mob>_egg`, exactly as src/petals.ts:784-820 builds it.
 ///
@@ -1692,7 +1714,10 @@ PetalConfig eggPetal(const std::string& mobId, const MobConfig& mob,
     p.image = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" "
               "viewBox=\"0 0 32 32\" fill=\"none\">\n<circle r=\"13\" cx=\"16\" cy=\"16\" fill=\"" +
               mob.color + "\" stroke=\"" + darkenHex(mob.color) + "\" stroke-width=\"4\"/>\n</svg>";
-    p.damage = 10.0;
+    // The egg's own body is a Basic's hit, so an egg whose pet does little
+    // is still worth a Basic on the ring (the rarity ladder: no egg one tier
+    // up may be worse than any petal one tier down).
+    p.damage = kEggDamage;
     p.health = 10.0;
     p.size = 1.0;
     p.cooldownMillis = 5000.0;
@@ -2211,6 +2236,9 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
         const auto& exactShare = c.projectileReflection.damageMultiplierByRarity[
             static_cast<std::size_t>(ladderIndex(graded))];
         if (exactShare) s.reflectionDamageMultiplier = *exactShare;
+        const auto& bodyShare = c.projectileReflection.bodyDamageMultiplierByRarity[
+            static_cast<std::size_t>(ladderIndex(graded))];
+        s.reflectionBodyMultiplier = bodyShare ? *bodyShare : s.reflectionDamageMultiplier;
         s.reflectionDamageCap = c.projectileReflection.damageCap * strength;
         s.reloadMillis /= std::pow(c.projectileReflection.reloadDivisorPerRarity,
                                    reflectionTier);

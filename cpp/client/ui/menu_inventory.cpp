@@ -483,7 +483,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     }
     if (config.damageFromMobBody) {
         const double share = config.projectileReflection.present
-                                 ? stats.reflectionDamageMultiplier : 1.0;
+                                 ? stats.reflectionBodyMultiplier : 1.0;
         hit.text = damageLabel + percentNumber(share) + "% of target mob's body damage";
         hit.altText = hit.text;
         hit.labelColor = kStatDamage;
@@ -766,6 +766,15 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         armor.labelColor = kStatArmor;
         armor.altText = "Armor: " + exactNumber(stats.petalArmor);
         lines.push_back(armor);
+    }
+
+    // Tanks: the floor on how many hits break them, which is what lets a
+    // corn trade with an Apex at all (PetalConfig::minHitsToBreak).
+    if (config.minHitsToBreak > 0) {
+        TooltipLine tank{"Survives at least " + std::to_string(config.minHitsToBreak) + " hits", 12.0};
+        tank.alpha = 0.56;
+        tank.labelColor = kStatHealth;
+        lines.push_back(tank);
     }
 
     // Claw. Petal damage like the line above, so it carries the same talent.
@@ -1137,7 +1146,8 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             const double ladder = petalStatScale(petTier) * strengthBoost(rarity);
             const double hp = mob.health * ladder * mob.petHealthScale *
                               skills.healthScale(SkillId::PetHealth);
-            const double bite = mob.damage * ladder * mob.petDamageScale;
+            // The summoning petal's own scale on top (PetalConfig::petDamageScale).
+            const double bite = mob.damage * ladder * mob.petDamageScale * config.petDamageScale;
             effectLine("Pet HP: " + abbreviate(hp), kStatHealth, "Pet HP: " + exactNumber(hp));
             effectLine("Pet Damage: " + abbreviate(bite), kStatDamage,
                        "Pet Damage: " + exactNumber(bite));

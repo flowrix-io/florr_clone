@@ -1536,6 +1536,7 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
     instance.owner = player;
     instance.configIndex = configIndex;
     instance.rarity = rarity;
+    instance.minHitsToBreak = static_cast<std::uint16_t>(std::max(0, config.minHitsToBreak));
     instance.mimicked = equipped.reloadRarity != equipped.rarity;
     instance.reloadRarity = equipped.reloadRarity;
     instance.slot = slot;
@@ -4262,6 +4263,15 @@ Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, 
     // other egg at the same tier. Every other mob's scales are 1.
     mob.health = config.health * ladder * config.petHealthScale * strength;
     mob.damage = config.damage * ladder * config.petDamageScale * strength;
+    // The summoning petal's own pet damage scale (PetalConfig::petDamageScale),
+    // read off the slot as equipped so a mimic's pets are its copy's.
+    if (const Loadout* loadout = world.tryGet<Loadout>(player);
+        loadout != nullptr && slot < kLoadoutSlots) {
+        const EquippedPetal summoner = equippedPetal(registry, *loadout, slot);
+        if (!summoner.empty() && summoner.configIndex < registry.petalCount()) {
+            mob.damage *= registry.petal(summoner.configIndex).petDamageScale;
+        }
+    }
     // The Pet Health talent is the Petal Health talent for the squad: the same
     // curve, and on this pool alone. Read at the hatch, as the petal talent is
     // read when the slot's pool is sized, so a tier bought while the squad is
@@ -4590,11 +4600,17 @@ void PetalSystem::landShots(World& world, const ContentRegistry& registry,
         if (out < spec.summonMax) {
             // The flower petal's rule for the tier: apex is clamped to eternal
             // rather than left to multiply the one summon this landing buys.
-            const Rarity petRarity =
-                ladderRarity(landing.rarity) == Rarity::Apex ? Rarity::Eternal : landing.rarity;
+            // The eternal pet stands in for an apex one at the apex trio's
+            // strength (kApexPetCount): a summon capped at summonMax has no
+            // room for the trio itself, so without this an apex ship fielded
+            // exactly what an eternal one does (user's rarity-ladder rule).
+            const bool apexShip = ladderRarity(landing.rarity) == Rarity::Apex;
+            const Rarity petRarity = apexShip ? Rarity::Eternal : landing.rarity;
+            const double petStrength =
+                strengthBoost(landing.rarity) * (apexShip ? static_cast<double>(kApexPetCount) : 1.0);
             const std::size_t before = slotState.pets.size();
             summonPets(world, registry, landing.owner, landing.slot, mobIndex, petRarity, 1,
-                       landing.at, *state, strengthBoost(landing.rarity));
+                       landing.at, *state, petStrength);
             if (slotState.pets.size() > before) {
                 const Entity pet = slotState.pets[before];
                 putDown(pet, world.get<Transform>(pet).position, landing.realm);

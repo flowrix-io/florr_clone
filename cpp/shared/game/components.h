@@ -1378,6 +1378,9 @@ struct PetalInstance {
     Entity creditTo = NULL_ENTITY;
     std::uint16_t configIndex = 0;
     Rarity rarity = Rarity::Common;
+    /// The fewest hits that break it (PetalConfig::minHitsToBreak): no one
+    /// hit takes more than its max health over this. Zero: no floor.
+    std::uint16_t minHitsToBreak = 0;
     std::uint8_t slot = 0;
     /// Index within a clumped slot, used to fan the cluster out around its
     /// shared ring position.

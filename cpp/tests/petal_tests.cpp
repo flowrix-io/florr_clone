@@ -1899,7 +1899,7 @@ TEST(a_battery_ignores_a_mob_that_only_touches_the_ring) {
 
 /// PetalSystem's own capacitor figures, private to it and spelt out here for
 /// the reason the battery's are.
-constexpr double kCapacitorMaxCharge = 60.0;
+constexpr double kCapacitorMaxCharge = 35.0;
 constexpr double kCapacitorWindowMillis = 1000.0;
 
 /// A capacitor on a frozen ring, with a mob sitting on it. Off its centre by a
@@ -7635,7 +7635,7 @@ TEST(golden_leaves_cut_a_shovel_even_below_its_talent_floor) {
     CHECK_NEAR(ReloadScale(1.0, 0.5).apply(basic, 1000.0), 500.0, 1e-9);
 }
 
-TEST(the_only_shipped_tier_buffs_are_abilities_and_the_tank_petals_health) {
+TEST(the_only_shipped_tier_buffs_are_abilities_and_tanks_take_a_floor_of_hits) {
     const ContentRegistry& content = testsupport::shippedContent();
     if (content.petalCount() == 0) return;
     const auto stats = [&](const char* id, Rarity r) {
@@ -7644,35 +7644,25 @@ TEST(the_only_shipped_tier_buffs_are_abilities_and_the_tank_petals_health) {
     // The per-tier stat buffs were reverted (user's rule, 2026-12-02): every
     // tier is the plain 3x ladder again. What stays are two abilities that are
     // not stats -- an apex egg's two extra pets and an eternal glitch healing
-    // its wearer's own pets. And one stat came back (user's call, 2026-12-08):
-    // the health-heavy petals' health from eternal up, so an eternal one can
-    // take a few hits from an apex mob, whose bite is 50x eternal's.
+    // its wearer's own pets. The tanks' eternal health (2026-12-08) became a
+    // floor on hits instead (2026-12-09): a stat that jumped at one tier made
+    // an eternal tank many times a petal one tier up, against the ladder.
     const auto tank = [](const std::string& id) {
         return id == "corn" || id == "rock" || id == "pearl" || id == "heaviest" ||
                id == "jelly" || id == "moon" || id == "wax";
     };
     for (std::uint16_t i = 0; i < content.petalCount(); ++i) {
         const PetalConfig& petal = content.petal(i);
+        if (tank(petal.id)) CHECK(petal.minHitsToBreak >= 3);
         if (petal.id == "egg" || petal.id == "glitch") continue;
-        if (tank(petal.id)) {
-            // Health from eternal, and nothing else.
-            CHECK_EQ(petal.rarityBuffs.size(), std::size_t(1));
-            if (petal.rarityBuffs.empty()) continue;
-            const PetalConfig::RarityBuff& buff = petal.rarityBuffs.front();
-            CHECK(buff.from == Rarity::Eternal);
-            CHECK(buff.health > 1.0);
-            CHECK_NEAR(buff.damage, 1.0, 1e-12);
-            CHECK_NEAR(stats(petal.id.c_str(), Rarity::Super).health,
-                       petal.health * petalStatScale(Rarity::Super), 1e-6);
-            CHECK_NEAR(stats(petal.id.c_str(), Rarity::Eternal).health,
-                       petal.health * petalStatScale(Rarity::Eternal) * buff.health, 1e-6);
-            continue;
-        }
         if (!petal.rarityBuffs.empty()) {
             std::printf("    %s still has a tier buff\n", petal.id.c_str());
             CHECK(false);
         }
     }
+    CHECK_EQ(content.petal(content.petalIndex("corn")).minHitsToBreak, 6);
+    CHECK_NEAR(stats("corn", Rarity::Eternal).health,
+               content.petal(content.petalIndex("corn")).health * petalStatScale(Rarity::Eternal), 1e-6);
     CHECK_EQ(stats("egg", Rarity::Apex).extraPets, 2);
     CHECK_EQ(stats("egg", Rarity::Eternal).extraPets, 0);
     CHECK(stats("glitch", Rarity::Eternal).healsOwnPets);
