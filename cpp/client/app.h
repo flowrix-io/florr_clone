@@ -252,6 +252,23 @@ private:
     std::string pickerTabOf(const std::string& choiceId) const;
     /// What an empty spawn choice becomes: the first tab's first door.
     std::string defaultSpawnChoice() const;
+    /// One keycap-and-label chip of the lobby's controls dock. `id` names the
+    /// action it runs when clicked (pressedControl_ carries "chip_" + id);
+    /// an empty `id` is a chip that only informs.
+    struct ShortcutChip {
+        std::string id;
+        std::string cap;
+        std::string label;
+        Rect box;
+    };
+    /// The dock under the loadout bar, laid out once for the interaction pass
+    /// and the draw pass. The keys are the player's own bindings.
+    std::vector<ShortcutChip> shortcutChips(int viewWidth, int viewHeight) const;
+    void drawShortcutDock(Canvas&, bool freeMouse, Vec2 mouse);
+    /// The wordmark every pre-game screen opens with: "flowrix", a BETA tag and
+    /// (optionally) a one-line tagline, centred on `centreX` with its middle
+    /// at `y`.
+    static void drawTitleLogo(Canvas&, double centreX, double y, bool tagline);
     /// The title screen's chat line, bottom-left, under the icon column.
     static Rect titleChatBox(int viewWidth, int viewHeight);
     void drawTitleChat(Canvas&, double time);

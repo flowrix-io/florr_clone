@@ -27,6 +27,7 @@
 #include "client/ease.h"
 #include "client/render/art_cache.h"
 #include "client/ui/draw.h"
+#include "client/ui/face_metrics.h"
 #include "client/ui/menu_style.h"
 #include "client/ui/text_input.h"
 #include "shared/game/prestige.h"
@@ -309,6 +310,11 @@ void App::updateLobby() {
             }
             if (insideInclusive(layout.prestige, mouse)) pressedControl_ = "prestige";
             if (insideInclusive(layout.trials, mouse)) pressedControl_ = "trials";
+            for (const ShortcutChip& chip : shortcutChips(window_.width(), window_.height())) {
+                if (!chip.id.empty() && insideInclusive(chip.box, mouse)) {
+                    pressedControl_ = "chip_" + chip.id;
+                }
+            }
         }
         if (window_.mouseReleased(MouseButton::Left)) {
             const auto choose = [&](std::size_t choice) {
@@ -376,6 +382,22 @@ void App::updateLobby() {
                 chatOpen_ = true;
             } else if (!chatRegion_.contains(mouse)) {
                 chatOpen_ = false;
+            }
+
+            // A chip of the controls dock does what its key does. After the
+            // chat line's own open/close above, or "Chat" would close itself.
+            for (const ShortcutChip& chip : shortcutChips(window_.width(), window_.height())) {
+                if (chip.id.empty() || !insideInclusive(chip.box, mouse) ||
+                    pressedControl_ != "chip_" + chip.id) {
+                    continue;
+                }
+                if (chip.id == "inventory") menus_.toggle(MenuId::Inventory);
+                else if (chip.id == "crafting") menus_.toggle(MenuId::Crafting);
+                else if (chip.id == "skills") menus_.toggle(MenuId::Talents);
+                else if (chip.id == "mouse") {
+                    menus_.settings().useMouseControls = !menus_.settings().useMouseControls;
+                } else if (chip.id == "chat") chatOpen_ = true;
+                break;
             }
 
             if (insideInclusive(layout.ready, mouse)) startGame();
@@ -764,10 +786,7 @@ void App::drawLobby(Canvas& canvas, double time) {
     // biome, the hovered Ready button and the latched press together.
     const bool freeMouse = pointerInWindow(window_) && !menus_.capturesMouse(mouse);
 
-    TextStyle title;
-    title.size = 48.0;
-    title.align = Align::Centre;
-    text(canvas, "flowrix beta", centreX, centreY - 200.0, title);
+    drawTitleLogo(canvas, centreX, centreY - 205.0, true);
 
     const LobbyLayout layout = lobbyLayout(canvas.width(), canvas.height());
 
@@ -849,38 +868,185 @@ void App::drawLobby(Canvas& canvas, double time) {
     // "Lvl 1".
     if (!net_.profile().loadout.empty()) drawTitleXpBar(canvas, layout.xp);
 
-    TextStyle hint;
-    hint.size = 14.0;
-    hint.align = Align::Centre;
-    hint.baseline = Baseline::Top;
-    const char* lines[] = {
-        "Controls:",
-        "Arrow keys to move",
-        "Hold space to extend petals",
-        "Press Z to open the inventory.",
-        "Click a loadout item to use it.",
-        "Press number keys 1-9 to swap items with secondary loadout",
-        "Press K to switch between mouse and keyboard controls",
-        "Use Q and E to swap petals",
-        "Use T to unequip the selected petal",
-    };
-    // The last two lines name the keys that arm and empty the trash slot,
-    // which only the classic bar has. The modern one leaves Q/E/T unbound, so
-    // it must not go on advertising them.
-    const std::size_t shown =
-        std::size(lines) - (menus_.settings().classicLoadoutBar ? 0u : 2u);
-    // Below the loadout bar, which occupies centreY+50 to centreY+260 and
-    // paints a different amount of that box depending on which shape it is in
-    // -- the modern metrics hang the number captions under the second row,
-    // where the classic ones keep them above the first.
-    double y = centreY + titleHintsOffsetY(menus_.settings().classicLoadoutBar);
-    for (std::size_t i = 0; i < shown; ++i) {
-        text(canvas, lines[i], centreX, y, hint);
-        y += 20.0;
-    }
+    drawShortcutDock(canvas, freeMouse, mouse);
 
     drawTitleChat(canvas, time);
     if (statsVisible()) drawStatsCounters(canvas, true);
+}
+
+// ---------------------------------------------------------------------------
+// The wordmark and the controls dock
+// ---------------------------------------------------------------------------
+
+void App::drawTitleLogo(Canvas& canvas, double centreX, double y, bool tagline) {
+    constexpr double kWordSize = 64.0;
+    constexpr double kTagGap = 10.0;
+    constexpr double kPillWidth = 54.0;
+    constexpr double kPillHeight = 22.0;
+
+    // "flowrix" with a BETA tag hung off its top-right, the pair centred as
+    // one: the tag is part of the mark, not a second word.
+    const double word = textWidth(canvas, "flowrix", kWordSize);
+    const double left = centreX - (word + kTagGap + kPillWidth) * 0.5;
+    TextStyle mark;
+    mark.size = kWordSize;
+    mark.align = Align::Left;
+    // Round joins: at this size the default miters spike off the l, i and r.
+    mark.roundJoin = true;
+    text(canvas, "flowrix", left, y, mark);
+
+    const Rect pill{left + word + kTagGap, y - 28.0, kPillWidth, kPillHeight};
+    plate(canvas, pill, kWarning, 6.0, borderOf(kWarning), 3.0);
+    TextStyle beta;
+    beta.size = 12.0;
+    beta.align = Align::Centre;
+    beta.fill = 0x3A2F00u;
+    beta.strokeWidth = 0;
+    text(canvas, "BETA", pill.x + pill.w * 0.5, pill.y + pill.h * 0.5 + 1.0, beta);
+
+    if (!tagline) return;
+    TextStyle line;
+    line.size = 16.0;
+    line.align = Align::Centre;
+    text(canvas, "Gather petals. Battle mobs. Grow your flower.", centreX, y + 46.0, line);
+}
+
+namespace {
+
+constexpr double kChipHeight = 30.0;
+constexpr double kChipGap = 8.0;
+constexpr double kChipTextSize = 13.0;
+constexpr double kCapHeight = 22.0;
+constexpr double kCapMinWidth = 26.0;
+constexpr double kCapPadding = 14.0;
+constexpr double kChipInset = 5.0;
+
+double chipTextWidth(const std::string& s) {
+    return ui::face_metrics::measure(s, static_cast<float>(kChipTextSize));
+}
+
+} // namespace
+
+std::vector<App::ShortcutChip> App::shortcutChips(int viewWidth, int viewHeight) const {
+    const ClientSettings& settings = menus_.settings();
+    // keyName is the icon strip's caption and knows only the keys that strip
+    // can be bound to; the dock also prints Shift, Ctrl, Alt and the arrows.
+    const auto key = [&](ControlAction action) -> std::string {
+        const Key bound = settings.controlKey(action);
+        switch (bound) {
+            case Key::LeftShift: case Key::RightShift: return "Shift";
+            case Key::LeftCtrl: case Key::RightCtrl: return "Ctrl";
+            case Key::LeftAlt: case Key::RightAlt: return "Alt";
+            case Key::Up: return "Up";
+            case Key::Down: return "Down";
+            case Key::Left: return "Left";
+            case Key::Right: return "Right";
+            case Key::Delete: return "Del";
+            case Key::Unknown: return {};
+            default: return keyName(bound);
+        }
+    };
+
+    // The keys are the player's own bindings, so a rebound Inventory reads as
+    // what it now is. Movement shows as one cap when all four are single
+    // letters (WASD) and as a generic one when they are not.
+    std::string moveCap = key(ControlAction::MoveUp) + key(ControlAction::MoveLeft) +
+                          key(ControlAction::MoveDown) + key(ControlAction::MoveRight);
+    if (moveCap.size() != 4) moveCap = "WASD";
+
+    std::vector<ShortcutChip> chips;
+    const auto add = [&](std::string id, std::string cap, std::string label) {
+        // An action with no key has nothing to show on a cap.
+        if (cap.empty()) return;
+        ShortcutChip chip;
+        chip.id = std::move(id);
+        chip.cap = std::move(cap);
+        chip.label = std::move(label);
+        chips.push_back(std::move(chip));
+    };
+    add("", moveCap, "Move (or arrow keys)");
+    add("", key(ControlAction::ExtendPetals), "Extend petals");
+    add("", key(ControlAction::RetractPetals), "Retract petals");
+    add("inventory", key(ControlAction::Inventory), "Inventory");
+    add("crafting", key(ControlAction::Crafting), "Craft");
+    add("skills", key(ControlAction::Skills), "Talents");
+    add("", "Click", "Use a loadout item");
+    add("", "1-9", "Swap with secondary loadout");
+    add("", key(ControlAction::SwapLoadoutRows), "Swap loadout rows");
+    add("mouse", key(ControlAction::ToggleMouseControls),
+        settings.useMouseControls ? "Mouse controls" : "Keyboard controls");
+    add("chat", key(ControlAction::Chat), "Chat");
+    // Q, E and T arm and empty the trash slot, which only the classic bar
+    // has; the modern one leaves them unbound and must not advertise them.
+    if (settings.classicLoadoutBar) {
+        add("", "Q  E", "Swap petals");
+        add("", "T", "Unequip petal");
+    }
+
+    for (ShortcutChip& chip : chips) {
+        const double capW = std::max(kCapMinWidth, chipTextWidth(chip.cap) + kCapPadding);
+        chip.box.w = kChipInset + capW + 8.0 + chipTextWidth(chip.label) + 14.0;
+        chip.box.h = kChipHeight;
+    }
+
+    // Greedy rows, each centred, wrapped at the narrower of the frame and a
+    // width that keeps the dock a compact block under the loadout bar.
+    const double maxRow = std::min(static_cast<double>(viewWidth) - 40.0, 800.0);
+    std::size_t first = 0;
+    double y = viewHeight * 0.5 +
+               titleHintsOffsetY(settings.classicLoadoutBar) + 22.0;
+    while (first < chips.size()) {
+        std::size_t last = first;
+        double rowW = chips[first].box.w;
+        while (last + 1 < chips.size() && rowW + kChipGap + chips[last + 1].box.w <= maxRow) {
+            ++last;
+            rowW += kChipGap + chips[last].box.w;
+        }
+        double x = (viewWidth - rowW) * 0.5;
+        for (std::size_t i = first; i <= last; ++i) {
+            chips[i].box.x = x;
+            chips[i].box.y = y;
+            x += chips[i].box.w + kChipGap;
+        }
+        y += kChipHeight + kChipGap;
+        first = last + 1;
+    }
+    return chips;
+}
+
+void App::drawShortcutDock(Canvas& canvas, bool freeMouse, Vec2 mouse) {
+    for (const ShortcutChip& chip : shortcutChips(canvas.width(), canvas.height())) {
+        const bool live = !chip.id.empty();
+        const bool hovered = freeMouse && live && insideInclusive(chip.box, mouse);
+        const bool pressed = hovered && pressedControl_ == "chip_" + chip.id;
+
+        // A solid dark pill; the ones that DO something light up under the
+        // pointer, the ones that only tell stay as they are.
+        const std::uint32_t body = hovered ? 0x1F5A3Au : 0x0F2A1Bu;
+        plate(canvas, chip.box, body, chip.box.h * 0.5, borderOf(body), 2.5);
+
+        const double capW = std::max(kCapMinWidth, chipTextWidth(chip.cap) + kCapPadding);
+        const double capX = chip.box.x + kChipInset;
+        const double capY = chip.box.y + (chip.box.h - kCapHeight) * 0.5 - 1.0;
+        const double press = pressed ? 2.0 : 0.0;
+        // The cap's lip first, then its face over it, which is the whole
+        // keycap: a face that sits 3px above its own shadow.
+        plate(canvas, Rect{capX, capY + 3.0, capW, kCapHeight}, 0x9A9A9Au, 7.0,
+              borderOf(0x9A9A9Au), 2.0);
+        const std::uint32_t face = hovered ? 0xFFFFFFu : 0xF0F0F0u;
+        plate(canvas, Rect{capX, capY + press, capW, kCapHeight}, face, 7.0, borderOf(face),
+              2.0);
+        TextStyle cap;
+        cap.size = kChipTextSize;
+        cap.align = Align::Centre;
+        cap.fill = 0x262626u;
+        cap.strokeWidth = 0;
+        text(canvas, chip.cap, capX + capW * 0.5, capY + kCapHeight * 0.5 + press, cap);
+
+        TextStyle label;
+        label.size = kChipTextSize;
+        text(canvas, chip.label, capX + capW + 8.0, chip.box.y + chip.box.h * 0.5, label);
+    }
 }
 
 void App::updateTrialPicker() {

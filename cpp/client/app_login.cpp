@@ -14,6 +14,8 @@
 
 #include "client/app.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 
@@ -31,8 +33,10 @@ namespace {
 /// local because nothing outside this file positions these; the shared values
 /// that widgets derive from live in theme.h.
 constexpr double kLoginFormWidth = 400;
-constexpr double kLoginFormHeight = 500;
-constexpr double kRegisterFormHeight = 600;
+/// What the wordmark above the card takes: the logo's middle sits this far
+/// above the card's top edge, and the card never rises past this.
+constexpr double kLogoAboveCard = 62.0;
+constexpr double kLogoBlock = 110.0;
 constexpr double kFieldHeight = 40;
 constexpr double kButtonHeight = 40;
 constexpr double kAdvancedHeight = 35;
@@ -84,23 +88,27 @@ struct AuthLayout {
     /// only looks at y.
     Rect modeLink;
     double headingY = 0;
+    /// The card the whole form stands on, and the middle of the wordmark
+    /// above it.
+    Rect card;
+    double logoY = 0;
     /// The guest hint in login mode, the mode link's text in register mode.
     double hintY = 0;
     double bottomY = 0;     ///< below every control, for the message line
 };
 
-AuthLayout authLayout(int viewW, int viewH, bool registering, bool advancedOpen) {
-    const double formHeight = registering ? kRegisterFormHeight : kLoginFormHeight;
-    const Rect form = centred(kLoginFormWidth, formHeight, viewW, viewH);
-    const double x = form.x + 20;
-    const double w = form.w - 40;
+/// The form walked down from `top`, the card's upper edge.
+AuthLayout authLayoutFrom(int viewW, bool registering, bool advancedOpen, double top) {
+    const double formLeft = (viewW - kLoginFormWidth) * 0.5;
+    const double x = formLeft + 20;
+    const double w = kLoginFormWidth - 40;
 
     // A single walk down the form, as auth_form.ts does it: every offset here
     // is one of its `currentY +=` steps, in the same order. Deriving the
     // rectangles from absolute constants instead is how the two drift apart
     // the first time a row is inserted.
     AuthLayout layout;
-    double y = form.y + 30;
+    double y = top + 30;
     layout.headingY = y;
     y += 50;
     // The browser adds a "not secure" warning and 30px here when it is served
@@ -143,7 +151,20 @@ AuthLayout authLayout(int viewW, int viewH, bool registering, bool advancedOpen)
         layout.hintY = y + 6;
         layout.bottomY = y + 12;
     }
+    // Room under the last control for the error line, then the card's edge.
+    layout.card = {formLeft, top, kLoginFormWidth, layout.bottomY + 34 - top};
+    layout.logoY = top - kLogoAboveCard;
     return layout;
+}
+
+/// The form, centred as one block with its wordmark: the card's height
+/// changes with the mode and with Advanced Settings, so the top is found from
+/// a walk made at zero rather than from a constant that one of them outgrows.
+AuthLayout authLayout(int viewW, int viewH, bool registering, bool advancedOpen) {
+    const AuthLayout probe = authLayoutFrom(viewW, registering, advancedOpen, 0.0);
+    const double block = kLogoBlock + probe.card.h;
+    const double top = std::max(kLogoBlock, (viewH - block) * 0.5 + kLogoBlock);
+    return authLayoutFrom(viewW, registering, advancedOpen, top);
 }
 
 /// The auth control under the pointer, by the browser build's own button ids.
@@ -438,20 +459,35 @@ void App::drawConnectionState(Canvas& canvas, double time) {
 }
 
 void App::drawTitleStatus(Canvas& canvas, const std::string& status) {
-    // The reference's connecting screen is the title with one static line
-    // under it -- deliberately not an animated ellipsis, which reads as a
-    // progress bar for something that has no progress to report.
-    TextStyle title;
-    title.size = 48.0;
-    title.align = Align::Centre;
-    text(canvas, "flowrix beta", canvas.width() * 0.5, canvas.height() * 0.5 - 200.0, title);
+    // The wordmark with one static line under it -- deliberately not an
+    // animated ellipsis, which reads as a progress bar for something that has
+    // no progress to report. The ring turning under it says "working" and
+    // nothing more.
+    const double centreX = canvas.width() * 0.5;
+    const double centreY = canvas.height() * 0.5;
+    drawTitleLogo(canvas, centreX, centreY - 205.0, true);
 
-    // Half the title's point size: the line under the heading is a status,
-    // not a second heading (src/title_screen/index.ts:1264-1265).
     TextStyle style;
     style.size = 24.0;
     style.align = Align::Centre;
-    text(canvas, status, canvas.width() * 0.5, canvas.height() * 0.5, style);
+    text(canvas, status, centreX, centreY, style);
+
+    const double ringY = centreY + 52.0;
+    const double start = timeSeconds_ * 5.0;
+    canvas.save();
+    canvas.setLineWidth(6.0f);
+    canvas.setLineCap("round");
+    canvas.beginPath();
+    canvas.arc(static_cast<float>(centreX), static_cast<float>(ringY), 18.0f, 0.0f,
+               static_cast<float>(2.0 * 3.14159265358979323846));
+    setStroke(canvas, kPaper, 0.22);
+    canvas.stroke();
+    canvas.beginPath();
+    canvas.arc(static_cast<float>(centreX), static_cast<float>(ringY), 18.0f,
+               static_cast<float>(start), static_cast<float>(start + 1.7));
+    setStroke(canvas, kAccent);
+    canvas.stroke();
+    canvas.restore();
     if (statsVisible()) drawStatsCounters(canvas, true);
 }
 
@@ -477,10 +513,7 @@ void App::drawSessionReplaced(Canvas& canvas, double time) {
     const Vec2 mouse{window_.mouseX(), window_.mouseY()};
     const bool over = pointerInWindow(window_) && hit(layout.play, mouse);
 
-    TextStyle title;
-    title.size = 48.0;
-    title.align = Align::Centre;
-    text(canvas, "flowrix beta", centreX, layout.titleY, title);
+    drawTitleLogo(canvas, centreX, layout.titleY, false);
 
     // The server's words when it sent any, which it always does; the fallback
     // is only what an empty string would otherwise leave blank.
@@ -522,18 +555,29 @@ void App::drawLogin(Canvas& canvas, double time) {
         pointerInWindow(window_) ? authControlAt(layout, registering_, mouse) : std::string{};
     const std::string pressed = pointerInWindow(window_) ? pressedControl_ : std::string{};
 
-    TextStyle title;
-    title.size = 48;
-    title.align = Align::Centre;
-    // Four hundred above centre, unclamped: on a short window the reference
-    // lets it run off the top, and pinning it to the edge instead would put a
-    // second heading beside the form's own.
-    text(canvas, "flowrix beta", centreX, canvas.height() * 0.5 - 400.0, title);
+    drawTitleLogo(canvas, centreX, layout.logoY, false);
+
+    // The card the form stands on: a solid dark card over the moving ground, so the
+    // green plates of the fields read as fields, with a soft shadow under it.
+    constexpr std::uint32_t kCardFill = 0x0F2A1Bu;
+    const Rect shadow{layout.card.x, layout.card.y + 7.0, layout.card.w, layout.card.h};
+    plate(canvas, shadow, 0x081A10u, 16.0, 0x081A10u, 0.0);
+    plate(canvas, layout.card, kCardFill, 16.0, borderOf(kCardFill), 4.0);
 
     TextStyle heading;
-    heading.size = 28;
+    heading.size = 26;
     heading.align = Align::Centre;
-    text(canvas, registering_ ? "Register" : "Login", centreX, layout.headingY, heading);
+    text(canvas, registering_ ? "Create your account" : "Welcome back", centreX,
+         layout.headingY, heading);
+    TextStyle subtitle;
+    subtitle.size = 13.0;
+    subtitle.align = Align::Centre;
+    subtitle.fill = 0xBFE9D0u;
+    subtitle.strokeWidth = 0;
+    text(canvas,
+         registering_ ? "Pick a name and password to keep your progress"
+                      : "Sign in to pick up where you left off",
+         centreX, layout.headingY + 30.0, subtitle);
 
     const int serverField = registering_ ? 3 : 2;
     // The four fields share one caret, so only the focused one is handed it:
@@ -551,10 +595,12 @@ void App::drawLogin(Canvas& canvas, double time) {
     }
     if (advancedOpen_) field(layout.serverIp, serverField_, "Server IP", serverField, false);
 
+    // Advanced Settings is a footnote to the form, not a third call to
+    // action: a quiet slate plate, where Login is the one green button.
     ButtonStyle advancedStyle;
-    advancedStyle.fill = 0x7B2FA0u;
-    advancedStyle.outlineWidth = 4.0;
-    advancedStyle.radius = 5.0;
+    advancedStyle.fill = 0x2F4A3Cu;
+    advancedStyle.outlineWidth = 3.0;
+    advancedStyle.radius = 8.0;
     advancedStyle.textSize = 14.0;
     button(canvas, layout.advanced,
            advancedOpen_ ? "Advanced Settings [^]" : "Advanced Settings [v]",
@@ -563,11 +609,19 @@ void App::drawLogin(Canvas& canvas, double time) {
     // No disabled state: the reference's buttons are full-colour with both
     // fields empty, and the refusal comes from the server, not from the paint.
     ButtonStyle actionStyle;
-    actionStyle.fill = 0x8A2BE2u;
-    actionStyle.radius = 5.0;
+    actionStyle.fill = kAccent;
+    actionStyle.radius = 8.0;
     actionStyle.textSize = 18.0;
+    ButtonStyle altStyle = actionStyle;
+    altStyle.fill = 0x3D7DD8u;
     ButtonStyle quietStyle = actionStyle;
-    quietStyle.fill = 0x6A1B9Au;
+    quietStyle.fill = 0x5E7468u;
+
+    TextStyle hint;
+    hint.size = 12.0;
+    hint.align = Align::Centre;
+    hint.strokeWidth = 0;
+    hint.fill = 0xBFE9D0u;
 
     if (registering_) {
         button(canvas, layout.action, "Register", hovered == "register",
@@ -579,21 +633,16 @@ void App::drawLogin(Canvas& canvas, double time) {
         link.size = 14.0;
         link.align = Align::Centre;
         link.strokeWidth = 0;
-        link.fill = hovered == "showLogin" ? kPaper : 0xE0B0FFu;
+        link.fill = hovered == "showLogin" ? kPaper : 0xA8E6C0u;
         text(canvas, "Already have an account? Login", centreX, layout.hintY, link);
     } else {
         button(canvas, layout.action, "Login", hovered == "login",
                pressed == "login", actionStyle);
         button(canvas, layout.secondary, "Register", hovered == "showRegister",
-               pressed == "showRegister", actionStyle);
-        button(canvas, layout.guest, "Guest", hovered == "guest",
+               pressed == "showRegister", altStyle);
+        button(canvas, layout.guest, "Play as Guest", hovered == "guest",
                pressed == "guest", quietStyle);
 
-        TextStyle hint;
-        hint.size = 11.0;
-        hint.align = Align::Centre;
-        hint.strokeWidth = 0;
-        hint.fill = 0xFF9800u;
         text(canvas, "Pick a username and password later, in the Account menu", centreX,
              layout.hintY, hint);
     }
