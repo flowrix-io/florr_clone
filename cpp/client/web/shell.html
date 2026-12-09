@@ -84,6 +84,23 @@
             color: rgba(255, 255, 255, 0.9);
             font-size: 20px;
         }
+        /* A ring turning above the two lines: the wait is real but has no
+           progress to report, so it says "working" and not "40%". */
+        #loadingScreen .spinner {
+            width: 56px;
+            height: 56px;
+            margin: 0 auto 28px;
+            border: 6px solid rgba(255, 255, 255, 0.18);
+            border-top-color: #1dd129;
+            border-radius: 50%;
+            animation: loadingSpin 0.9s linear infinite;
+        }
+        @keyframes loadingSpin {
+            to { transform: rotate(360deg); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #loadingScreen .spinner { animation-duration: 3s; }
+        }
 
     </style>
 </head>
@@ -129,6 +146,8 @@
     const value = query.get(name);
     if (value !== null) args.push('--' + name, value);
   }
+  // Shows the sign-in form even with a stored session, to look at it.
+  if (query.get('login') !== null) args.push('--login');
   if (query.get('lobby') !== null) args.push('--lobby');
   if (local && ['permanent', 'refreshing'].includes(query.get('trial'))) {
     args.push('--trial-picker', query.get('trial'));
@@ -290,10 +309,12 @@
     stage.textContent = 'Decompressing bundle...';
     const detail = document.createElement('div');
     detail.className = 'detail';
-    detail.textContent = 'Please wait while we decompress the bundle...';
+    detail.textContent = 'Please wait while we load up the game.';
+    const spinner = document.createElement('div');
+    spinner.className = 'spinner';
     status.hidden = false;
     status.textContent = '';
-    status.append(stage, detail);
+    status.append(spinner, stage, detail);
   };
 
   // The named artifact as a Response, inflated from its .bin when there is

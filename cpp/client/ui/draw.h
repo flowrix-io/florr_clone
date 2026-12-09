@@ -231,7 +231,7 @@ Rect inputFieldPlate(Canvas&, Rect r);
 
 /// One single-line input, with its selection and a blinking caret when
 /// focused. `state` carries the caret, the selection and the scroll; without
-/// one the caret sits at the end. `masked` draws one '*' per byte and keeps
+/// one the caret sits at the end. `masked` draws one bullet (U+2022) per character and keeps
 /// the caret at the end -- a selection over bullets is nothing worth showing.
 /// The placeholder shows while the value is empty, focused or not, as an
 /// <input>'s does.

@@ -427,6 +427,24 @@ Rect inputFieldPlate(Canvas& canvas, Rect r) {
     return band;
 }
 
+namespace {
+
+/// What a masked field shows for `value`: one bullet (U+2022) per character the
+/// player typed. Counted in characters, not bytes, so a password with an accent
+/// or an emoji in it is not drawn longer than it is.
+std::string maskedBullets(const std::string& value) {
+    std::size_t characters = 0;
+    for (const char c : value) {
+        if ((static_cast<unsigned char>(c) & 0xC0u) != 0x80u) ++characters;
+    }
+    std::string out;
+    out.reserve(characters * 3);
+    for (std::size_t i = 0; i < characters; ++i) out += "\xE2\x80\xA2";
+    return out;
+}
+
+} // namespace
+
 void inputField(Canvas& canvas, Rect r, const std::string& value, const std::string& placeholder,
                 bool focused, double timeSeconds, const TextFieldState* state, bool masked,
                 InputLook look, const InputPrefix* prefix) {
@@ -523,7 +541,7 @@ void inputField(Canvas& canvas, Rect r, const std::string& value, const std::str
             break;
     }
 
-    const std::string shown = masked ? std::string(value.size(), '*') : value;
+    const std::string shown = masked ? maskedBullets(value) : value;
     // A field with no caret of its own -- a masked one, or a caller that keeps
     // none -- has it implicitly at the end, and scrolls to keep THAT in view.
     TextFieldState atEnd;
