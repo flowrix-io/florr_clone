@@ -896,6 +896,15 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Less lag on big screens: the game lowers its own resolution past about an iPad's (Settings can still lower it further)",
         "  Less lag zoomed out (Antennae): tiny far-away mobs are drawn simpler, and names and health bars hide when too small to read"
       }
+    },
+    {"December 9, 2026",
+      {
+        "New mob: Gambler",
+        "New mob: Hel Wasp",
+        "New mob: Hel Centipede",
+        "New mob: Hel Spider",
+        "Hel now has rarity zones"
+      }
     }
 };
 

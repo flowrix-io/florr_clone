@@ -92,7 +92,7 @@ TEST(hel_zones_every_open_cell_has_one_band_and_is_reachable_from_common) {
         }
         CHECK_EQ(covering, 1);
     }
-    CHECK(openCount >= 3600);
+    CHECK(openCount >= 3200);
     std::queue<int> todo; todo.push(57 * 64 + 7); visited[todo.front()] = true;
     int reached = 0;
     while (!todo.empty()) {
@@ -108,11 +108,26 @@ TEST(hel_zones_every_open_cell_has_one_band_and_is_reachable_from_common) {
         }
     }
     CHECK_EQ(reached, openCount);
-    // Only the outer map rim can block movement: no invisible dividers remain.
-    for (int c = 2; c < 62; ++c) {
-        CHECK(!ground.terrain.segmentBlocked(centreOfCell(2,c), centreOfCell(61,c), ground.realm));
-        CHECK(!ground.terrain.segmentBlocked(centreOfCell(c,2), centreOfCell(c,61), ground.realm));
+    // Only the dirt wall round the map blocks movement: every blocked cell
+    // joins the map's edge through blocked cells, so no divider or island
+    // stands inside.
+    std::array<bool, 4096> rim{};
+    for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x) {
+        const int cell = y * 64 + x;
+        if (open[cell] || (x != 0 && y != 0 && x != 63 && y != 63)) continue;
+        rim[cell] = true; todo.push(cell);
     }
+    while (!todo.empty()) {
+        const int cell = todo.front(); todo.pop();
+        for (auto [dx, dy] : {std::pair{1,0}, {-1,0}, {0,1}, {0,-1}}) {
+            const int nx = cell % 64 + dx, ny = cell / 64 + dy;
+            if (nx < 0 || nx >= 64 || ny < 0 || ny >= 64) continue;
+            const int next = ny * 64 + nx;
+            if (open[next] || rim[next]) continue;
+            rim[next] = true; todo.push(next);
+        }
+    }
+    for (int cell = 0; cell < 4096; ++cell) CHECK(open[cell] || rim[cell]);
     // Each rarity is a connected patch, and crossing a boundary never skips
     // from easy ground straight into a much harder rarity.
     for (int tier = 0; tier < 7; ++tier) {

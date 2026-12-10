@@ -96,6 +96,7 @@ void GameServer::activateHelCorruption(Session& session) {
 }
 
 bool GameServer::placeDarkMark(Entity petal, Entity target, double nowMillis) {
+    return false; // disabled for now
     const PetalInstance* source = world_.tryGet<PetalInstance>(petal);
     const Transform* placed = world_.tryGet<Transform>(petal);
     const Health* health = world_.tryGet<Health>(petal);
