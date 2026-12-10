@@ -1101,16 +1101,18 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
         }
         const CellSpan region = bakeRegion(n, kx, ky);
         const int area = (region.x1 - region.x0 + 1) * (region.y1 - region.y0 + 1);
-        // One bake always; past it, a time budget rather than only a count:
-        // every chunk still a hole is painted straight again next frame,
-        // which costs more than baking it would, so while holes remain the
-        // frame spends what it can afford on closing them.
+        // One bake always. Past it, with a time budget (the web build), the
+        // budget is the cap: bakes go on while the frame has spent less than
+        // it, a handful of large chunks or a couple of dozen small ones --
+        // every chunk still a hole is painted straight again next frame, which
+        // costs more than baking it would. Without one, the fixed allowance.
         const bool timed = chunkBakeMillis_ > 0.0;
         const bool inBudget =
             bakes == 0 ||
-            (bakes < (timed ? kMaxChunkBakesPerFrame : kMaxChunkBakesUntimed) &&
-             (bakedCells + area <= kChunkBakeCellsPerFrame ||
-              (timed && terrainBakeMillis(bakeStarted) < chunkBakeMillis_)));
+            (timed ? bakes < kMaxChunkBakesPerFrame &&
+                         terrainBakeMillis(bakeStarted) < chunkBakeMillis_
+                   : bakes < kMaxChunkBakesUntimed &&
+                         bakedCells + area <= kChunkBakeCellsPerFrame);
         const std::size_t bytes = static_cast<std::size_t>(width) * height * 4;
         if (!inBudget || !makeRoom(gen, bytes)) return false;
         Canvas bitmap = Canvas::createVirtual(width, height);

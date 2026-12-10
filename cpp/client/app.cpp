@@ -25,6 +25,7 @@
 #include "client/app.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -404,7 +405,8 @@ bool App::step() {
             score > std::max(worstFrame_.gapMillis, worstFrame_.workMillis)) {
             worstFrame_ = WorstFrame{gap, frameMillis, ground.millis, ground.holes,
                                      ground.straightCells, ground.chunksBaked, artBakes,
-                                     canvasOpsLast_, camera_.zoom(), timeSeconds_};
+                                     canvasOpsLast_, camera_.zoom(), timeSeconds_, framePhases_,
+                                     static_cast<int>(net_.view().entities().size())};
         }
     }
 
@@ -579,7 +581,20 @@ void App::frame(double dt) {
     // see client/ease.h. Advanced first so nothing eases on last frame's.
     const double easeStep = framePeriod().advance(dt);
 
+    // Phase clocks for the stats overlay's worst-frame line (App::WorstFrame).
+    const auto phaseClock = [] {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    double phaseMark = phaseClock();
+    const auto takePhase = [&](double& into) {
+        const double now = phaseClock();
+        into = now - phaseMark;
+        phaseMark = now;
+    };
+    framePhases_ = FramePhases{};
+
     pollNetwork();
+    takePhase(framePhases_.net);
     // An endless realm's chunks the minimap read, let go behind the flower.
     net_.trimEndlessTerrain(net_.view().selfDrawnPosition(), 2);
 
@@ -819,6 +834,7 @@ void App::frame(double dt) {
             // A hosted arena can change tiles without changing realm or size.
             minimapStatic_.reset();
             minimapStaticGlow_.reset();
+            endlessMinimap_.clear();
             net_.view().snapAll();
             camera_.snapTo(arrival);
         }
@@ -1029,7 +1045,9 @@ void App::frame(double dt) {
             renderer_.setAnticipatedZoom(ahead > 0.0 ? camera_.userZoom * ahead : 0.0);
             setArtCacheZoomEasing(easing);
         }
+        takePhase(framePhases_.update);
         renderer_.draw(canvas, net_.view(), camera_, selfDrawn, timeSeconds_);
+        takePhase(framePhases_.world);
         setArtCacheZoomEasing(false);
         // A dark map's dark, over the world only, like the wash below.
         drawDarkness(canvas);
@@ -1057,6 +1075,7 @@ void App::frame(double dt) {
         if (!hudHidden_) drawHud(canvas, timeSeconds_);
         else trialStartButton_ = Rect{};
         markPhaseOps(OpPhase::Hud);
+        takePhase(framePhases_.hud);
         // The reference hides the whole chat box while one of the two
         // petal-handling panels -- the inventory, the crafting card -- is up,
         // rather than letting it poke out beside the card.
@@ -1168,7 +1187,9 @@ void App::frame(double dt) {
     // After every field has been hit-tested, which is the only point at which
     // the set is complete.
     publishKeyboardRegions();
+    takePhase(framePhases_.menus);
     window_.present();
+    takePhase(framePhases_.present);
 
     // One heartbeat a second while the socket is up, as the reference's own
     // interval does. It is what makes the ping readout a number.
@@ -1542,6 +1563,7 @@ void App::dropCanvasCaches() {
     vignetteBitmap_.reset();
     minimapStatic_.reset();
     minimapStaticGlow_.reset();
+    endlessMinimap_.clear();
     mazeMinimapStatic_.reset();
     // A wipe or an iris under way carries on, over black: they both take a
     // missing still as that.
@@ -1959,6 +1981,16 @@ void App::drawStatsCounters(Canvas& canvas, bool titleScreen) {
                                  std::to_string(w.artBakes) + ", ops " +
                                  std::to_string(w.canvasOps) + ", zoom " + twoDecimals(w.zoom) +
                                  heapText(),
+                             0xF472B6u});
+            // Where that frame's own time went: the network (snapshots
+            // applied), the update, the world draw (ground included), the
+            // HUD, the menus, and handing the frame to the browser.
+            lines.push_back({"  phases: net " + oneDecimal(w.phases.net) + " | update " +
+                                 oneDecimal(w.phases.update) + " | world " +
+                                 oneDecimal(w.phases.world) + " | hud " + oneDecimal(w.phases.hud) +
+                                 " | menus " + oneDecimal(w.phases.menus) + " | present " +
+                                 oneDecimal(w.phases.present) + " ms | entities " +
+                                 std::to_string(w.entities),
                              0xF472B6u});
         }
 
