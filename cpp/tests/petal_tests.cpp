@@ -7635,7 +7635,7 @@ TEST(golden_leaves_cut_a_shovel_even_below_its_talent_floor) {
     CHECK_NEAR(ReloadScale(1.0, 0.5).apply(basic, 1000.0), 500.0, 1e-9);
 }
 
-TEST(the_only_shipped_tier_buffs_are_abilities_and_tanks_take_a_floor_of_hits) {
+TEST(the_only_shipped_tier_buffs_are_abilities_and_tanks_carry_real_health) {
     const ContentRegistry& content = testsupport::shippedContent();
     if (content.petalCount() == 0) return;
     const auto stats = [&](const char* id, Rarity r) {
@@ -7644,23 +7644,32 @@ TEST(the_only_shipped_tier_buffs_are_abilities_and_tanks_take_a_floor_of_hits) {
     // The per-tier stat buffs were reverted (user's rule, 2026-12-02): every
     // tier is the plain 3x ladder again. What stays are two abilities that are
     // not stats -- an apex egg's two extra pets and an eternal glitch healing
-    // its wearer's own pets. The tanks' eternal health (2026-12-08) became a
-    // floor on hits instead (2026-12-09): a stat that jumped at one tier made
-    // an eternal tank many times a petal one tier up, against the ladder.
-    const auto tank = [](const std::string& id) {
-        return id == "corn" || id == "rock" || id == "pearl" || id == "heaviest" ||
-               id == "jelly" || id == "moon" || id == "wax";
+    // its wearer's own pets. The tanks' eternal health (2026-12-08) became
+    // plain health on every tier instead (2026-12-09): a stat that jumped at
+    // one tier made an eternal tank many times a petal one tier up.
+    //
+    // Each tank's health covers its hits from the hardest ordinary biter
+    // (Hornet, Bee, Wasp: 50) one rarity above it, which bites 3x. Mobs hit
+    // petals on the petal ladder (an Apex included), so this holds at every tier.
+    const struct { const char* id; int hits; } tanks[] = {
+        {"corn", 6}, {"moon", 5}, {"wax", 5}, {"heaviest", 4},
+        {"rock", 3}, {"pearl", 3}, {"jelly", 3},
     };
+    for (const auto& t : tanks) {
+        const double health = content.petal(content.petalIndex(t.id)).health;
+        if (health < t.hits * 50.0 * 3.0) {
+            std::printf("    %s breaks in fewer than %d hits\n", t.id, t.hits);
+            CHECK(false);
+        }
+    }
     for (std::uint16_t i = 0; i < content.petalCount(); ++i) {
         const PetalConfig& petal = content.petal(i);
-        if (tank(petal.id)) CHECK(petal.minHitsToBreak >= 3);
         if (petal.id == "egg" || petal.id == "glitch") continue;
         if (!petal.rarityBuffs.empty()) {
             std::printf("    %s still has a tier buff\n", petal.id.c_str());
             CHECK(false);
         }
     }
-    CHECK_EQ(content.petal(content.petalIndex("corn")).minHitsToBreak, 6);
     CHECK_NEAR(stats("corn", Rarity::Eternal).health,
                content.petal(content.petalIndex("corn")).health * petalStatScale(Rarity::Eternal), 1e-6);
     CHECK_EQ(stats("egg", Rarity::Apex).extraPets, 2);

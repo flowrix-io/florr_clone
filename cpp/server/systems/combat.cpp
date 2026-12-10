@@ -1034,15 +1034,6 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
         if (armor != 0.0) amount = std::max(0.0, amount - armor);
     }
 
-    // A tank's floor (PetalConfig::minHitsToBreak): no one hit takes more than
-    // its pool over that many, so corn trades six times even with an Apex.
-    if (const PetalInstance* struckPetal = world.tryGet<PetalInstance>(victim);
-        struckPetal != nullptr && struckPetal->minHitsToBreak > 0) {
-        if (const Health* pool = world.tryGet<Health>(victim); pool != nullptr && pool->max > 0.0) {
-            amount = std::min(amount, pool->max / static_cast<double>(struckPetal->minHitsToBreak));
-        }
-    }
-
     const bool directPlayerHit = isDirectHit(kind) && world.has<PlayerTag>(victim);
 
     // Root's armour, which is the flower's answer to the Armor a mob carries

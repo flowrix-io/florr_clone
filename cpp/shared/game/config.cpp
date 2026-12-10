@@ -1502,7 +1502,6 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.armorReduction = ctx.range(src, "armorReduction", 0.0, 0.0, kMaxBaseStat);
     p.armorPerStack = ctx.range(src, "armorPerStack", 0.0, 0.0, kMaxBaseStat);
     p.petalArmor = ctx.range(src, "petalArmor", 0.0, 0.0, kMaxBaseStat);
-    p.minHitsToBreak = static_cast<int>(ctx.range(src, "minHitsToBreak", 0.0, 0.0, 1000.0));
     p.petDamageScale = ctx.range(src, "petDamageScale", 1.0, 0.0, 1000.0);
     p.clawCritDamage = ctx.range(src, "clawCritDamage", 0.0, 0.0, kMaxBaseStat);
     p.bonusMobGroup = ctx.text(src, "bonusMobGroup");

@@ -768,15 +768,6 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         lines.push_back(armor);
     }
 
-    // Tanks: the floor on how many hits break them, which is what lets a
-    // corn trade with an Apex at all (PetalConfig::minHitsToBreak).
-    if (config.minHitsToBreak > 0) {
-        TooltipLine tank{"Survives at least " + std::to_string(config.minHitsToBreak) + " hits", 12.0};
-        tank.alpha = 0.56;
-        tank.labelColor = kStatHealth;
-        lines.push_back(tank);
-    }
-
     // Claw. Petal damage like the line above, so it carries the same talent.
     if (stats.critDamage > 0.0) {
         const double crit = std::round(stats.critDamage * skills.effectScale(SkillId::Damage));

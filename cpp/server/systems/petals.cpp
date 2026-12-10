@@ -1536,7 +1536,6 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
     instance.owner = player;
     instance.configIndex = configIndex;
     instance.rarity = rarity;
-    instance.minHitsToBreak = static_cast<std::uint16_t>(std::max(0, config.minHitsToBreak));
     instance.mimicked = equipped.reloadRarity != equipped.rarity;
     instance.reloadRarity = equipped.reloadRarity;
     instance.slot = slot;

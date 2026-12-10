@@ -1016,13 +1016,6 @@ struct PetalConfig {
     /// mob takes. Bone's "Sturdy". Stated at the common tier and scaled on
     /// petalStatScale, the full 3x ladder, with no cap.
     double petalArmor = 0;
-    /// The fewest hits that can break this petal: no single hit takes more
-    /// than its max health over this, so a tank lands at least this many
-    /// trades with anything -- an Apex mob included, whose body damage jumps
-    /// fifty-fold past Eternal and would otherwise break any petal on contact.
-    /// Against an ordinary hit it changes nothing. Zero: no floor (every petal
-    /// but the tanks). Flat at every tier.
-    int minHitsToBreak = 0;
     /// A summoner's pets hit for this times what the animal would: how a
     /// stick, a wand or a spaceship is tuned without touching the mob it
     /// calls (whose own egg keeps the mob's figure). 1 for every other petal.

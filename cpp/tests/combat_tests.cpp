@@ -4243,39 +4243,6 @@ TEST(a_bones_armor_blunts_the_bite_it_pays_for_every_hit) {
     CHECK_NEAR(a.health(mob), 1000.0 - kPetalContactExchanges * 14.0 * 30, 1e-9);
 }
 
-TEST(a_tank_petal_never_loses_more_than_its_share_of_health_to_one_hit) {
-    // A corn-like petal (minHitsToBreak 4) struck by an Apex-sized blow: each
-    // hit takes a quarter of its pool, so the fourth breaks it and not the first.
-    Arena a;
-    const Entity mob = a.mob({1000, 1000}, 100.0);
-    const Entity owner = a.player({2000, 2000});
-    const Entity tank = a.world.create();
-    a.world.add<PetalTag>(tank);
-    PetalInstance instance;
-    instance.owner = owner;
-    instance.minHitsToBreak = 4;
-    a.world.add<PetalInstance>(tank, instance);
-    a.world.add<Health>(tank, Health{100.0, 100.0, 0.0, 0.0});
-
-    for (int hit = 1; hit <= 3; ++hit) {
-        a.combat.applyDamage(a.world, tank, mob, 1e12, 1000.0 + hit * 100.0, DamageKind::Recoil);
-        CHECK_NEAR(a.health(tank), 100.0 - 25.0 * hit, 1e-9);
-    }
-    // An ordinary hit, under the floor, is paid in full.
-    a.combat.applyDamage(a.world, tank, mob, 10.0, 1500.0, DamageKind::Recoil);
-    CHECK_NEAR(a.health(tank), 15.0, 1e-9);
-
-    // A petal with no floor pays the whole blow.
-    const Entity plain = a.world.create();
-    a.world.add<PetalTag>(plain);
-    PetalInstance bare;
-    bare.owner = owner;
-    a.world.add<PetalInstance>(plain, bare);
-    a.world.add<Health>(plain, Health{100.0, 100.0, 0.0, 0.0});
-    a.combat.applyDamage(a.world, plain, mob, 1e12, 2000.0, DamageKind::Recoil);
-    CHECK(a.health(plain) <= 0.0);
-}
-
 TEST(an_apex_mob_bites_petals_and_pets_on_the_petal_ladder_and_flowers_in_full) {
     // Apex mob damage is fifty times eternal's; a petal or a pet takes the
     // plain 3x step instead (petalSideMobScale), a flower the whole of it.
