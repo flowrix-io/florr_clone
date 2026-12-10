@@ -8,6 +8,7 @@
 
 #include "client/ui/draw.h"
 #include "shared/game/config.h"
+#include "shared/game/constants.h"
 
 namespace flix {
 
@@ -588,6 +589,7 @@ bool SpriteCache::build(const ContentRegistry& content, const std::string& dataD
 
     for (std::size_t i = 0; i < mobs_.size(); ++i) {
         const MobConfig& config = content.mob(static_cast<std::uint16_t>(i));
+        mobs_[i].volley = loadedVolley(content, static_cast<std::uint16_t>(i));
         // `$petal:<id>`: the mob is that petal's picture, drawn by the petal's
         // own sprite at the mob's tier -- so whatever the petal looks like at a
         // tier, repaint included, the mob does too, with nothing copied.
@@ -752,10 +754,60 @@ void SpriteCache::drawMob(Canvas& canvas, std::uint16_t index, Rarity rarity, do
                   worldRadius, gaze, motion);
 }
 
+std::optional<SpriteCache::Sprite::LoadedVolley>
+SpriteCache::loadedVolley(const ContentRegistry& content, std::uint16_t index) {
+    const MobConfig& config = content.mob(index);
+    if (!config.stingerShooter || !config.projectile.present || config.hideRotation)
+        return std::nullopt;
+    const MobArt art = mobArtFor(config.image);
+    if (art == MobArt::Hornet || art == MobArt::Wasp) return std::nullopt;
+    const std::uint16_t ammo = config.projectile.ammoPetalIndex;
+    if (ammo >= content.petalCount()) return std::nullopt;
+    // The numbers drawLoadedSting draws a loaded volley by: each shot the
+    // calibre fireVolley gives it, drawn twice that times the ammunition's
+    // art scale, its centre the muzzle distance out along its own bearing.
+    // In the world they are taken off the hitbox; a picture is drawn by its
+    // body, which is the hitbox times the mob's visual_scale.
+    const double hitbox = content.mobStats(index, Rarity::Common).radius;
+    if (!(hitbox > 0.0)) return std::nullopt;
+    const double body = hitbox * (config.visualScale > 0 ? config.visualScale : 1.0);
+    const PetalConfig& petal = content.petal(ammo);
+    const double artScale = (petal.visualScale > 0 ? petal.visualScale : 1.0) *
+                            (petal.worldScale > 0 ? petal.worldScale : 1.0);
+    const double shot = mobShotRadius(content.petalStats(ammo, Rarity::Common).size,
+                                      mobShotOwnerScale(hitbox));
+    Sprite::LoadedVolley volley;
+    volley.ammo = ammo;
+    volley.count = std::max(1, config.projectile.count);
+    volley.spacing = config.projectile.shotSpacing(volley.count);
+    volley.length = 2.0 * shot * artScale / body;
+    volley.muzzle = stingerMuzzleDistance(hitbox, shot) / body;
+    return volley;
+}
+
+void SpriteCache::drawLoadedVolley(Canvas& canvas, const Sprite::LoadedVolley& volley,
+                                   Rarity rarity, double x, double y, double radius,
+                                   double rotation, bool mirrored, double timeSeconds) const {
+    // Facing +X, so the tail is along -X -- along +X once mirrored.
+    const double tail = mirrored ? rotation : rotation + kPi;
+    for (int i = 0; i < volley.count; ++i) {
+        const double bearing = tail + (i - (volley.count - 1) * 0.5) * volley.spacing;
+        drawPetal(canvas, volley.ammo, rarity, x + std::cos(bearing) * volley.muzzle * radius,
+                  y + std::sin(bearing) * volley.muzzle * radius, volley.length * radius, bearing,
+                  timeSeconds);
+    }
+}
+
 void SpriteCache::drawMobSprite(Canvas& canvas, std::uint16_t index, Rarity rarity, double x,
                                 double y, double diameter, double rotation, double timeSeconds,
                                 bool mirrored, double worldRadius, Vec2 gaze,
                                 const MobMotion* motion) const {
+    // A picture (no motion: nothing in the world behind it) wears the loaded
+    // volley under its body, in the ammunition's own artwork.
+    if (motion == nullptr && mobs_[index].volley && diameter > 0.5) {
+        drawLoadedVolley(canvas, *mobs_[index].volley, rarity, x, y, diameter * 0.5, rotation,
+                         mirrored, timeSeconds);
+    }
     if (rendererDrawn(mobs_[index].art) && rendererPainter_) {
         if (diameter <= 0.5) return;
         canvas.save();

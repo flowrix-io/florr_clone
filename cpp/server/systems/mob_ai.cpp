@@ -894,11 +894,13 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     // A stinger shooter has already turned its tail onto the target (see
     // steerAggressive), so the shot leaves the tail end of the sprite, from
     // where the client has been drawing it loaded. Everything else fires from
-    // its centre, as the reference does.
-    shot.from = drive.stingerShooter && shooterBody != nullptr
-                    ? from + Vec2::fromAngle(aimAngle, stingerMuzzleDistance(shooterBody->radius,
-                                                                             shot.radius))
-                    : from;
+    // its centre, as the reference does. A fan of stings (the hel wasp's) is
+    // loaded one per bearing, so each shot leaves from its own point on the
+    // tail, the muzzle distance out along its own angle -- set in the loop.
+    const double muzzle = drive.stingerShooter && shooterBody != nullptr
+                              ? stingerMuzzleDistance(shooterBody->radius, shot.radius)
+                              : 0.0;
+    shot.from = from;
     // SPEED does NOT ride the calibre. `speed` in mobs.json is what a shot of
     // this mob flies at whatever size it came out, so an apex missile is a
     // common one drawn bigger rather than a faster weapon, and the file stays
@@ -973,6 +975,7 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     const double spacing = spec.shotSpacing(count);
     for (int i = 0; i < count; ++i) {
         shot.angle = wrapAngle(aimAngle + (i - (count - 1) * 0.5) * spacing);
+        shot.from = from + Vec2::fromAngle(shot.angle, muzzle);
         shot.identified = static_cast<bool>(allocateNetId);
         shot.netId = shot.identified ? allocateNetId() : 0;
         commands.defer([shot](World& deferred) { spawnShot(deferred, shot); });

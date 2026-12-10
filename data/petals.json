@@ -2628,13 +2628,13 @@
         "visual_scale": 1,
         "cooldown": 1000,
         "price": 0,
-        "description": "A straight-flying barb from a Hel Wasp volley.",
-        "color": "#AC2638",
+        "description": "A straight-flying sting from a Hel Wasp volley.",
+        "color": "#1f1f1f",
         "count": 1,
         "waveAmplitude": 0,
         "waveFrequency": 0,
         "isAdminPetal": true,
-        "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-20 -12 40 24\"><path d=\"M18 0L-7 -8L-3 -3L-17 -6L-12 0L-17 6L-3 3L-7 8Z\" fill=\"#ac2638\" stroke=\"#570d1b\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/><path d=\"M-9 0H12\" stroke=\"#e75d67\" stroke-width=\"1.5\"/></svg>"
+        "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-14 -9 28 18\"><path d=\"M11 0-11-6-11 6Z\" fill=\"#1f1f1f\" stroke=\"#1f1f1f\" stroke-width=\"5\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/></svg>"
     },
     "domino": {
         "name": "Domino",

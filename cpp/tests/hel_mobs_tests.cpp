@@ -154,7 +154,11 @@ TEST(hel_wasp_fires_five_straight_half_strength_missiles_and_recoils) {
     const Entity wasp = sim.mob("hel_wasp");
     const Entity player = sim.player(origin + Vec2{180, 0});
     sim.world.get<MobAi>(wasp).target = player;
-    for (int i = 0; i < 6; ++i) sim.intent();
+    // A stinger: it swings its tail round onto the flower before the volley
+    // leaves, so give it the wind-up and then some.
+    Query<Projectile> anyShot{sim.world};
+    for (int i = 0; i < 200 && anyShot.count() == 0; ++i) sim.intent();
+    sim.intent();
     const auto regular = content().petalStats(content().petalIndex("wasp_missile"), Rarity::Common);
     int shots = 0;
     std::set<double> directions;

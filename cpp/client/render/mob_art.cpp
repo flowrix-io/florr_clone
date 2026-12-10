@@ -1966,8 +1966,16 @@ namespace flix
             // gardn has no hel wasp, so it is florr's (wasp_hel, mob 61), drawn
             // for a radius of 30 like the wasp: the wasp's oval with a round
             // bite out of its nose, five fangs set in the bite showing through
-            // it, three straight #1F1F1F bands, a #330000 rim round the whole
-            // oval -- bite and all -- and the wasp's two feelers. No sting.
+            // it, three straight #1F1F1F bands, a rim in the body's 0.9 shade
+            // round the whole oval -- bite and all -- and the wasp's two
+            // feelers.
+            //
+            // It carries its volley of five missiles fanned on its tail, as
+            // the wasp carries its one, but not drawn here: they are the
+            // missile's own artwork, which only the sprites can draw. In the
+            // world WorldRenderer::drawLoadedSting draws them, at each shot's
+            // own size and muzzle, so they can leave and grow back; in a
+            // picture SpriteCache::drawLoadedVolley does.
             //
             // florr draws the body 1.3 times its radius, as it does the
             // wasp's; that lives in mobs.json's visual_scale, as the wasp's
@@ -2026,12 +2034,13 @@ namespace flix
             // --- body ------------------------------------------------------
             canvas.save();
             canvas.clip(oval);
-            ui::setFill(canvas, bodyColor(attr, 0xAD1717u));
+            const std::uint32_t base = bodyColor(attr, 0xAD1717u);
+            ui::setFill(canvas, base);
             canvas.fill(bitten, "evenodd");
             ui::setFill(canvas, 0x1F1F1Fu);
             canvas.fill(stripes);
             canvas.restore();
-            ui::setStroke(canvas, rimColor(attr, 0x330000u));
+            ui::setStroke(canvas, shadeOf(base, 0.9));
             roundStrokes(canvas, 5.0);
             canvas.stroke(oval);
 

@@ -2956,7 +2956,7 @@
         "description": "A crimson hunter that fires five searing missiles in a spread.",
         "color": "#ad272a",
         "image": "$wasp_hel",
-        "stinger": false,
+        "stinger": true,
         "ai_type": "hostile",
         "bee_ai": "idle",
         "range": 300,

@@ -196,10 +196,17 @@ void WorldRenderer::drawLoadedSting(Canvas& canvas, const MobConfig& config, con
     // the body it is coming out of.
     const double out =
         (stingerMuzzleDistance(mob.radius, radius) - length * (1.0 - load)) * grown;
-    const double tail = rotation + kPi;
-    const Vec2 at = screen + Vec2::fromAngle(tail, out * zoom);
-    sprites_->drawPetal(canvas, ammo, mob.rarity, at.x, at.y, length * grown * zoom, tail,
-                        clockSeconds);
+    // A volley of several (the hel wasp's) is worn as a fan, one sting per
+    // bearing the volley leaves on, each out along its own angle -- where
+    // fireVolley puts that shot's `from`.
+    const int count = std::max(1, config.projectile.count);
+    const double spacing = config.projectile.shotSpacing(count);
+    for (int i = 0; i < count; ++i) {
+        const double tail = rotation + kPi + (i - (count - 1) * 0.5) * spacing;
+        const Vec2 at = screen + Vec2::fromAngle(tail, out * zoom);
+        sprites_->drawPetal(canvas, ammo, mob.rarity, at.x, at.y, length * grown * zoom, tail,
+                            clockSeconds);
+    }
 }
 
 const std::vector<std::uint16_t>& WorldRenderer::droppablePetals() const {
