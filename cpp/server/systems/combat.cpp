@@ -3321,10 +3321,15 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
             // window instead of every tick, and the dummy read a fifteenth of
             // what the same pet deals to a mob. canHit still turns away the
             // friendly NPCs.
-            const bool petPair = source.isMobBody &&
-                                 ((world.has<MobTag>(victim) &&
-                                   source.isPet != world.has<Pet>(victim)) ||
-                                  (source.isPet && world.has<NpcTag>(victim)));
+            // And a hostile NPC biting a pet: the movement pass holds a pet
+            // off an NPC at the radii plus half the buffer, so the NPC needs
+            // the same reach the pet has the other way round or a pet would
+            // bite a target dummy forever and never be bitten back.
+            const bool petPair = (source.isMobBody &&
+                                  ((world.has<MobTag>(victim) &&
+                                    source.isPet != world.has<Pet>(victim)) ||
+                                   (source.isPet && world.has<NpcTag>(victim)))) ||
+                                 (source.isNpcBody && world.has<Pet>(victim));
 
             // A flower and an NPC meet flush, never overlapping: the flower
             // was put back out against the NPC's skin before this pass ran,

@@ -722,20 +722,25 @@ void GameServer::destroyBody(Entity body) {
     // every mob that walked over it -- the "ghost petals" a disconnect left
     // on the ground, whose kills named nobody. Deferred commands run before
     // the destroys, so this sees everything the tick made.
-    commands_.defer([body](World& world) {
-        std::vector<Entity> owned;
-        Query<PetalInstance> petals{world};
-        petals.each([&](Entity e, PetalInstance& petal) {
-            if (petal.owner == body) owned.push_back(e);
+    // Only a body that can own anything: a flower (or an NPC wearing a ring).
+    // destroyBody is also how a realm is cleared of its mobs, drops and shots,
+    // one call each, and a world scan for every one of those was a spike.
+    if (world_.has<Loadout>(body) || world_.has<PetalSlotState>(body)) {
+        commands_.defer([body](World& world) {
+            std::vector<Entity> owned;
+            Query<PetalInstance> petals{world};
+            petals.each([&](Entity e, PetalInstance& petal) {
+                if (petal.owner == body) owned.push_back(e);
+            });
+            Query<Pet> pets{world};
+            pets.each([&](Entity e, Pet& pet) {
+                if (pet.owner == body) owned.push_back(e);
+            });
+            for (const Entity e : owned) {
+                if (world.isAlive(e)) world.destroy(e);
+            }
         });
-        Query<Pet> pets{world};
-        pets.each([&](Entity e, Pet& pet) {
-            if (pet.owner == body) owned.push_back(e);
-        });
-        for (const Entity e : owned) {
-            if (world.isAlive(e)) world.destroy(e);
-        }
-    });
+    }
     commands_.destroy(body);
 }
 

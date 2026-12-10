@@ -759,6 +759,26 @@ TEST(a_pet_bites_a_hostile_npc_every_tick_as_it_does_a_wild_mob) {
     CHECK(bites >= kTicks - 1);
 }
 
+TEST(a_hostile_npc_bites_back_a_pet_held_off_its_skin) {
+    // The movement pass holds a pet off an NPC at the radii plus half the
+    // collision buffer. The pet bites across that gap (its pet reach), and the
+    // NPC has to reach as far the other way: a dummy that could be bitten but
+    // never bite back would flatter every pet tested on it.
+    Arena a;
+    const Entity owner = a.player({5000, 5000});
+    const Entity pet = a.actor({1000, 1000}, 15.0, 50.0, Team::Players);
+    a.world.add<MobTag>(pet);
+    a.world.add<Pet>(pet, Pet{owner, 0});
+    a.world.add<ContactDamage>(pet, ContactDamage{10.0, 0.0});
+    const Entity dummy = a.actor({1000 + 15.0 + 30.0 + kMobCollisionBuffer * 0.5, 1000}, 30.0,
+                                 1e9, Team::Hostiles);
+    a.world.add<NpcTag>(dummy);
+    a.world.add<ContactDamage>(dummy, ContactDamage{10.0, 0.0});
+    a.step(0.0);
+    CHECK(a.health(pet) < 50.0);
+    CHECK(a.world.get<Health>(dummy).flashUntilMillis > 0.0);
+}
+
 TEST(mob_contact_is_paced_by_the_flowers_post_hit_window_alone) {
     Arena a;
     const Entity player = a.player({1000, 1000});
