@@ -28,6 +28,9 @@ constexpr unsigned markBit(Element element) { return 1u << markIndex(element); }
 constexpr double kElementMarkMillis = 4000.0;
 constexpr double kReactionMillis = 5000.0;
 constexpr double kReactionTickMillis = 750.0;
+/// Players whose own damage-over-time pulse one mob carries at once
+/// (ElementalStatus::dots); past it the weakest gives way.
+constexpr std::size_t kMaxReactionDots = 8;
 
 struct ReactionRule {
     Element damage;
@@ -97,27 +100,77 @@ Element reactToHit(World& world, Entity target, Entity player, Entity source, El
         }
     }
 
+    // Whether a reaction's owner is still here to be credited with it: alive
+    // and on this map. One who left, died or crossed over leaves a reaction
+    // that anybody's next qualifying hit may take over.
+    const Transform* targetAt = world.tryGet<Transform>(target);
+    const auto present = [&](Entity owner) {
+        if (!world.isAlive(owner) || world.has<Dead>(owner)) return false;
+        const Transform* ownerAt = world.tryGet<Transform>(owner);
+        return ownerAt != nullptr && (targetAt == nullptr || ownerAt->realm == targetAt->realm);
+    };
+
     Element converted = element;
     double scale = 1.0;
     for (std::size_t i = 0; i < kReactionRules.size(); ++i) {
         const auto& rule = kReactionRules[i];
         if ((rule.elements & hit) == 0) continue;
         auto& active = status.reactions[i];
+        bool ready;
+        if (rule.damage == Element::Overload) {
+            ready = distinct >= 4;
+        } else if (rule.elements == hit) {
+            ready = application && priorApplication;
+        } else {
+            ready = (mix & rule.elements) == rule.elements;
+        }
         if (active.until <= now) {
-            bool ready;
-            if (rule.damage == Element::Overload) {
-                ready = distinct >= 4;
-            } else if (rule.elements == hit) {
-                ready = application && priorApplication;
-            } else {
-                ready = (mix & rule.elements) == rule.elements;
-            }
             if (!ready) continue;
             active = {rule.damage, now + kReactionMillis, amount * rule.tickShare,
                       now + kReactionTickMillis, player};
             if (rule.damage == Element::Overload) {
                 status.marksUntil.fill(0);
             }
+        } else if (ready && rule.tickShare <= 0.0 && !present(active.source)) {
+            active.source = player;
+        }
+        // This player's own pulse of a damage-over-time reaction: started or
+        // fed by every qualifying hit of theirs, whoever else is burning the
+        // mob, and the shared state kept up for as long as any pulse runs.
+        if (ready && rule.tickShare > 0.0) {
+            const double tick = amount * rule.tickShare;
+            auto mine = std::find_if(status.dots.begin(), status.dots.end(),
+                                     [&](const ElementalStatus::Dot& dot) {
+                                         return dot.rule == i && dot.source == player;
+                                     });
+            if (mine == status.dots.end()) {
+                status.dots.erase(std::remove_if(status.dots.begin(), status.dots.end(),
+                                                 [&](const ElementalStatus::Dot& dot) {
+                                                     return dot.until <= now;
+                                                 }),
+                                  status.dots.end());
+                ElementalStatus::Dot dot;
+                dot.rule = static_cast<std::uint8_t>(i);
+                dot.damage = rule.damage;
+                dot.source = player;
+                dot.tickDamage = tick;
+                dot.nextTick = now + kReactionTickMillis;
+                dot.until = now + kReactionMillis;
+                if (status.dots.size() < kMaxReactionDots) {
+                    status.dots.push_back(dot);
+                } else {
+                    auto weakest = std::min_element(
+                        status.dots.begin(), status.dots.end(),
+                        [](const ElementalStatus::Dot& a, const ElementalStatus::Dot& b) {
+                            return a.tickDamage < b.tickDamage;
+                        });
+                    if (weakest->tickDamage < tick) *weakest = dot;
+                }
+            } else {
+                mine->tickDamage = tick;
+                mine->until = now + kReactionMillis;
+            }
+            active.until = std::max(active.until, now + kReactionMillis);
         }
         const double candidate = active.damage == rule.upgrade ? rule.upgradeScale : rule.scale;
         if (candidate > scale) {
@@ -1958,20 +2011,31 @@ void CombatSystem::applyPoison(World& world, Entity victim, Entity source, doubl
     }
 
     // Every bite is its own stack (Afflictions::poisonStacks): poison on a mob
-    // adds up rather than refreshing. Past the cap the bite with the least
-    // damage left in it -- the new one included -- is the one that goes.
+    // adds up rather than refreshing. The cap is PER POISONER: one player's
+    // bites never crowd out another's, which on a busy target dummy -- three
+    // rings of irises on the one apex dummy everyone tests on -- used to evict
+    // each player's stacks for the others' and read as poison doing less than
+    // it does. Past a player's own cap the bite of theirs with the least
+    // damage left in it -- the new one included -- is the one that goes; past
+    // the whole list's bound, the weakest of anyone's.
     afflictions.pruneStacks(nowMillis);
     const PoisonStack bite{attribution, perSecond, untilMillis, periodic};
-    if (afflictions.poisonStacks.size() < kMaxPoisonStacks) {
+    const std::size_t mine = static_cast<std::size_t>(
+        std::count_if(afflictions.poisonStacks.begin(), afflictions.poisonStacks.end(),
+                      [&](const PoisonStack& stack) { return stack.source == attribution; }));
+    if (mine < kMaxPoisonStacks && afflictions.poisonStacks.size() < kMaxPoisonStacksTotal) {
         afflictions.poisonStacks.push_back(bite);
     } else {
         const auto left = [nowMillis](const PoisonStack& stack) {
             return stack.perSecond * (stack.untilMillis - nowMillis);
         };
-        auto weakest = std::min_element(
-            afflictions.poisonStacks.begin(), afflictions.poisonStacks.end(),
-            [&](const PoisonStack& a, const PoisonStack& b) { return left(a) < left(b); });
-        if (left(*weakest) < left(bite)) *weakest = bite;
+        const bool ownCap = mine >= kMaxPoisonStacks;
+        auto weakest = afflictions.poisonStacks.end();
+        for (auto it = afflictions.poisonStacks.begin(); it != afflictions.poisonStacks.end(); ++it) {
+            if (ownCap && it->source != attribution) continue;
+            if (weakest == afflictions.poisonStacks.end() || left(*it) < left(*weakest)) weakest = it;
+        }
+        if (weakest != afflictions.poisonStacks.end() && left(*weakest) < left(bite)) *weakest = bite;
     }
     summarisePoison(afflictions, nowMillis);
 }
@@ -2461,14 +2525,21 @@ void CombatSystem::tickElementalReactions(World& world, double nowMillis) {
     Query<ElementalStatus, Transform> targets{world};
     targets.without<Dead>();
     targets.each([&](Entity target, ElementalStatus& state, Transform& at) {
-        for (auto& reaction : state.reactions) {
+        // Each player's pulse on its own (ElementalStatus::dots). A pulse
+        // whose flower is gone or on another map ends rather than idling out
+        // its window unpaid.
+        state.dots.erase(std::remove_if(state.dots.begin(), state.dots.end(),
+                                        [&](const ElementalStatus::Dot& dot) {
+                                            if (dot.until <= nowMillis) return true;
+                                            const auto* source = world.tryGet<Transform>(dot.source);
+                                            return source == nullptr || source->realm != at.realm;
+                                        }),
+                         state.dots.end());
+        for (auto& reaction : state.dots) {
             if (reaction.tickDamage <= 0.0 || reaction.nextTick > nowMillis ||
                 reaction.nextTick > reaction.until) continue;
-            const auto* source = world.tryGet<Transform>(reaction.source);
-            if (source != nullptr && source->realm == at.realm) {
-                reactionTicks_.push_back({target, reaction.source, reaction.tickDamage,
-                                          reaction.damage});
-            }
+            reactionTicks_.push_back({target, reaction.source, reaction.tickDamage,
+                                      reaction.damage});
             // Align the next pulse to the reaction's cadence without
             // delivering a burst if the simulation skipped a pulse.
             const double periods = 1.0 + std::floor((nowMillis - reaction.nextTick) /
@@ -2989,9 +3060,15 @@ bool CombatSystem::standsAlone(World& world, Entity flower) {
 void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, double nowMillis) {
     standsAlone_.clear();
     queries_->petals.each([&](Entity e, PetalInstance& petal, Transform& transform, Body& body) {
+        // A petal swings for a flower. One whose flower is gone is debris
+        // (see GameServer::destroyBody), and one at zero health has been
+        // spent -- fired, or broken this tick -- and is waiting to be cleared:
+        // neither touches anything. An unbreakable petal has no Health at all.
+        if (!world.isAlive(petal.owner)) return;
+        if (const Health* health = world.tryGet<Health>(e); health && health->current <= 0.0) return;
         const PetalConfig& config = content.petal(petal.configIndex);
         if (config.noPhysics) return;   // a pure modifier has no body to hit with
-        const PetalStats stats = content.petalStats(petal.configIndex, petal.rarity);
+        const PetalStats& stats = content.petalStats(petal.configIndex, petal.rarity);
         // A glitch from eternal up has turned its heal on its own side
         // (PetalSystem heals its wearer's pets with it): it no longer swings at
         // the enemy at all, so it cannot top a wild mob up either.

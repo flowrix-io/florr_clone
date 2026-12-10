@@ -452,6 +452,7 @@ ProjectileSpec parseProjectile(Ctx& ctx, const Json& owner,
     // only read when there is a burst to space out, and an omitted one is the
     // default rather than zero: a burst fired on consecutive ticks is a single
     // fat shot as far as the player can see.
+    spec.armMillis = ctx.range(node, "armDelay", kDefaultProjectileArmMillis, 0.0, 60000.0);
     spec.burstCount = ctx.integer(node, "burstCount", 1, 1, 16);
     spec.burstIntervalMillis =
         spec.burstCount > 1

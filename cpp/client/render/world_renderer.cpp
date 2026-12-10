@@ -460,6 +460,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         isTrialRealm(realm_) || (realm_ == kAdminArenaRealm && mapFor(realm_) == nullptr)) {
         dropTerrainChunks();
     }
+    const auto groundStarted = std::chrono::steady_clock::now();
     if (realm_ == Realm::Maze) {
         drawMaze(canvas, camera);
     } else if (realm_ == Realm::Arena) {
@@ -472,6 +473,9 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     }
     drawRift(canvas, camera, timeSeconds);
     chargeOps(ops_.terrain);
+    terrainStats_.millis += std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - groundStarted)
+                                .count();
 
     // A dark map: florr draws every entity into a layer cut down to its
     // lights' outer discs, so out of the light the ground shows and nothing on

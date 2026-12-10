@@ -126,6 +126,10 @@ struct NpcSpec {
 
 /// A volley. `present` is what distinguishes "fires nothing" from "fires a
 /// projectile whose fields all happen to be zero".
+/// What a projectile petal waits on the ring before its first shot when its
+/// entry names no `armDelay`. See ProjectileSpec::armMillis.
+inline constexpr double kDefaultProjectileArmMillis = 1000.0;
+
 struct ProjectileSpec {
     bool present = false;
     int count = 1;
@@ -189,6 +193,14 @@ struct ProjectileSpec {
     std::string summonMobId;
     std::uint16_t summonMobIndex = kInvalidIndex;
     int summonMax = 0;
+
+    /// A petal's SECOND timer, milliseconds (petals.json `armDelay`): once it
+    /// is back on the ring it orbits this long before it may shoot, however
+    /// hard its flower attacks -- so a ring held out still shows its missiles
+    /// for a moment rather than spitting each out the tick it reappears. The
+    /// card reads it after the reload, as an egg's hatch time is ("2s + 1s").
+    /// Flat at every tier. Mobs ignore it; their cadence is their own.
+    double armMillis = kDefaultProjectileArmMillis;
 };
 
 /// A petal that returns an incoming mob projectile intact. These are the
@@ -1500,6 +1512,16 @@ inline bool petalIsLooseBody(const PetalConfig& config) {
 /// equals) and the others hold nothing (liveMoonSlotOf in
 /// server/systems/petals.cpp).
 inline bool petalAnchorsRing(const PetalConfig& config) { return config.id == kMoonPetalId; }
+
+/// Heaviest: the one petal a mob cannot push. Every other petal is drawn to a
+/// mob near its place on the ring and rides its edge (attraction), so a mob
+/// walking into the ring looks like it shoves the petals aside. Heaviest does
+/// the opposite: it is never drawn off its place, and a mob that overlaps it
+/// is moved out to its edge -- just far enough that the Heaviest is not
+/// inside it; no knockback, unlike a jelly. By id for petalIsClickToUse's
+/// reason.
+inline constexpr const char* kHeaviestPetalId = "heaviest";
+inline bool petalShovesMobs(const PetalConfig& config) { return config.id == kHeaviestPetalId; }
 
 /// The petal that becomes whatever is equipped to its left, by id.
 inline constexpr const char* kMimicPetalId = "mimic";

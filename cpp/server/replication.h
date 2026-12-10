@@ -254,12 +254,16 @@ public:
 
     /// A petal's blast: `radius` is its reach, which is what the client
     /// throws the smoke and sparks out to. See net::EventKind::Explosion.
-    void explosion(Vec2 at, double radius, Realm realm) {
+    /// `by` and `byConnection` name the flower whose bomb it was, if any.
+    void explosion(Vec2 at, double radius, Realm realm, Entity by = NULL_ENTITY,
+                   net::ConnectionId byConnection = 0) {
         WireEvent e;
         e.kind = net::EventKind::Explosion;
         e.position = at;
         e.radius = radius;
         e.realm = realm;
+        e.dealtBy = by;
+        e.dealtByConnection = byConnection;
         e.positional = true;
         events_.push_back(e);
     }

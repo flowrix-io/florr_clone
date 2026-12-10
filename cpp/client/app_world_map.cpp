@@ -741,7 +741,7 @@ void App::drawWorldMap(Canvas& canvas) {
         if (squad.contains(entry.first)) dot(entity.position, 5.0, 0xFF69B4u);
         else if (net_.isGuildmate(entry.first)) dot(entity.position, 5.0, 0xFFA726u);
     }
-    dot(net_.view().selfDrawnPosition(), 7.0, 0x0000FFu);
+    dot(net_.view().selfDrawnPosition(), 7.0, kMinimapSelfColor);
 
     // What is under the pointer, in a tag beside it.
     const bool overButtons = hit(layout.zoomIn, mouse) || hit(layout.zoomOut, mouse) || hit(layout.recentre, mouse);

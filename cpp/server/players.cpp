@@ -712,6 +712,30 @@ void GameServer::destroyBody(Entity body) {
             for (const Entity pet : slot.pets) commands_.destroy(pet);
         }
     }
+    // And whatever it owns by the time the queue is flushed. The body is only
+    // reaped at the end of the tick, and until then it is simulated like any
+    // other: a slot whose reload lands this tick puts a NEW petal on its ring
+    // -- which the list above never saw -- and with attack still held a
+    // missile or a pea fires on that same tick, leaving it at zero health.
+    // That petal outlived its flower: ownerless, unhittable (a body at zero
+    // is never hit), never placed or reloaded again, and still swinging at
+    // every mob that walked over it -- the "ghost petals" a disconnect left
+    // on the ground, whose kills named nobody. Deferred commands run before
+    // the destroys, so this sees everything the tick made.
+    commands_.defer([body](World& world) {
+        std::vector<Entity> owned;
+        Query<PetalInstance> petals{world};
+        petals.each([&](Entity e, PetalInstance& petal) {
+            if (petal.owner == body) owned.push_back(e);
+        });
+        Query<Pet> pets{world};
+        pets.each([&](Entity e, Pet& pet) {
+            if (pet.owner == body) owned.push_back(e);
+        });
+        for (const Entity e : owned) {
+            if (world.isAlive(e)) world.destroy(e);
+        }
+    });
     commands_.destroy(body);
 }
 

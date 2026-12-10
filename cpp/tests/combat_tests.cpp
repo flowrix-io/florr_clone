@@ -1203,6 +1203,23 @@ TEST(a_mob_past_its_poison_cap_keeps_the_bites_with_the_most_damage_left) {
     CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 73.0, 1e-9);
 }
 
+TEST(one_players_full_poison_cap_never_evicts_another_players_bites) {
+    // The cap is per poisoner: on a dummy three people are testing on, each
+    // one's poison keeps all of its own stacks.
+    Arena a;
+    const Entity first = a.player({1000, 1000});
+    const Entity second = a.player({1100, 1000});
+    const Entity mob = a.mob({1000, 1000}, 1e9);
+    for (std::size_t i = 0; i < kMaxPoisonStacks; ++i) {
+        a.combat.applyPoison(a.world, mob, first, 10.0, 1000.0, 0.0);
+    }
+    for (std::size_t i = 0; i < kMaxPoisonStacks; ++i) {
+        a.combat.applyPoison(a.world, mob, second, 1.0, 1000.0, 0.0);
+    }
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), 2 * kMaxPoisonStacks);
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 11.0 * kMaxPoisonStacks, 1e-9);
+}
+
 TEST(a_stronger_slow_replaces_a_weaker_one_but_not_the_other_way) {
     Arena a;
     const Entity mob = a.mob({1000, 1000}, 100.0);

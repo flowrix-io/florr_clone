@@ -1176,6 +1176,11 @@ enum DamageEventFlags : std::uint8_t {
     /// Also set on a Lightning event, whose flag byte carries nothing else, for
     /// a glitch lightning's strike: its bolts are drawn green. Version 86.
     DamageGlitch = 1 << 6,
+    /// On an Explosion event, whose flag byte carried nothing before: the
+    /// blast was ANOTHER flower's bomb. Set per viewer by the replicator, so
+    /// "Hide Other Players' Petals" can leave other people's blasts undrawn
+    /// as it does their petals. An unowned blast never carries it.
+    ExplosionForeign = 1 << 7,
 };
 
 /// One-off things that happened this tick, for effects the client can play

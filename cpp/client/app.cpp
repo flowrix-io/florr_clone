@@ -19,6 +19,9 @@
 // readout, which is measured off this loop and nowhere else.
 
 #include "client/render/art_cache.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten/heap.h>
+#endif
 #include "client/app.h"
 
 #include <algorithm>
@@ -382,6 +385,28 @@ bool App::step() {
     sectionProjectiles_.windowPeakMillis =
         std::max(sectionProjectiles_.windowPeakMillis, section.projectilesMillis);
     sectionItemCount_ = section.itemCount;
+    {
+        // The ground, and the worst-frame record. See App::WorstFrame.
+        const WorldRenderer::TerrainFrameStats ground = renderer_.takeTerrainStats();
+        sectionGround_.accumMillis += ground.millis;
+        sectionGround_.windowPeakMillis = std::max(sectionGround_.windowPeakMillis, ground.millis);
+        groundBakedAccum_ += ground.chunksBaked;
+        groundHolesWindow_ = std::max(groundHolesWindow_, ground.holes);
+        groundStraightWindow_ = std::max(groundStraightWindow_, ground.straightCells);
+        const std::size_t bakes = artCacheBakeCount();
+        const int artBakes = static_cast<int>(bakes - artBakesSeen_);
+        artBakesSeen_ = bakes;
+        artBakesAccum_ += artBakes;
+        const double gap = dt * 1000.0;
+        frameGapWindow_ = std::max(frameGapWindow_, gap);
+        const double score = std::max(gap, frameMillis);
+        if (timeSeconds_ - worstFrame_.atSeconds > 10.0 ||
+            score > std::max(worstFrame_.gapMillis, worstFrame_.workMillis)) {
+            worstFrame_ = WorstFrame{gap, frameMillis, ground.millis, ground.holes,
+                                     ground.straightCells, ground.chunksBaked, artBakes,
+                                     canvasOpsLast_, camera_.zoom(), timeSeconds_};
+        }
+    }
 
     if (config_.screenshotAfterFrames > 0 &&
         ++framesDrawn_ >= config_.screenshotAfterFrames) {
@@ -608,8 +633,18 @@ void App::frame(double dt) {
         canvasBatchesPerFrame_ = frameTimeSamples_ > 0 ? canvasBatchAccum_ / frameTimeSamples_ : 0;
         canvasOpAccum_ = 0;
         canvasBatchAccum_ = 0;
-        for (SectionStats* section :
-             {&sectionMobs_, &sectionItems_, &sectionProjectiles_, &sectionCanvas_}) {
+        groundBakedPerSecond_ = groundBakedAccum_;
+        groundBakedAccum_ = 0;
+        groundHolesPeak_ = groundHolesWindow_;
+        groundHolesWindow_ = 0;
+        groundStraightPeak_ = groundStraightWindow_;
+        groundStraightWindow_ = 0;
+        artBakesPerSecond_ = artBakesAccum_;
+        artBakesAccum_ = 0;
+        frameGapPeak_ = frameGapWindow_;
+        frameGapWindow_ = 0;
+        for (SectionStats* section : {&sectionMobs_, &sectionItems_, &sectionProjectiles_,
+                                      &sectionCanvas_, &sectionGround_}) {
             section->avgMillis =
                 frameTimeSamples_ > 0 ? section->accumMillis / frameTimeSamples_ : 0.0;
             section->peakMillis = section->windowPeakMillis;
@@ -980,8 +1015,18 @@ void App::frame(double dt) {
             const double target = loadoutCameraZoom(net_.profile(), content());
             const bool easing = target > 0.0 && camera_.loadoutZoom != target;
             renderer_.setZoomEasingTarget(easing ? camera_.userZoom * target : 0.0);
+            // Baked ahead: the other row's zoom when swapping rows would change
+            // it, and otherwise the widest the bag can give -- the antennae
+            // not worn yet, whose first equip used to meet a screen of
+            // unbaked ground. Only while nothing is easing, so the frames a
+            // zoom is in motion spend their bakes on the zoom on screen.
             const double swapped = swappedRowCameraZoom(net_.profile(), content());
-            renderer_.setAnticipatedZoom(swapped != target ? camera_.userZoom * swapped : 0.0);
+            double ahead = swapped != target ? swapped : 0.0;
+            if (ahead == 0.0 && !easing) {
+                const double owned = bestOwnedCameraZoom(net_.profile(), content());
+                if (target > 0.0 && owned < target) ahead = owned;
+            }
+            renderer_.setAnticipatedZoom(ahead > 0.0 ? camera_.userZoom * ahead : 0.0);
             setArtCacheZoomEasing(easing);
         }
         renderer_.draw(canvas, net_.view(), camera_, selfDrawn, timeSeconds_);
@@ -1164,6 +1209,7 @@ void App::frame(double dt) {
         sectionCanvas_.windowPeakMillis = stream.flushMillis;
     }
     canvasOpAccum_ += stream.ops;
+    canvasOpsLast_ = stream.ops;
     canvasBatchAccum_ += stream.batches;
 #endif
 }
@@ -1783,6 +1829,21 @@ std::string App::skinDraftPath() const {
 // The stats readout
 // ---------------------------------------------------------------------------
 
+namespace {
+
+/// The wasm heap's size for the worst-frame line: a heap that grew during a
+/// hitch is a copy of all of it, and this is how to see that it did.
+std::string heapText() {
+#ifdef __EMSCRIPTEN__
+    const double mb = static_cast<double>(emscripten_get_heap_size()) / (1024.0 * 1024.0);
+    return ", heap " + std::to_string(static_cast<int>(mb)) + "MB";
+#else
+    return "";
+#endif
+}
+
+} // namespace
+
 bool App::statsVisible() const {
     return config_.showStats || menus_.settings().showStats;
 }
@@ -1877,6 +1938,29 @@ void App::drawStatsCounters(Canvas& canvas, bool titleScreen) {
                              std::to_string(sectionItemCount_) + ") | mobs " +
                              section(sectionMobs_) + " | proj " + section(sectionProjectiles_),
                          0xFACC15u});
+        // The ground: where a zoom hitch lives. `holes` are chunks on screen
+        // not baked yet, painted straight (`cells`) until they are; `art` is
+        // pictures rasterised from SVG. A healthy frame has none of either.
+        lines.push_back({"Ground avg/peak: " + section(sectionGround_) + " | chunks baked " +
+                             std::to_string(groundBakedPerSecond_) + "/s | holes " +
+                             std::to_string(groundHolesPeak_) + " (" +
+                             std::to_string(groundStraightPeak_) + " cells) | art " +
+                             std::to_string(artBakesPerSecond_) + "/s | gap peak " +
+                             oneDecimal(frameGapPeak_) + "ms",
+                         0x34D399u});
+        if (worstFrame_.atSeconds > timeSeconds_ - 10.0) {
+            const WorstFrame& w = worstFrame_;
+            lines.push_back({"Worst frame (10s): gap " + oneDecimal(w.gapMillis) + "ms, work " +
+                                 oneDecimal(w.workMillis) + "ms, ground " +
+                                 oneDecimal(w.groundMillis) + "ms, holes " +
+                                 std::to_string(w.holes) + ", cells " +
+                                 std::to_string(w.straightCells) + ", baked " +
+                                 std::to_string(w.chunksBaked) + ", art " +
+                                 std::to_string(w.artBakes) + ", ops " +
+                                 std::to_string(w.canvasOps) + ", zoom " + twoDecimals(w.zoom) +
+                                 heapText(),
+                             0xF472B6u});
+        }
 
 #ifdef __EMSCRIPTEN__
         // The half of the frame the layer timings above cannot see. `ops` is

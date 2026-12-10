@@ -80,14 +80,46 @@ bool endlessMinimapWindow(const WorldMaps& maps, Realm realm, Vec2 me, int& cx, 
     return true;
 }
 
-/// The box's fit: the whole realm, or an endless realm's window.
-MinimapFit minimapFitFor(const Terrain& terrain, const WorldMaps& maps, Realm realm, Vec2 me) {
+/// Chunks across the part of an endless realm the corner SHOWS: one less than
+/// the bake, so a view centred on the flower always lies inside the baked
+/// window (the flower is somewhere in the bake's middle chunk).
+constexpr double kEndlessMinimapShownChunks = kEndlessMinimapChunks - 1;
+
+/// The bake's own side in design units: the shown part fills the box, so the
+/// whole baked window is this much bigger than the box at the same scale.
+double minimapBakeBox(bool endless) {
+    return endless ? kMinimapSize * kEndlessMinimapChunks / kEndlessMinimapShownChunks : kMinimapSize;
+}
+
+/// The bake's fit: the whole realm into the box, or an endless realm's baked
+/// window into minimapBakeBox(true).
+MinimapFit minimapBakeFitFor(const Terrain& terrain, const WorldMaps& maps, Realm realm, Vec2 me) {
     int cx = 0, cy = 0;
     if (!endlessMinimapWindow(maps, realm, me, cx, cy)) return minimapFit(terrain.realmExtent(realm), kMinimapSize);
     const double side = kEndlessMinimapChunks * kEndlessChunkTiles * kTileSize;
-    MinimapFit fit = minimapFit({side, side}, kMinimapSize);
+    MinimapFit fit = minimapFit({side, side}, minimapBakeBox(true));
     fit.offsetX -= cx * kEndlessChunkTiles * kTileSize * fit.scale;
     fit.offsetY -= cy * kEndlessChunkTiles * kTileSize * fit.scale;
+    return fit;
+}
+
+/// The box's fit: the whole realm, or -- in an endless realm -- a window that
+/// follows the flower, which sits in the middle of the box and the map slides
+/// under it continuously rather than jumping a chunk at a time. Held inside
+/// the baked window, which only matters at the realm's far reach.
+MinimapFit minimapFitFor(const Terrain& terrain, const WorldMaps& maps, Realm realm, Vec2 me) {
+    int cx = 0, cy = 0;
+    if (!endlessMinimapWindow(maps, realm, me, cx, cy)) return minimapFit(terrain.realmExtent(realm), kMinimapSize);
+    const double chunkWorld = kEndlessChunkTiles * kTileSize;
+    const double shown = kEndlessMinimapShownChunks * chunkWorld;
+    MinimapFit fit;
+    fit.scale = kMinimapSize / shown;
+    const double bakeLeft = cx * chunkWorld, bakeTop = cy * chunkWorld;
+    const double slack = (kEndlessMinimapChunks - kEndlessMinimapShownChunks) * chunkWorld;
+    const double left = std::clamp(me.x - shown * 0.5, bakeLeft, bakeLeft + slack);
+    const double top = std::clamp(me.y - shown * 0.5, bakeTop, bakeTop + slack);
+    fit.offsetX = -left * fit.scale;
+    fit.offsetY = -top * fit.scale;
     return fit;
 }
 
@@ -121,11 +153,13 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
     }
 
     const Vec2 extent = terrain.realmExtent(realm);
-    const MinimapFit fit = minimapFitFor(terrain, worldMaps_, realm, me);
+    const MinimapFit fit = minimapBakeFitFor(terrain, worldMaps_, realm, me);
+    // The bake's side in design units: the box, or the endless window's bigger square.
+    const double box = minimapBakeBox(endless);
     const auto toBox = [&](Vec2 world) { return fit.toBox(world); };
 
     const int bakeSide =
-        std::max(1, static_cast<int>(std::lround(kMinimapSize * density)));
+        std::max(1, static_cast<int>(std::lround(box * density)));
     const auto newBake = [&]() {
         auto bake = std::make_unique<Canvas>(Canvas::createVirtual(bakeSide, bakeSide));
         // Everything below is written in design units, exactly as it was when
@@ -153,24 +187,24 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
         // An endless realm's window is all ground, box to box.
         const double mapLeft = endless ? 0.0 : fit.offsetX;
         const double mapTop = endless ? 0.0 : fit.offsetY;
-        const double mapWidth = endless ? kMinimapSize : extent.x * fit.scale;
-        const double mapHeight = endless ? kMinimapSize : extent.y * fit.scale;
+        const double mapWidth = endless ? box : extent.x * fit.scale;
+        const double mapHeight = endless ? box : extent.y * fit.scale;
         setFill(map, kPaper, kOverlayPlateAlpha);
         map.fillRect(static_cast<float>(mapLeft), static_cast<float>(mapTop),
                      static_cast<float>(mapWidth), static_cast<float>(mapHeight));
         setFill(map, 0x000000u);
         if (mapLeft > 0.0) {
             const double right = mapLeft + mapWidth;
-            map.fillRect(0, 0, static_cast<float>(mapLeft), static_cast<float>(kMinimapSize));
+            map.fillRect(0, 0, static_cast<float>(mapLeft), static_cast<float>(box));
             map.fillRect(static_cast<float>(right), 0,
-                         static_cast<float>(std::max(0.0, kMinimapSize - right)),
-                         static_cast<float>(kMinimapSize));
+                         static_cast<float>(std::max(0.0, box - right)),
+                         static_cast<float>(box));
         }
         if (mapTop > 0.0) {
             const double bottom = mapTop + mapHeight;
-            map.fillRect(0, 0, static_cast<float>(kMinimapSize), static_cast<float>(mapTop));
-            map.fillRect(0, static_cast<float>(bottom), static_cast<float>(kMinimapSize),
-                         static_cast<float>(std::max(0.0, kMinimapSize - bottom)));
+            map.fillRect(0, 0, static_cast<float>(box), static_cast<float>(mapTop));
+            map.fillRect(0, static_cast<float>(bottom), static_cast<float>(box),
+                         static_cast<float>(std::max(0.0, box - bottom)));
         }
 
         // Spawn bands, under the walls, only while ALT is held. Their own palette,
@@ -215,8 +249,8 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
                 const Vec2 topLeft = toBox({element.bounds.x, element.bounds.y});
                 const double w = element.bounds.w * fit.scale;
                 const double h = element.bounds.h * fit.scale;
-                if (topLeft.x + w <= 0 || topLeft.x >= kMinimapSize || topLeft.y + h <= 0 ||
-                    topLeft.y >= kMinimapSize) {
+                if (topLeft.x + w <= 0 || topLeft.x >= box || topLeft.y + h <= 0 ||
+                    topLeft.y >= box) {
                     continue;
                 }
                 // The band's DIFFICULTY decides the colour, through the one curve
@@ -372,7 +406,7 @@ const Canvas* App::minimapStatic(bool rarityGlow) {
         // Strictly inside, as the reference's test is: a zero-sized teleporter
         // sitting on the box's own edge is a dot the browser does not draw,
         // and a tolerance here would paint a clipped one it never shows.
-        if (dot.x <= 0 || dot.x >= kMinimapSize || dot.y <= 0 || dot.y >= kMinimapSize) continue;
+        if (dot.x <= 0 || dot.x >= box || dot.y <= 0 || dot.y >= box) continue;
         // Teleporters are green. NPCs use their mob colour, with a larger
         // gold marker for market hosts and Hel so players can find the service.
         std::uint32_t color = 0x00FF00u;
@@ -464,8 +498,25 @@ void App::drawMinimap(Canvas& canvas) {
         // that one takes the source's PIXEL size as its user-space extent,
         // which would draw a bake rasterised for a Retina display at twice
         // the size the minimap is meant to be.
-        canvas.drawCanvas(*baked, static_cast<float>(x), static_cast<float>(y),
-                          static_cast<float>(kMinimapSize), static_cast<float>(kMinimapSize));
+        int windowX = 0, windowY = 0;
+        if (endlessMinimapWindow(worldMaps_, realm, me, windowX, windowY)) {
+            // The bake covers the whole window; the box shows the part round
+            // the flower, so the bake lands wherever the window's corner falls.
+            const double chunkWorld = kEndlessChunkTiles * kTileSize;
+            const Vec2 corner = fit.toBox({windowX * chunkWorld, windowY * chunkWorld});
+            const double side = minimapBakeBox(true);
+            canvas.save();
+            canvas.beginPath();
+            canvas.rect(static_cast<float>(x), static_cast<float>(y), static_cast<float>(kMinimapSize),
+                        static_cast<float>(kMinimapSize));
+            canvas.clip();
+            canvas.drawCanvas(*baked, static_cast<float>(x + corner.x), static_cast<float>(y + corner.y),
+                              static_cast<float>(side), static_cast<float>(side));
+            canvas.restore();
+        } else {
+            canvas.drawCanvas(*baked, static_cast<float>(x), static_cast<float>(y),
+                              static_cast<float>(kMinimapSize), static_cast<float>(kMinimapSize));
+        }
     }
 
     canvas.save();
@@ -522,8 +573,8 @@ void App::drawMinimap(Canvas& canvas) {
         for (const CheckpointState::Entry& entry : net_.checkpoints().entries)
             dot(entry.position, 4.0, kCheckpointsSkin.fill, true);
     }
-    // Self last, so the blue dot is never hidden under someone standing on it.
-    dot(me, 3.0, 0x0000FFu, true);
+    // Self last, so the yellow dot is never hidden under someone standing on it.
+    dot(me, 3.0, kMinimapSelfColor, true);
 
     // The camera's own rectangle, inside the clip, with hitboxes on. The
     // reference strokes it from cameraX/cameraY, which are the world-space TOP
@@ -1001,7 +1052,7 @@ void App::drawMazeMinimap(Canvas& canvas, bool altHeld) {
         else if (guildmate) dot(entity.position, 4.0, 0xFFA726u, true);
         else dot(entity.position, 4.0, kInk, false);
     }
-    dot(net_.view().selfDrawnPosition(), 3.0, 0x0000FFu, true);
+    dot(net_.view().selfDrawnPosition(), 3.0, kMinimapSelfColor, true);
     canvas.restore();
 
     canvas.save();

@@ -75,6 +75,8 @@ struct Cache {
 };
 
 bool zoomEasing = false;
+/// Pictures baked so far; see artCacheBakeCount().
+std::size_t bakeCount = 0;
 
 /// `scale` rounded up to the next quarter octave: four bakes per doubling of
 /// the zoom, each drawn at most 19% smaller than it was baked.
@@ -216,6 +218,7 @@ bool drawCached(Canvas& canvas, const void* owner, std::uint64_t variant, double
         Entry entry{std::move(bitmap),
                     static_cast<std::size_t>(bakeW + pad) * (bakeH + pad) * 4, 0};
         c.bytes += entry.bytes;
+        ++bakeCount;
         found = c.entries.emplace(key, std::move(entry)).first;
         evictIfNeeded();
         // evictIfNeeded cannot have dropped what was just inserted: it stops at
@@ -312,6 +315,8 @@ void resetArtCache() {
 
 void setArtCacheZoomEasing(bool easing) { zoomEasing = easing; }
 
+std::size_t artCacheBakeCount() { return bakeCount; }
+
 #else
 
 bool drawCachedArt(Canvas&, const SvgDocument&, double, double, double, double) { return false; }
@@ -330,6 +335,8 @@ void artCacheStats(std::size_t& entries, std::size_t& bytes) { entries = 0; byte
 void resetArtCache() {}
 
 void setArtCacheZoomEasing(bool) {}
+
+std::size_t artCacheBakeCount() { return 0; }
 
 #endif   // __EMSCRIPTEN__
 

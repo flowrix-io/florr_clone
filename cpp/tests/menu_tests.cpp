@@ -1667,9 +1667,9 @@ TEST(elemental_petal_cards_show_damage_at_the_selected_rarity) {
             return line.text == label;
         });
     };
-    CHECK(shows("fire_stick", Rarity::Common, "Pyro elemental damage: 56"));
-    CHECK(shows("glitch_stick", Rarity::Common, "Crypto elemental damage: 73.5"));
-    CHECK(shows("fire_stick", Rarity::Rare, "Pyro elemental damage: 504"));
+    CHECK(shows("fire_stick", Rarity::Common, "Pyro elemental damage: 41.8"));
+    CHECK(shows("glitch_stick", Rarity::Common, "Crypto elemental damage: 55.2"));
+    CHECK(shows("fire_stick", Rarity::Rare, "Pyro elemental damage: 376.2"));
     CHECK(shows("raindrop", Rarity::Common, "Hydro elemental damage: 24.9 per aura hit"));
     CHECK(shows("blood_leaf", Rarity::Common, "Pyro elemental damage: 26.2 per blast"));
     CHECK(shows("battery", Rarity::Common, "Electro elemental damage: 42.5 per discharge"));

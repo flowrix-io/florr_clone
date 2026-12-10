@@ -416,6 +416,23 @@ public:
     };
     const SectionOps& sectionOps() const { return ops_; }
 
+    /// What the ground cost this frame, for the stats overlay's "Ground" line
+    /// -- the antennae hitch is a ground cost (a new zoom has no chunks yet),
+    /// so this is what to read when a zoom stutters. Accumulated by draw(),
+    /// taken and zeroed by the caller once a frame.
+    struct TerrainFrameStats {
+        double millis = 0;      ///< drawing the ground, map elements and rift
+        int chunksBaked = 0;    ///< chunk bitmaps made
+        int cellsBaked = 0;     ///< cells those covered (ring included)
+        int holes = 0;          ///< chunks on screen with no bitmap yet
+        int straightCells = 0;  ///< cells painted straight into those holes
+    };
+    TerrainFrameStats takeTerrainStats() const {
+        const TerrainFrameStats taken = terrainStats_;
+        terrainStats_ = TerrainFrameStats{};
+        return taken;
+    }
+
     /// Whether the terrain goes through the chunk cache (drawTerrainChunks).
     /// On in the web build and off natively, for the reason art_cache.h gives:
     /// in a browser the tile paths are what cost and a blit is a texture
@@ -425,6 +442,14 @@ public:
         terrainCache_ = on;
         if (!on) dropTerrainChunks();
     }
+    /// Milliseconds a frame may keep baking terrain chunks once its first bake
+    /// and its cell allowance are spent, while chunks on screen are still
+    /// holes (painted straight, which costs more than baking them). 0 keeps
+    /// to the fixed allowance alone: the native default, so the tests' first
+    /// frame still leaves chunks to the straight paint they compare against.
+    void setChunkBakeMillis(double millis) { chunkBakeMillis_ = millis; }
+    /// The web build's budget (its default).
+    static constexpr double kChunkBakeMillisPerFrame = 6.0;
     /// The camera zoom an ease is heading for while one runs (antennae going
     /// on or off), or 0 when the zoom is still. While it runs the terrain is
     /// baked at that zoom and nowhere in between, so nothing baked during the
@@ -947,6 +972,7 @@ private:
 
     mutable SectionTiming timing_;
     mutable SectionOps ops_;
+    mutable TerrainFrameStats terrainStats_;
     /// The op count at the last boundary, so each phase gets the difference.
     mutable int opMark_ = 0;
     static int canvasOps();
@@ -1079,8 +1105,10 @@ private:
     mutable std::unique_ptr<Canvas> radiationLayer_;
 #ifdef __EMSCRIPTEN__
     bool terrainCache_ = true;
+    double chunkBakeMillis_ = kChunkBakeMillisPerFrame;
 #else
     bool terrainCache_ = false;
+    double chunkBakeMillis_ = 0.0;
 #endif
 };
 

@@ -672,6 +672,27 @@ private:
         double windowPeakMillis = 0;
     };
     SectionStats sectionMobs_, sectionItems_, sectionProjectiles_;
+    /// The ground (terrain chunks, map elements, the rift), timed like the
+    /// layers above, and what it did: see WorldRenderer::TerrainFrameStats.
+    SectionStats sectionGround_;
+    /// Over the last whole second: chunks baked, the most holes and straight-
+    /// painted cells any one frame had, art pictures rasterised, and the
+    /// longest gap between two frames (which is what a hitch feels like, GPU
+    /// stalls included, where the timings only see our own code).
+    int groundBakedPerSecond_ = 0, groundBakedAccum_ = 0;
+    int groundHolesPeak_ = 0, groundHolesWindow_ = 0;
+    int groundStraightPeak_ = 0, groundStraightWindow_ = 0;
+    int artBakesPerSecond_ = 0, artBakesAccum_ = 0;
+    std::size_t artBakesSeen_ = 0;
+    double frameGapPeak_ = 0, frameGapWindow_ = 0;
+    /// The slowest frame of the last ten seconds, held so a one-off hitch --
+    /// the first antennae zoom -- can still be read after it has passed.
+    struct WorstFrame {
+        double gapMillis = 0, workMillis = 0, groundMillis = 0;
+        int holes = 0, straightCells = 0, chunksBaked = 0, artBakes = 0, canvasOps = 0;
+        double zoom = 0, atSeconds = -1e9;
+    };
+    WorstFrame worstFrame_;
     int sectionItemCount_ = 0;
     /// What the browser charged for the frame's drawing calls, as against what
     /// the client spent producing them. Web only: it is measured around the
@@ -683,6 +704,7 @@ private:
     int canvasOpsPerFrame_ = 0;
     int canvasBatchesPerFrame_ = 0;
     int canvasOpAccum_ = 0;
+    int canvasOpsLast_ = 0;
     int canvasBatchAccum_ = 0;
     /// Drawing calls per frame, split by the part of the frame that made them:
     /// the world, the HUD, the panels, and everything else. The frame time is

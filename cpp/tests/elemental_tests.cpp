@@ -201,6 +201,52 @@ TEST(elemental_self_reactions_tick_without_applying_new_marks) {
     }
 }
 
+TEST(elemental_two_players_burning_one_mob_each_tick_their_own_pulse) {
+    // One mob, two flowers with Pyro. The first sets it Burning; the second's
+    // hits used to only borrow the multiplier -- the burn was the first
+    // flower's, at its strength and to its credit -- so "only one person can
+    // use elemental sticks on a mob". Each now ticks its own pulse.
+    ElementalFight fight;
+    const Entity second = fight.world.create();
+    fight.world.add<PlayerTag>(second);
+    fight.world.add<Transform>(second);
+    fight.hit(Element::Pyro, 10, Element::Pyro, 100);
+    fight.hit(Element::Pyro, 20, Element::Burning, 125);
+    const auto hitBy = [&](Entity who, double time) {
+        fight.combat.applyDamage(fight.world, fight.target, who, 100.0, time, DamageKind::Direct,
+                                 {Element::Pyro, 1.0});
+    };
+    hitBy(second, 30);
+    hitBy(second, 40);
+    int first = 0, other = 0;
+    for (int pulse = 1; pulse <= 4; ++pulse) {
+        fight.events.clear();
+        fight.combat.beginTick(fight.world, 40 + 750 * pulse, 0.0, fight.events);
+        for (const WireEvent& event : fight.events.events()) {
+            if (event.kind != net::EventKind::Damage) continue;
+            if (event.dealtBy == fight.flower) ++first;
+            if (event.dealtBy == second) ++other;
+        }
+    }
+    CHECK(first >= 3);
+    CHECK(other >= 3);
+
+    // The first flower leaves: its pulse ends, and the second's carries on.
+    fight.world.destroy(fight.flower);
+    first = other = 0;
+    for (int pulse = 5; pulse <= 6; ++pulse) {
+        fight.events.clear();
+        fight.combat.beginTick(fight.world, 40 + 750 * pulse, 0.0, fight.events);
+        for (const WireEvent& event : fight.events.events()) {
+            if (event.kind != net::EventKind::Damage) continue;
+            if (event.dealtBy == second) ++other;
+            else ++first;
+        }
+    }
+    CHECK_EQ(first, 0);
+    CHECK(other >= 1);
+}
+
 TEST(elemental_mana_petals_strengthen_the_same_armor_piercing_type) {
     ElementalFight free;
     ElementalFight paid;
@@ -270,10 +316,10 @@ TEST(elemental_sticks_spend_mana_and_drop_only_through_the_elemental_stick_row) 
         if (index == kInvalidIndex) { CHECK(false); continue; }
         CHECK_EQ(data.petal(index).element, stick.element);
         // The rarity-ladder pass (2026-12-09) evened the four plain elements
-        // at 56 and lightning and glitch at 73.5.
-        const double damage = stick.element == Element::Glitch   ? 73.5
-                            : stick.element == Element::Electro ? 73.5
-                                                                : 56.0;
+        // at 41.8 and lightning and glitch at 55.2.
+        const double damage = stick.element == Element::Glitch   ? 55.2
+                            : stick.element == Element::Electro ? 55.2
+                                                                : 41.8;
         CHECK_NEAR(data.petal(index).elementalDamage.value_or(-1), damage, 1e-8);
         CHECK_NEAR(data.petal(index).elementalHit().scale, 1.0, 1e-8);
         CHECK_NEAR(data.petalStats(index, Rarity::Common).damage, damage, 1e-8);
@@ -350,7 +396,9 @@ TEST(elemental_stick_of_glitch_upgrades_a_reaction_in_combat) {
     kit.equip(2, "glitch_stick", Rarity::Common);
     kit.equip(3, "magic_orb", Rarity::Common);
     kit.equip(4, "magic_orb", Rarity::Common);
-    kit.run(ticksFor(10));
+    // Long enough for a glitch bolt to land while a Vaporize is live: every
+    // stick orbits a second before it fires (ProjectileSpec::armMillis).
+    kit.run(ticksFor(25));
     CHECK(kit.times(Element::Glitch) > 0);
     CHECK(kit.times(Element::RapidVaporization) > 0);
 }
