@@ -528,6 +528,14 @@
         "probability": 0.1,
         "minQuantity": 1,
         "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "dark_mark",
+        "rarity": "common",
+        "probability": 0.08,
+        "minQuantity": 1,
+        "maxQuantity": 1
       }
     ]
   },
@@ -1658,7 +1666,7 @@
         "type": "petal",
         "itemType": "champion_crown",
         "rarity": "common",
-        "probability": 0.000000004167,
+        "probability": 4.167e-09,
         "minQuantity": 0,
         "maxQuantity": 0
       },
@@ -1865,6 +1873,140 @@
         "probability": 0.5,
         "minQuantity": 1,
         "maxQuantity": 1
+      }
+    ]
+  },
+  "hel_wasp": {
+    "guaranteed": true,
+    "drops": [
+      {
+        "type": "petal",
+        "itemType": "missile",
+        "rarity": "common",
+        "probability": 0.65,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ]
+  },
+  "hel_spider": {
+    "guaranteed": true,
+    "drops": [
+      {
+        "type": "petal",
+        "itemType": "card",
+        "rarity": "common",
+        "probability": 0.35,
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "minMobRarity": "rare"
+      },
+      {
+        "type": "petal",
+        "itemType": "web",
+        "rarity": "common",
+        "probability": 0.37,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "third_eye",
+        "rarity": "common",
+        "probability": 0.12,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "magic_eye",
+        "rarity": "common",
+        "probability": 0.06,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "dark_mark",
+        "rarity": "common",
+        "probability": 0.08,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ]
+  },
+  "hel_centipede": {
+    "guaranteed": true,
+    "drops": [
+      {
+        "type": "petal",
+        "itemType": "domino",
+        "rarity": "common",
+        "probability": 0.15,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ]
+  },
+  "hel_centipede_body": {
+    "guaranteed": true,
+    "drops": [
+      {
+        "type": "petal",
+        "itemType": "domino",
+        "rarity": "common",
+        "probability": 0.15,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ]
+  },
+  "gambler": {
+    "guaranteed": true,
+    "drops": [
+      {
+        "type": "petal",
+        "itemType": "chip",
+        "rarity": "common",
+        "probability": 0.7,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "dice",
+        "rarity": "common",
+        "probability": 0.55,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "domino",
+        "rarity": "common",
+        "probability": 0.35,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "card",
+        "rarity": "common",
+        "probability": 0.25,
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "minMobRarity": "rare"
+      },
+      {
+        "type": "petal",
+        "itemType": "corruption",
+        "rarity": "common",
+        "probability": 0.2,
+        "minQuantity": 1,
+        "maxQuantity": 1,
+        "bonus": true,
+        "minMobRarity": "super",
+        "sameTier": true
       }
     ]
   }

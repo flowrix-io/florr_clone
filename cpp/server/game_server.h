@@ -1869,6 +1869,22 @@ private:
     void destroyBody(Entity body);
     /// Which realm this session's next body belongs in, from its spawn choice.
     Realm spawnRealmFor(const Session&) const;
+    // Hel utility petals use the same account row that travels with a lease.
+    double helConfinementRemaining(const Session&) const;
+    void serviceHelPetals(double nowMillis);
+    void activateHelCorruption(Session&);
+    void restoreHelCorruption(Session&, Entity);
+    void clearHelCorruption(Session&);
+    bool placeDarkMark(Entity petal, Entity target, double nowMillis);
+    bool completeDarkMark(Entity owner, Entity target);
+    struct PlacedDarkMark {
+        Entity petal = NULL_ENTITY;
+        Entity owner = NULL_ENTITY;
+        Entity target = NULL_ENTITY;
+        Realm realm = Realm::Overworld;
+        double activatesAtMillis = 0;
+    };
+    std::vector<PlacedDarkMark> darkMarks_;
     /// The door the session's spawn choice names, or null for the default and
     /// for the two realms that have no map. A door a map marks `pickable:
     /// false` only resolves for an admin session: everyone else reaches one

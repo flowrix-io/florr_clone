@@ -338,7 +338,10 @@
         "damage": 10,
         "health": 50,
         "size": 1,
-        "random_size": [0.6667, 1.3333],
+        "random_size": [
+            0.6667,
+            1.3333
+        ],
         "visual_scale": 0.94,
         "speed": 0,
         "cooldown": 2000,
@@ -494,7 +497,10 @@
         "health": 125,
         "damage": 40,
         "size": 1.4666,
-        "random_size": [1.1734, 1.76],
+        "random_size": [
+            1.1734,
+            1.76
+        ],
         "visual_scale": 0.9091,
         "speed": 0.4,
         "cooldown": 2000,
@@ -717,7 +723,10 @@
         "health": 1,
         "damage": 5,
         "size": 1.5632,
-        "random_size": [1.0421, 2.0842],
+        "random_size": [
+            1.0421,
+            2.0842
+        ],
         "visual_scale": 0.9596,
         "speed": 0,
         "cooldown": 2000,
@@ -781,7 +790,10 @@
         "health": 100,
         "damage": 10,
         "size": 1.3257,
-        "random_size": [1.3257, 2.6513],
+        "random_size": [
+            1.3257,
+            2.6513
+        ],
         "visual_scale": 1.1315,
         "speed": 0,
         "cooldown": 2000,
@@ -1042,7 +1054,10 @@
         "health": 40,
         "damage": 10,
         "size": 1.7532,
-        "random_size": [1.7532, 2.9219],
+        "random_size": [
+            1.7532,
+            2.9219
+        ],
         "visual_scale": 0.8556,
         "speed": 0,
         "cooldown": 0,
@@ -1097,7 +1112,6 @@
         "groups": {
             "jungle": 0.02
         },
-
         "range": 100
     },
     "wasp": {
@@ -1591,7 +1605,7 @@
             "super": 1800000,
             "eternal": 10000000
         },
-        "description": "©¥∫∂ç∆ˆßµ∑ππœ",
+        "description": "\u00a9\u00a5\u222b\u2202\u00e7\u2206\u02c6\u00df\u00b5\u2211\u03c0\u03c0\u0153",
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\">\n  <g transform=\"translate(16, 16)\">\n    \n    <g transform=\"translate(0, 8) scale(1, 0.5)\">\n      <g>\n        <animateTransform attributeName=\"transform\" type=\"rotate\" values=\"0; -360\" dur=\"4s\" repeatCount=\"indefinite\" />\n        <rect x=\"-8\" y=\"-8\" width=\"16\" height=\"16\" fill=\"#8B00FF\" fill-opacity=\"0.8\" stroke=\"#111\" stroke-width=\"0.5\" stroke-linejoin=\"round\"/>\n      </g>\n    </g>\n\n    <g>\n      <animateTransform attributeName=\"transform\" type=\"translate\" values=\"0,-4; -4,-3.464; -6.928,-2; -8,0; -6.928,2; -4,3.464; 0,4; 4,3.464; 6.928,2; 8,0; 6.928,-2; 4,-3.464; 0,-4\" dur=\"4s\" repeatCount=\"indefinite\" />\n      <g>\n        <animateTransform attributeName=\"transform\" type=\"scale\" values=\"-1,1; -0.866,1; -0.5,1; 0.001,1; 0.5,1; 0.866,1; 1,1; 0.866,1; 0.5,1; 0.001,1; -0.5,1; -0.866,1; -1,1\" dur=\"4s\" repeatCount=\"indefinite\" />\n        <g>\n          <animateTransform attributeName=\"transform\" type=\"skewY\" values=\"0; 14.036; 23.413; 26.565; 23.413; 14.036; 0; -14.036; -23.413; -26.565; -23.413; -14.036; 0\" dur=\"4s\" repeatCount=\"indefinite\" />\n          <rect x=\"-8\" y=\"-8\" width=\"16\" height=\"16\" fill=\"#FFFF00\" fill-opacity=\"0.8\" stroke=\"#111\" stroke-width=\"0.5\" stroke-linejoin=\"round\" />\n        </g>\n      </g>\n    </g>\n\n    <g>\n      <animateTransform attributeName=\"transform\" type=\"translate\" values=\"-8,0; -6.928,2; -4,3.464; 0,4; 4,3.464; 6.928,2; 8,0; 6.928,-2; 4,-3.464; 0,-4; -4,-3.464; -6.928,-2; -8,0\" dur=\"4s\" repeatCount=\"indefinite\" />\n      <g>\n        <animateTransform attributeName=\"transform\" type=\"scale\" values=\"0.001,1; 0.5,1; 0.866,1; 1,1; 0.866,1; 0.5,1; 0.001,1; -0.5,1; -0.866,1; -1,1; -0.866,1; -0.5,1; 0.001,1\" dur=\"4s\" repeatCount=\"indefinite\" />\n        <g>\n          <animateTransform attributeName=\"transform\" type=\"skewY\" values=\"26.565; 23.413; 14.036; 0; -14.036; -23.413; -26.565; -23.413; -14.036; 0; 14.036; 23.413; 26.565\" dur=\"4s\" repeatCount=\"indefinite\" />\n          <rect x=\"-8\" y=\"-8\" width=\"16\" height=\"16\" fill=\"#00FF00\" fill-opacity=\"0.8\" stroke=\"#111\" stroke-width=\"0.5\" stroke-linejoin=\"round\" />\n        </g>\n      </g>\n    </g>\n\n    <g>\n      <animateTransform attributeName=\"transform\" type=\"translate\" values=\"8,0; 6.928,-2; 4,-3.464; 0,-4; -4,-3.464; -6.928,-2; -8,0; -6.928,2; -4,3.464; 0,4; 4,3.464; 6.928,2; 8,0\" dur=\"4s\" repeatCount=\"indefinite\" />\n      <g>\n        <animateTransform attributeName=\"transform\" type=\"scale\" values=\"0.001,1; -0.5,1; -0.866,1; -1,1; -0.866,1; -0.5,1; 0.001,1; 0.5,1; 0.866,1; 1,1; 0.866,1; 0.5,1; 0.001,1\" dur=\"4s\" repeatCount=\"indefinite\" />\n        <g>\n          <animateTransform attributeName=\"transform\" type=\"skewY\" values=\"-26.565; -23.413; -14.036; 0; 14.036; 23.413; 26.565; 23.413; 14.036; 0; -14.036; -23.413; -26.565\" dur=\"4s\" repeatCount=\"indefinite\" />\n          <rect x=\"-8\" y=\"-8\" width=\"16\" height=\"16\" fill=\"#FF7F00\" fill-opacity=\"0.8\" stroke=\"#111\" stroke-width=\"0.5\" stroke-linejoin=\"round\" />\n        </g>\n      </g>\n    </g>\n\n    <g>\n      <animateTransform attributeName=\"transform\" type=\"translate\" values=\"0,4; 4,3.464; 6.928,2; 8,0; 6.928,-2; 4,-3.464; 0,-4; -4,-3.464; -6.928,-2; -8,0; -6.928,2; -4,3.464; 0,4\" dur=\"4s\" repeatCount=\"indefinite\" />\n      <g>\n        <animateTransform attributeName=\"transform\" type=\"scale\" values=\"1,1; 0.866,1; 0.5,1; 0.001,1; -0.5,1; -0.866,1; -1,1; -0.866,1; -0.5,1; 0.001,1; 0.5,1; 0.866,1; 1,1\" dur=\"4s\" repeatCount=\"indefinite\" />\n        <g>\n          <animateTransform attributeName=\"transform\" type=\"skewY\" values=\"0; -14.036; -23.413; -26.565; -23.413; -14.036; 0; 14.036; 23.413; 26.565; 23.413; 14.036; 0\" dur=\"4s\" repeatCount=\"indefinite\" />\n          <rect x=\"-8\" y=\"-8\" width=\"16\" height=\"16\" fill=\"#FF0000\" fill-opacity=\"0.8\" stroke=\"#111\" stroke-width=\"0.5\" stroke-linejoin=\"round\" />\n        </g>\n      </g>\n    </g>\n\n    <g transform=\"translate(0, -8) scale(1, 0.5)\">\n      <g>\n        <animateTransform attributeName=\"transform\" type=\"rotate\" values=\"0; -360\" dur=\"4s\" repeatCount=\"indefinite\" />\n        <rect x=\"-8\" y=\"-8\" width=\"16\" height=\"16\" fill=\"#0000FF\" fill-opacity=\"0.8\" stroke=\"#111\" stroke-width=\"0.5\" stroke-linejoin=\"round\"/>\n      </g>\n    </g>\n    \n  </g>\n</svg>",
         "color": "#ff0000",
         "ai_type": "passive",
@@ -2094,7 +2108,18 @@
         "bee_ai": "idle",
         "npc": {
             "service": "titan",
-            "petals": ["basic", "rock", "wing", "bone", "pearl", "basic", "rock", "wing", "bone", "pearl"],
+            "petals": [
+                "basic",
+                "rock",
+                "wing",
+                "bone",
+                "pearl",
+                "basic",
+                "rock",
+                "wing",
+                "bone",
+                "pearl"
+            ],
             "petalRarity": "universal"
         },
         "noEggDrop": true
@@ -2126,21 +2151,138 @@
             "service": "assembler",
             "still": true,
             "recipes": [
-                { "from": ["glass"], "to": "sand" },
-                { "from": ["sand"], "to": "glass" },
-                { "from": [{ "petal": "air", "count": 10 }], "to": "bubble" },
-                { "from": ["moon"], "to": { "petal": "rock", "count": 15 } },
-                { "from": [{ "petal": "rock", "count": 100000 }], "to": "moon" },
-                { "from": [{ "petal": "honey", "count": 3 }], "to": "wax" },
-                { "from": ["rose", "light"], "to": "dahlia" },
-                { "from": [{ "petal": "battery", "count": 3 }], "to": ["battery", "lightning"] },
-                { "from": ["honey", "light"], "to": "pollen" },
-                { "from": [{ "petal": "triangle", "count": 10 }], "to": "cutter" },
-                { "from": [{ "petal": "fragment", "count": 10 }, { "petal": "triangle", "count": 10 }, { "petal": "ram", "count": 5 }], "to": "sawblade" },
-                { "from": [{ "petal": "square", "count": 2 }], "to": "pentagon" },
-                { "from": [{ "petal": "computer_chip", "count": 30 }], "to": "c++" },
-                { "from": ["missile", "computer_chip"], "to": "guided_missile" },
-                { "from": ["c++", "yin_yang"], "to": "c--"},
+                {
+                    "from": [
+                        "glass"
+                    ],
+                    "to": "sand"
+                },
+                {
+                    "from": [
+                        "sand"
+                    ],
+                    "to": "glass"
+                },
+                {
+                    "from": [
+                        {
+                            "petal": "air",
+                            "count": 10
+                        }
+                    ],
+                    "to": "bubble"
+                },
+                {
+                    "from": [
+                        "moon"
+                    ],
+                    "to": {
+                        "petal": "rock",
+                        "count": 15
+                    }
+                },
+                {
+                    "from": [
+                        {
+                            "petal": "rock",
+                            "count": 100000
+                        }
+                    ],
+                    "to": "moon"
+                },
+                {
+                    "from": [
+                        {
+                            "petal": "honey",
+                            "count": 3
+                        }
+                    ],
+                    "to": "wax"
+                },
+                {
+                    "from": [
+                        "rose",
+                        "light"
+                    ],
+                    "to": "dahlia"
+                },
+                {
+                    "from": [
+                        {
+                            "petal": "battery",
+                            "count": 3
+                        }
+                    ],
+                    "to": [
+                        "battery",
+                        "lightning"
+                    ]
+                },
+                {
+                    "from": [
+                        "honey",
+                        "light"
+                    ],
+                    "to": "pollen"
+                },
+                {
+                    "from": [
+                        {
+                            "petal": "triangle",
+                            "count": 10
+                        }
+                    ],
+                    "to": "cutter"
+                },
+                {
+                    "from": [
+                        {
+                            "petal": "fragment",
+                            "count": 10
+                        },
+                        {
+                            "petal": "triangle",
+                            "count": 10
+                        },
+                        {
+                            "petal": "ram",
+                            "count": 5
+                        }
+                    ],
+                    "to": "sawblade"
+                },
+                {
+                    "from": [
+                        {
+                            "petal": "square",
+                            "count": 2
+                        }
+                    ],
+                    "to": "pentagon"
+                },
+                {
+                    "from": [
+                        {
+                            "petal": "computer_chip",
+                            "count": 30
+                        }
+                    ],
+                    "to": "c++"
+                },
+                {
+                    "from": [
+                        "missile",
+                        "computer_chip"
+                    ],
+                    "to": "guided_missile"
+                },
+                {
+                    "from": [
+                        "c++",
+                        "yin_yang"
+                    ],
+                    "to": "c--"
+                },
                 {
                     "from": [
                         {
@@ -2631,7 +2773,7 @@
         "ai_type": "passive",
         "range": 100,
         "replace_chance": {
-            "common": 0.00001,
+            "common": 1e-05,
             "super": 0.0001
         },
         "noEggDrop": false
@@ -2791,5 +2933,192 @@
                 }
             ]
         }
+    },
+    "hel_wasp": {
+        "name": "Hel Wasp",
+        "health": 60,
+        "damage": 50,
+        "size": 1.2939,
+        "visual_scale": 1.0047,
+        "speed": 0.4,
+        "chase_speed": 0.975,
+        "cooldown": 1000,
+        "xp": {
+            "common": 1,
+            "uncommon": 3,
+            "rare": 30,
+            "epic": 270,
+            "legendary": 1400,
+            "mythic": 32000,
+            "ultra": 150000,
+            "super": 1200000,
+            "eternal": 6800000
+        },
+        "description": "A crimson hunter that fires five searing missiles in a spread.",
+        "color": "#ad272a",
+        "image": "$wasp_hel",
+        "stinger": true,
+        "ai_type": "hostile",
+        "bee_ai": "idle",
+        "range": 300,
+        "groups": {
+            "hel": 0.7
+        },
+        "projectile": {
+            "count": 5,
+            "distance": 333,
+            "petalType": "hel_wasp_missile",
+            "petalRarity": "uncommon",
+            "speed": 300,
+            "spreadAngle": 0.14
+        }
+    },
+    "hel_spider": {
+        "name": "Hel Spider",
+        "health": 144,
+        "damage": 15,
+        "size": 0.8333,
+        "speed": 1.05,
+        "chase_speed": 1.1,
+        "cooldown": 2000,
+        "xp": {
+            "common": 1,
+            "uncommon": 1,
+            "rare": 2,
+            "epic": 22,
+            "legendary": 206,
+            "mythic": 3100,
+            "ultra": 19800,
+            "super": 2100000,
+            "eternal": 6800000
+        },
+        "description": "Its eight restless legs carry a venomous bite from the underworld.",
+        "color": "#a32128",
+        "image": "$spider_hel",
+        "ai_type": "hostile",
+        "gardn_ai": true,
+        "range": 600,
+        "web": {
+            "intervalMs": 4000,
+            "lifetimeMs": 10000,
+            "radiusScale": 3.0,
+            "slowFactor": 0.5,
+            "minRarity": "super"
+        },
+        "groups": {
+            "hel": 1
+        },
+        "poison": 0.004,
+        "poisonDuration": 2670
+    },
+    "hel_centipede": {
+        "name": "Hel Centipede",
+        "damage": 30,
+        "health": 50,
+        "size": 1.1667,
+        "speed": 1.05,
+        "cooldown": 2000,
+        "xp": {
+            "common": 3,
+            "uncommon": 9,
+            "rare": 60,
+            "epic": 480,
+            "legendary": 2400,
+            "mythic": 54000,
+            "ultra": 270000,
+            "super": 2100000,
+            "eternal": 11700000
+        },
+        "description": "A scarred crimson chain that hunts anything wandering into Hel.",
+        "color": "#a62129",
+        "image": "$centipede_hel",
+        "ai_type": "hostile",
+        "centipede_ai": true,
+        "range": 500,
+        "groups": {
+            "hel": 0.22
+        }
+    },
+    "hel_centipede_body": {
+        "name": "Hel Centipede Body",
+        "damage": 30,
+        "health": 50,
+        "size": 1.1667,
+        "speed": 1.05,
+        "cooldown": 2000,
+        "xp": {
+            "common": 1,
+            "uncommon": 3,
+            "rare": 15,
+            "epic": 120,
+            "legendary": 600,
+            "mythic": 13500,
+            "ultra": 67500,
+            "super": 525000,
+            "eternal": 2900000
+        },
+        "description": "A scarred crimson chain that hunts anything wandering into Hel.",
+        "color": "#a62129",
+        "image": "$centipede_hel_body",
+        "ai_type": "hostile",
+        "centipede_ai": true,
+        "range": 0,
+        "groups": {
+            "hel": 0
+        },
+        "noEggDrop": true
+    },
+    "gambler": {
+        "name": "Gambler",
+        "health": 100,
+        "damage": 30,
+        "size": 1.0,
+        "speed": 0.65,
+        "chase_speed": 0.85,
+        "cooldown": 2000,
+        "xp": {
+            "common": 2,
+            "uncommon": 8,
+            "rare": 35,
+            "epic": 300,
+            "legendary": 1500,
+            "mythic": 40000,
+            "ultra": 200000,
+            "super": 1600000,
+            "eternal": 8000000
+        },
+        "description": "A restless red flower whose lucky petals turn on every rival.",
+        "color": "#bc2331",
+        "image": "$flower",
+        "ai_type": "hostile",
+        "gardn_ai": true,
+        "range": 550,
+        "groups": {
+            "hel": 0.16
+        },
+        "hideRotation": true,
+        "petal_ring": {
+            "petalType": "dice",
+            "petalTypes": [
+                "dice",
+                "dice",
+                "clover",
+                "dice",
+                "dice"
+            ],
+            "count": 5,
+            "countPerRarity": 1,
+            "maxCount": 10,
+            "combatOrbit": true,
+            "orbit": 2.8,
+            "petalScale": 0.72,
+            "hitScale": 0.34,
+            "orbitSpeed": 1.5,
+            "reloadMillis": 2500,
+            "face": true,
+            "faceColor": "#bc2331",
+            "squareEyes": false
+        },
+        "noEggDrop": true
     }
 }

@@ -372,6 +372,33 @@ TEST(a_hornet_wears_its_missile_until_it_fires_it) {
     }
 }
 
+TEST(a_hel_wasp_wears_its_whole_volley_fanned_on_its_tail) {
+    // Five stings, one out along each bearing the volley leaves on, at the
+    // muzzle fireVolley gives that shot -- and all of them gone once it fires.
+    // Told apart from the ground rather than by colour: at this size the
+    // ammunition's centre streak is thinner than a pixel.
+    const std::uint16_t type = shipped().mobIndex("hel_wasp");
+    const MobConfig& config = shipped().mob(type);
+    CHECK(config.stingerShooter && config.projectile.present);
+    CHECK_EQ(config.projectile.count, 5);
+    const double body = shipped().mobStats(type, Rarity::Common).radius;
+    const double shot = mobShotRadius(
+        shipped().petalStats(config.projectile.ammoPetalIndex, Rarity::Common).size,
+        mobShotOwnerScale(body));
+    const double spacing = config.projectile.shotSpacing(config.projectile.count);
+    const std::vector<std::uint8_t> loaded = mobFrame("hel_wasp", 0.0, 0, {});
+    const std::vector<std::uint8_t> fired = mobFrame("hel_wasp", 0.0, net::StateUnloaded, {});
+    for (int i = 0; i < config.projectile.count; ++i) {
+        // Facing +X, so the tail is along -X.
+        const double bearing = kPi + (i - (config.projectile.count - 1) * 0.5) * spacing;
+        const Vec2 muzzle = Vec2::fromAngle(bearing, stingerMuzzleDistance(body, shot));
+        const int worn = brightnessAt(loaded, muzzle);
+        const int bare = brightnessAt(fired, muzzle);
+        if (std::abs(worn - bare) <= 20) std::printf("    sting %d: loaded %d, fired %d\n", i, worn, bare);
+        CHECK(std::abs(worn - bare) > 20);
+    }
+}
+
 namespace {
 
 /// Pixels within a step of every channel of `rgb`: how much of a frame is

@@ -222,6 +222,20 @@ private:
         /// Set when the mob's `image` is `$petal:<id>`: it is drawn as that
         /// petal is, at the mob's tier, and nothing else here is consulted.
         std::optional<std::uint16_t> petal;
+        /// The volley a stinger shooter wears loaded on its tail, for a
+        /// picture to draw -- in the world, WorldRenderer::drawLoadedSting
+        /// draws it at the live mob's tier and reload. Set only where the
+        /// painter does not draw a sting of its own off-world (the hornet's
+        /// and the wasp's do). Lengths are in multiples of the drawn body
+        /// radius, at the common tier.
+        struct LoadedVolley {
+            std::uint16_t ammo = 0;
+            int count = 1;
+            double spacing = 0.0;  ///< radians between neighbouring stings
+            double length = 0.0;   ///< each sting's drawn length
+            double muzzle = 0.0;   ///< body centre to each sting's centre
+        };
+        std::optional<LoadedVolley> volley;
         /// The mob's or petal's own `color`, which is both what a painter
         /// bodies its artwork in and what a sprite that would not compile is
         /// drawn as. One field because it is one fact about the entry.
@@ -254,6 +268,14 @@ private:
     /// Mob `index` as its `rarity` looks: its own artwork, or the petal's it
     /// is drawn as.
     const Sprite& mobSprite(std::uint16_t index, Rarity rarity) const;
+    /// The loaded volley a picture of mob `index` wears (Sprite::volley).
+    static std::optional<Sprite::LoadedVolley> loadedVolley(const ContentRegistry& content,
+                                                            std::uint16_t index);
+    /// Draws `volley` fanned on the tail of a body of `radius` centred on
+    /// (x, y) and turned by `rotation`, as WorldRenderer::drawLoadedSting does.
+    void drawLoadedVolley(Canvas&, const Sprite::LoadedVolley& volley, Rarity rarity, double x,
+                          double y, double radius, double rotation, bool mirrored,
+                          double timeSeconds) const;
 
     /// Where a mob's still picture paints, in multiples of its drawn radius
     /// about the point drawMob centres it on (+X the way it faces). The

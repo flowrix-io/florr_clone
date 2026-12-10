@@ -67,12 +67,18 @@ Vec2 claimableViewport(World& world, Entity body, const ContentRegistry& content
 void GameServer::handleJoin(Session& session, net::Connection& connection, ByteReader& reader) {
     const double width = reader.u16();
     const double height = reader.u16();
-    const std::string where = reader.str();
+    std::string where = reader.str();
     const std::string name = reader.str();
-    const bool wantsPrestige = reader.u8() != 0;
+    bool wantsPrestige = reader.u8() != 0;
     if (!reader.ok()) return;
     if (!session.authenticated()) return;
     if (session.playing()) return;
+    if (helConfinementRemaining(session) > 0.0) {
+        where.clear();
+        wantsPrestige = false;
+        sendNotice(connection, net::NoticeSeverity::Warning,
+                   "Dark Mark binds you to Hel for five minutes. You will return to Hel until it expires.");
+    }
 
     // The nameplate, not the account. Kept on the session so a respawn keeps
     // the name the player typed rather than reverting to their login. Judged
@@ -380,6 +386,8 @@ void GameServer::onPlayerRevived(Entity revived, Entity reviver) {
 
 Entity GameServer::spawnPlayer(Session& session) {
     session.marketAccess=false;
+    // A fresh body is a new life; a shard Walk restores the same life instead.
+    clearHelCorruption(session);
     // Never on top of a body the session still holds. Both callers arrive
     // with none -- handleJoin refuses a session that is playing, and a respawn
     // takes the corpse off first -- so one still attached here is a body some

@@ -151,12 +151,25 @@ double colonyReach(const World& world, Entity e) {
 /// A projectile prefers creditTo over owner because a pet's shot is fired by
 /// the pet but answerable to the player; every other link has one owner.
 Entity ownerOf(const World& world, Entity e) {
+    if (const MobRingPetal* ring = world.tryGet<MobRingPetal>(e)) return ring->mob;
     if (const Projectile* projectile = world.tryGet<Projectile>(e)) {
         return projectile->creditTo != NULL_ENTITY ? projectile->creditTo : projectile->owner;
     }
     if (const PetalInstance* petal = world.tryGet<PetalInstance>(e)) return petal->owner;
     if (const Pet* pet = world.tryGet<Pet>(e)) return pet->owner;
     if (const GroundEffect* effect = world.tryGet<GroundEffect>(e)) return effect->owner;
+    return NULL_ENTITY;
+}
+
+// A mob and the real petals/projectiles it owns are one combatant even when
+// the mob fights its own faction (Gambler). Resolve ownership before allowing
+// free-for-all damage so it cannot grind down its own ring or hit itself.
+Entity combatOwner(const World& world, Entity e) {
+    for (int hop = 0; hop < kMaxOwnerHops && e != NULL_ENTITY; ++hop) {
+        const Entity parent = ownerOf(world, e);
+        if (parent == NULL_ENTITY) return e;
+        e = parent;
+    }
     return NULL_ENTITY;
 }
 
@@ -676,6 +689,7 @@ Entity CombatSystem::creditedPlayer(const World& world, Entity source) {
 
 bool CombatSystem::canDamage(const World& world, Entity source, Entity victim) {
     if (victim == NULL_ENTITY || source == victim) return false;
+    if (source != NULL_ENTITY && combatOwner(world, source) == combatOwner(world, victim)) return false;
 
     // Resolving BOTH sides to the player behind them covers every self-harm
     // pair at once -- petal vs own flower, pet vs own petal, shot vs the pet
@@ -1012,7 +1026,11 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     // armour, the shield and root's stacks, because a hit that never landed
     // has nothing for any of them to blunt -- root would otherwise spend a
     // stack on a blow that went wide. Direct only: a drip is not an attack.
-    if (isDirectHit(kind) && !sharingColonyHit_ && rollDodge(world, victim, nowMillis)) {
+    const Evasion* evasion = world.tryGet<Evasion>(victim);
+    const bool chipDodge = evasion && evasion->chipRules;
+    const bool canEvade = chipDodge ? (kind == DamageKind::Direct || kind == DamageKind::Glitch ||
+                                      kind == DamageKind::Recoil) : isDirectHit(kind);
+    if (canEvade && !sharingColonyHit_ && rollDodge(world, victim, nowMillis)) {
         result.dodged = true;
         return result;
     }
@@ -1154,6 +1172,13 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     // what the floating number reads. The LEDGER is credited the full swing
     // instead -- see creditSwing().
     const double applied = std::min(amount, health.current);
+    // Ordinary monsters retaliate when a hostile mob's petal strikes them;
+    // this does not grant player loot credit to either monster.
+    const Entity instigator = combatOwner(world, source);
+    if (applied > 0 && instigator != NULL_ENTITY && world.has<MobTag>(instigator)) {
+        if (MobAi* ai = world.tryGet<MobAi>(victim); ai && ai->target == NULL_ENTITY)
+            ai->target = instigator;
+    }
     // The same loss against the whole bar, for the client's hit flash. Taken
     // now: `health` dangles past trySecondChance below.
     const double share = health.max > 0.0 ? applied / health.max : 0.0;
@@ -1291,7 +1316,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     // spends the debt drops whatever it cannot fill anyway.
     if (isDirectHit(kind) && !fatal) {
         if (MobPetalRing* ring = world.tryGet<MobPetalRing>(victim)) {
-            if (ring->pending < static_cast<int>(ring->seats.size())) ++ring->pending;
+            if (!ring->orbiting && ring->pending < static_cast<int>(ring->seats.size())) ++ring->pending;
         }
     }
 
@@ -2991,7 +3016,7 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         source.position = transform.position;
         source.realm = transform.realm;
         source.radius = body.radius;
-        source.damage = stats.damage;
+        source.damage = stats.damage * petal.gamblingDamageScale;
         source.damageFromMobBody = config.damageFromMobBody;
         source.hitIntervalMillis = stats.damageIntervalMillis;
         source.hitIntervalPerVictim = config.damageCooldownPerMob;

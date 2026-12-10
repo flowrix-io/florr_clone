@@ -899,6 +899,15 @@ constexpr ChangelogEntry kChangelog[] = {
     },
     {"December 9, 2026",
       {
+        "New mob: Gambler",
+        "New mob: Hel Wasp",
+        "New mob: Hel Centipede",
+        "New mob: Hel Spider",
+        "Hel now has rarity zones"
+      }
+    },
+    {"December 10, 2026",
+      {
         "Balance update! New rule: a petal one rarity up always beats any petal one rarity down",
         "  Sawblade is still the best, but Ultra Sawblade is about a Super Basic now. Almost every petal got retuned",
         "  Balanced around farming Apex with Eternals, so petals with more health do even better against weaker mobs",

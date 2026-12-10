@@ -266,6 +266,7 @@ void FlowerState::write(ByteWriter& w) const {
         w.f64(slot.health);
         w.u8(static_cast<std::uint8_t>(std::min<std::size_t>(slot.grainsLeft.size(), 64)));
         for (std::size_t i = 0; i < slot.grainsLeft.size() && i < 64; ++i) w.f32(slot.grainsLeft[i]);
+        w.u8(slot.gamblingRoll);
     }
 }
 
@@ -305,6 +306,7 @@ FlowerState FlowerState::read(ByteReader& r) {
         slot.health = r.f64();
         const int grains = r.u8();
         for (int g = 0; g < grains && r.ok(); ++g) slot.grainsLeft.push_back(r.f32());
+        slot.gamblingRoll = r.u8();
         s.ring.push_back(std::move(slot));
     }
     return s;

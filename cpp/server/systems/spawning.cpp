@@ -540,11 +540,10 @@ void SpawnSystem::spawnRingPetals(World& world, const ContentRegistry& content, 
 
 void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
                        const PetalRingSpec& spec, double contactDamage, double mass,
-                       Rarity rarity, const std::function<std::uint32_t()>& nextNetId) {
+                       Rarity rarity, const std::function<std::uint32_t()>& nextNetId, double nowMillis) {
     if (spec.petalIndex == kInvalidIndex) return;
     // Graded at the MOB's tier, not at the tier the ring's config names: an
     // apex dandelion wears apex seeds, the same rule its shots are fired at.
-    const PetalStats seed = content.petalStats(spec.petalIndex, rarity);
 
     // Read once, up front: every create() below relocates this row.
     const MobPetalRing* ring = world.tryGet<MobPetalRing>(mob);
@@ -552,6 +551,9 @@ void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
     const std::size_t count = ring->seats.size();
     const double orbit = ring->orbit;
     const double seedRadius = ring->seedRadius;
+    const double phase = ring->phase;
+    const auto seats = ring->seats;
+    const auto reloads = ring->reloadAtMillis;
     const Transform* at = world.tryGet<Transform>(mob);
     if (at == nullptr) return;
     const Vec2 centre = at->position;
@@ -560,7 +562,11 @@ void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
     const Faction side = faction != nullptr ? *faction : Faction{Team::Hostiles, false};
 
     for (std::size_t i = 0; i < count; ++i) {
-        const double bearing = i * (kTau / static_cast<double>(count));
+        if (seats[i] != NULL_ENTITY || (i < reloads.size() && nowMillis < reloads[i])) continue;
+        const auto petalIndex = spec.petalIndices.empty() ? spec.petalIndex
+            : spec.petalIndices[i % spec.petalIndices.size()];
+        const PetalStats seed = content.petalStats(petalIndex, rarity);
+        const double bearing = phase + i * (kTau / static_cast<double>(count));
         const Entity e = world.create();
         world.add<MobRingPetal>(e, MobRingPetal{mob, i, seed.noHealDurationMillis});
         // The seed faces OUTWARD, which is gardn's kFollowRot and what puts a
@@ -581,7 +587,7 @@ void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
         world.add<Knockback>(e);
         Replicated replicated;
         replicated.kind = net::EntityKind::Petal;
-        replicated.typeIndex = spec.petalIndex;
+        replicated.typeIndex = petalIndex;
         replicated.rarity = rarity;
         replicated.spawnFlags = net::SpawnRingPetal;
         world.add<Replicated>(e, replicated);
@@ -1104,7 +1110,7 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
         : stats.mass * bodyMassForRadius(radius) / bodyMassForRadius(stats.radius * jitter);
     world.add<Body>(e, Body{radius, mass});
     world.add<Knockback>(e);
-    world.add<Faction>(e, Faction{Team::Hostiles, false});
+    world.add<Faction>(e, Faction{Team::Hostiles, config.petalRing.combatOrbit});
     // The waves disc's eternals and apexes are many times as tough as a wild one.
     const double maxHealth =
         stats.health * (realm == kWavesRealm ? waveHealthScale(rarity) : 1.0);
@@ -1181,9 +1187,11 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     // The SEATS are resolved here, against this mob's own body; the seeds
     // themselves are created at the very bottom of this function, with the
     // rest of the creates, for the reason stated there.
-    if (config.petalRing.present && config.petalRing.shootOnHit) {
+    if (config.petalRing.present && (config.petalRing.shootOnHit || config.petalRing.combatOrbit)) {
         MobPetalRing ring;
-        ring.seats.assign(static_cast<std::size_t>(config.petalRing.count), NULL_ENTITY);
+        ring.seats.assign(static_cast<std::size_t>(config.petalRing.countAt(rarity)), NULL_ENTITY);
+        ring.reloadAtMillis.assign(ring.seats.size(), 0);
+        ring.orbiting = config.petalRing.combatOrbit;
         ring.orbit = radius * config.petalRing.orbitScale;
         ring.seedRadius = radius * config.petalRing.hitScale;
         world.add<MobPetalRing>(e, ring);
@@ -1242,7 +1250,7 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     // relocates the rows the adds at the top of this function were writing
     // into, which is why nothing may touch `e` by component pointer past this
     // line. The ring is re-fetched inside.
-    if (config.petalRing.present && config.petalRing.shootOnHit) {
+    if (config.petalRing.present && (config.petalRing.shootOnHit || config.petalRing.combatOrbit)) {
         spawnRingPetals(world, content, e, config.petalRing, stats, rarity);
     }
     if (depth < kMaxNestDepth) {

@@ -115,6 +115,8 @@ enum class MobArt : std::uint8_t {
     /// mob's id. The world renderer paints it (WorldRenderer::drawGarbagePile)
     /// through the same hook as Flower; this case paints nothing.
     Garbage,
+    // florr's hel wasp, spider and centipede (head and body segment).
+    WaspHel, SpiderHel, CentipedeHel, CentipedeHelBody,
 };
 
 /// How fast a walk cycle runs, in radians of phase per second.

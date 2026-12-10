@@ -176,6 +176,9 @@ struct Armor {
 /// PlayerModifiers::evasion with the rest of what the petal pass folds.
 struct Evasion {
     double chance = 0;
+    /// Poker Chip can avoid its own contact recoil, but lightning pierces it.
+    /// Other evasion sources retain their ordinary direct-hit rules.
+    bool chipRules = false;
 };
 
 /// Damage dealt by touching this entity.
@@ -1210,11 +1213,14 @@ struct MobPetalRing {
     /// config and this mob's own body.
     double orbit = 0;
     double seedRadius = 0;
+    bool orbiting = false;
+    double phase = 0;
+    std::vector<double> reloadAtMillis;
 
     /// The bearing of seat `index` -- and, because the ring holds still, the
     /// direction a seed shot from it flies.
     double bearing(std::size_t index) const {
-        return seats.empty() ? 0.0 : index * (kTau / static_cast<double>(seats.size()));
+        return phase + (seats.empty() ? 0.0 : index * (kTau / static_cast<double>(seats.size())));
     }
     /// Where seat `index` sits, relative to the mob's centre.
     Vec2 seat(std::size_t index) const { return Vec2::fromAngle(bearing(index), orbit); }
@@ -1400,6 +1406,8 @@ struct PetalInstance {
     /// same petal cannot delay its projectile.
     double nextProjectileMillis = 0;
     double spawnedAtMillis = 0;
+    /// Domino/Card's roll for this reload. Applied before ordinary talents.
+    double gamblingDamageScale = 1.0;
     bool homing = false;
     /// When the dive home began, so a burst that cannot reach the flower is
     /// still delivered. Zero whenever `homing` is false.

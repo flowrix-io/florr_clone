@@ -20,6 +20,11 @@ void GameServer::moveEntityToRealm(Entity entity, Realm realm, Vec2 position) {
     if (!world_.isAlive(entity)) return;
     Transform* transform = world_.tryGet<Transform>(entity);
     if (transform == nullptr) return;
+    if (const Session* owner = sessionForEntity(entity); owner && helConfinementRemaining(*owner) > 0) {
+        bool found = false;
+        const Realm hel = worldMaps_.realmOfId("hel", found);
+        if (found && realm != hel) return;
+    }
     if (transform->realm == realm && distanceSq(transform->position, position) < 1.0) return;
 
     const Realm from = transform->realm;
@@ -203,6 +208,7 @@ std::string GameServer::biomeOfEntity(Entity entity) const {
 }
 
 const SpawnChoice* GameServer::chosenDoor(const Session& session) const {
+    if (helConfinementRemaining(session) > 0) return nullptr;
     const SpawnChoice* door = worldMaps_.door(session.spawnChoice);
     if (door == nullptr) return nullptr;
     // Checked on every body, not only at the join: a lent console is lent
@@ -212,6 +218,11 @@ const SpawnChoice* GameServer::chosenDoor(const Session& session) const {
 }
 
 Realm GameServer::spawnRealmFor(const Session& session) const {
+    if (helConfinementRemaining(session) > 0) {
+        bool found = false;
+        const Realm hel = worldMaps_.realmOfId("hel", found);
+        if (found) return hel;
+    }
     if (session.trialFloor > 0 && isTrialRealm(session.trialRealm)) return session.trialRealm;
     if (session.spawnChoice == kAdminArenaSpawnChoice && (effectiveAdmin(session) || session.adminArenaAdmitted))
         return kAdminArenaRealm;
