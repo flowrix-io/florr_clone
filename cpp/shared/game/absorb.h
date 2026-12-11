@@ -29,7 +29,7 @@ namespace flix {
 inline constexpr const char* kUnabsorbablePetalId = "basic";
 
 /// Every tier is worth this many of the tier below it.
-inline constexpr double kAbsorbXpGrowth = 7.0;
+inline constexpr double kAbsorbXpGrowth = 13.2;
 /// Units in one XP: a rare petal's worth, two tiers above the one-unit common.
 inline constexpr double kAbsorbUnitsPerXp = kAbsorbXpGrowth * kAbsorbXpGrowth;
 

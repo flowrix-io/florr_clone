@@ -122,6 +122,33 @@ TEST(hel_corruption_bonus_rewards_only_super_and_higher_at_the_killed_mobs_tier)
     }
 }
 
+TEST(hel_corruption_fixed_bonus_pays_one_eternal_copy_at_either_eligible_mob_tier) {
+    const ContentRegistry registry = gatedContent();
+    const std::string path = writeTable(testsupport::tempDir("hel_fixed_drops"), R"({
+        "type":"petal","itemType":"corruption","rarity":"eternal","probability":1,
+        "bonus":true,"minMobRarity":"eternal","maxMobRarity":"eternal","fixedRarity":true
+    },{
+        "type":"petal","itemType":"corruption","rarity":"eternal","probability":1,
+        "bonus":true,"minMobRarity":"apex","maxMobRarity":"apex","fixedRarity":true
+    })");
+    for (const Rarity tier : {Rarity::Super, Rarity::Eternal, Rarity::Apex}) {
+        World world;
+        CommandBuffer commands{world};
+        SpatialGrid grid;
+        EventQueue events;
+        Rng rng(70);
+        LootSystem loot;
+        std::string error;
+        CHECK(loot.loadTables(registry, path, error));
+        deadGambler(world, registry, tier, looter(world));
+        loot.run(world, grid, registry, rng, 0, net::kTickSeconds, commands, events);
+        commands.flush();
+        const auto drops = producedDrops(world, registry.petalIndex("corruption"));
+        CHECK_EQ(drops.size(), tier == Rarity::Super ? std::size_t{0} : std::size_t{1});
+        for (const auto& drop : drops) CHECK_EQ(drop.rarity, Rarity::Eternal);
+    }
+}
+
 TEST(hel_drop_rarity_options_reject_malformed_rows_without_replacing_a_valid_table) {
     const ContentRegistry registry = gatedContent();
     const std::string directory = testsupport::tempDir("hel_bonus_validation");
@@ -260,7 +287,7 @@ TEST(hel_requested_mobs_expose_their_full_new_drop_sets_and_rarity_gates) {
         {"hel_wasp", {"missile"}},
         {"hel_centipede", {"domino"}},
         {"hel_centipede_body", {"domino"}},
-        {"hel_spider", {"card", "web", "third_eye", "magic_eye", "dark_mark"}},
+        {"hel_spider", {"card", "web", "third_eye", "dark_mark"}},
         {"gambler", {"chip", "dice", "domino", "card"}}
     };
     for (const auto& [id, items] : expected) {
@@ -379,7 +406,7 @@ TEST(hel_legacy_bonus_rows_still_drop_without_a_minimum_or_same_tier_setting) {
     CHECK_EQ(producedDrops(world, registry.petalIndex("basic")).size(), std::size_t{1});
 }
 
-TEST(hel_shipped_corruption_is_super_plus_and_excluded_from_random_loot) {
+TEST(hel_shipped_corruption_has_distinct_eternal_gambler_drop_rates) {
     const auto& registry = testsupport::shippedContent();
     CHECK(registry.loaded());
     const auto corruption = registry.petalIndex("corruption");
@@ -387,7 +414,7 @@ TEST(hel_shipped_corruption_is_super_plus_and_excluded_from_random_loot) {
     if (corruption == kInvalidIndex) return;
     const auto& petal = registry.petal(corruption);
     for (int tier = 0; tier < kRarityCount; ++tier)
-        CHECK_EQ(petalComesAt(petal, clampRarity(tier)), tier >= rarityIndex(Rarity::Super));
+        CHECK_EQ(petalComesAt(petal, clampRarity(tier)), tier >= rarityIndex(Rarity::Eternal));
     CHECK(petalHasOwnSource(petal));
     DropTables tables;
     std::string error;
@@ -396,14 +423,24 @@ TEST(hel_shipped_corruption_is_super_plus_and_excluded_from_random_loot) {
           tables.droppablePetals().end());
     const auto gambler = registry.mobIndex("gambler");
     CHECK(gambler != kInvalidIndex);
-    bool found = false;
+    int fixedEternalRows = 0;
+    int apexRows = 0;
     for (const auto& row : tables.bonusForMob(gambler)) if (row.petalIndex == corruption) {
-        CHECK(row.bonus); CHECK(row.sameTier);
-        CHECK_EQ(row.minMobRarity, Rarity::Super);
-        CHECK(row.probability > 0 && row.probability < 1);
-        found = true;
+        CHECK(row.bonus);
+        if (row.fixedRarity) {
+            ++fixedEternalRows;
+            CHECK_EQ(row.rarityOffset, rarityIndex(Rarity::Eternal));
+            CHECK_EQ(row.maxMobRarity, row.minMobRarity);
+            CHECK_NEAR(row.probability, row.minMobRarity == Rarity::Eternal ? 0.01 : 0.35, 1e-10);
+        } else {
+            ++apexRows;
+            CHECK(row.sameTier);
+            CHECK_EQ(row.minMobRarity, Rarity::Apex);
+            CHECK_NEAR(row.probability, 0.20, 1e-10);
+        }
     }
-    CHECK(found);
+    CHECK_EQ(fixedEternalRows, 2);
+    CHECK_EQ(apexRows, 1);
     for (const auto& row : tables.guaranteedForMob(gambler)) CHECK(row.petalIndex != corruption);
 }
 
@@ -413,14 +450,14 @@ TEST(hel_petal_tooltips_distinguish_single_use_corruption_and_dark_mark_charge_t
     const auto mark = content().petalIndex("dark_mark");
     CHECK(corruption != kInvalidIndex && mark != kInvalidIndex);
     if (corruption == kInvalidIndex || mark == kInvalidIndex) return;
-    for (int tier = rarityIndex(Rarity::Super); tier < kRarityCount; ++tier) {
+    for (int tier = rarityIndex(Rarity::Eternal); tier < kRarityCount; ++tier) {
         const auto lines = ui::petalTooltip(corruption, clampRarity(tier), SkillSet{}, 1, 100);
         CHECK(!lines.empty());
         if (lines.empty()) continue;
         CHECK_EQ(lines.front().badges.size(), std::size_t{1});
         if (!lines.front().badges.empty()) {
             CHECK_EQ(lines.front().badges.front().text,
-                     tier == rarityIndex(Rarity::Super) ? std::string("1 use") : std::string("Reusable"));
+                     tier == rarityIndex(Rarity::Eternal) ? std::string("1 use") : std::string("Reusable"));
         }
     }
     const auto badge = [mark](Rarity rarity) {

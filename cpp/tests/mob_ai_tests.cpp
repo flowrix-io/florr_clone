@@ -3980,3 +3980,153 @@ TEST(a_digger_fights_until_its_last_tenth_then_runs_from_its_target) {
     sim.tick(30);
     CHECK(sim.gap(digger, player) > before + 100.0);
 }
+
+// ---------------------------------------------------------------------------
+// The Disguise petal: a flower passing for a mob's own kind
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/// Worn at `petal`: a common mob is fooled by anything above common.
+void disguiseAs(Sim& sim, Entity flower, const char* mobId, Rarity petal = Rarity::Rare) {
+    PlayerVisuals& visuals = sim.world.ensure<PlayerVisuals>(flower);
+    visuals.disguiseMob = content().mobIndex(mobId);
+    visuals.disguisePetalRarity = petal;
+}
+
+} // namespace
+
+TEST(a_hostile_mob_does_not_hunt_a_flower_disguised_as_its_own_kind) {
+    CHECK(contentReady());
+    Sim sim;
+    const Entity mob = sim.spawnMob("soldier_ant", kOrigin);    // hostile, range 300
+    const Entity flower = sim.spawnPlayer(kOrigin + Vec2{150, 0});
+    disguiseAs(sim, flower, "soldier_ant");
+    sim.tick(25);
+    CHECK_EQ(sim.brainOf(mob).target, NULL_ENTITY);
+    // It looked, and passed the flower over: not a mob that never thought.
+    CHECK(sim.totalScans > 0);
+
+    // A bare flower beside it is hunted as ever.
+    const Entity bare = sim.spawnPlayer(kOrigin + Vec2{-150, 0});
+    sim.tickIntent(2);
+    CHECK_EQ(sim.brainOf(mob).target, bare);
+}
+
+TEST(a_disguise_fools_only_mobs_below_the_petals_own_rarity) {
+    CHECK(contentReady());
+    // Below the petal: fooled.
+    Sim below;
+    const Entity weak = below.spawnMob("soldier_ant", kOrigin, Rarity::Uncommon);
+    const Entity hidden = below.spawnPlayer(kOrigin + Vec2{150, 0});
+    disguiseAs(below, hidden, "soldier_ant", Rarity::Rare);
+    below.tickIntent(5);
+    CHECK_EQ(below.brainOf(weak).target, NULL_ENTITY);
+    CHECK(below.totalScans > 0);
+
+    // The petal's own tier sees through it...
+    Sim same;
+    const Entity peer = same.spawnMob("soldier_ant", kOrigin, Rarity::Rare);
+    const Entity seenBySame = same.spawnPlayer(kOrigin + Vec2{150, 0});
+    disguiseAs(same, seenBySame, "soldier_ant", Rarity::Rare);
+    same.tickIntent(2);
+    CHECK_EQ(same.brainOf(peer).target, seenBySame);
+
+    // ...and so does every tier above it.
+    Sim above;
+    const Entity strong = above.spawnMob("soldier_ant", kOrigin, Rarity::Epic);
+    const Entity seenByAbove = above.spawnPlayer(kOrigin + Vec2{150, 0});
+    disguiseAs(above, seenByAbove, "soldier_ant", Rarity::Rare);
+    above.tickIntent(2);
+    CHECK_EQ(above.brainOf(strong).target, seenByAbove);
+}
+
+TEST(no_disguise_fools_a_super_or_higher) {
+    CHECK(contentReady());
+    // Up to ultra the best petals fool; above it nothing does, at any tier.
+    Sim ultra;
+    const Entity fooled = ultra.spawnMob("soldier_ant", kOrigin, Rarity::Ultra);
+    const Entity hidden = ultra.spawnPlayer(kOrigin + Vec2{150, 0});
+    disguiseAs(ultra, hidden, "soldier_ant", Rarity::Universal);
+    ultra.tickIntent(5);
+    CHECK_EQ(ultra.brainOf(fooled).target, NULL_ENTITY);
+
+    for (const Rarity tier : {Rarity::Super, Rarity::Eternal, Rarity::Apex}) {
+        Sim sim;
+        const Entity boss = sim.spawnMob("soldier_ant", kOrigin, tier);
+        const Entity flower = sim.spawnPlayer(kOrigin + Vec2{150, 0});
+        disguiseAs(sim, flower, "soldier_ant", Rarity::Universal);
+        sim.tickIntent(2);
+        CHECK_EQ(sim.brainOf(boss).target, flower);
+    }
+}
+
+TEST(a_mob_that_sees_through_the_disguise_keeps_chasing_through_it) {
+    CHECK(contentReady());
+    Sim sim;
+    const Entity mob = sim.spawnMob("soldier_ant", kOrigin, Rarity::Rare);
+    const Entity flower = sim.spawnPlayer(kOrigin + Vec2{150, 0});
+    sim.tickIntent(2);
+    CHECK_EQ(sim.brainOf(mob).target, flower);
+    disguiseAs(sim, flower, "soldier_ant", Rarity::Rare);
+    sim.tickIntent(5);
+    CHECK_EQ(sim.brainOf(mob).target, flower);
+}
+
+TEST(a_disguise_fools_only_the_mob_it_passes_for) {
+    CHECK(contentReady());
+    Sim sim;
+    const Entity mob = sim.spawnMob("soldier_ant", kOrigin);
+    const Entity flower = sim.spawnPlayer(kOrigin + Vec2{150, 0});
+    disguiseAs(sim, flower, "bee");
+    sim.tickIntent(2);
+    CHECK_EQ(sim.brainOf(mob).target, flower);
+}
+
+TEST(a_disguised_flower_that_hurts_the_mob_is_turned_on) {
+    CHECK(contentReady());
+    // Neutral aggro survives the disguise: the mob still answers a hit, and
+    // keeps on the flower that hurt it.
+    Sim sim;
+    const Entity mob = sim.spawnMob("soldier_ant", kOrigin);
+    const Entity flower = sim.spawnPlayer(kOrigin + Vec2{150, 0});
+    disguiseAs(sim, flower, "soldier_ant");
+    sim.tickIntent(5);
+    CHECK_EQ(sim.brainOf(mob).target, NULL_ENTITY);
+
+    sim.hurt(mob, flower);
+    sim.tickIntent();
+    CHECK_EQ(sim.brainOf(mob).target, flower);
+    sim.tickIntent(30);
+    CHECK_EQ(sim.brainOf(mob).target, flower);
+}
+
+TEST(a_hostile_mob_lets_go_of_a_flower_that_puts_on_its_disguise) {
+    CHECK(contentReady());
+    Sim sim;
+    const Entity mob = sim.spawnMob("soldier_ant", kOrigin);
+    const Entity flower = sim.spawnPlayer(kOrigin + Vec2{150, 0});
+    sim.tickIntent(2);
+    CHECK_EQ(sim.brainOf(mob).target, flower);
+
+    disguiseAs(sim, flower, "soldier_ant");
+    sim.tickIntent();
+    CHECK_EQ(sim.brainOf(mob).target, NULL_ENTITY);
+
+    // Taken off, and the mob hunts it again.
+    sim.world.get<PlayerVisuals>(flower).disguiseMob = PlayerVisuals::kNoDisguise;
+    sim.tickIntent(2);
+    CHECK_EQ(sim.brainOf(mob).target, flower);
+}
+
+TEST(a_glowing_disguised_flower_still_draws_its_own_kind) {
+    CHECK(contentReady());
+    // A bulb is what draws a neutral mob, so a hostile one fooled into
+    // neutrality is drawn by it too.
+    Sim sim;
+    const Entity mob = sim.spawnMob("soldier_ant", kOrigin);
+    const Entity flower = sim.spawnPlayer(kOrigin + Vec2{150, 0}, 150.0);
+    disguiseAs(sim, flower, "soldier_ant");
+    sim.tickIntent(2);
+    CHECK_EQ(sim.brainOf(mob).target, flower);
+}

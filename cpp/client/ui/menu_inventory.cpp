@@ -355,7 +355,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // 1.5s"). A worn petal has no reload and florr prints nothing for it.
     TooltipLine title{config.name, 20.0};
     if (config.id == "corruption") {
-        title.badges.push_back({rarity == Rarity::Super ? "1 use" : "Reusable", kPaper});
+        title.badges.push_back({corruptionSpentOnUse(rarity) ? "1 use" : "Reusable", kPaper});
     } else if (!config.noPhysics) {
         if (stats.requiredMana > 0.0) {
             // Paid on spawn, not on use -- see PetalConfig::requiredMana.
@@ -908,7 +908,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         lines.push_back(regen);
     }
 
-    if (config.id == "magic_eye") {
+    if (config.id == kMagicEyePetalId) {
         const double coefficient = magicEyeDamagePerMana(rarity) * skills.effectScale(SkillId::Damage);
         TooltipLine power{"Damage / mana: " + oneDecimal(coefficient), 12.0};
         power.alpha = 0.56;

@@ -108,6 +108,7 @@ std::uint8_t computeEntityState(World& world, Entity e, double nowMillis) {
             state |= net::StateChasing;
         }
         if (nowMillis < ai->stingLoadedAtMillis) state |= net::StateUnloaded;
+        if (ai->disguised) state |= net::StateDisguised;
     }
     // On a pad and charging it -- which the pad a jump put the flower down on
     // is not, until the flower has stepped off it. A cooldown blocks the jump,
@@ -142,8 +143,10 @@ PlayerVisualState computePlayerVisuals(World& world, Entity e, double nowMillis)
         // Corruption is a FACE, not a skin: the flower that cracked a Flower
         // petal open turns on everyone, and the face is the only warning the
         // players around it get before its ring starts biting them.
-        if (visuals->corrupted) out.faceFlags |= FaceHasCorruption;
+        if (visuals->isCorrupted()) out.faceFlags |= FaceHasCorruption;
         if (visuals->corruptionHarmless) out.equipFlags |= EquipCorruptionHarmless;
+        out.disguiseMob = visuals->disguiseMob;
+        out.disguiseRarity = visuals->disguiseRarity;
     }
     if (const Afflictions* afflictions = world.tryGet<Afflictions>(e)) {
         if (afflictions->poisoned(nowMillis)) out.faceFlags |= FacePoisoned;
@@ -867,6 +870,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             out.u8(static_cast<std::uint8_t>(visuals.bestRarity));
             out.u32(visuals.arenaScore);
             out.u8(visuals.shield);
+            out.u16(visuals.disguiseMob);
+            out.u8(static_cast<std::uint8_t>(visuals.disguiseRarity));
             out.str(skinIdOf(visuals));
             out.str(guildTagOf(visuals));
             out.str(info.handle != nullptr ? *info.handle : std::string());
@@ -903,6 +908,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
         tracked.bestRarity = static_cast<std::uint8_t>(visuals.bestRarity);
         tracked.arenaScore = visuals.arenaScore;
         tracked.shield = visuals.shield;
+        tracked.disguiseMob = visuals.disguiseMob;
+        tracked.disguiseRarity = static_cast<std::uint8_t>(visuals.disguiseRarity);
         tracked.skinIdHash = facts.skinHash;
         tracked.guildTagHash = facts.guildTagHash;
         nextTracked_.push_back({candidate.netId, tracked});
@@ -977,6 +984,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
              visuals.level != tracked.level ||
              static_cast<std::uint8_t>(visuals.bestRarity) != tracked.bestRarity ||
              visuals.arenaScore != tracked.arenaScore || visuals.shield != tracked.shield ||
+             visuals.disguiseMob != tracked.disguiseMob ||
+             static_cast<std::uint8_t>(visuals.disguiseRarity) != tracked.disguiseRarity ||
              facts.skinHash != tracked.skinIdHash ||
              facts.guildTagHash != tracked.guildTagHash)) {
             mask |= net::FieldPlayerVisuals;
@@ -1030,6 +1039,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             out.u8(static_cast<std::uint8_t>(visuals.bestRarity));
             out.u32(visuals.arenaScore);
             out.u8(visuals.shield);
+            out.u16(visuals.disguiseMob);
+            out.u8(static_cast<std::uint8_t>(visuals.disguiseRarity));
             out.str(skinIdOf(visuals));
             out.str(guildTagOf(visuals));
             tracked.faceFlags = visuals.faceFlags;
@@ -1039,6 +1050,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             tracked.bestRarity = static_cast<std::uint8_t>(visuals.bestRarity);
             tracked.arenaScore = visuals.arenaScore;
             tracked.shield = visuals.shield;
+            tracked.disguiseMob = visuals.disguiseMob;
+            tracked.disguiseRarity = static_cast<std::uint8_t>(visuals.disguiseRarity);
             tracked.skinIdHash = facts.skinHash;
             tracked.guildTagHash = facts.guildTagHash;
         }

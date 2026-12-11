@@ -719,6 +719,11 @@ struct PlayerVisuals {
     /// corruption turns the flower hostile to everyone rather than only
     /// marking it, which is why it rides faceFlags and not renderFlags.
     bool corrupted = false;
+    Rarity equippedCorruption = Rarity::Common;
+    bool corruptionNearby = false;
+    bool isCorrupted() const {
+        return corrupted || equippedCorruption != Rarity::Common || corruptionNearby;
+    }
     /// The first kCorruptionHarmlessMillis of a Flower petal's corruption: the
     /// flower, and everything credited to it, cannot damage another player,
     /// and its health bar is red. The flag is what everything asks, so no rule
@@ -730,6 +735,36 @@ struct PlayerVisuals {
     /// the authority, and GameServer::refreshGuildBodies re-reads it onto every
     /// playing body before each snapshot pass.
     std::string guildTag;
+    /// The mob a worn Disguise petal makes this flower look like, and the tier
+    /// it is shown at; kNoDisguise while no disguise is up. Rolled once, from
+    /// the band the flower stood in, and kept until the petal leaves the
+    /// active bar (GameServer::serviceDisguises). That mob's kind does not seek
+    /// the flower out (MobAiSystem::acquireTarget) -- below the petal's own
+    /// tier only: see fools().
+    static constexpr std::uint16_t kNoDisguise = 0xFFFF;
+    std::uint16_t disguiseMob = kNoDisguise;
+    Rarity disguiseRarity = Rarity::Common;
+    /// The tier of the best Disguise petal on the active bar, kept up to date
+    /// every tick, so upgrading the petal strengthens the disguise already up.
+    Rarity disguisePetalRarity = Rarity::Common;
+    bool disguised() const { return disguiseMob != kNoDisguise; }
+    /// The highest tier a disguise can take in, whatever the petal's own: a
+    /// super or above sees through every one (user's rule, 2026-12-10). Past
+    /// ultra, a better petal buys a shorter reload instead (petals.json).
+    static constexpr Rarity kTopFooledRarity = Rarity::Ultra;
+    /// Whether a `mobRarity` mob is taken in by a `petalRarity` disguise of
+    /// its kind: below the petal's own tier, and no higher than ultra.
+    static bool foolsTier(Rarity mobRarity, Rarity petalRarity) {
+        return rarityIndex(mobRarity) < rarityIndex(petalRarity) &&
+               rarityIndex(mobRarity) <= rarityIndex(kTopFooledRarity);
+    }
+    /// Whether a `mobRarity` mob of kind `mobIndex` is taken in: the disguise
+    /// is of its kind and foolsTier. A mob of the petal's own tier or above,
+    /// or above ultra, sees through it (user's rule, 2026-12-10).
+    bool fools(std::uint16_t mobIndex, Rarity mobRarity) const {
+        return disguised() && disguiseMob == mobIndex &&
+               foolsTier(mobRarity, disguisePetalRarity);
+    }
 };
 
 /// Passive bonuses summed from equipped petals each tick.
@@ -955,6 +990,11 @@ struct MobAi {
     double jumpRemaining = 0;
     /// Set while the mob is fleeing after being hurt (passive mobs).
     double fleeUntilMillis = 0;
+    /// Still passing for another mob (MobConfig::disguise): set at spawn for a
+    /// mob that has a disguise and cleared, for good, by the first hit that
+    /// lands on it (CombatSystem). Read by the AI for the disguised speed and
+    /// replicated as net::StateDisguised.
+    bool disguised = false;
     /// Health a mob with a `recover` block is mending per second, and runs
     /// from its target while it does; zero while it is not. See RecoverSpec.
     double recoverPerSecond = 0;
@@ -1168,6 +1208,7 @@ struct Pet {
     /// timed pet is no part of its type's squad: it is not counted toward a
     /// squad's size and a squad being replaced does not recall it.
     double expiresAtMillis = 0;
+    bool corruptedBeetle = false;
 };
 
 /// A summoned mob whose config spawns minions on a clock (`periodic_spawn` --

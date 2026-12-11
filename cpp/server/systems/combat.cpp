@@ -257,7 +257,7 @@ TeamInfo teamOf(const World& world, Entity e) {
 bool isCorrupted(const World& world, Entity player) {
     if (player == NULL_ENTITY) return false;
     const PlayerVisuals* visuals = world.tryGet<PlayerVisuals>(player);
-    return visuals != nullptr && visuals->corrupted;
+    return visuals != nullptr && visuals->isCorrupted();
 }
 
 /// Whether a flower is still in the harmless opening of its corruption, which
@@ -1088,6 +1088,14 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
         return result;
     }
     resolveElement();
+
+    // A hit that was not dodged ends a disguise for good (DisguiseSpec),
+    // whatever the armour below leaves of it and whoever landed it.
+    if (amount > 0.0) {
+        if (MobAi* ai = world.tryGet<MobAi>(victim); ai != nullptr && ai->disguised) {
+            ai->disguised = false;
+        }
+    }
 
     // Armour: the victim's flat reduction on every DIRECT hit, less whatever a
     // bur has stripped. Mobs carry one, and so does a bone petal -- whose

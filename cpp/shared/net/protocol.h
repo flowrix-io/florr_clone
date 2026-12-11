@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 114; // Preserve gambling petal rolls across shard travel.
+inline constexpr std::uint16_t kProtocolVersion = 116; // Player visuals carry a Disguise petal's mob.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -943,8 +943,9 @@ enum class EntityKind : std::uint8_t {
 /// A Player record additionally carries u8 face flags, u16 equipment flags,
 /// u32 render flags, u16 level, u8 best-loadout rarity, u32 arena score
 /// (zero outside the PVP ring, where nothing keeps one), u8 shield in 255ths
-/// of max health, the str id of the custom skin that flower is wearing, "" for
-/// none, and the str tag of its player's guild, "" for none (version 97), then the
+/// of max health, u16 disguise mob index (0xFFFF for none) and u8 its rarity
+/// (a worn Disguise petal; version 116), the str id of the custom skin that
+/// flower is wearing, "" for none, and the str tag of its player's guild, "" for none (version 97), then the
 /// str account name of its player, "" for none (version 99); a
 /// Petal record carries the u32 net id of the flower it orbits, which is what lets the
 /// client anchor a ring to the DRAWN owner rather than to a snapshot-old one;
@@ -1073,8 +1074,9 @@ enum UpdateFields : std::uint8_t {
     /// u8 face flags, u16 equipment flags, u32 render/skin flags, u16 level,
     /// u8 best loadout rarity, u32 arena score, u8 shield (255ths of MAX
     /// health; the white pill rides the health bar, so that is the scale it
-    /// has to be measured in), str equipped custom-skin id ("" for none), str
-    /// guild tag ("" for none).
+    /// has to be measured in), u16 disguise mob index (0xFFFF for none), u8
+    /// disguise rarity, str equipped custom-skin id ("" for none), str guild
+    /// tag ("" for none).
     /// Set only for players; the payload remains self-contained for decoding.
     FieldPlayerVisuals = 1 << 5,
     /// Modifies FieldHealth: the fraction is an f32, not a u16. Meaningless
@@ -1099,8 +1101,8 @@ inline constexpr double kPositionDeltaScale = 32.0;
 /// Transient visual state, refreshed whenever FieldState is set.
 ///
 /// The server sets every bit (computeEntityState in server/replication.cpp),
-/// but the client reads only five of them: Invulnerable, Unloaded, Dead,
-/// Chasing and PadCharging. Hurt, Poisoned, Slowed, Defending and Attacking
+/// but the client reads only six of them: Invulnerable, Unloaded, Disguised,
+/// Dead, Chasing and PadCharging. Hurt, Poisoned, Slowed, Defending and Attacking
 /// are sent, and nothing on the client draws from them today.
 enum EntityState : std::uint8_t {
     StateHurt      = 1 << 0,   ///< took damage recently (Health::flashUntilMillis);
@@ -1115,6 +1117,11 @@ enum EntityState : std::uint8_t {
     /// StateDefending, which only a flower sets -- the byte is full, and the
     /// two can never be on the same record. (Version 49.)
     StateUnloaded  = 1 << 4,
+    /// A mob still wearing its disguise (MobConfig::disguise): drawn as the
+    /// mob it passes for, without its ring, until the first hit lands. Shares
+    /// the bit with StateUnloaded, which only a shooter sets, and the loader
+    /// refuses a disguise on a mob that shoots. (Version 115.)
+    StateDisguised = 1 << 4,
     StateAttacking = 1 << 5,   ///< a flower's petals pushed out
     /// A sacrifice's ritual (Effect of kind Sacrifice) whose pentagram is
     /// complete and whose mob is out: drawn whole, not traced. Shares the bit

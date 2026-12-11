@@ -611,11 +611,23 @@ private:
         /// A stinger mob whose missile has just left (net::StateUnloaded): its
         /// sting is growing back and is drawn part way out, or not at all.
         bool unloaded = false;
+        /// Still wearing its disguise (net::StateDisguised): its body is drawn
+        /// as the mob its config's `disguise` names. See DisguiseSpec.
+        bool disguised = false;
     };
 
     /// `clockSeconds` is the frame clock; a chasing mob's artwork is advanced
     /// at twice that rate, which is where the two names differ.
     void drawMobBody(Canvas&, const Camera&, const MobDraw&, double clockSeconds) const;
+    /// A flower wearing a Disguise petal (RemoteEntity::disguised), drawn as
+    /// the mob it passes for: that mob's body at its tier's size, and its
+    /// plate. False, with nothing drawn, for a mob this content does not
+    /// know -- the caller then draws the flower.
+    bool drawDisguisedFlower(Canvas&, const RemoteEntity&, const Camera&, Vec2 at,
+                             double timeSeconds) const;
+    /// The drawn radius of a disguised flower's mob, visual scale included;
+    /// the flower's own radius when the mob is unknown.
+    double disguiseRadius(const RemoteEntity&) const;
     /// The plate under a mob: florr's (0x10078cb60) -- the name above its bar,
     /// the tier below it, and (for a dummy) DPS under that. A pet's tier row
     /// also says "Summon"; an NPC's bar is its invulnerable one; a chain's
@@ -655,9 +667,9 @@ private:
     /// The radius a glitch flower's tear has to cover: the ring, not just the
     /// body.
     double glitchFlowerReach(const MobConfig&, const MobPose&) const;
-    /// The garbage mob, whose artwork in mobs.json is an empty document: a
-    /// deterministic pile of petals seeded on its net id, so it keeps its
-    /// look when it is pushed.
+    /// The garbage mob (mobs.json `$garbage`): paintGarbagePile's pile,
+    /// seeded on its net id, built from droppablePetals() and drawn with this
+    /// renderer's petal artwork.
     void drawGarbagePile(Canvas&, std::uint32_t netId, double baseSize,
                          double timeSeconds) const;
     /// The eased eye offset a flower-shaped mob looks along. Keyed by netId so

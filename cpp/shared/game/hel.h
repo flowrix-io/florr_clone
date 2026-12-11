@@ -9,6 +9,7 @@ namespace flix {
 
 inline constexpr double kDarkMarkConfinementMillis = 5.0 * 60.0 * 1000.0;
 inline constexpr double kDarkMarkReach = 80.0;
+inline constexpr double kCorruptionAuraRange = 250.0;
 inline constexpr const char* kHelConfinementKey = "helConfinedUntilMillis";
 inline constexpr const char* kHelCorruptionKey = "helCorruptionActive";
 inline constexpr const char* kHelCorruptionGraceKey = "helCorruptionGraceUntilMillis";
@@ -20,10 +21,10 @@ inline double darkMarkActivationMillis(Rarity rarity) {
 }
 
 inline bool corruptionAvailable(Rarity rarity) {
-    return rarityIndex(rarity) >= rarityIndex(Rarity::Super) && rarityIndex(rarity) < kRarityCount;
+    return rarityIndex(rarity) >= rarityIndex(Rarity::Eternal) && rarityIndex(rarity) < kRarityCount;
 }
 
-inline bool corruptionSpentOnUse(Rarity rarity) { return rarity == Rarity::Super; }
+inline bool corruptionSpentOnUse(Rarity rarity) { return rarity == Rarity::Eternal; }
 
 inline constexpr int kMagicEyeTargets = 7;
 inline double magicEyeDamagePerMana(Rarity rarity) {

@@ -147,6 +147,12 @@ struct RemoteEntity {
     /// Player-only: the arena leaderboard's number, zero outside the ring.
     std::uint32_t arenaScore = 0;
 
+    /// Player-only: a worn Disguise petal's look -- the mob this flower is
+    /// drawn as, and its tier. 0xFFFF for an ordinary flower.
+    std::uint16_t disguiseMob = 0xFFFF;
+    Rarity disguiseRarity = Rarity::Common;
+    bool disguised() const { return disguiseMob != 0xFFFF; }
+
     /// Player-only: the live shield as a fraction of this flower's MAX health,
     /// zero when none is up. It is what the WHITE pill on the health bar is
     /// long -- the green under it is the health itself. Measured against max

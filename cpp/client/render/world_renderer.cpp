@@ -196,6 +196,16 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
                 drawCorpse(canvas, entity, camera, at, timeSeconds);
                 break;
             }
+            // A worn Disguise petal: the body is the mob it passes for, plate
+            // and all, and none of a flower's furniture -- no name, no level,
+            // no handle -- is left to give it away. The viewer's own included,
+            // so its player sees what everyone else does; its mana bar stays,
+            // which nothing else on screen shows.
+            if (entity.disguised() &&
+                drawDisguisedFlower(canvas, entity, camera, at, timeSeconds)) {
+                if (entity.isSelf()) drawSelfManaBar(canvas, entity, camera, at);
+                break;
+            }
             // The viewer's own flower wears no plate: its name and level are
             // on the HUD, so a second copy of them under the body is clutter
             // sitting exactly where the player is looking. Its health bar
@@ -232,6 +242,7 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
             mob.chasing = (entity.state & net::StateChasing) != 0;
             mob.pet = (entity.spawnFlags & net::SpawnIsPet) != 0;
             mob.unloaded = (entity.state & net::StateUnloaded) != 0;
+            mob.disguised = (entity.state & net::StateDisguised) != 0;
             drawMobBody(canvas, camera, mob, timeSeconds);
 
             // A Killed event arrives after the snapshot has already erased the
@@ -581,6 +592,10 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         if (entity.kind == net::EntityKind::Mob && content_ &&
             entity.typeIndex < content_->mobCount()) {
             extent *= std::max(1.0, content_->mob(entity.typeIndex).visualScale);
+        }
+        // A disguised flower is as big as the mob it is drawn as.
+        if (entity.kind == net::EntityKind::Player && entity.disguised()) {
+            extent = std::max(extent, disguiseRadius(entity));
         }
         if (!onScreen(at, extent)) return;
 

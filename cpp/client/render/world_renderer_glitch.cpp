@@ -132,7 +132,9 @@ void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& 
         const RemoteEntity& entity = entry.second;
         const Vec2 at = entity.isSelf() ? selfDrawn : entity.position;
         if (entity.kind == net::EntityKind::Player) {
-            if (entity.dead() || !(entity.renderFlags & PlayerRenderGlitch)) continue;
+            // A disguised flower is drawn as its mob, never as a glitched flower.
+            if (entity.dead() || !(entity.renderFlags & PlayerRenderGlitch) ||
+                entity.disguised()) continue;
             if (!onScreen(at, entity.radius)) continue;
             const std::uint32_t bucket = glitchBucket(timeSeconds);
             if (!glitchBursts(entity.netId, bucket)) continue;

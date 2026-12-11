@@ -270,6 +270,8 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         Rarity bestRarity;
         std::uint32_t arenaScore;
         double shieldFraction;
+        std::uint16_t disguiseMob;
+        Rarity disguiseRarity;
         std::string equippedSkinId;
         std::string guildName;
         std::string handle;
@@ -296,6 +298,8 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         s.state = reader.u8();
         s.level = 1;
         s.bestRarity = Rarity::Common;
+        s.disguiseMob = 0xFFFF;
+        s.disguiseRarity = Rarity::Common;
         if (s.kind == net::EntityKind::Player) {
             s.faceFlags = reader.u8();
             s.equipFlags = reader.u16();
@@ -304,6 +308,8 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
             s.bestRarity = clampRarity(reader.u8());
             s.arenaScore = reader.u32();
             s.shieldFraction = reader.u8() / 255.0;
+            s.disguiseMob = reader.u16();
+            s.disguiseRarity = clampRarity(reader.u8());
             s.equippedSkinId = reader.str();
             s.guildName = reader.str();
             s.handle = reader.str();
@@ -334,6 +340,8 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         Rarity bestRarity;
         std::uint32_t arenaScore;
         double shieldFraction;
+        std::uint16_t disguiseMob;
+        Rarity disguiseRarity;
         std::string equippedSkinId;
         std::string guildName;
     };
@@ -365,6 +373,8 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
             u.bestRarity = clampRarity(reader.u8());
             u.arenaScore = reader.u32();
             u.shieldFraction = reader.u8() / 255.0;
+            u.disguiseMob = reader.u16();
+            u.disguiseRarity = clampRarity(reader.u8());
             u.equippedSkinId = reader.str();
             u.guildName = reader.str();
         }
@@ -450,6 +460,8 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         e.bestRarity = s.bestRarity;
         e.arenaScore = s.arenaScore;
         e.shieldFraction = s.shieldFraction;
+        e.disguiseMob = s.disguiseMob;
+        e.disguiseRarity = s.disguiseRarity;
         e.healthBar.snap(e.healthFraction, e.shieldFraction);
         e.equippedSkinId = std::move(s.equippedSkinId);
         e.guildName = std::move(s.guildName);
@@ -496,6 +508,8 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
             e.bestRarity = u.bestRarity;
             e.arenaScore = u.arenaScore;
             e.shieldFraction = u.shieldFraction;
+            e.disguiseMob = u.disguiseMob;
+            e.disguiseRarity = u.disguiseRarity;
             e.equippedSkinId = u.equippedSkinId;
             e.guildName = u.guildName;
         }
@@ -725,7 +739,9 @@ void WorldView::interpolate(double nowMillis, double dtSeconds) {
         }
 
         e.healthBar.step(e.healthFraction, e.shieldFraction, nowMillis, dtSeconds);
-        if (e.kind == net::EntityKind::Mob || e.kind == net::EntityKind::Npc) {
+        // A disguised flower wears its mob's plate, so it eases one too.
+        if (e.kind == net::EntityKind::Mob || e.kind == net::EntityKind::Npc ||
+            (e.kind == net::EntityKind::Player && e.disguised())) {
             e.plate.step(e.healthFraction, e.shieldFraction, plateShows(e), dtSeconds);
         }
     }

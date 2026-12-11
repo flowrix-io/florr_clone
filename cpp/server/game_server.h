@@ -1872,7 +1872,12 @@ private:
     // Hel utility petals use the same account row that travels with a lease.
     double helConfinementRemaining(const Session&) const;
     void serviceHelPetals(double nowMillis);
+    /// Rolls a Disguise petal's look onto the flowers that put one on, and
+    /// takes it off the ones that took it off. Before the mob AI, which reads
+    /// it. See server/disguise.cpp.
+    void serviceDisguises();
     void activateHelCorruption(Session&);
+    void updateReusableCorruption(double nowMillis);
     void restoreHelCorruption(Session&, Entity);
     void clearHelCorruption(Session&);
     bool placeDarkMark(Entity petal, Entity target, double nowMillis);
