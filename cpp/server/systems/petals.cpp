@@ -1561,7 +1561,9 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
     // TypeScript's absent `lastShotTime` reads as zero against an epoch clock,
     // so a newly equipped projectile is ready immediately when attack extends
     // the ring. Its cooldown begins only after an actual shot.
-    instance.nextProjectileMillis = config.projectile.present ? nowMillis : 0.0;
+    // Its second timer: a shooter orbits armDelay before it may fire.
+    instance.nextProjectileMillis =
+        config.projectile.present ? nowMillis + config.projectile.armMillis : 0.0;
     instance.spawnedAtMillis = nowMillis;
     if (ringState != nullptr && slot < kLoadoutSlots) {
         instance.gamblingDamageScale = gamblingDamageScale(config.id, ringState->slots[slot].gamblingRoll);
@@ -2349,8 +2351,10 @@ void PetalSystem::placePetals(World& world, const ContentRegistry& registry, Ent
         // draw it out toward a mob, which is the swing it never makes -- and a
         // petal that ignores mobs has no business being drawn to one either.
         // With a radius of zero it is drawn to nothing.
+        // Nor a Heaviest, which holds its place and moves the mob instead.
         const double petalAttraction =
-            config.defendOnly || config.ignoresMobs ? 0.0 : attractionRadius;
+            config.defendOnly || config.ignoresMobs || petalShovesMobs(config) ? 0.0
+                                                                                : attractionRadius;
         if (instance->ricochet.active &&
             flyRicochetPetal(world, petal, *instance, *transform, orbit, committedFlower,
                              instanceStats(registry, *instance).reloadMillis, nowMillis, dt)) {
@@ -2381,6 +2385,41 @@ void PetalSystem::placePetals(World& world, const ContentRegistry& registry, Ent
                 instance->ringVelocity = Vec2{};
             }
         }
+
+        if (petalShovesMobs(config) && terrain != nullptr) {
+            shoveMobsOffPetal(world, *terrain, registry, *instance, *transform);
+        }
+    }
+}
+
+void PetalSystem::shoveMobsOffPetal(World& world, const Terrain& terrain,
+                                    const ContentRegistry& registry, const PetalInstance& instance,
+                                    const Transform& transform) {
+    const double radius = registry.petalStats(instance.configIndex, instance.rarity).radius;
+    if (!(radius > 0.0)) return;
+    // The attraction grid: every standing wild mob, filed under its own
+    // radius, so a boss whose edge reaches the petal is found. It also files
+    // the hostile NPCs, which never move and are left alone here.
+    attractionGrid_.query(transform.realm, transform.position, radius, attractionCandidates_);
+    for (const Entity mob : attractionCandidates_) {
+        if (!world.isAlive(mob) || world.has<Dead>(mob) || !world.has<MobTag>(mob)) continue;
+        if (!world.has<Motion>(mob)) continue;   // a nest, a cactus: rooted
+        Transform* at = world.tryGet<Transform>(mob);
+        const Body* body = world.tryGet<Body>(mob);
+        if (at == nullptr || body == nullptr || at->realm != transform.realm) continue;
+        const Vec2 offset = at->position - transform.position;
+        // A unit short of flush, so the pair still TOUCHES for the contact
+        // pass and the Heaviest keeps hitting what it holds off.
+        const double reach = radius + body->radius - 1.0;
+        if (!(reach > 0.0)) continue;
+        const double gapSq = offset.lengthSq();
+        if (gapSq >= reach * reach) continue;
+        const double gap = std::sqrt(gapSq);
+        const Vec2 out = gap > 1e-9 ? offset * (1.0 / gap) : Vec2{1.0, 0.0};
+        // Out to the Heaviest's edge and no further, and never into a wall:
+        // a mob pinned against one stays where the wall lets it.
+        const Vec2 moved = at->position + out * (reach - gap);
+        at->position = terrain.resolveCircle(moved, kMobWallRadius, at->realm);
     }
 }
 
@@ -3460,7 +3499,10 @@ void PetalSystem::explodePetal(World& world, Entity player, Vec2 at, double peta
     // numbers and nothing else: the event is the explosion the client draws.
     const Transform* ownerAt = world.tryGet<Transform>(player);
     const Realm realm = ownerAt != nullptr ? ownerAt->realm : Realm::Overworld;
-    if (events_ != nullptr) events_->explosion(at, radius, realm);
+    if (events_ != nullptr) {
+        const PlayerAccount* account = world.tryGet<PlayerAccount>(player);
+        events_->explosion(at, radius, realm, player, account != nullptr ? account->connection : 0);
+    }
 
     // Knockback is dealt here rather than left to the field, because a field
     // has no direction to push along. Collected first: writing the impulse adds
@@ -3650,7 +3692,7 @@ void PetalSystem::applyRaindropAura(World& world, const ContentRegistry& registr
 
 void PetalSystem::strikeMagicEye(World& world, const ContentRegistry& registry,
                                   Entity player, double nowMillis) {
-    const auto eyeIndex = registry.petalIndex("magic_eye");
+    const auto eyeIndex = registry.petalIndex(kMagicEyePetalId);
     const auto* input = world.tryGet<PlayerInput>(player);
     const auto* loadout = world.tryGet<Loadout>(player);
     const auto* at = world.tryGet<Transform>(player);
@@ -4381,6 +4423,15 @@ Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, 
     // other egg at the same tier. Every other mob's scales are 1.
     mob.health = config.health * ladder * config.petHealthScale * strength;
     mob.damage = config.damage * ladder * config.petDamageScale * strength;
+    // The summoning petal's own pet damage scale (PetalConfig::petDamageScale),
+    // read off the slot as equipped so a mimic's pets are its copy's.
+    if (const Loadout* loadout = world.tryGet<Loadout>(player);
+        loadout != nullptr && slot < kLoadoutSlots) {
+        const EquippedPetal summoner = equippedPetal(registry, *loadout, slot);
+        if (!summoner.empty() && summoner.configIndex < registry.petalCount()) {
+            mob.damage *= registry.petal(summoner.configIndex).petDamageScale;
+        }
+    }
     // The Pet Health talent is the Petal Health talent for the squad: the same
     // curve, and on this pool alone. Read at the hatch, as the petal talent is
     // read when the slot's pool is sized, so a tier bought while the squad is
@@ -4709,11 +4760,17 @@ void PetalSystem::landShots(World& world, const ContentRegistry& registry,
         if (out < spec.summonMax) {
             // The flower petal's rule for the tier: apex is clamped to eternal
             // rather than left to multiply the one summon this landing buys.
-            const Rarity petRarity =
-                ladderRarity(landing.rarity) == Rarity::Apex ? Rarity::Eternal : landing.rarity;
+            // The eternal pet stands in for an apex one at the apex trio's
+            // strength (kApexPetCount): a summon capped at summonMax has no
+            // room for the trio itself, so without this an apex ship fielded
+            // exactly what an eternal one does (user's rarity-ladder rule).
+            const bool apexShip = ladderRarity(landing.rarity) == Rarity::Apex;
+            const Rarity petRarity = apexShip ? Rarity::Eternal : landing.rarity;
+            const double petStrength =
+                strengthBoost(landing.rarity) * (apexShip ? static_cast<double>(kApexPetCount) : 1.0);
             const std::size_t before = slotState.pets.size();
             summonPets(world, registry, landing.owner, landing.slot, mobIndex, petRarity, 1,
-                       landing.at, *state, strengthBoost(landing.rarity));
+                       landing.at, *state, petStrength);
             if (slotState.pets.size() > before) {
                 const Entity pet = slotState.pets[before];
                 putDown(pet, world.get<Transform>(pet).position, landing.realm);

@@ -32,6 +32,9 @@
 
 inline constexpr double kMinimapPadding = 10.0;
 inline constexpr double kMinimapSize = 200.0;
+/// The flower's own dot on the minimap and the world map: a warm yellow that
+/// reads on the black walls and the pale paper alike (dark blue did not).
+inline constexpr std::uint32_t kMinimapSelfColor = 0xF3D95Du;
 
 namespace flix {
 

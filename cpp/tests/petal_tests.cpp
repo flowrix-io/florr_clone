@@ -40,7 +40,8 @@ const char* const kPetalsJson = R"JSON({
   "uranium":  {"name":"Uranium","damage":4,"health":10,"size":1,"cooldown":2500,"count":1,"radiation":{"radius":160,"intervalMs":1000,"poisonDurationMs":2000,"selfPoisonScale":1},"color":"#63bf2e"},
   "sponge":   {"name":"Sponge","damage":0,"size":1,"cooldown":2000,"count":1,"spongeDamageDuration":3000,"color":"#FF96E0"},
   "root":     {"name":"Root","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"armorPerStack":12,"defendOnly":true,"color":"#B86C32"},
-  "peas":     {"name":"Peas","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":3,"spreadAngle":0.5,"speed":800,"distance":1000},"color":"#00FF00"},
+  "peas":     {"name":"Peas","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":3,"spreadAngle":0.5,"speed":800,"distance":1000,"armDelay":0},"color":"#00FF00"},
+  "armedpeas":{"name":"Armed Peas","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":3,"spreadAngle":0.5,"speed":800,"distance":1000},"color":"#00FF00"},
   "fan":      {"name":"Fan","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":64,"fanAngle":0.2617993877991494,"speed":800,"distance":1000},"color":"#00FF00"},
   "pod":      {"name":"Pod","damage":2.5,"health":10,"size":1,"cooldown":1000,"count":4,"clumped":true,"defendOnly":true,"projectile":{"count":1,"spreadAngle":1.5708,"speed":800,"distance":1000},"color":"#8AC255"},
   "peaclump": {"name":"Peaclump","damage":6,"health":5,"size":1,"cooldown":1000,"count":4,"clumped":true,"projectile":{"count":1,"spreadAngle":0,"speed":800,"distance":1000},"color":"#00FF00"},
@@ -79,6 +80,7 @@ const char* const kPetalsJson = R"JSON({
   "pearl":    {"name":"Pearl","damage":20,"health":50,"size":1.25,"cooldown":4000,"count":1,"color":"#FFFFFF"},
   "wax":      {"name":"Wax","damage":0,"health":1000,"size":1,"cooldown":30000,"count":1,"color":"#FFFF00"},
   "moon":     {"name":"Moon","damage":1,"health":1000,"size":2.6,"cooldown":10000,"count":1,"color":"#878787"},
+  "heaviest": {"name":"Heaviest","damage":10,"health":600,"size":1.3,"cooldown":1000,"count":1,"color":"#333333"},
   "cotton":   {"name":"Cotton","damage":0,"health":2,"size":1,"cooldown":1500,"count":1,"defendOnly":true,"color":"#FFFFFF"},
   "bone":     {"name":"Bone","damage":14,"health":10,"size":1,"cooldown":1500,"count":1,"petalArmor":10,"color":"#FFFFFF"},
   "vessel":   {"name":"Vessel","damage":1,"health":5,"size":1,"cooldown":1000,"count":1,"baseMaxMana":100,"color":"#42E3F5"},
@@ -172,6 +174,9 @@ struct Rig {
     Terrain terrain;
     MovementSystem movement;
     bool stepMovement = false;
+    /// Hands the empty terrain to the petal pass too (a Heaviest's shove
+    /// needs one to keep the mob out of walls).
+    bool passTerrain = false;
 
     Rig() {
         player = world.create();
@@ -242,8 +247,8 @@ struct Rig {
             // momentum -- the bubble -- is only observable through the
             // movement that spends it.
             if (stepMovement) movement.runPlayerPhase(world, terrain, now, net::kTickSeconds);
-            system.run(world, fixture().registry, now, net::kTickSeconds, commands, nullptr,
-                       &events);
+            system.run(world, fixture().registry, now, net::kTickSeconds, commands,
+                       passTerrain ? &terrain : nullptr, &events);
             commands.flush();
         }
     }
@@ -818,6 +823,36 @@ Entity addAttractor(Rig& rig, Vec2 at, double radius, double jitter = 1.0) {
 }
 
 } // namespace
+
+TEST(a_heaviest_holds_its_place_and_moves_the_mob_out_of_itself) {
+    // Every other petal is drawn onto a mob near its place and rides its edge
+    // (attraction), which reads as mobs pushing petals around. A Heaviest is
+    // the other way round: it stays on its place on the ring, and a mob over
+    // it is moved out to its edge -- just touching, so it is still hit.
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.passTerrain = true;
+    rig.equip(0, "heaviest");
+    rig.freezeRing();
+    rig.settleEquips();
+    rig.settleRing();
+    const std::vector<Entity> heavy = rig.petals(0);
+    CHECK_EQ(heavy.size(), std::size_t{1});
+    if (heavy.empty()) return;
+    const Vec2 place = rig.position(heavy.front());
+    const double heavyRadius =
+        fixture().registry.petalStats(petalId("heaviest"), Rarity::Common).radius;
+    // A mob sitting a little off-centre over the Heaviest.
+    const Vec2 off = (place - rig.position(rig.player)).normalized();
+    const Entity mob = addAttractor(rig, place + off * 5.0, 30.0);
+    rig.world.add<Motion>(mob);
+    rig.tick(3);
+    CHECK_NEAR(rig.position(heavy.front()).x, place.x, 1e-6);
+    CHECK_NEAR(rig.position(heavy.front()).y, place.y, 1e-6);
+    const double gap = (rig.position(mob) - place).length();
+    CHECK(gap >= heavyRadius + 30.0 - 1.0 - 1e-6);
+    CHECK(gap <= heavyRadius + 30.0);
+}
 
 /// Settles a frozen ring's one basic petal, puts a mob `clear` units off its
 /// ring point along the way out (negative: the point is inside the mob), lets
@@ -1899,7 +1934,8 @@ TEST(a_battery_ignores_a_mob_that_only_touches_the_ring) {
 
 /// PetalSystem's own capacitor figures, private to it and spelt out here for
 /// the reason the battery's are.
-constexpr double kCapacitorMaxCharge = 60.0;
+constexpr double kCapacitorMaxCharge = 260.0;
+constexpr double kCapacitorChargePerMillis = 1.0;
 constexpr double kCapacitorWindowMillis = 1000.0;
 
 /// A capacitor on a frozen ring, with a mob sitting on it. Off its centre by a
@@ -1941,9 +1977,10 @@ TEST(a_capacitor_discharges_what_it_banked_when_contact_ends) {
     pullAway(rig, mob);
     rig.tick();
     CHECK_EQ(countStrikes(rig), std::size_t(1));
-    // One point per millisecond: one tick against the mob, held to the cap
-    // (a 50 ms tick is more than the 45 a capacitor banks at most).
-    CHECK_NEAR(lastStrikeDamage(rig), std::min(net::kTickMillis, kCapacitorMaxCharge), 1e-6);
+    // One and a half points a millisecond: one tick against the mob, held to
+    // the cap (a 50 ms tick banks 75, more than the 52 a capacitor holds).
+    CHECK_NEAR(lastStrikeDamage(rig),
+               std::min(net::kTickMillis * kCapacitorChargePerMillis, kCapacitorMaxCharge), 1e-6);
 
     // Spent: stepping clear again throws nothing more.
     rig.tick(40);
@@ -2105,6 +2142,23 @@ TEST(the_reload_talent_shortens_a_broken_petals_cooldown) {
     CHECK(!eternal.slot(0).broken);
     CHECK_EQ(eternal.petals(0).size(), std::size_t(1));
     CHECK(plain.slot(0).broken);
+}
+
+TEST(a_shooter_orbits_its_arm_delay_before_it_fires) {
+    // The second timer: a projectile petal back on the ring waits out its
+    // armDelay (1 s unless petals.json says otherwise) before it may shoot,
+    // however hard the flower attacks -- and then fires straight away.
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "armedpeas");
+    rig.settleEquips();
+    CHECK_NEAR(fixture().registry.petal(petalId("armedpeas")).projectile.armMillis,
+               kDefaultProjectileArmMillis, 1e-9);
+    const double back = rig.now;
+    rig.setFlags(net::InputAttack);
+    CHECK(rig.tickUntil([&] { return rig.countOf(net::EntityKind::Projectile) > 0; }, 100));
+    CHECK(rig.now - back >= kDefaultProjectileArmMillis - net::kTickMillis);
+    CHECK(rig.now - back <= kDefaultProjectileArmMillis + 2 * net::kTickMillis);
 }
 
 TEST(the_reload_talent_paces_a_projectile_petals_volleys) {
@@ -3676,7 +3730,9 @@ TEST(a_magic_missile_is_paid_for_when_it_spawns_and_fires_for_free) {
     // cannot buy a fourth. That one waits off the ring, broken, and waits
     // WITHOUT taking what is left: a partial payment would drain the pool for
     // a petal that never came back.
-    CHECK(rig.tickUntil([&] { return mana() <= 10.0; }, 4000));
+    // Held until the last one paid for has armed (its 1 s on the ring) and
+    // gone, so the slot is left broken with too little to buy it back.
+    CHECK(rig.tickUntil([&] { return mana() <= 10.0 && rig.slot(1).broken; }, 4000));
     rig.setFlags(0);
     rig.tick(400);
     CHECK_NEAR(mana(), 10.0, 1e-9);
@@ -3731,12 +3787,15 @@ TEST(a_berry_reloads_on_its_own_short_cooldown_when_the_pool_can_pay) {
     rig.world.get<ManaPool>(rig.player).current = 100.0;
     CHECK(rig.tickUntil([&] { return rig.petals(1).size() == 4; }));
 
-    // Held attack with a full pool: the ring keeps firing, a volley every
-    // few ticks rather than once a second, for 10 mana a berry.
+    // Held attack with a full pool: the ring keeps firing, each berry back
+    // on its own short cooldown and out again once it has armed (its 1 s on
+    // the ring), for 10 mana a berry.
     rig.setFlags(net::InputAttack);
-    rig.tick(6);
-    CHECK(rig.countOf(net::EntityKind::Projectile) >= 8);
-    CHECK(rig.world.get<ManaPool>(rig.player).current <= 100.0 - 40.0 + 1e-9);
+    rig.tick(ticksFor(1.5));
+    CHECK(rig.countOf(net::EntityKind::Projectile) >= 4);
+    // Two rounds of four paid for: the berries came straight back after the
+    // first volley and again after the second (less what the pool regrew).
+    CHECK(rig.world.get<ManaPool>(rig.player).current <= 100.0 - 70.0 + 1e-9);
 }
 
 TEST(a_popped_shovel_takes_the_flower_underground_for_its_flat_time) {
@@ -6126,6 +6185,27 @@ TEST(a_moon_is_a_loose_body_thirty_units_a_tier_like_wax) {
     CHECK_NEAR(rig.position(body).y, flower.y, 1e-9);
 }
 
+TEST(a_flower_walks_straight_through_its_moon) {
+    // The moon is the body the ring orbits, and getting shoved about by it was
+    // only ever in the way: a flower has no collision with a moon. Mobs still
+    // meet it.
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "moon");
+    rig.settleEquips(kMoonEquipTicks);
+    const Entity body = moonOf(rig);
+    CHECK(body != NULL_ENTITY);
+    if (body == NULL_ENTITY) return;
+    const Vec2 moon = rig.position(body);
+    CHECK(moon.x < rig.position(rig.player).x);   // put down behind, to the west
+    rig.withMovement();
+    rig.setMove(kPi);
+    rig.tick(40);
+    CHECK(rig.position(rig.player).x < moon.x);
+    CHECK_NEAR(rig.position(body).x, moon.x, 1e-6);
+    CHECK_NEAR(rig.position(body).y, moon.y, 1e-6);
+}
+
 TEST(the_ring_orbits_the_moon_as_it_would_a_flower_that_size) {
     if (!contentLoaded()) return;
     Rig rig;
@@ -7635,7 +7715,7 @@ TEST(golden_leaves_cut_a_shovel_even_below_its_talent_floor) {
     CHECK_NEAR(ReloadScale(1.0, 0.5).apply(basic, 1000.0), 500.0, 1e-9);
 }
 
-TEST(the_only_shipped_tier_buffs_are_the_glitch_and_egg_abilities) {
+TEST(the_only_shipped_tier_buffs_are_abilities_and_tanks_carry_real_health) {
     const ContentRegistry& content = testsupport::shippedContent();
     if (content.petalCount() == 0) return;
     const auto stats = [&](const char* id, Rarity r) {
@@ -7644,15 +7724,35 @@ TEST(the_only_shipped_tier_buffs_are_the_glitch_and_egg_abilities) {
     // The per-tier stat buffs were reverted (user's rule, 2026-12-02): every
     // tier is the plain 3x ladder again. What stays are two abilities that are
     // not stats -- an apex egg's two extra pets and an eternal glitch healing
-    // its wearer's own pets.
+    // its wearer's own pets. The tanks' eternal health (2026-12-08) became
+    // plain health on every tier instead (2026-12-09): a stat that jumped at
+    // one tier made an eternal tank many times a petal one tier up.
+    //
+    // Each tank's health covers its hits from the hardest ordinary biter
+    // (Hornet, Bee, Wasp: 50) one rarity above it, which bites 3x. Mobs hit
+    // petals on the petal ladder (an Apex included), so this holds at every tier.
+    const struct { const char* id; int hits; } tanks[] = {
+        {"corn", 6}, {"moon", 5}, {"wax", 5}, {"heaviest", 4},
+        {"rock", 3}, {"pearl", 3}, {"jelly", 3},
+    };
+    for (const auto& t : tanks) {
+        const double health = content.petal(content.petalIndex(t.id)).health;
+        if (health < t.hits * 50.0 * 3.0) {
+            std::printf("    %s breaks in fewer than %d hits\n", t.id, t.hits);
+            CHECK(false);
+        }
+    }
     for (std::uint16_t i = 0; i < content.petalCount(); ++i) {
         const PetalConfig& petal = content.petal(i);
-        if (petal.id == "egg" || petal.id == "glitch") continue;
+        // Disguise: a shorter reload per tier, its ability rather than a stat.
+        if (petal.id == "egg" || petal.id == "glitch" || petal.id == "disguise") continue;
         if (!petal.rarityBuffs.empty()) {
             std::printf("    %s still has a tier buff\n", petal.id.c_str());
             CHECK(false);
         }
     }
+    CHECK_NEAR(stats("corn", Rarity::Eternal).health,
+               content.petal(content.petalIndex("corn")).health * petalStatScale(Rarity::Eternal), 1e-6);
     CHECK_EQ(stats("egg", Rarity::Apex).extraPets, 2);
     CHECK_EQ(stats("egg", Rarity::Eternal).extraPets, 0);
     CHECK(stats("glitch", Rarity::Eternal).healsOwnPets);

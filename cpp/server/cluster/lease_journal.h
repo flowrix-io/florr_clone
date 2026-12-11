@@ -19,8 +19,12 @@
 //
 // One JSON line per entry: {"s":seq,"u":user,"l":lease,"k":kind,"r":row}.
 // `kind` is "g" for the row as the gateway lent it, "r" for a row this server
-// changed, "e" for the row as it was handed back. A torn last line is dropped
-// on reading: whatever it held, nobody was shown.
+// changed, "e" for the row as it was handed back, and "p" for an edit the
+// gateway made to the row on loan (ToServer::RowPatch), whose "r" is that
+// DIFFERENCE, not a row. The gateway's own row has a "p" already, so it is
+// laid on the base before the difference is taken: what is handed over is
+// only what was done here. A torn last line is dropped on reading: whatever it
+// held, nobody was shown.
 
 #include <cstdint>
 #include <map>
@@ -45,6 +49,9 @@ public:
     std::uint64_t changed(const std::string& user, std::uint32_t lease, const std::string& row);
     /// The row as it is handed back with its lease.
     std::uint64_t returned(const std::string& user, std::uint32_t lease, const std::string& row);
+    /// An edit of the gateway's applied to the row here: `difference` is
+    /// row_merge's. Recorded before the row it is now part of.
+    std::uint64_t patched(const std::string& user, std::uint32_t lease, const std::string& difference);
 
     /// Writes what has been recorded since the last call. Called before any
     /// byte leaves for a client. False when the write failed; what it held is

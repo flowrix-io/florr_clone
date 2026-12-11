@@ -287,7 +287,7 @@ TEST(hel_requested_mobs_expose_their_full_new_drop_sets_and_rarity_gates) {
         {"hel_wasp", {"missile"}},
         {"hel_centipede", {"domino"}},
         {"hel_centipede_body", {"domino"}},
-        {"hel_spider", {"card", "web", "third_eye", "magic_eye", "dark_mark"}},
+        {"hel_spider", {"card", "web", "third_eye", "dark_mark"}},
         {"gambler", {"chip", "dice", "domino", "card"}}
     };
     for (const auto& [id, items] : expected) {

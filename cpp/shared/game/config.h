@@ -126,6 +126,10 @@ struct NpcSpec {
 
 /// A volley. `present` is what distinguishes "fires nothing" from "fires a
 /// projectile whose fields all happen to be zero".
+/// What a projectile petal waits on the ring before its first shot when its
+/// entry names no `armDelay`. See ProjectileSpec::armMillis.
+inline constexpr double kDefaultProjectileArmMillis = 1000.0;
+
 struct ProjectileSpec {
     bool present = false;
     int count = 1;
@@ -189,6 +193,14 @@ struct ProjectileSpec {
     std::string summonMobId;
     std::uint16_t summonMobIndex = kInvalidIndex;
     int summonMax = 0;
+
+    /// A petal's SECOND timer, milliseconds (petals.json `armDelay`): once it
+    /// is back on the ring it orbits this long before it may shoot, however
+    /// hard its flower attacks -- so a ring held out still shows its missiles
+    /// for a moment rather than spitting each out the tick it reappears. The
+    /// card reads it after the reload, as an egg's hatch time is ("2s + 1s").
+    /// Flat at every tier. Mobs ignore it; their cadence is their own.
+    double armMillis = kDefaultProjectileArmMillis;
 };
 
 /// A petal that returns an incoming mob projectile intact. These are the
@@ -207,6 +219,12 @@ struct ProjectileReflectionSpec {
     /// above 1 that amplify damage (finite, up to 1000x). Special tiers use
     /// Apex's multiplier.
     std::array<std::optional<double>, kLadderRarityCount> damageMultiplierByRarity{};
+    /// What a copied mob-BODY hit is multiplied by, per tier, where it should
+    /// differ from the returned-shot share above (unset: the same share). A
+    /// body hit is read at the prism's own tier (CombatSystem), so this is the
+    /// prism's melee strength on the rarity ladder; a returned shot keeps the
+    /// share above.
+    std::array<std::optional<double>, kLadderRarityCount> bodyDamageMultiplierByRarity{};
     double reloadDivisorPerRarity = 1.35;
     /// Positive milliseconds subtracted after the reload curve, with a 1 ms
     /// minimum (the runtime treats zero as an unspecified reload).
@@ -1049,6 +1067,10 @@ struct PetalConfig {
     /// mob takes. Bone's "Sturdy". Stated at the common tier and scaled on
     /// petalStatScale, the full 3x ladder, with no cap.
     double petalArmor = 0;
+    /// A summoner's pets hit for this times what the animal would: how a
+    /// stick, a wand or a spaceship is tuned without touching the mob it
+    /// calls (whose own egg keeps the mob's figure). 1 for every other petal.
+    double petDamageScale = 1.0;
     /// What a claw adds to its swing while the victim is still above
     /// kClawCritHealthFraction of its health, before rarity. A flat figure
     /// on the petal damage ladder, added to `damage` rather than replacing it.
@@ -1373,6 +1395,9 @@ struct PetalStats {
     /// Multiplier applied to reflected projectile and copied mob-body damage.
     /// Exact rarity overrides can exceed one. Zero for ordinary petals.
     double reflectionDamageMultiplier = 0;
+    /// The share of a mob's body damage a copied body hit deals (Prism
+    /// Mirror's melee): bodyDamageMultiplierByRarity, else the shot share.
+    double reflectionBodyMultiplier = 0;
     /// The most one reflected shot or copied body hit may deal, on the petal
     /// damage ladder. Zero: uncapped (and every ordinary petal).
     double reflectionDamageCap = 0;
@@ -1519,6 +1544,20 @@ inline bool petalIsLooseBody(const PetalConfig& config) {
 /// equals) and the others hold nothing (liveMoonSlotOf in
 /// server/systems/petals.cpp).
 inline bool petalAnchorsRing(const PetalConfig& config) { return config.id == kMoonPetalId; }
+
+/// Heaviest: the one petal a mob cannot push. Every other petal is drawn to a
+/// mob near its place on the ring and rides its edge (attraction), so a mob
+/// walking into the ring looks like it shoves the petals aside. Heaviest does
+/// the opposite: it is never drawn off its place, and a mob that overlaps it
+/// is moved out to its edge -- just far enough that the Heaviest is not
+/// inside it; no knockback, unlike a jelly. By id for petalIsClickToUse's
+/// reason.
+inline constexpr const char* kHeaviestPetalId = "heaviest";
+/// The magic form of Third Eye. Saves from before the rename hold it as
+/// "magic_eye", which petalIndex() still resolves (kLegacyMagicEyePetalId).
+inline constexpr const char* kMagicEyePetalId = "magic_third_eye";
+inline constexpr const char* kLegacyMagicEyePetalId = "magic_eye";
+inline bool petalShovesMobs(const PetalConfig& config) { return config.id == kHeaviestPetalId; }
 
 /// The petal that becomes whatever is equipped to its left, by id.
 inline constexpr const char* kMimicPetalId = "mimic";

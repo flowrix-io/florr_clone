@@ -264,6 +264,7 @@ constexpr ChatCommand kChatCommands[] = {
     {"/admin phase", "Toggle walking through walls: [on|off|toggle]", kForAdmins},
     {"/admin give_xp", "Give XP: <amount> [username], default yourself", kForAdmins},
     {"/admin give", "Give petals: /admin give <player> <item> <rarity> [amount], or /admin give all <rarity> <amount> [player] [--exclude <petal> ...]", kForAdmins},
+    {"/admin take", "Take petals: /admin take <player> <petal> <rarity|all> [amount|all]", kForAdmins},
     {"/admin grant_admin", "Lend a player the admin console until they respawn: /admin grant_admin <player> [tier]", kForAdmins},
     {"/admin revoke_admin", "Take back a temporary admin grant: /admin revoke_admin <player>", kForAdmins},
     {"/admin list_admins", "List active temporary admin grants and banned admins", kForAdmins},

@@ -428,6 +428,15 @@ private:
     /// with the bands and without; it is NOT part of the key, so ALT never
     /// rebakes anything.
     const Canvas* minimapStatic(bool rarityGlow);
+    /// An endless realm's minimap, a chunk at a time: chunk (cx, cy)'s two
+    /// variants (see minimapStatic_), baked on first use and kept while the
+    /// flower is near. Null while not baked yet and `mayBake` is false.
+    const Canvas* endlessMinimapChunk(int cx, int cy, bool rarityGlow, bool mayBake);
+    /// Bakes the minimap of one window -- the whole realm, or `chunks` x
+    /// `chunks` endless chunks from (windowX, windowY) -- into a plain and an
+    /// ALT (spawn band) variant.
+    void bakeMinimap(bool endless, int windowX, int windowY, int chunks,
+                     std::unique_ptr<Canvas>& plain, std::unique_ptr<Canvas>& glow);
     void drawDeathCard(Canvas&, double time);
     /// The waves' top of the screen, and what a dead flower is told.
     void drawWaveHud(Canvas&, double time);
@@ -672,6 +681,34 @@ private:
         double windowPeakMillis = 0;
     };
     SectionStats sectionMobs_, sectionItems_, sectionProjectiles_;
+    /// The ground (terrain chunks, map elements, the rift), timed like the
+    /// layers above, and what it did: see WorldRenderer::TerrainFrameStats.
+    SectionStats sectionGround_;
+    /// Over the last whole second: chunks baked, the most holes and straight-
+    /// painted cells any one frame had, art pictures rasterised, and the
+    /// longest gap between two frames (which is what a hitch feels like, GPU
+    /// stalls included, where the timings only see our own code).
+    int groundBakedPerSecond_ = 0, groundBakedAccum_ = 0;
+    int groundHolesPeak_ = 0, groundHolesWindow_ = 0;
+    int groundStraightPeak_ = 0, groundStraightWindow_ = 0;
+    int artBakesPerSecond_ = 0, artBakesAccum_ = 0;
+    std::size_t artBakesSeen_ = 0;
+    double frameGapPeak_ = 0, frameGapWindow_ = 0;
+    /// The slowest frame of the last ten seconds, held so a one-off hitch --
+    /// the first antennae zoom -- can still be read after it has passed.
+    /// Milliseconds the frame spent in each phase of App::frame.
+    struct FramePhases {
+        double net = 0, update = 0, world = 0, hud = 0, menus = 0, present = 0;
+    };
+    FramePhases framePhases_;
+    struct WorstFrame {
+        double gapMillis = 0, workMillis = 0, groundMillis = 0;
+        int holes = 0, straightCells = 0, chunksBaked = 0, artBakes = 0, canvasOps = 0;
+        double zoom = 0, atSeconds = -1e9;
+        FramePhases phases;
+        int entities = 0;
+    };
+    WorstFrame worstFrame_;
     int sectionItemCount_ = 0;
     /// What the browser charged for the frame's drawing calls, as against what
     /// the client spent producing them. Web only: it is measured around the
@@ -683,6 +720,7 @@ private:
     int canvasOpsPerFrame_ = 0;
     int canvasBatchesPerFrame_ = 0;
     int canvasOpAccum_ = 0;
+    int canvasOpsLast_ = 0;
     int canvasBatchAccum_ = 0;
     /// Drawing calls per frame, split by the part of the frame that made them:
     /// the world, the HUD, the panels, and everything else. The frame time is
@@ -973,6 +1011,20 @@ private:
     /// frame-long hitch every time ALT went down or came up.
     std::unique_ptr<Canvas> minimapStatic_;
     std::unique_ptr<Canvas> minimapStaticGlow_;
+    /// The endless realm's bake, one chunk to a pair of bitmaps. Baking the
+    /// window round the flower whole -- nine chunks of wall geometry -- cost a
+    /// frame of a quarter-second on joining and again at every chunk border;
+    /// a chunk at a time, at most one a frame and the nearest first, ahead of
+    /// the flower, costs a fraction of a frame and never the whole window.
+    struct EndlessMinimapChunk {
+        std::unique_ptr<Canvas> plain, glow;
+    };
+    std::unordered_map<std::uint64_t, EndlessMinimapChunk> endlessMinimap_;
+    Realm endlessMinimapRealm_ = Realm::Overworld;
+    double endlessMinimapDensity_ = 0.0;
+    /// The frame the last chunk was baked in, for the one-a-frame budget.
+    std::uint64_t endlessMinimapBakedFrame_ = 0;
+    std::uint64_t minimapFrame_ = 0;
     /// Which map the bake is of: the realm, and the dimensions of the grid
     /// that realm is holding. Two maps are never the same realm, and the
     /// dimensions are what notice the wire grid arriving after the join --
@@ -980,10 +1032,6 @@ private:
     Realm minimapRealm_ = Realm::Overworld;
     int minimapCols_ = -1;
     int minimapRows_ = -1;
-    /// In an ENDLESS realm the minimap is a window of chunks round the flower
-    /// rather than the realm: the window's first chunk, or -1 elsewhere.
-    int minimapWindowX_ = -1;
-    int minimapWindowY_ = -1;
     /// The canvas pixels per design unit the bake was rasterised at. Part of
     /// the key: a bitmap baked for a 1x display and shown on a Retina one is
     /// the single blocky rectangle on an otherwise crisp screen.

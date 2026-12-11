@@ -2,6 +2,7 @@
 
 #include "client/net_client.h"
 #include "server/cluster/host.h"
+#include "server/cluster/lease_journal.h"
 #include "server/cluster/link.h"
 #include "server/cluster/membership.h"
 #include "server/cluster/placement.h"
@@ -352,6 +353,28 @@ TEST(a_flower_state_survives_the_link) {
     CHECK_EQ(back.ring.size(), std::size_t{1});
     CHECK_EQ(back.ring[0].reloadLeft, 1250.0);
     CHECK_EQ(back.ring[0].grainsLeft.size(), std::size_t{2});
+    CHECK_EQ(back.disguiseMob, std::uint16_t{0xFFFF});
+    CHECK(!back.corrupted && back.corruptionHarmlessLeft < 0.0);
+}
+
+TEST(a_disguise_and_a_corruption_survive_the_link) {
+    cluster::FlowerState s;
+    s.how = cluster::FlowerState::How::Walk;
+    s.disguiseMob = 12;
+    s.disguiseRarity = 3;
+    s.corrupted = true;
+    s.equippedCorruption = 9;
+    s.corruptionHarmlessLeft = 4500.0;
+    ByteWriter w;
+    s.write(w);
+    ByteReader r(w.buffer());
+    const cluster::FlowerState back = cluster::FlowerState::read(r);
+    CHECK(r.ok() && r.remaining() == 0);
+    CHECK_EQ(back.disguiseMob, std::uint16_t{12});
+    CHECK_EQ(back.disguiseRarity, std::uint8_t{3});
+    CHECK(back.corrupted);
+    CHECK_EQ(back.equippedCorruption, std::uint8_t{9});
+    CHECK_EQ(back.corruptionHarmlessLeft, 4500.0);
 }
 
 TEST(a_server_without_the_secret_is_given_nothing) {
@@ -512,6 +535,36 @@ TEST(a_pad_to_another_servers_biome_carries_the_flower_across) {
     c.step(3, {&alice});
     CHECK_EQ(desert.world().get<Loadout>(GameServerPeer::bodyOf(desert, "alice")).spawned.size(),
              std::size_t{3});
+}
+
+// A corrupted flower stays corrupted on the next server, inside the same
+// harmless opening: walking through a pad neither cures it nor buys it a
+// fresh one.
+TEST(a_corrupted_flower_stays_corrupted_across_servers) {
+    Cluster c("cluster-corrupt", 2, seedTwo);
+    CHECK(apart(c));
+    NetClient alice;
+    CHECK(c.signIn(alice, "alice"));
+    CHECK(c.join(alice, {}));
+    CHECK(c.stepUntil({&alice}, [&] {
+        GameServer& server = *c.serverFor("garden");
+        return GameServerPeer::bodyOf(server, "alice") != NULL_ENTITY;
+    }));
+    GameServer& garden = *c.serverFor("garden");
+    GameServer& desert = *c.serverFor("desert");
+    PlayerVisuals& visuals = garden.world().get<PlayerVisuals>(GameServerPeer::bodyOf(garden, "alice"));
+    visuals.corrupted = true;
+    visuals.corruptionHarmless = true;
+    visuals.corruptionHarmlessUntilMillis = GameServerPeer::clockMillis(garden) + 4000.0;
+    const Realm to = c.realm("desert");
+    CHECK(GameServerPeer::carry(garden, "alice", to, c.gateway.terrain().spawnPoint(to)));
+    CHECK(c.stepUntil({&alice}, [&] { return GameServerPeer::bodyOf(desert, "alice") != NULL_ENTITY; }));
+    const Entity after = GameServerPeer::bodyOf(desert, "alice");
+    if (after == NULL_ENTITY) return;
+    const PlayerVisuals& there = desert.world().get<PlayerVisuals>(after);
+    CHECK(there.corrupted);
+    CHECK(there.corruptionHarmless);
+    CHECK(there.corruptionHarmlessUntilMillis - GameServerPeer::clockMillis(desert) <= 4000.0);
 }
 
 TEST(a_flower_that_crosses_servers_starts_its_ping_and_server_stats_over) {
@@ -1673,4 +1726,27 @@ TEST(a_kill_that_lands_after_its_flower_crossed_servers_pays_its_bag) {
     Query<DropItem> drops{garden.world()};
     drops.each([&](Entity, DropItem&) { ++lying; });
     CHECK_EQ(lying, 0);
+}
+
+// A server that dies with a row the gateway has not taken hands over the
+// difference. An edit of the gateway's that reached the row on loan (a market
+// sale, loot banked at a crossing) is in the gateway's row already: handed
+// over again with the server's own changes, it would be paid twice.
+TEST(a_recovered_row_does_not_hand_back_the_gateways_own_patch) {
+    cluster::LeaseJournal journal;
+    std::string error;
+    CHECK(journal.open("", error));
+    const std::uint64_t lent = journal.granted("u1", 7, R"({"stars":10,"name":"a"})");
+    // The gateway sells something of this player's: +3 stars, patched in here.
+    const Json patch = rowDifference(Json::parseOrNull(R"({"stars":10})"), Json::parseOrNull(R"({"stars":13})"));
+    journal.patched("u1", 7, patch.dump(0));
+    // Then the flower earns 5 here and the row goes on the link, untaken.
+    journal.changed("u1", 7, R"({"stars":18,"name":"a"})");
+    const auto lost = journal.unacknowledged(lent);
+    CHECK_EQ(lost.size(), std::size_t(1));
+    if (lost.size() != 1) return;
+    // The gateway's row has the sale; the recovery adds only the 5 earned.
+    Json gateway = Json::parseOrNull(R"({"stars":13,"name":"a"})");
+    applyRowDifference(gateway, rowDifference(Json::parseOrNull(lost[0].base), Json::parseOrNull(lost[0].row)));
+    CHECK_EQ(gateway["stars"].asDouble(), 18.0);
 }

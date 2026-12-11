@@ -592,6 +592,8 @@ void WorldRenderer::ingestEvents(WorldView& view) {
             }
             case net::EventKind::Explosion: {
                 if (effects_.size() >= maxEffects) break;
+                // Another flower's bomb, with their petals hidden: hidden too.
+                if ((event.flag & net::ExplosionForeign) != 0 && options.hideOtherPetals) break;
                 Effect e;
                 e.kind = Effect::Kind::Explosion;
                 e.position = event.position;

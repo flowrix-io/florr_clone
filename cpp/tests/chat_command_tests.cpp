@@ -5308,3 +5308,67 @@ TEST(a_worn_compass_holds_still_and_then_points_its_clients_needle_at_an_apex) {
     const double bearing = (apexAt - n.position).angle();
     CHECK(std::abs(wrapAngle(n.targetAngle - bearing)) < 0.25);
 }
+
+TEST(an_admin_takes_petals_from_the_bag_then_the_bar) {
+    Harness h("admin-take", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "visitor", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient boss, visitor;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(loginAs(h, visitor, "visitor", "password7"));
+    boss.joinGame(1000, 800, {}, "Boss");
+    visitor.joinGame(1000, 800, {}, "Visitor");
+    CHECK(h.stepUntil({&boss, &visitor}, [&] {
+        return boss.status() == NetClient::Status::Playing &&
+               visitor.status() == NetClient::Status::Playing;
+    }));
+    const std::string id = h.server.database().findUser("visitor")->id;
+    const auto bag = [&](Rarity rarity) {
+        const PlayerRecord* record = h.server.database().findProgress(id);
+        return record != nullptr ? record->itemCount(rarity, "petal_rose") : 0;
+    };
+    CHECK(say(h, boss, "/admin give visitor rose legendary 5"));
+    CHECK(say(h, boss, "/admin give visitor rose rare 2"));
+    CHECK_EQ(bag(Rarity::Legendary), 5);
+
+    std::uint64_t mark = boss.chatSequence();
+    CHECK(say(h, boss, "/admin take visitor rose legendary 3"));
+    CHECK(sawTextSince(boss, mark, "Took 3x legendary rose from visitor."));
+    CHECK_EQ(bag(Rarity::Legendary), 2);
+
+    mark = boss.chatSequence();
+    CHECK(say(h, boss, "/admin take visitor rose all all"));
+    CHECK(sawTextSince(boss, mark, "Took 2x rare, 2x legendary rose from visitor."));
+    CHECK_EQ(bag(Rarity::Legendary), 0);
+    CHECK_EQ(bag(Rarity::Rare), 0);
+
+    mark = boss.chatSequence();
+    CHECK(say(h, boss, "/admin take visitor rose legendary"));
+    CHECK(sawTextSince(boss, mark, "visitor has no rose at legendary to take."));
+
+    // Worn petals come off the bar once the bag is empty.
+    const auto worn = [&] {
+        int n = 0;
+        for (const auto& slot : h.server.database().findProgress(id)->loadout) {
+            if (slot && slot->petalType == "rose" && slot->rarity == Rarity::Epic) ++n;
+        }
+        return n;
+    };
+    CHECK(say(h, boss, "/admin give visitor rose epic 2"));
+    visitor.setLoadoutSlot(0, content().petalIndex("rose"), Rarity::Epic);
+    CHECK(h.stepUntil({&boss, &visitor}, [&] { return worn() == 1; }));
+    CHECK_EQ(bag(Rarity::Epic), 1);
+    mark = boss.chatSequence();
+    CHECK(say(h, boss, "/admin take visitor rose epic 2"));
+    CHECK(sawTextSince(boss, mark, "Took 2x epic rose from visitor."));
+    CHECK_EQ(bag(Rarity::Epic), 0);
+    CHECK_EQ(worn(), 0);
+
+    // A player is told the command does not exist.
+    mark = visitor.chatSequence();
+    visitor.sendChat("/admin take boss rose legendary");
+    h.step(8, {&boss, &visitor});
+    CHECK(sawTextSince(visitor, mark, "Command does not exist."));
+}

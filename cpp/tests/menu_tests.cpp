@@ -1667,15 +1667,15 @@ TEST(elemental_petal_cards_show_damage_at_the_selected_rarity) {
             return line.text == label;
         });
     };
-    CHECK(shows("fire_stick", Rarity::Common, "Pyro elemental damage: 66.7"));
-    CHECK(shows("glitch_stick", Rarity::Common, "Crypto elemental damage: 50"));
-    CHECK(shows("fire_stick", Rarity::Rare, "Pyro elemental damage: 600"));
-    CHECK(shows("raindrop", Rarity::Common, "Hydro elemental damage: 12.5 per aura hit"));
-    CHECK(shows("blood_leaf", Rarity::Common, "Pyro elemental damage: 39.7 per blast"));
+    CHECK(shows("fire_stick", Rarity::Common, "Pyro elemental damage: 210"));
+    CHECK(shows("glitch_stick", Rarity::Common, "Crypto elemental damage: 259"));
+    CHECK(shows("fire_stick", Rarity::Uncommon, "Pyro elemental damage: 630"));
+    CHECK(shows("raindrop", Rarity::Common, "Hydro elemental damage: 135.4 per aura hit"));
+    CHECK(shows("blood_leaf", Rarity::Common, "Pyro elemental damage: 136.6 per blast"));
     CHECK(shows("battery", Rarity::Common, "Electro elemental damage: 42.5 per discharge"));
-    CHECK(shows("blue_iris", Rarity::Common, "Cryo elemental damage over time: 34 (17/s)"));
-    CHECK(shows("iris", Rarity::Common, "Toxo elemental damage over time: 24 (8/s)"));
-    CHECK(shows("javascript", Rarity::Common, "Crypto elemental damage: 37.4"));
+    CHECK(shows("blue_iris", Rarity::Common, "Cryo elemental damage over time: 153 (76.5/s)"));
+    CHECK(shows("iris", Rarity::Common, "Toxo elemental damage over time: 96 (32/s)"));
+    CHECK(shows("javascript", Rarity::Common, "Crypto elemental damage: 215.9"));
 
     for (const auto index : content().petalDisplayOrder()) {
         const auto type = content().petal(index).element;
@@ -1760,13 +1760,13 @@ TEST(the_cards_show_what_scripted_petals_actually_do) {
     CHECK(shows("gas", "Toxo elemental damage over time: "));
     CHECK(shows("gas", "Shots: 10"));
     // The triangle's description is its own numbers at the card's tier: a rare
-    // one shows 63 damage, so each other one adds 31.5.
+    // one shows 243 damage, so each other one adds 121.5.
     const std::uint16_t triangle = content().petalIndex("triangle");
     CHECK(triangle != kInvalidIndex);
     if (triangle != kInvalidIndex) {
         bool said = false;
         for (const auto& line : ui::petalTooltip(triangle, Rarity::Rare, SkillSet{}, 1.0, 100.0)) {
-            if (line.text.find("adds +31.5 damage to every Triangle") != std::string::npos) {
+            if (line.text.find("adds +121.5 damage to every Triangle") != std::string::npos) {
                 said = true;
             }
         }
