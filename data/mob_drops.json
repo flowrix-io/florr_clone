@@ -533,7 +533,7 @@
         "type": "petal",
         "itemType": "dark_mark",
         "rarity": "common",
-        "probability": 0.08,
+        "probability": 0.008,
         "minQuantity": 1,
         "maxQuantity": 1
       }
@@ -1883,7 +1883,7 @@
         "type": "petal",
         "itemType": "missile",
         "rarity": "common",
-        "probability": 0.65,
+        "probability": 0.1,
         "minQuantity": 1,
         "maxQuantity": 1
       }
@@ -1896,7 +1896,7 @@
         "type": "petal",
         "itemType": "card",
         "rarity": "common",
-        "probability": 0.35,
+        "probability": 0.1,
         "minQuantity": 1,
         "maxQuantity": 1,
         "minMobRarity": "rare"
@@ -1905,7 +1905,7 @@
         "type": "petal",
         "itemType": "web",
         "rarity": "common",
-        "probability": 0.37,
+        "probability": 0.15,
         "minQuantity": 1,
         "maxQuantity": 1
       },
@@ -1913,15 +1913,7 @@
         "type": "petal",
         "itemType": "third_eye",
         "rarity": "common",
-        "probability": 0.12,
-        "minQuantity": 1,
-        "maxQuantity": 1
-      },
-      {
-        "type": "petal",
-        "itemType": "magic_eye",
-        "rarity": "common",
-        "probability": 0.06,
+        "probability": 0.001,
         "minQuantity": 1,
         "maxQuantity": 1
       },
@@ -1942,7 +1934,7 @@
         "type": "petal",
         "itemType": "domino",
         "rarity": "common",
-        "probability": 0.15,
+        "probability": 0.02,
         "minQuantity": 1,
         "maxQuantity": 1
       }
@@ -1955,7 +1947,7 @@
         "type": "petal",
         "itemType": "domino",
         "rarity": "common",
-        "probability": 0.15,
+        "probability": 0.02,
         "minQuantity": 1,
         "maxQuantity": 1
       }
@@ -1968,7 +1960,7 @@
         "type": "petal",
         "itemType": "chip",
         "rarity": "common",
-        "probability": 0.7,
+        "probability": 0.4,
         "minQuantity": 1,
         "maxQuantity": 1
       },

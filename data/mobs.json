@@ -3093,7 +3093,7 @@
         "gardn_ai": true,
         "range": 550,
         "groups": {
-            "hel": 0.16
+            "hel": 0.1
         },
         "hideRotation": true,
         "petal_ring": {
