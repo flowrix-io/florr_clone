@@ -2021,5 +2021,34 @@
         "fixedRarity": true
       }
     ]
+  },
+  "lurker": {
+    "guaranteed": true,
+    "drops": [
+      {
+        "type": "petal",
+        "itemType": "disguise",
+        "rarity": "common",
+        "probability": 0.1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "leaf",
+        "rarity": "common",
+        "probability": 0.9,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "type": "petal",
+        "itemType": "disc",
+        "rarity": "common",
+        "probability": 0.95,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ]
   }
 }
