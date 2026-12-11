@@ -936,6 +936,11 @@ struct MobAi {
     double jumpRemaining = 0;
     /// Set while the mob is fleeing after being hurt (passive mobs).
     double fleeUntilMillis = 0;
+    /// Still passing for another mob (MobConfig::disguise): set at spawn for a
+    /// mob that has a disguise and cleared, for good, by the first hit that
+    /// lands on it (CombatSystem). Read by the AI for the disguised speed and
+    /// replicated as net::StateDisguised.
+    bool disguised = false;
     /// Health a mob with a `recover` block is mending per second, and runs
     /// from its target while it does; zero while it is not. See RecoverSpec.
     double recoverPerSecond = 0;

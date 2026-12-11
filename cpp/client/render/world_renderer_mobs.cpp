@@ -47,6 +47,53 @@ constexpr double kMaxWalkUnitsPerMs = 3.0;
 /// it looks like a flower. A ring's face names its own (PetalRingSpec).
 constexpr std::uint32_t kDiggerBodyColor = 0x999999u;
 
+/// The leaves a flower mob is covered in (PetalRingSpec::leaves), in the flower
+/// art's own units -- the body is 25 across the radius -- about its centre.
+/// Two staggered rings: the `behind` one goes down before the face and shows
+/// only past the rim, the other lies over the rim and leaves the face clear.
+/// The leaf petal's colours, so the two read as the same plant.
+void paintLeafCover(Canvas& canvas, int count, bool behind) {
+    if (count <= 0) return;
+    constexpr std::uint32_t kLeafFill = 0x39B54Au;
+    constexpr std::uint32_t kLeafEdge = 0x2E933Cu;
+    const double step = kTau / count;
+    for (int i = 0; i < count; ++i) {
+        // Fixed per leaf rather than random, so a picture is the same every
+        // frame: alternate leaves lean either way and come a little shorter.
+        const bool odd = (i & 1) != 0;
+        const double bearing = i * step + (behind ? step * 0.5 : 0.0) - kPi * 0.5;
+        const double lean = (odd ? -0.28 : 0.28) * (behind ? -1.0 : 1.0);
+        const double base = behind ? 16.0 : 15.0;
+        const double length = (behind ? 22.0 : 17.0) * (odd ? 0.86 : 1.0);
+        const double width = length * 0.34;
+        canvas.save();
+        canvas.rotate(static_cast<float>(bearing));
+        canvas.translate(static_cast<float>(base), 0);
+        canvas.rotate(static_cast<float>(lean));
+        const float l = static_cast<float>(length);
+        const float w = static_cast<float>(width);
+        canvas.beginPath();
+        canvas.moveTo(0, 0);
+        canvas.bezierCurveTo(l * 0.25f, -w, l * 0.7f, -w, l, 0);
+        canvas.bezierCurveTo(l * 0.7f, w, l * 0.25f, w, 0, 0);
+        canvas.closePath();
+        ui::setFill(canvas, behind ? ui::shade(kLeafFill, 0.85) : kLeafFill);
+        canvas.fill();
+        ui::setStroke(canvas, behind ? ui::shade(kLeafEdge, 0.85) : kLeafEdge);
+        canvas.setLineWidth(2.5f);
+        canvas.setLineJoin("round");
+        canvas.stroke();
+        // The midrib.
+        canvas.setLineWidth(1.5f);
+        canvas.setLineCap("round");
+        canvas.beginPath();
+        canvas.moveTo(l * 0.08f, 0);
+        canvas.lineTo(l * 0.78f, 0);
+        canvas.stroke();
+        canvas.restore();
+    }
+}
+
 } // namespace
 
 Vec2 WorldRenderer::mobEye(const MobDraw& mob) const {
@@ -293,9 +340,12 @@ void WorldRenderer::drawRendererMobPicture(Canvas& canvas, std::uint16_t mobInde
     // gardn's still face, as drawDiggerPicture's: eyes 3 forward, a 15 smile.
     // A ring flower's face is its ring's, else the mob's own colour.
     const bool ring = config.petalRing.present;
+    const int leaves = ring ? config.petalRing.leaves : 0;
+    paintLeafCover(canvas, leaves, true);
     drawFace(canvas, config.petalRing.combatOrbit ? FaceHasCorruption :
              (!ring || config.petalRing.squareEyes ? FaceSquareEyes : 0), EquipNone, 3.0,
              0.0, 15.0, timeSeconds, ring ? config.petalRing.faceColor : (config.colorRgba >> 8));
+    paintLeafCover(canvas, leaves, false);
     canvas.restore();
     if (ring) {
         // The gallery has no replicated ring entities, so show the complete
@@ -325,8 +375,10 @@ void WorldRenderer::drawPetalRingMob(Canvas& canvas, const MobConfig& config, co
         canvas.save();
         canvas.scale(static_cast<float>(scale), static_cast<float>(scale));
         const Vec2 eye = mobEye(mob);
+        paintLeafCover(canvas, config.petalRing.leaves, true);
         drawFace(canvas, config.petalRing.combatOrbit ? FaceHasCorruption : (config.petalRing.squareEyes ? FaceSquareEyes : 0), EquipNone, eye.x, eye.y,
                  14.5, timeSeconds, config.petalRing.faceColor);
+        paintLeafCover(canvas, config.petalRing.leaves, false);
         canvas.restore();
     } else {
         // At the origin: the caller has already translated to where the mob is.
@@ -460,6 +512,18 @@ constexpr double kInvisibleMobDiameter = 1.5;
 void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobDraw& mob,
                                 double clockSeconds) const {
     const MobConfig* config = content_ ? &content_->mob(mob.typeIndex) : nullptr;
+    // A disguised mob's body is the mob it passes for, picture, colour and
+    // visual scale -- and none of its own ring -- at its own size and tier.
+    // The bit means Unloaded on a shooter, which never has a disguise.
+    if (mob.disguised && config != nullptr && config->disguise.present &&
+        config->disguise.mobIndex != mob.typeIndex) {
+        MobDraw shown = mob;
+        shown.typeIndex = config->disguise.mobIndex;
+        shown.disguised = false;
+        shown.unloaded = false;
+        drawMobBody(canvas, camera, shown, clockSeconds);
+        return;
+    }
     const double zoom = camera.zoom();
     MobPose pose;
     if (!poseMob(mob, config, zoom, clockSeconds, pose)) return;

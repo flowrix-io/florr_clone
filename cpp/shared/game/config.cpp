@@ -494,10 +494,20 @@ PetalRingSpec parsePetalRing(Ctx& ctx, const Json& owner,
         spec.faceColor = readColor(ctx, node, "faceColor", raw) >> 8;
     }
     spec.squareEyes = ctx.boolean(node, "squareEyes", true);
+    spec.leaves = ctx.integer(node, "leaves", 0, 0, 32);
     spec.shootOnHit = ctx.boolean(node, "shootOnHit");
     spec.shotSpeed = ctx.range(node, "shotSpeed", 0.0, 0.0, kMaxSpeedUnits);
     spec.shotDistance = ctx.range(node, "shotDistance", 0.0, 0.0, kWorldSize);
     spec.present = spec.petalIndex != kInvalidIndex && spec.count > 0;
+    // A face and no petals: drawn, and nothing else. See PetalRingSpec.
+    if (!spec.present && spec.flowerFace && spec.petalId.empty()) {
+        spec.present = true;
+        spec.count = 0;
+        spec.countPerRarity = 0;
+        spec.combatOrbit = false;
+        spec.shootOnHit = false;
+        return spec;
+    }
     // A ring that is ammunition has to hold still. Everything the server does
     // with one -- placing a seat to collide from, knowing which seat a shed
     // seed left -- needs the petals to be where it says they are, and a
@@ -710,6 +720,23 @@ JumpSpec parseJump(Ctx& ctx, const Json& owner) {
     // A jump that goes nowhere would leave the mob sitting still for good,
     // target or not.
     spec.present = spec.distance > 0.0;
+    return spec;
+}
+
+DisguiseSpec parseDisguise(Ctx& ctx, const Json& owner,
+                           const std::unordered_map<std::string, std::uint16_t>& mobIds) {
+    DisguiseSpec spec;
+    if (!owner.contains("disguise")) return spec;
+    const Json& node = owner["disguise"];
+    if (!node.isObject()) {
+        ctx.warn(std::string("disguise is ") + typeName(node) + ", not an object; ignored");
+        return spec;
+    }
+    spec.mobId = ctx.text(node, "as");
+    spec.mobIndex = ctx.link(mobIds, spec.mobId, "disguise as");
+    spec.speed = ctx.speed(node, "speed");
+    spec.hideRotation = ctx.boolean(node, "hideRotation");
+    spec.present = spec.mobIndex != kInvalidIndex;
     return spec;
 }
 
@@ -1305,6 +1332,12 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
     m.dropProjectile = parseDropProjectile(ctx, src, petalIds);
     m.recover = parseRecover(ctx, src);
     m.jump = parseJump(ctx, src);
+    m.disguise = parseDisguise(ctx, src, mobIds);
+    if (m.disguise.present && m.projectile.present) {
+        // See DisguiseSpec: the two would share a bit of the state byte.
+        ctx.warn("a disguise on a mob that shoots; the disguise is ignored");
+        m.disguise = DisguiseSpec{};
+    }
 
     // The JSON states poison as damage per millisecond; the simulation thinks
     // in seconds, and converting once here keeps that unit out of every
@@ -2144,6 +2177,7 @@ MobStats buildMobStats(const MobConfig& c, Rarity r) {
     // `speed`, an unprovoked bee would cruise at nearly a flower's pace.
     s.chaseSpeed = c.chaseSpeed > 0.0 ? c.chaseSpeed * kMobSpeedUnitsPerSecond : s.speed;
     s.cruiseSpeed = c.cruiseSpeed * kMobSpeedUnitsPerSecond;
+    s.disguiseSpeed = c.disguise.present ? c.disguise.speed * kMobSpeedUnitsPerSecond : 0.0;
     s.xp = c.xp[t];
     // `range` is what a COMMON mob notices, and every tier notices further on
     // the same body-size ladder its body grows on -- the ladder a shooter's

@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 114; // Preserve gambling petal rolls across shard travel.
+inline constexpr std::uint16_t kProtocolVersion = 115; // StateDisguised: a mob drawn as another until hit.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -1099,8 +1099,8 @@ inline constexpr double kPositionDeltaScale = 32.0;
 /// Transient visual state, refreshed whenever FieldState is set.
 ///
 /// The server sets every bit (computeEntityState in server/replication.cpp),
-/// but the client reads only five of them: Invulnerable, Unloaded, Dead,
-/// Chasing and PadCharging. Hurt, Poisoned, Slowed, Defending and Attacking
+/// but the client reads only six of them: Invulnerable, Unloaded, Disguised,
+/// Dead, Chasing and PadCharging. Hurt, Poisoned, Slowed, Defending and Attacking
 /// are sent, and nothing on the client draws from them today.
 enum EntityState : std::uint8_t {
     StateHurt      = 1 << 0,   ///< took damage recently (Health::flashUntilMillis);
@@ -1115,6 +1115,11 @@ enum EntityState : std::uint8_t {
     /// StateDefending, which only a flower sets -- the byte is full, and the
     /// two can never be on the same record. (Version 49.)
     StateUnloaded  = 1 << 4,
+    /// A mob still wearing its disguise (MobConfig::disguise): drawn as the
+    /// mob it passes for, without its ring, until the first hit lands. Shares
+    /// the bit with StateUnloaded, which only a shooter sets, and the loader
+    /// refuses a disguise on a mob that shoots. (Version 115.)
+    StateDisguised = 1 << 4,
     StateAttacking = 1 << 5,   ///< a flower's petals pushed out
     /// A sacrifice's ritual (Effect of kind Sacrifice) whose pentagram is
     /// complete and whose mob is out: drawn whole, not traced. Shares the bit

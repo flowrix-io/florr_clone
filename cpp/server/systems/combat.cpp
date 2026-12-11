@@ -1004,6 +1004,14 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     }
     resolveElement();
 
+    // A hit that was not dodged ends a disguise for good (DisguiseSpec),
+    // whatever the armour below leaves of it and whoever landed it.
+    if (amount > 0.0) {
+        if (MobAi* ai = world.tryGet<MobAi>(victim); ai != nullptr && ai->disguised) {
+            ai->disguised = false;
+        }
+    }
+
     // Armour: the victim's flat reduction on every DIRECT hit, less whatever a
     // bur has stripped. Mobs carry one, and so does a bone petal -- whose
     // armour also comes off the Recoil it pays for its own hits, which is the

@@ -1163,6 +1163,7 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     ai.kind = stats.ai;
     ai.aggroRange = stats.aggroRange;
     ai.wanderAngle = rng.angle();
+    ai.disguised = config.disguise.present;
     world.add<MobAi>(e, std::move(ai));
 
     world.add<AmbientMob>(e, AmbientMob{nowMillis, zone, nextSpawnOrder_++});
@@ -1225,6 +1226,7 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
         // still only drawn. A ring of ammunition is real bodies and is the
         // other thing entirely.
         if (config.petalRing.present && !config.petalRing.shootOnHit &&
+            config.petalRing.petalIndex != kInvalidIndex &&
             content.petal(config.petalRing.petalIndex).hatchesPets()) {
             MobWandRing wands;
             wands.squads.resize(static_cast<std::size_t>(config.petalRing.count));

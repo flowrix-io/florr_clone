@@ -3126,7 +3126,7 @@
         "damage": 30,
         "size": 0.6667,
         "visual_scale": 1,
-        "speed": 0.48,
+        "speed": 1,
         "cooldown": 2000,
         "xp": {
             "common": 2,
@@ -3139,12 +3139,16 @@
             "super": 800000,
             "eternal": 24000000
         },
-        "description": "Five wands, and every one of them works.",
+        "description": "A bush... but is it???",
         "image": "$flower",
         "ai_type": "hostile",
         "range": 700,
         "color": "#FFE763",
-        "hideRotation": true,
+        "disguise": {
+            "as": "bush",
+            "speed": 0.06,
+            "hideRotation": true
+        },
         "min_rarity": "super",
         "noEggDrop": true,
         "groups": [],
@@ -3153,7 +3157,8 @@
             "count": 5,
             "face": true,
             "faceColor": "#FFE763",
-            "squareEyes": false
+            "squareEyes": false,
+            "leaves": 8
         }
     }
 }

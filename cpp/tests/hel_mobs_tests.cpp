@@ -4,6 +4,7 @@
 #include "client/render/sprites.h"
 #include "client/render/world_renderer.h"
 #include "client/ui/draw.h"
+#include "server/replication.h"
 #include "server/systems/combat.h"
 #include "server/systems/mob_ai.h"
 #include "server/systems/spawning.h"
@@ -283,4 +284,101 @@ TEST(hel_mob_art_and_gambler_gallery_loadout_render_for_visual_review) {
     }
     if (const char* output = std::getenv("FLIX_HEL_VISUAL_DIR"))
         sheet.savePPM(std::string(output) + "/hel-mobs.ppm");
+}
+
+TEST(lurker_creeps_as_a_bush_until_a_hit_lands_then_runs_as_a_leafy_flower) {
+    CHECK(loadHelContent());
+    const std::uint16_t index = content().mobIndex("lurker");
+    const MobConfig& lurker = content().mob(index);
+    CHECK(lurker.disguise.present);
+    CHECK_EQ(lurker.disguise.mobIndex, content().mobIndex("bush"));
+    CHECK(lurker.disguise.hideRotation);
+    CHECK(!lurker.hideRotation);
+    // A flower face covered in leaves, with no petal ring round it.
+    CHECK(lurker.petalRing.present);
+    CHECK(lurker.petalRing.flowerFace);
+    CHECK_EQ(lurker.petalRing.petalIndex, kInvalidIndex);
+    CHECK_EQ(lurker.petalRing.countAt(Rarity::Apex), 0);
+    CHECK(!lurker.petalRing.shootOnHit && !lurker.petalRing.combatOrbit);
+    CHECK(lurker.petalRing.leaves > 0);
+    const MobStats stats = content().mobStats(index, Rarity::Super);
+    CHECK(stats.speed > 0.0);
+    CHECK_NEAR(stats.disguiseSpeed / stats.speed, 0.06, 1e-9);
+
+    HelSim sim;
+    const Entity mob = sim.mob("lurker", origin, Rarity::Super);
+    const Entity player = sim.player(origin + Vec2{300, 0});
+    CHECK(sim.world.get<MobAi>(mob).disguised);
+    CHECK((computeEntityState(sim.world, mob, sim.now) & net::StateDisguised) != 0);
+
+    // Disguised: never faster than the bush's creep, and upright.
+    double fastest = 0.0;
+    for (int i = 0; i < 40; ++i) {
+        sim.intent();
+        fastest = std::max(fastest, sim.world.get<Motion>(mob).velocity.length());
+        CHECK_EQ(sim.world.get<Transform>(mob).angle, 0.0);
+    }
+    CHECK(fastest <= stats.disguiseSpeed * 1.0001);
+    CHECK(sim.world.get<MobAi>(mob).disguised);
+
+    // The first hit that lands ends the disguise, for good.
+    CHECK(sim.combat.applyDamage(sim.world, mob, player, 1e6, sim.now).applied > 0.0);
+    CHECK(!sim.world.has<Dead>(mob));
+    CHECK(!sim.world.get<MobAi>(mob).disguised);
+    CHECK((computeEntityState(sim.world, mob, sim.now) & net::StateDisguised) == 0);
+
+    fastest = 0.0;
+    for (int i = 0; i < 40; ++i) {
+        sim.intent();
+        fastest = std::max(fastest, sim.world.get<Motion>(mob).velocity.length());
+    }
+    CHECK(fastest > stats.disguiseSpeed * 4.0);
+    CHECK(fastest <= stats.speed * 1.0001);
+    CHECK(!sim.world.get<MobAi>(mob).disguised);
+}
+
+TEST(lurker_picture_is_a_flower_covered_in_leaves) {
+    CHECK(loadHelContent());
+    SpriteCache sprites;
+    CHECK(sprites.build(content(), testsupport::dataDir()));
+    WorldRenderer renderer;
+    renderer.setContent(&content()); renderer.setSprites(&sprites);
+    const auto green = [](const std::vector<std::uint8_t>& px) {
+        int n = 0;
+        for (std::size_t i = 0; i + 3 < px.size(); i += 4)
+            if (px[i + 1] > 120 && px[i] < 90 && px[i + 2] < 110) ++n;
+        return n;
+    };
+    const auto yellow = [](const std::vector<std::uint8_t>& px) {
+        int n = 0;
+        for (std::size_t i = 0; i + 3 < px.size(); i += 4)
+            if (px[i] > 200 && px[i + 1] > 200 && px[i + 2] < 140) ++n;
+        return n;
+    };
+    Canvas sheet = Canvas::createVirtual(600, 300);
+    ui::setFill(sheet, 0x23171Du); sheet.fillRect(0, 0, 600, 300);
+    // The revealed flower, and the bush it passes for.
+    Canvas tile = Canvas::createVirtual(300, 300);
+    ui::setFill(tile, 0x23171Du); tile.fillRect(0, 0, 300, 300);
+    tile.save(); tile.translate(150, 150);
+    renderer.drawRendererMobPicture(tile, content().mobIndex("lurker"), Rarity::Super, 80, 0);
+    tile.restore();
+    const auto flower = tile.getImageData(0, 0, 300, 300);
+    CHECK(green(flower) > 4000);   // the leaves
+    CHECK(yellow(flower) > 4000);  // and the face still shows through them
+    sheet.putImageData(flower, 300, 300, 0, 0);
+    Canvas bush = Canvas::createVirtual(300, 300);
+    ui::setFill(bush, 0x23171Du); bush.fillRect(0, 0, 300, 300);
+    sprites.drawMob(bush, content().mobIndex("bush"), Rarity::Super, 150, 150, 160, 0, 0);
+    sheet.putImageData(bush.getImageData(0, 0, 300, 300), 300, 300, 300, 0);
+    if (const char* output = std::getenv("FLIX_HEL_VISUAL_DIR"))
+        sheet.savePPM(std::string(output) + "/lurker.ppm");
+}
+
+TEST(a_disguise_is_refused_on_a_mob_that_shoots) {
+    CHECK(loadHelContent());
+    for (std::uint16_t i = 0; i < content().mobCount(); ++i) {
+        const MobConfig& config = content().mob(i);
+        if (config.disguise.present) CHECK(!config.projectile.present);
+    }
 }

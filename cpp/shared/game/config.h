@@ -336,6 +336,8 @@ struct JumpSpec {
 };
 
 /// A ring of petals a mob carries, as a flower does.
+/// A ring that names no `petalType` but has a `face` is a FACE alone: a flower
+/// mob with no petals round it (the Lurker), present for its face and leaves.
 struct PetalRingSpec {
     bool present = false;
     std::string petalId;
@@ -394,6 +396,10 @@ struct PetalRingSpec {
     /// draws exactly as it did before either was a knob.
     std::uint32_t faceColor = 0xFFE763u;
     bool squareEyes = true;
+    /// That face is covered in this many leaves (`leaves`): drawn on the
+    /// flower itself, half behind its rim and half over it, rather than
+    /// orbiting it. Zero for a bare face. Art only.
+    int leaves = 0;
 
     /// The ring is AMMUNITION: a hit knocks one petal off and fires it at
     /// whoever landed the hit. A ring without this is pure decoration, which
@@ -468,6 +474,28 @@ struct AmbushSpec {
     /// from its centre; scaled by the radius so the gap grows with the hole,
     /// and a super hole springs from as far off, for its size, as a common.
     double triggerRadiusScale = 0;
+};
+
+/// A mob that passes for another one until it is struck (`disguise`): the
+/// Lurker, a bush creeping up on a flower until a petal lands on it, when it
+/// throws the act off for good and comes at the flower as what it really is.
+///
+/// While disguised the mob is DRAWN as mob `as` is (its picture, colour and
+/// visual scale, at the disguised mob's own size and tier) without the ring
+/// its true form wears, moves at `speed` -- pursuing included -- and turns
+/// upright if `hideRotation` says so. Everything else -- health, damage, aggro,
+/// the name on its plate -- is its own throughout. The first hit that is not
+/// dodged ends it, whoever landed it (MobAi::disguised, replicated as
+/// net::StateDisguised).
+///
+/// Refused on a mob with a projectile: net::StateDisguised shares its bit with
+/// net::StateUnloaded, which a shooter sets.
+struct DisguiseSpec {
+    bool present = false;
+    std::string mobId;          ///< `as`
+    std::uint16_t mobIndex = kInvalidIndex;
+    double speed = 0;           ///< config units, as MobConfig::speed
+    bool hideRotation = false;
 };
 
 /// A radiation pulse (uranium). Every `intervalMillis` the petal lays a cloud
@@ -869,6 +897,7 @@ struct MobConfig {
     DropProjectileSpec dropProjectile;
     RecoverSpec recover;
     JumpSpec jump;
+    DisguiseSpec disguise;
 
     /// Poison the mob's touch applies. Stored per second, converted from the
     /// per-millisecond figure the JSON uses.
@@ -1285,6 +1314,9 @@ struct MobStats {
     /// The stated bee cruise, world units per second; zero when the config
     /// states none. See MobConfig::cruiseSpeed.
     double cruiseSpeed = 0;
+    /// What the mob moves at, wandering and pursuing alike, while it still
+    /// wears its disguise (MobConfig::disguise); zero for a mob without one.
+    double disguiseSpeed = 0;
     double xp = 1;
     double aggroRange = 0;
     double attackCooldownMillis = 0;

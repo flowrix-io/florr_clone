@@ -108,6 +108,7 @@ std::uint8_t computeEntityState(World& world, Entity e, double nowMillis) {
             state |= net::StateChasing;
         }
         if (nowMillis < ai->stingLoadedAtMillis) state |= net::StateUnloaded;
+        if (ai->disguised) state |= net::StateDisguised;
     }
     // On a pad and charging it -- which the pad a jump put the flower down on
     // is not, until the flower has stepped off it. A cooldown blocks the jump,

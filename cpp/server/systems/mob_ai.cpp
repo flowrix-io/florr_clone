@@ -413,9 +413,17 @@ MobAiSystem::Drive MobAiSystem::driveFor(std::uint16_t configIndex, Rarity rarit
         drive.recovers = config.recover.present;
         drive.recoverBelow = config.recover.belowFraction;
         drive.recoverMillis = config.recover.durationMillis;
+        drive.disguiseSpeed = stats.disguiseSpeed;
+        drive.disguiseHideRotation = config.disguise.hideRotation;
         drive.valid = true;
     }
     return drive;
+}
+
+MobAiSystem::Drive MobAiSystem::driveOf(World& world, Entity self, const MobType& type) {
+    const Drive drive = driveFor(type.configIndex, type.rarity);
+    const MobAi* ai = world.tryGet<MobAi>(self);
+    return ai != nullptr && ai->disguised ? drive.disguised() : drive;
 }
 
 void MobAiSystem::equipBehaviour(World& world, Entity self, const Drive& drive, double nowMillis) {
@@ -2701,7 +2709,7 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
         const Transform* at = world.tryGet<Transform>(self);
         const MobType* type = world.tryGet<MobType>(self);
         if (at == nullptr || type == nullptr) continue;
-        const Drive drive = driveFor(type->configIndex, type->rarity);
+        const Drive drive = driveOf(world, self, *type);
         // Ahead of the seen gate, which it is not subject to; see recover().
         if (drive.recovers) recover(world, self, drive, nowMillis, dt);
         const Body* atBody = world.tryGet<Body>(self);

@@ -784,7 +784,22 @@ private:
         bool recovers = false;
         double recoverBelow = 0;
         double recoverMillis = 0;
+        /// What a mob still wearing its disguise moves at, pursuing included,
+        /// and whether it turns while it does. See DisguiseSpec.
+        double disguiseSpeed = 0;
+        bool disguiseHideRotation = false;
         bool valid = false;
+
+        /// This drive as the mob runs it while disguised: one speed for every
+        /// gait, and the disguise's say over whether it turns.
+        Drive disguised() const {
+            Drive out = *this;
+            out.speed = disguiseSpeed;
+            out.chaseSpeed = disguiseSpeed;
+            out.cruise = beeCruiseDrive(disguiseSpeed, disguiseSpeed);
+            out.hideRotation = disguiseHideRotation;
+            return out;
+        }
     };
 
     struct Candidate {
@@ -795,6 +810,9 @@ private:
     };
 
     Drive driveFor(std::uint16_t configIndex, Rarity rarity);
+    /// driveFor, as `self` runs it this tick: disguised, while its MobAi says
+    /// it still is.
+    Drive driveOf(World& world, Entity self, const MobType& type);
 
     /// Adds the behaviour components this mob's TYPE calls for and it was not
     /// born with. Structural, so it runs before any component pointer is taken.
