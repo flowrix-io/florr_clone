@@ -204,7 +204,7 @@ TeamInfo teamOf(const World& world, Entity e) {
 bool isCorrupted(const World& world, Entity player) {
     if (player == NULL_ENTITY) return false;
     const PlayerVisuals* visuals = world.tryGet<PlayerVisuals>(player);
-    return visuals != nullptr && visuals->corrupted;
+    return visuals != nullptr && visuals->isCorrupted();
 }
 
 /// Whether a flower is still in the harmless opening of its corruption, which

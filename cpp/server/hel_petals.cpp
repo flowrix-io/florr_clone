@@ -11,6 +11,22 @@
 
 namespace flix {
 
+namespace {
+
+Rarity reusableCorruption(const Loadout& loadout, std::uint16_t corruptionIndex) {
+    Rarity found = Rarity::Common;
+    for (std::size_t i = 0; i < kLoadoutActiveSlots; ++i) {
+        const LoadoutSlot& slot = loadout.slots[i];
+        if (slot.configIndex != corruptionIndex || !corruptionAvailable(slot.rarity) ||
+            corruptionSpentOnUse(slot.rarity)) continue;
+        if (slot.rarity == Rarity::Universal) return slot.rarity;
+        found = slot.rarity;
+    }
+    return found;
+}
+
+} // namespace
+
 double GameServer::helConfinementRemaining(const Session& session) const {
     const PlayerRecord* record = database_.findProgress(session.userId);
     if (record == nullptr) return 0;
@@ -56,21 +72,24 @@ void GameServer::activateHelCorruption(Session& session) {
     }
     for (const Entity body : bodiesOf(session)) {
         const PlayerVisuals* visuals = world_.tryGet<PlayerVisuals>(body);
-        if (visuals != nullptr && visuals->corrupted) return;
+        if (visuals != nullptr && visuals->isCorrupted()) return;
     }
     const Loadout* loadout = world_.tryGet<Loadout>(session.entity);
     if (loadout == nullptr) return;
+    const auto corruptionIndex = content().petalIndex("corruption");
+    if (corruptionIndex == kInvalidIndex ||
+        reusableCorruption(*loadout, corruptionIndex) != Rarity::Common) return;
     for (std::size_t i = 0; i < kLoadoutActiveSlots && i < before->loadout.size(); ++i) {
         const auto& item = before->loadout[i];
-        if (!item || item->petalType != "corruption" || !corruptionAvailable(item->rarity)) continue;
+        if (!item || item->petalType != "corruption" || !corruptionSpentOnUse(item->rarity)) continue;
         // Read the real slot, not equippedPetal(): a mimic cannot spend a
         // Corruption that the player has never owned.
         const LoadoutSlot& worn = loadout->slots[i];
-        if (worn.configIndex != content().petalIndex("corruption") || worn.rarity != item->rarity) continue;
+        if (worn.configIndex != corruptionIndex || worn.rarity != item->rarity) continue;
         const StoredItem held = *item;
         const Json oldExtra = before->extra;
         PlayerRecord& record = database_.progress(session.userId);
-        if (corruptionSpentOnUse(held.rarity)) record.loadout[i].reset();
+        record.loadout[i].reset();
         record.extra[kHelCorruptionKey] = true;
         record.extra[kHelCorruptionGraceKey] = static_cast<double>(database_.nowMillis()) + kCorruptionHarmlessMillis;
         // Ownership is durable before PvP changes or a profile is sent. The
@@ -82,17 +101,56 @@ void GameServer::activateHelCorruption(Session& session) {
             database_.markDirty();
             return;
         }
-        if (corruptionSpentOnUse(held.rarity)) applyAccountToSession(session);
+        applyAccountToSession(session);
         for (const Entity body : bodiesOf(session)) restoreHelCorruption(session, body);
         sendProfile(session);
         if (net::Connection* connection = listener_.find(session.connection)) {
             sendNotice(*connection, net::NoticeSeverity::Warning,
-                corruptionSpentOnUse(held.rarity)
-                    ? "Super Corruption was consumed. You can fight other players until this life ends."
-                    : "Corruption is active for this life. This rarity is reusable.");
+                "Eternal Corruption was consumed. You can fight other players until this life ends.");
         }
         return;
     }
+}
+
+void GameServer::updateReusableCorruption(double nowMillis) {
+    const auto corruptionIndex = content().petalIndex("corruption");
+    if (corruptionIndex == kInvalidIndex) return;
+
+    std::unordered_map<Entity, Rarity> wearers;
+    std::vector<RealmPoint> auras;
+    for (const auto& entry : sessions_) {
+        const Session& session = entry.second;
+        if (!session.playing() || session.userId.empty() || session.arena || session.eventKit) continue;
+        for (const Entity body : bodiesOf(session)) {
+            const auto* loadout = world_.tryGet<Loadout>(body);
+            const auto* at = world_.tryGet<Transform>(body);
+            if (!loadout || !at || !isStanding(world_, body)) continue;
+            const Rarity rarity = reusableCorruption(*loadout, corruptionIndex);
+            if (rarity == Rarity::Common) continue;
+            wearers.emplace(body, rarity);
+            if (rarity == Rarity::Universal) auras.push_back({at->position, at->realm});
+        }
+    }
+
+    Query<PlayerTag, Transform, PlayerVisuals> players{world_};
+    players.each([&](Entity body, PlayerTag&, Transform& at, PlayerVisuals& visuals) {
+        const bool wasCorrupted = visuals.isCorrupted();
+        const auto wearer = wearers.find(body);
+        visuals.equippedCorruption = wearer == wearers.end() ? Rarity::Common : wearer->second;
+        visuals.corruptionNearby = visuals.equippedCorruption == Rarity::Common &&
+            !auras.empty() && isStanding(world_, body) &&
+            std::any_of(auras.begin(), auras.end(), [&](const RealmPoint& aura) {
+                return aura.realm == at.realm &&
+                       distanceSq(aura.position, at.position) <=
+                           kCorruptionAuraRange * kCorruptionAuraRange;
+            });
+        if (!wasCorrupted && visuals.isCorrupted()) {
+            visuals.corruptionHarmless = true;
+            visuals.corruptionHarmlessUntilMillis = nowMillis + kCorruptionHarmlessMillis;
+        } else if (wasCorrupted && !visuals.isCorrupted()) {
+            visuals.corruptionHarmless = false;
+        }
+    });
 }
 
 bool GameServer::placeDarkMark(Entity petal, Entity target, double nowMillis) {

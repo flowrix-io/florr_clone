@@ -700,6 +700,11 @@ struct PlayerVisuals {
     /// corruption turns the flower hostile to everyone rather than only
     /// marking it, which is why it rides faceFlags and not renderFlags.
     bool corrupted = false;
+    Rarity equippedCorruption = Rarity::Common;
+    bool corruptionNearby = false;
+    bool isCorrupted() const {
+        return corrupted || equippedCorruption != Rarity::Common || corruptionNearby;
+    }
     /// The first kCorruptionHarmlessMillis of a Flower petal's corruption: the
     /// flower, and everything credited to it, cannot damage another player,
     /// and its health bar is red. The flag is what everything asks, so no rule
@@ -1154,6 +1159,7 @@ struct Pet {
     /// timed pet is no part of its type's squad: it is not counted toward a
     /// squad's size and a squad being replaced does not recall it.
     double expiresAtMillis = 0;
+    bool corruptedBeetle = false;
 };
 
 /// A summoned mob whose config spawns minions on a clock (`periodic_spawn` --
