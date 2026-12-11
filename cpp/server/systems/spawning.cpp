@@ -881,6 +881,44 @@ SpawnSystem::Sacrifice SpawnSystem::planSacrifice(World& world, const ContentReg
     return plan;
 }
 
+SpawnSystem::Disguise SpawnSystem::rollDisguise(const ContentRegistry& content, Vec2 at,
+                                                Realm realm, Rng& rng) {
+    // The band under the flower, first match in map order as difficultyAt
+    // reads it.
+    const SpawnZone* zone = nullptr;
+    for (const SpawnZone& candidate : zones_) {
+        if (candidate.realm != realm || candidate.retired) continue;
+        if (!zoneContains(candidate.bounds, candidate.polygon, at)) continue;
+        zone = &candidate;
+        break;
+    }
+    if (zone == nullptr) return Disguise{};
+
+    // The band fill's own tier roll (stockZone): the ground's difficulty at
+    // neutral luck, stopped at super, and a tier up in a prestige twin. A
+    // disguise is meant to blend in, so it is what the band grows and not
+    // whatever the wearer's clovers would have made of it.
+    Rarity rarity = rollSpawnRarity(zone->difficulty, kNeutralSpawnLuck, rng);
+    if (rarityIndex(rarity) > rarityIndex(Rarity::Super)) rarity = Rarity::Super;
+    if (zone->prestige) rarity = prestigeRarity(rarity);
+
+    // A few rolls, as the sacrifice takes them: a band may name a permanent
+    // fixture outright, and a target dummy is not a mob to pass for.
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        const std::uint16_t type = chooseZoneMobType(content, *zone, at, rarity, rng);
+        if (type == kInvalidIndex || type >= content.mobCount() || content.mob(type).neverAmbient) {
+            continue;
+        }
+        Disguise disguise;
+        disguise.mobIndex = type;
+        // The tier it would actually stand at, the mob's own floor included.
+        disguise.rarity = clampLadderRarity(
+            std::max(rarityIndex(rarity), rarityIndex(content.mob(type).minRarity)));
+        return disguise;
+    }
+    return Disguise{};
+}
+
 Entity SpawnSystem::spawnSacrifice(World& world, const Terrain& terrain,
                                    const ContentRegistry& content, const Sacrifice& plan, Vec2 at,
                                    Realm realm, double nowMillis, Rng& rng) {

@@ -73,6 +73,8 @@ public:
         std::uint8_t bestRarity = 0xFF;
         std::uint32_t arenaScore = 0;
         std::uint8_t shield = 0;
+        std::uint8_t disguiseRarity = 0;
+        std::uint16_t disguiseMob = 0xFFFF;
         /// A hash of the equipped skin id, not the id itself.
         ///
         /// One Tracked exists per entity per viewer -- mobs, petals, drops and
@@ -315,6 +317,10 @@ struct PlayerVisualState {
     Rarity bestRarity = Rarity::Common;
     /// The arena leaderboard's number; zero for anyone not in the ring.
     std::uint32_t arenaScore = 0;
+    /// A worn Disguise petal's look: the mob this flower is drawn as, and its
+    /// tier. PlayerVisuals::kNoDisguise for an ordinary flower.
+    std::uint16_t disguiseMob = PlayerVisuals::kNoDisguise;
+    Rarity disguiseRarity = Rarity::Common;
     /// The live shield, as 255ths of this flower's MAX health -- which is the
     /// scale the bar it is drawn on is measured in. Zero when none is up, so
     /// a flower with no Shell in its loadout sends nothing but zeroes here.

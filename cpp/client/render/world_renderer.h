@@ -594,6 +594,15 @@ private:
     /// `clockSeconds` is the frame clock; a chasing mob's artwork is advanced
     /// at twice that rate, which is where the two names differ.
     void drawMobBody(Canvas&, const Camera&, const MobDraw&, double clockSeconds) const;
+    /// A flower wearing a Disguise petal (RemoteEntity::disguised), drawn as
+    /// the mob it passes for: that mob's body at its tier's size, and its
+    /// plate. False, with nothing drawn, for a mob this content does not
+    /// know -- the caller then draws the flower.
+    bool drawDisguisedFlower(Canvas&, const RemoteEntity&, const Camera&, Vec2 at,
+                             double timeSeconds) const;
+    /// The drawn radius of a disguised flower's mob, visual scale included;
+    /// the flower's own radius when the mob is unknown.
+    double disguiseRadius(const RemoteEntity&) const;
     /// The plate under a mob: florr's (0x10078cb60) -- the name above its bar,
     /// the tier below it, and (for a dummy) DPS under that. A pet's tier row
     /// also says "Summon"; an NPC's bar is its invulnerable one; a chain's

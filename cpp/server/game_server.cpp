@@ -1081,6 +1081,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     markTickPhase("players");
     petals_->run(world_, content(), nowMillis, dt, commands_, terrain_.get(), &events_);
     serviceHelPetals(nowMillis);
+    serviceDisguises();
     markTickPhase("petals");
 
     // Mob targeting must see the flowers' newly committed positions. Refresh

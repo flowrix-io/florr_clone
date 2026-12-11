@@ -582,7 +582,7 @@ void MobAiSystem::recover(World& world, Entity self, const Drive& drive, double 
 
 Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain,
                                   Entity self, Vec2 from, Realm realm, double range,
-                                  bool raisedOnly) {
+                                  bool raisedOnly, const MobType* selfType) {
     ++stats_.targetScans;
 
     // Every flower, not a broadphase query: there are a few dozen at most,
@@ -603,6 +603,15 @@ Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain,
         // mob's centre, the point it meets the world with (kMobWallRadius),
         // so poo shrinks the whole circle -- the body under it included.
         if (raisedOnly && !flower.raised) continue;
+        // A flower passing for this mob's own kind, in a petal above its tier,
+        // is not sought out: the mob is neutral to it, and a neutral mob
+        // notices a glow and nothing else. Provocation does not come through
+        // here (freshProvoker), so hurting the mob still turns it on the flower.
+        if (selfType != nullptr && !flower.raised &&
+            flower.disguiseMob == selfType->configIndex &&
+            PlayerVisuals::foolsTier(selfType->rarity, flower.disguisePetalRarity)) {
+            continue;
+        }
         const double gap = distance(from, flower.position);
         if (gap > kMobTargetRetainRadius) continue;
         const double score = gap - (range * flower.aggroScale + flower.aggroBonus);
@@ -623,6 +632,29 @@ Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain,
         if (!terrain.segmentBlocked(from, candidates_[i].position, realm)) return candidates_[i].entity;
     }
     return NULL_ENTITY;
+}
+
+bool MobAiSystem::disguisedFrom(World& world, Entity self, const MobType& selfType,
+                                Entity target) {
+    const PlayerVisuals* visuals = world.tryGet<PlayerVisuals>(target);
+    if (visuals == nullptr || !visuals->fools(selfType.configIndex, selfType.rarity)) {
+        return false;
+    }
+    if (const PlayerModifiers* mods = world.tryGet<PlayerModifiers>(target)) {
+        if (aggroRaised(*mods)) return false;
+    }
+    // Held for as long as a neutral mob would hold it: for good, once the
+    // flower has hurt any part of the animal. The ledger is the mob's whole
+    // life, which is gardn's neutral rule too -- what hurt it is chased.
+    collectChain(world, self, chainScratch_);
+    for (const Entity part : chainScratch_) {
+        const Bounty* bounty = world.tryGet<Bounty>(part);
+        if (bounty == nullptr) continue;
+        for (const Bounty::Share& share : bounty->contributors) {
+            if (share.player == target && share.damage > 0.0) return false;
+        }
+    }
+    return true;
 }
 
 Entity MobAiSystem::acquirePetTarget(const Terrain& terrain, Entity self, Vec2 from, Realm realm,
@@ -1470,6 +1502,7 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
                 if (candidate == self || (!world.has<MobTag>(candidate) && !world.has<PlayerTag>(candidate))) continue;
                 if (!isStanding(world, candidate) || CombatSystem::burrowed(world, candidate) ||
                     !CombatSystem::canDamage(world, self, candidate)) continue;
+                if (disguisedFrom(world, self, type, candidate)) continue;
                 const auto* at = world.tryGet<Transform>(candidate);
                 if (!at || at->realm != transform.realm) continue;
                 const double gap = distanceSq(transform.position, at->position);
@@ -1505,6 +1538,14 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
         // A later chase of the same flower gets a grace of its own.
         ai.unseenTarget = NULL_ENTITY;
     }
+    // A hostile mob hunting a flower that has since put on a disguise that
+    // fools it loses it, unless the flower is what it is angry at. Only the
+    // hostile half: a neutral mob holds nothing it was not given cause to.
+    if (ai.kind == AiKind::Hostile && ai.target != NULL_ENTITY &&
+        disguisedFrom(world, self, type, ai.target)) {
+        ai.target = NULL_ENTITY;
+        ai.unseenTarget = NULL_ENTITY;
+    }
     // A neutral mob goes looking for one thing only: a flower whose glow it can
     // see. A bulb draws it in inside the same circle a hostile mob notices that
     // flower from, and a bare or stinking flower walks past it as ever -- its
@@ -1521,7 +1562,8 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
         // into range rather than waiting for the pet to die or walk off.
         if (ai.target == NULL_ENTITY || world.has<Pet>(ai.target)) {
             const Entity player = acquireTarget(world, terrain, self, transform.position,
-                                                transform.realm, range);
+                                                transform.realm, range, /*raisedOnly=*/false,
+                                                &type);
             if (player != NULL_ENTITY) ai.target = player;
         }
         // A pet is what is left when no player is in range, which is what lets
@@ -2669,6 +2711,10 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
             entry.raised = aggroRaised(*mods);
             entry.aggroBonus = mods->aggroRadiusBonus;
             entry.aggroScale = mods->aggroRangeScale;
+        }
+        if (const PlayerVisuals* visuals = world.tryGet<PlayerVisuals>(flower)) {
+            entry.disguiseMob = visuals->disguiseMob;
+            entry.disguisePetalRarity = visuals->disguisePetalRarity;
         }
         flowerList_.push_back(entry);
     });

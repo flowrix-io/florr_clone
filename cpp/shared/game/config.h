@@ -1706,6 +1706,17 @@ inline bool petalAimsNeedle(const PetalConfig& config) {
 /// letting them fight on their own (MobAiSystem::steerPet).
 inline bool petalControlsPets(const PetalConfig& config) { return config.id == "cursor"; }
 
+/// The disguise. Worn on the active bar, it makes its flower look like one mob
+/// rolled from the spawn band the flower stood in when the petal took effect
+/// (GameServer::serviceDisguises, SpawnSystem::rollDisguise), and that mob's
+/// own kind leaves the flower alone unless the flower hurts it first
+/// (MobAiSystem) -- if the mob is of a lower tier than the petal, and ultra at
+/// most. One of the petal's tier or above, or any super or higher, sees
+/// through it (PlayerVisuals::fools). It takes effect once the petal has
+/// served the reload an equip starts: 20 s, down to 1 s at universal. The look stays until the petal leaves the active bar or the
+/// flower dies, wherever the flower goes in the meantime.
+inline bool petalDisguises(const PetalConfig& config) { return config.id == "disguise"; }
+
 /// The sacrifice: florr's "On death, summons a mob to fight again". Worn on
 /// the active bar, it is spent when its flower dies on ground rough enough to
 /// answer it, and a mob of that ground is summoned where the flower fell, at

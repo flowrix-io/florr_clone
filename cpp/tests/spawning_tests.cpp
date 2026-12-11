@@ -3291,6 +3291,45 @@ TEST(hel_has_open_band_ground_to_lay_a_sacrifice_on) {
     }
 }
 
+TEST(a_disguise_is_a_mob_of_the_band_under_the_flower) {
+    // The Disguise petal's look: the band's own mob, at a tier its ground
+    // grows, and nothing at all on ground no band covers.
+    const Rect band{kCentre.x - 1000.0, kCentre.y - 1000.0, 2000.0, 2000.0};
+    WorldMaps maps;
+    makeBandedWorld(maps, {band}, "bee 100%");
+    Sim sim;
+    sim.spawner.worldMaps = &maps;
+    sim.tick({});
+    const std::uint16_t bee = shipped().mobIndex("bee");
+    for (int i = 0; i < 20; ++i) {
+        const SpawnSystem::Disguise disguise =
+            sim.spawner.rollDisguise(shipped(), kCentre, Realm::Overworld, sim.rng);
+        CHECK_EQ(disguise.mobIndex, bee);
+        // Difficulty 0 grows commons, and the disguise blends in with them.
+        CHECK(disguise.rarity == Rarity::Common);
+    }
+    const SpawnSystem::Disguise outside = sim.spawner.rollDisguise(
+        shipped(), kCentre + Vec2{5000.0, 0.0}, Realm::Overworld, sim.rng);
+    CHECK_EQ(outside.mobIndex, kInvalidIndex);
+}
+
+TEST(a_disguise_rolled_on_boss_ground_stops_at_super) {
+    // A band steep enough to roll eternals grows supers, and so does its
+    // disguise: the tiers above belong to the biome's clocks.
+    const Rect band{kCentre.x - 1000.0, kCentre.y - 1000.0, 2000.0, 2000.0};
+    WorldMaps maps;
+    makeBandedWorld(maps, {band}, "bee 100%", 400.0);
+    Sim sim;
+    sim.spawner.worldMaps = &maps;
+    sim.tick({});
+    for (int i = 0; i < 20; ++i) {
+        const SpawnSystem::Disguise disguise =
+            sim.spawner.rollDisguise(shipped(), kCentre, Realm::Overworld, sim.rng);
+        CHECK_EQ(disguise.mobIndex, shipped().mobIndex("bee"));
+        CHECK(disguise.rarity == Rarity::Super);
+    }
+}
+
 TEST(a_band_stocks_its_own_outline_and_never_the_open_ground_beside_it) {
     // This replaces "ambient mobs spawn inside the buffered viewport". The
     // viewport decides WHETHER a band fills, not WHERE its mobs land: the band

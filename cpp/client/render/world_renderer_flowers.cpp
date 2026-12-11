@@ -4,6 +4,7 @@
 
 #include "client/render/world_renderer_internal.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -498,6 +499,45 @@ void WorldRenderer::drawFace(Canvas& canvas, std::uint8_t faceFlags, std::uint16
     // florr wraps the bandage on after the third eye and before the crown.
     if (wrappedInBandage(faceFlags, equipFlags)) drawUndeadWrap(canvas, timeSeconds);
     if (equipFlags & EquipCrown) drawWornCrown(canvas);
+}
+
+double WorldRenderer::disguiseRadius(const RemoteEntity& entity) const {
+    if (content_ == nullptr || entity.disguiseMob >= content_->mobCount()) return entity.radius;
+    const double radius = content_->mobStats(entity.disguiseMob, entity.disguiseRarity).radius;
+    if (!(radius > 0.0)) return entity.radius;
+    return radius * std::max(1.0, content_->mob(entity.disguiseMob).visualScale);
+}
+
+bool WorldRenderer::drawDisguisedFlower(Canvas& canvas, const RemoteEntity& entity,
+                                        const Camera& camera, Vec2 at,
+                                        double timeSeconds) const {
+    if (content_ == nullptr || entity.disguiseMob >= content_->mobCount()) return false;
+    const MobConfig& config = content_->mob(entity.disguiseMob);
+    // Put together as the mob branch of drawEntity puts a wild one together,
+    // so nothing about it reads differently: the body the tier gives that mob
+    // (a wild one's size roll aside), facing the way the flower walks -- which
+    // is the way a mob faces too -- and the plate eased like a mob's.
+    MobDraw mob;
+    mob.netId = entity.netId;
+    mob.position = at;
+    mob.angle = entity.angle;
+    const double radius = content_->mobStats(entity.disguiseMob, entity.disguiseRarity).radius;
+    mob.radius = radius > 0.0 ? radius : entity.radius;
+    mob.typeIndex = entity.disguiseMob;
+    mob.rarity = entity.disguiseRarity;
+    mob.healthFraction = entity.healthFraction;
+    mob.barHealth = entity.plate.health;
+    mob.barLag = entity.plate.lag;
+    mob.barShield = entity.plate.shield;
+    mob.plateOpacity = entity.plate.opacity;
+    // A mob that wears a disguise of its own (the lurker's bush) is met
+    // wearing it, so this one wears it too.
+    mob.disguised = config.disguise.present;
+    drawMobBody(canvas, camera, mob, timeSeconds);
+    // Now rather than with the mob labels, which went down at the end of the
+    // mob layer, under every flower.
+    if (!config.sharedChainBody()) drawMobLabel(canvas, camera, mob);
+    return true;
 }
 
 } // namespace flix

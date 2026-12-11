@@ -932,9 +932,18 @@ private:
     /// `range` is measured from the mob's centre -- the point it meets the
     /// world with -- and a flower's poo shrinks all of it. `raisedOnly` is a
     /// neutral mob's scan: it sees only flowers whose aggro is raised (a bulb).
+    /// A flower whose disguise fools `selfType` (a worn Disguise petal of its
+    /// kind, above its tier; PlayerVisuals::fools) is seen by that hostile mob
+    /// only as a neutral one would see it: when its aggro is raised. Null
+    /// `selfType` is a scan nothing fools.
     Entity acquireTarget(World& world, const Terrain& terrain,
                          Entity self, Vec2 from, Realm realm, double range,
-                         bool raisedOnly = false);
+                         bool raisedOnly = false, const MobType* selfType = nullptr);
+    /// Whether a hostile mob `self` of `selfType` must let go of `target`
+    /// because the target's disguise fools it: true unless the flower provoked
+    /// it (is on `self`'s chain's damage ledger) or glows (a bulb), the two
+    /// things a neutral mob would still hold it for.
+    bool disguisedFrom(World& world, Entity self, const MobType& selfType, Entity target);
     /// The PET a wild mob settles for when no flower is to be had. Distinct
     /// from acquirePetPrey() below, which is the wild mob a pet goes after.
     ///
@@ -1087,6 +1096,10 @@ private:
         bool raised = false;        ///< aggroRaised(): what a neutral mob can see
         double aggroBonus = 0.0;    ///< PlayerModifiers::aggroRadiusBonus
         double aggroScale = 1.0;    ///< PlayerModifiers::aggroRangeScale
+        /// PlayerVisuals' disguise: the mob kind this flower passes for
+        /// (kNoDisguise for none), and the tier of the petal doing it.
+        std::uint16_t disguiseMob = PlayerVisuals::kNoDisguise;
+        Rarity disguisePetalRarity = Rarity::Common;
     };
     /// This tick's standing flowers, snapshotted once at the top of run(). A
     /// player scan used to be a broadphase query out to the aggro reach -- up

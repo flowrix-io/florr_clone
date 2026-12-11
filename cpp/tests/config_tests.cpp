@@ -781,6 +781,13 @@ TEST(a_universal_petal_is_an_apex_one_with_three_times_its_health_and_damage) {
                 reflection.reloadReductionMillisByRarity[rarityIndex(Rarity::Universal)];
             if (reduction > 0.0) reload = std::max(1.0, reload - reduction);
         }
+        // So is a reload petals.json names outright for universal (rarityBuffs
+        // `reloadMs`): the disguise's 1 s against its apex 5 s.
+        for (const PetalConfig::RarityBuff& buff : r.petal(i).rarityBuffs) {
+            if (buff.from == Rarity::Universal && buff.reloadMillis > 0.0) {
+                reload = buff.reloadMillis;
+            }
+        }
         const double returnSpeed = reflection.present
             ? a.reflectionSpeedMultiplier + reflection.speedMultiplierPerRarity
             : a.reflectionSpeedMultiplier;

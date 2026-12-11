@@ -212,6 +212,7 @@ add_library(flix_server STATIC
   server/session.cpp
   server/sacrifice.cpp
   server/hel_petals.cpp
+  server/disguise.cpp
   server/splitter.cpp
   server/squads.cpp
   server/waves.cpp

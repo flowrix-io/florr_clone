@@ -708,6 +708,19 @@ public:
     Sacrifice summonSacrifice(World& world, const Terrain& terrain, const ContentRegistry& content,
                               Rarity rarity, Vec2 at, Realm realm, double nowMillis, Rng& rng);
 
+    /// What a Disguise petal makes a flower look like: one mob of the band
+    /// covering `at`, as that band's own spawn would roll it -- the tier off
+    /// the band's difficulty at neutral luck and stopped at super, a prestige
+    /// twin's a tier up, the type from the band's table at that tier, raised
+    /// to the mob's own floor. Never a permanent fixture or a stand-in.
+    /// kInvalidIndex in `mobIndex` when no band covers `at` or it names
+    /// nothing at the tier rolled. Places nothing and spends no clock.
+    struct Disguise {
+        std::uint16_t mobIndex = kInvalidIndex;
+        Rarity rarity = Rarity::Common;
+    };
+    Disguise rollDisguise(const ContentRegistry& content, Vec2 at, Realm realm, Rng& rng);
+
     /// A random open point inside one of `realm`'s bands -- ground mobs live
     /// on, and so ground a flower can reach. False when the realm has no band
     /// or every try landed in a wall. Where Hel's sacrifice is put down.

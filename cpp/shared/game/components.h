@@ -716,6 +716,36 @@ struct PlayerVisuals {
     /// the authority, and GameServer::refreshGuildBodies re-reads it onto every
     /// playing body before each snapshot pass.
     std::string guildTag;
+    /// The mob a worn Disguise petal makes this flower look like, and the tier
+    /// it is shown at; kNoDisguise while no disguise is up. Rolled once, from
+    /// the band the flower stood in, and kept until the petal leaves the
+    /// active bar (GameServer::serviceDisguises). That mob's kind does not seek
+    /// the flower out (MobAiSystem::acquireTarget) -- below the petal's own
+    /// tier only: see fools().
+    static constexpr std::uint16_t kNoDisguise = 0xFFFF;
+    std::uint16_t disguiseMob = kNoDisguise;
+    Rarity disguiseRarity = Rarity::Common;
+    /// The tier of the best Disguise petal on the active bar, kept up to date
+    /// every tick, so upgrading the petal strengthens the disguise already up.
+    Rarity disguisePetalRarity = Rarity::Common;
+    bool disguised() const { return disguiseMob != kNoDisguise; }
+    /// The highest tier a disguise can take in, whatever the petal's own: a
+    /// super or above sees through every one (user's rule, 2026-12-10). Past
+    /// ultra, a better petal buys a shorter reload instead (petals.json).
+    static constexpr Rarity kTopFooledRarity = Rarity::Ultra;
+    /// Whether a `mobRarity` mob is taken in by a `petalRarity` disguise of
+    /// its kind: below the petal's own tier, and no higher than ultra.
+    static bool foolsTier(Rarity mobRarity, Rarity petalRarity) {
+        return rarityIndex(mobRarity) < rarityIndex(petalRarity) &&
+               rarityIndex(mobRarity) <= rarityIndex(kTopFooledRarity);
+    }
+    /// Whether a `mobRarity` mob of kind `mobIndex` is taken in: the disguise
+    /// is of its kind and foolsTier. A mob of the petal's own tier or above,
+    /// or above ultra, sees through it (user's rule, 2026-12-10).
+    bool fools(std::uint16_t mobIndex, Rarity mobRarity) const {
+        return disguised() && disguiseMob == mobIndex &&
+               foolsTier(mobRarity, disguisePetalRarity);
+    }
 };
 
 /// Passive bonuses summed from equipped petals each tick.
