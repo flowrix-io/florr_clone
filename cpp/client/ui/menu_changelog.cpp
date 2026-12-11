@@ -908,7 +908,10 @@ constexpr ChangelogEntry kChangelog[] = {
     },
     {"December 10, 2026",
       {
-        "New petal: Disguise -- once reloaded (20 s; 15 s Super, 10 s Eternal, 5 s Apex, 1 s Universal), look like a random mob from the area you are in; mobs of that kind below the petal's rarity, up to Ultra, won't hunt you, but still fight back if hit"
+        "New petal: Disguise",
+        "Balanced sawblade",
+        "Fixed Hel mobs droprates",
+        "Corruption now begins at Eternal rarity"
       }
     }
 };
