@@ -692,6 +692,7 @@ void PetalSystem::run(World& world, const ContentRegistry& registry, double nowM
         updateRing(world, player, aggregate, dt);
         placePetals(world, registry, player, aggregate, nowMillis, dt, terrain);
         runActions(world, registry, player, nowMillis, dt);
+        updateCorruptionBeetles(world, registry, player);
         dischargeCapacitors(world, registry, player, dt);
         // Last, so a battery that goes flat is taken off the ring AFTER this
         // tick's placement rather than being flown to an orbit point it is
@@ -4305,6 +4306,56 @@ void PetalSystem::expireTimedPets(World& world, Entity player, double nowMillis)
             slot.pets[kept++] = pet;
         }
         slot.pets.resize(kept);
+    }
+}
+
+void PetalSystem::updateCorruptionBeetles(World& world, const ContentRegistry& registry,
+                                        Entity player) {
+    const auto* visuals = world.tryGet<PlayerVisuals>(player);
+    const auto* state = world.tryGet<PetalSlotState>(player);
+    if (!visuals || !state) return;
+    const bool corrupting = visuals->equippedCorruption != Rarity::Common;
+    const auto beetle = registry.mobIndex("beetle");
+    const auto helBeetle = registry.mobIndex("hel_beetle");
+    if (beetle == kInvalidIndex || helBeetle == kInvalidIndex) return;
+
+    for (const auto& slot : state->slots) {
+        for (const Entity entity : slot.pets) {
+            auto* pet = world.tryGet<Pet>(entity);
+            auto* type = world.tryGet<MobType>(entity);
+            if (!pet || !type || world.has<Dead>(entity) ||
+                pet->corruptedBeetle == corrupting ||
+                type->configIndex != (corrupting ? beetle : helBeetle)) continue;
+
+            const std::uint16_t next = corrupting ? helBeetle : beetle;
+            const MobConfig& before = registry.mob(type->configIndex);
+            const MobConfig& after = registry.mob(next);
+            const MobStats stats = registry.mobStats(next, type->rarity);
+            // Update the existing pet, preserving its health fraction,
+            // summoned strength, owner, and expiry.
+            if (auto* health = world.tryGet<Health>(entity)) {
+                const double ratio = after.health * after.petHealthScale /
+                                     (before.health * before.petHealthScale);
+                health->current *= ratio;
+                health->max *= ratio;
+            }
+            if (auto* damage = world.tryGet<ContactDamage>(entity)) {
+                damage->amount *= after.damage * after.petDamageScale /
+                                  (before.damage * before.petDamageScale);
+            }
+            if (auto* armor = world.tryGet<Armor>(entity)) armor->amount = stats.armor;
+            if (auto* body = world.tryGet<Body>(entity)) {
+                body->radius = stats.radius * type->sizeJitter;
+                body->mass = stats.mass;
+            }
+            type->configIndex = next;
+            pet->corruptedBeetle = corrupting;
+            if (auto* replicated = world.tryGet<Replicated>(entity)) replicated->typeIndex = next;
+            // A snapshot sends the mob type only with a new network ID.
+            if (auto* id = world.tryGet<NetId>(entity); id && allocateNetId) {
+                id->value = allocateNetId();
+            }
+        }
     }
 }
 

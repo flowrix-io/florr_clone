@@ -47,51 +47,82 @@ void down(Harness& h, Entity body) {
 
 } // namespace
 
-TEST(hel_corruption_super_spends_one_equipped_copy_not_the_bag_and_never_retriggers) {
-    Harness h("hel-corruption-super", {}, dataDir(), 0);
+TEST(hel_corruption_eternal_spends_one_equipped_copy_not_the_bag_and_never_retriggers) {
+    Harness h("hel-corruption-eternal", {}, dataDir(), 0);
     CHECK(h.ready); if (!h.ready) return;
     NetClient alice; CHECK(joinHelTest(h, alice, "alice"));
     const Entity body = GameServerPeer::bodyOf(h.server, "alice");
-    GameServerPeer::record(h.server, "alice").setItemCount(Rarity::Super, "petal_corruption", 4);
-    wearCorruption(h, "alice", Rarity::Super);
+    GameServerPeer::record(h.server, "alice").setItemCount(Rarity::Eternal, "petal_corruption", 4);
+    wearCorruption(h, "alice", Rarity::Eternal);
     GameServerPeer::activateHelCorruption(h.server, "alice");
     CHECK(!GameServerPeer::record(h.server, "alice").loadout[0]);
-    CHECK_EQ(GameServerPeer::record(h.server, "alice").itemCount(Rarity::Super, "petal_corruption"), 4);
+    CHECK_EQ(GameServerPeer::record(h.server, "alice").itemCount(Rarity::Eternal, "petal_corruption"), 4);
     CHECK(h.server.world().get<PlayerVisuals>(body).corrupted);
     CHECK(h.server.world().get<PlayerVisuals>(body).corruptionHarmless);
     const double grace = h.server.world().get<PlayerVisuals>(body).corruptionHarmlessUntilMillis;
     // Equipping a second copy while already corrupted leaves that copy alone.
-    wearCorruption(h, "alice", Rarity::Super);
+    wearCorruption(h, "alice", Rarity::Eternal);
     for (int i = 0; i < 5; ++i) GameServerPeer::activateHelCorruption(h.server, "alice");
     CHECK(GameServerPeer::record(h.server, "alice").loadout[0].has_value());
     CHECK_EQ(h.server.world().get<PlayerVisuals>(body).corruptionHarmlessUntilMillis, grace);
     CHECK(GameServerPeer::record(h.server, "alice").extra[kHelCorruptionKey].asBool());
 }
 
-TEST(hel_corruption_eternal_and_higher_are_reusable_but_reserve_and_lower_rarities_do_nothing) {
+TEST(hel_corruption_apex_converts_pet_beetles_and_universal_adds_a_local_aura) {
     Harness h("hel-corruption-reusable", {}, dataDir(), 0);
     CHECK(h.ready); if (!h.ready) return;
-    NetClient alice; CHECK(joinHelTest(h, alice, "alice"));
+    NetClient alice, bob;
+    CHECK(joinHelTest(h, alice, "alice"));
+    CHECK(joinHelTest(h, bob, "bob"));
+    auto& world = h.server.world();
     const Entity body = GameServerPeer::bodyOf(h.server, "alice");
-    wearCorruption(h, "alice", Rarity::Super, kLoadoutActiveSlots);
-    GameServerPeer::activateHelCorruption(h.server, "alice");
-    CHECK(!h.server.world().get<PlayerVisuals>(body).corrupted);
+    const Entity neighbor = GameServerPeer::bodyOf(h.server, "bob");
+    const std::vector<NetClient*> clients{&alice, &bob};
+    if (!body || !neighbor) return;
+    wearCorruption(h, "alice", Rarity::Eternal, kLoadoutActiveSlots);
+    h.step(1, clients);
+    CHECK(!world.get<PlayerVisuals>(body).isCorrupted());
     CHECK(GameServerPeer::record(h.server, "alice").loadout[kLoadoutActiveSlots].has_value());
-    wearCorruption(h, "alice", Rarity::Ultra);
-    GameServerPeer::activateHelCorruption(h.server, "alice");
-    CHECK(!h.server.world().get<PlayerVisuals>(body).corrupted);
-    for (const Rarity tier : {Rarity::Eternal, Rarity::Apex, Rarity::Universal, Rarity::Admin}) {
-        wearCorruption(h, "alice", tier);
-        GameServerPeer::activateHelCorruption(h.server, "alice");
-        CHECK(h.server.world().get<PlayerVisuals>(body).corrupted);
-        CHECK(GameServerPeer::record(h.server, "alice").loadout[0].has_value());
-        CHECK_EQ(GameServerPeer::record(h.server, "alice").loadout[0]->rarity, tier);
-        GameServerPeer::clearHelCorruption(h.server, "alice");
-        CHECK(!h.server.world().get<PlayerVisuals>(body).corrupted);
-        GameServerPeer::activateHelCorruption(h.server, "alice");
-        CHECK(h.server.world().get<PlayerVisuals>(body).corrupted);
-        GameServerPeer::clearHelCorruption(h.server, "alice");
-    }
+    wearCorruption(h, "alice", Rarity::Super);
+    h.step(1, clients);
+    CHECK(!world.get<PlayerVisuals>(body).isCorrupted());
+
+    const auto beetle = content().mobIndex("beetle");
+    const auto helBeetle = content().mobIndex("hel_beetle");
+    GameServerPeer::record(h.server, "alice").loadout[1] = petalItem("beetle_egg", Rarity::Rare);
+    GameServerPeer::applyAccount(h.server, "alice");
+    Entity summon = NULL_ENTITY;
+    Query<Pet, MobType> summons{world};
+    CHECK(h.stepUntil(clients, [&] {
+        summons.each([&](Entity e, Pet& pet, MobType& type) {
+            if (pet.owner == body && type.configIndex == beetle) summon = e;
+        });
+        return summon != NULL_ENTITY;
+    }, 340));
+    if (summon == NULL_ENTITY) return;
+
+    world.get<Transform>(neighbor) = world.get<Transform>(body);
+    wearCorruption(h, "alice", Rarity::Apex);
+    h.step(1, clients);
+    CHECK(world.get<PlayerVisuals>(body).isCorrupted());
+    CHECK(!world.get<PlayerVisuals>(neighbor).isCorrupted());
+    CHECK_EQ(world.get<MobType>(summon).configIndex, helBeetle);
+    CHECK_EQ(world.get<Pet>(summon).owner, body);
+    CHECK(GameServerPeer::record(h.server, "alice").loadout[0].has_value());
+
+    world.get<Transform>(neighbor) = world.get<Transform>(body);
+    wearCorruption(h, "alice", Rarity::Universal);
+    h.step(1, clients);
+    CHECK(world.get<PlayerVisuals>(neighbor).corruptionNearby);
+    CHECK_EQ(world.get<MobType>(summon).configIndex, helBeetle);
+    CHECK(GameServerPeer::record(h.server, "alice").loadout[0].has_value());
+
+    GameServerPeer::record(h.server, "alice").loadout[0].reset();
+    GameServerPeer::applyAccount(h.server, "alice");
+    h.step(1, clients);
+    CHECK(!world.get<PlayerVisuals>(body).isCorrupted());
+    CHECK(!world.get<PlayerVisuals>(neighbor).isCorrupted());
+    CHECK_EQ(world.get<MobType>(summon).configIndex, beetle);
 }
 
 TEST(hel_corruption_carries_the_same_life_without_buying_new_grace_and_death_clears_it) {
@@ -99,7 +130,7 @@ TEST(hel_corruption_carries_the_same_life_without_buying_new_grace_and_death_cle
     CHECK(h.ready); if (!h.ready) return;
     NetClient alice; CHECK(joinHelTest(h, alice, "alice"));
     const Entity body = GameServerPeer::bodyOf(h.server, "alice");
-    wearCorruption(h, "alice", Rarity::Super);
+    wearCorruption(h, "alice", Rarity::Eternal);
     GameServerPeer::activateHelCorruption(h.server, "alice");
     const Entity arriving = h.server.world().create();
     h.server.world().add<PlayerVisuals>(arriving);

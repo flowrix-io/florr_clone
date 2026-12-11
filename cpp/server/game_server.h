@@ -1873,6 +1873,7 @@ private:
     double helConfinementRemaining(const Session&) const;
     void serviceHelPetals(double nowMillis);
     void activateHelCorruption(Session&);
+    void updateReusableCorruption(double nowMillis);
     void restoreHelCorruption(Session&, Entity);
     void clearHelCorruption(Session&);
     bool placeDarkMark(Entity petal, Entity target, double nowMillis);
