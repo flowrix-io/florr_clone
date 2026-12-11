@@ -943,7 +943,7 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Two people using elemental sticks on one mob: now both get their own burn, chill or venom",
         "  Poison (Iris, Blue Iris...) got cut off when a few people poisoned the same mob or dummy, so the dummy showed less DPS than you really did",
         "  Magic Eye's lightning works again",
-        "  Split servers: the Infinite's explored map is saved again, a server crash can't pay a sale or banked drops twice, and a dropped shop request can't freeze your flower",
+        "  Split servers: the Infinite's explored map is saved again, a server crash can't pay a sale or banked drops twice, a dropped shop request can't freeze your flower, and walking to another server keeps your Disguise and Corruption",
         "Buffs:",
         "  Basic Damage: 10 -> 86",
         "  Bean Damage: 24 -> 95",

@@ -353,6 +353,28 @@ TEST(a_flower_state_survives_the_link) {
     CHECK_EQ(back.ring.size(), std::size_t{1});
     CHECK_EQ(back.ring[0].reloadLeft, 1250.0);
     CHECK_EQ(back.ring[0].grainsLeft.size(), std::size_t{2});
+    CHECK_EQ(back.disguiseMob, std::uint16_t{0xFFFF});
+    CHECK(!back.corrupted && back.corruptionHarmlessLeft < 0.0);
+}
+
+TEST(a_disguise_and_a_corruption_survive_the_link) {
+    cluster::FlowerState s;
+    s.how = cluster::FlowerState::How::Walk;
+    s.disguiseMob = 12;
+    s.disguiseRarity = 3;
+    s.corrupted = true;
+    s.equippedCorruption = 9;
+    s.corruptionHarmlessLeft = 4500.0;
+    ByteWriter w;
+    s.write(w);
+    ByteReader r(w.buffer());
+    const cluster::FlowerState back = cluster::FlowerState::read(r);
+    CHECK(r.ok() && r.remaining() == 0);
+    CHECK_EQ(back.disguiseMob, std::uint16_t{12});
+    CHECK_EQ(back.disguiseRarity, std::uint8_t{3});
+    CHECK(back.corrupted);
+    CHECK_EQ(back.equippedCorruption, std::uint8_t{9});
+    CHECK_EQ(back.corruptionHarmlessLeft, 4500.0);
 }
 
 TEST(a_server_without_the_secret_is_given_nothing) {
@@ -513,6 +535,36 @@ TEST(a_pad_to_another_servers_biome_carries_the_flower_across) {
     c.step(3, {&alice});
     CHECK_EQ(desert.world().get<Loadout>(GameServerPeer::bodyOf(desert, "alice")).spawned.size(),
              std::size_t{3});
+}
+
+// A corrupted flower stays corrupted on the next server, inside the same
+// harmless opening: walking through a pad neither cures it nor buys it a
+// fresh one.
+TEST(a_corrupted_flower_stays_corrupted_across_servers) {
+    Cluster c("cluster-corrupt", 2, seedTwo);
+    CHECK(apart(c));
+    NetClient alice;
+    CHECK(c.signIn(alice, "alice"));
+    CHECK(c.join(alice, {}));
+    CHECK(c.stepUntil({&alice}, [&] {
+        GameServer& server = *c.serverFor("garden");
+        return GameServerPeer::bodyOf(server, "alice") != NULL_ENTITY;
+    }));
+    GameServer& garden = *c.serverFor("garden");
+    GameServer& desert = *c.serverFor("desert");
+    PlayerVisuals& visuals = garden.world().get<PlayerVisuals>(GameServerPeer::bodyOf(garden, "alice"));
+    visuals.corrupted = true;
+    visuals.corruptionHarmless = true;
+    visuals.corruptionHarmlessUntilMillis = GameServerPeer::clockMillis(garden) + 4000.0;
+    const Realm to = c.realm("desert");
+    CHECK(GameServerPeer::carry(garden, "alice", to, c.gateway.terrain().spawnPoint(to)));
+    CHECK(c.stepUntil({&alice}, [&] { return GameServerPeer::bodyOf(desert, "alice") != NULL_ENTITY; }));
+    const Entity after = GameServerPeer::bodyOf(desert, "alice");
+    if (after == NULL_ENTITY) return;
+    const PlayerVisuals& there = desert.world().get<PlayerVisuals>(after);
+    CHECK(there.corrupted);
+    CHECK(there.corruptionHarmless);
+    CHECK(there.corruptionHarmlessUntilMillis - GameServerPeer::clockMillis(desert) <= 4000.0);
 }
 
 TEST(a_flower_that_crosses_servers_starts_its_ping_and_server_stats_over) {

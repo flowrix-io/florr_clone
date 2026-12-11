@@ -672,6 +672,26 @@ void GameServer::shEnter(Session& session, net::Connection& connection, const Fl
     session.lastInputSequence = state.inputSequence;
 
     petals_->restoreRing(world_, content(), body, state.ring, clockMillis_);
+    // This life's look and PvP state, as they were where it walked from.
+    // serviceDisguises keeps a disguise only while the petal is still worn,
+    // and updateReusableCorruption grants no fresh harmless opening to a
+    // flower already corrupted.
+    if (PlayerVisuals* visuals = world_.tryGet<PlayerVisuals>(body)) {
+        if (state.disguiseMob < content().mobCount()) {
+            visuals->disguiseMob = state.disguiseMob;
+            visuals->disguiseRarity = clampLadderRarity(state.disguiseRarity);
+        }
+        visuals->corrupted = visuals->corrupted || state.corrupted;
+        if (state.equippedCorruption < kRarityCount) {
+            visuals->equippedCorruption = static_cast<Rarity>(state.equippedCorruption);
+        }
+        if (state.corruptionHarmlessLeft >= 0.0) {
+            visuals->corruptionHarmless = true;
+            visuals->corruptionHarmlessUntilMillis = clockMillis_ + state.corruptionHarmlessLeft;
+        } else if (visuals->isCorrupted()) {
+            visuals->corruptionHarmless = false;
+        }
+    }
     Health& health = world_.get<Health>(body);
     health.current = health.max * clamp(state.health, 0.0, 1.0);
     health.invulnerableUntilMillis =
@@ -978,6 +998,15 @@ FlowerState GameServer::shCapture(Session& session, FlowerState::How how) {
     state.splitLeft = std::max(0.0, session.splitReadyAtMillis - clockMillis_);
     state.inputSequence = session.lastInputSequence;
     state.ring = petals_->captureRing(world_, content(), body, clockMillis_);
+    if (const PlayerVisuals* visuals = world_.tryGet<PlayerVisuals>(body)) {
+        state.disguiseMob = visuals->disguiseMob;
+        state.disguiseRarity = static_cast<std::uint8_t>(rarityIndex(visuals->disguiseRarity));
+        state.corrupted = visuals->corrupted;
+        state.equippedCorruption = static_cast<std::uint8_t>(rarityIndex(visuals->equippedCorruption));
+        if (visuals->corruptionHarmless) {
+            state.corruptionHarmlessLeft = std::max(0.0, visuals->corruptionHarmlessUntilMillis - clockMillis_);
+        }
+    }
     return state;
 }
 
