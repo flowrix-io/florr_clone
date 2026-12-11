@@ -2005,8 +2005,28 @@
         "minQuantity": 1,
         "maxQuantity": 1,
         "bonus": true,
-        "minMobRarity": "super",
+        "minMobRarity": "apex",
         "sameTier": true
+      },
+      {
+        "type": "petal",
+        "itemType": "corruption",
+        "rarity": "eternal",
+        "probability": 0.01,
+        "bonus": true,
+        "minMobRarity": "eternal",
+        "maxMobRarity": "eternal",
+        "fixedRarity": true
+      },
+      {
+        "type": "petal",
+        "itemType": "corruption",
+        "rarity": "eternal",
+        "probability": 0.35,
+        "bonus": true,
+        "minMobRarity": "apex",
+        "maxMobRarity": "apex",
+        "fixedRarity": true
       }
     ]
   }

@@ -631,6 +631,7 @@ private:
     /// Take back the timed summons (Pet::expiresAtMillis) whose time is up.
     /// Their petal owes no reload for it: it has been hatching more all along.
     void expireTimedPets(World& world, Entity player, double nowMillis);
+    void updateCorruptionBeetles(World& world, const ContentRegistry&, Entity player);
     /// A loose petal is NOT retired for being far away: it stays where it was
     /// left for as long as it lasts. The one exception is a slab stranded in
     /// another realm from its flower -- after a teleporter, or joining the

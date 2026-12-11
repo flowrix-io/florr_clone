@@ -109,9 +109,12 @@ public:
         /// filtered before the featured draw, so an ineligible row takes no
         /// weight from the mob's eligible loot.
         Rarity minMobRarity = Rarity::Common;
+        Rarity maxMobRarity = Rarity::Apex;
         /// Bonus rows only: preserve the killed mob's tier rather than grade
         /// it. The mob gate above never lifts a low-tier kill into a reward.
         bool sameTier = false;
+        /// Bonus rows only: pay the authored item rarity without grading it.
+        bool fixedRarity = false;
     };
 
     /// Parses `path`, then resolves its ids against `content`. The JSON's
@@ -187,7 +190,9 @@ private:
         int maxCount = 1;
         bool bonus = false;
         Rarity minMobRarity = Rarity::Common;
+        Rarity maxMobRarity = Rarity::Apex;
         bool sameTier = false;
+        bool fixedRarity = false;
     };
 
     void resolve(const ContentRegistry& content);

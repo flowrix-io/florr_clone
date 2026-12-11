@@ -224,7 +224,9 @@ struct DropDef {
     /// table's draw (DropTables::Entry::bonus).
     bool bonus = false;
     Rarity minMobRarity = Rarity::Common;
+    Rarity maxMobRarity = Rarity::Apex;
     bool sameTier = false;
+    bool fixedRarity = false;
 };
 
 /// The staged content directory.
@@ -318,7 +320,9 @@ std::vector<std::vector<DropDef>> loadDropTables() {
             def.maxQuantity = entry["maxQuantity"].asInt(1);
             def.bonus = entry["bonus"].asBool(false);
             def.minMobRarity = parseRarity(entry["minMobRarity"].asString("common"));
+            def.maxMobRarity = parseRarity(entry["maxMobRarity"].asString("apex"));
             def.sameTier = entry["sameTier"].asBool(false);
+            def.fixedRarity = entry["fixedRarity"].asBool(false);
             def.petalIndex = content().petalIndex(def.itemType);
             if (def.itemType == kElementalStickDropId) {
                 for (const std::uint16_t petal : content().petalDisplayOrder()) {
@@ -438,7 +442,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     // Match the server's tier-specific merge: locked rows contribute neither
     // a visible drop nor weight in the featured draw of eligible rows.
     for (const DropDef& drop : fullTable) {
-        if (tier < rarityIndex(drop.minMobRarity)) continue;
+        if (tier < rarityIndex(drop.minMobRarity) || tier > rarityIndex(drop.maxMobRarity)) continue;
         (drop.bonus ? bonusRows : table).push_back(&drop);
     }
     const double upgradeMultiplier = dropUpgradeMultiplier(mobRarity);
@@ -534,8 +538,11 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     // a tier under the mob 90% of the time.
     const auto addBonusRows = [&] {
         for (const DropDef* drop : bonusRows) {
-            if (tier < rarityIndex(drop->minMobRarity)) continue;
             const double chance = clamp(drop->probability, 0.0, 1.0);
+            if (drop->fixedRarity) {
+                push(*drop, drop->rarity, chance * 100.0);
+                continue;
+            }
             if (drop->sameTier) {
                 push(*drop, clampRarity(tier), chance * 100.0);
                 continue;
@@ -1098,9 +1105,10 @@ bool GalleryPanel::render(MenuContext& ctx) {
                     // as an empty frame.
                     const DropCell& square = rows[r].cells[static_cast<std::size_t>(columns[i])];
                     if (square.drop == nullptr) continue;
+                    const int copies = cell.rarity == Rarity::Apex && !square.drop->fixedRarity
+                        ? kApexDropCopies : 1;
                     drawDropCard(card, ctx.sprites, cellX, rowY, clampRarity(columns[i]), square,
-                                 cell.rarity == Rarity::Apex ? kApexDropCopies : 1,
-                                 ctx.timeSeconds);
+                                 copies, ctx.timeSeconds);
                 }
             }
         }

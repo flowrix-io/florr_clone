@@ -94,6 +94,20 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
                 return false;
             }
             source.sameTier = entry["sameTier"].asBool(false);
+            if (entry.contains("maxMobRarity") &&
+                (!source.bonus || !entry["maxMobRarity"].isString() ||
+                 !tryParseRarity(entry["maxMobRarity"].asString(), source.maxMobRarity) ||
+                 rarityIndex(source.maxMobRarity) >= kLadderRarityCount ||
+                 rarityIndex(source.maxMobRarity) < rarityIndex(source.minMobRarity))) {
+                errorOut = path + ": drop '" + itemId + "' has an invalid maximum mob rarity";
+                return false;
+            }
+            if (entry.contains("fixedRarity") &&
+                (!source.bonus || source.sameTier || !entry["fixedRarity"].isBool())) {
+                errorOut = path + ": drop '" + itemId + "' has invalid fixed rarity options";
+                return false;
+            }
+            source.fixedRarity = entry["fixedRarity"].asBool(false);
             loaded.push_back(std::move(source));
         }
     }
@@ -169,7 +183,9 @@ void DropTables::resolve(const ContentRegistry& content) {
         resolved.maxCount = source.maxCount;
         resolved.bonus = source.bonus;
         resolved.minMobRarity = source.minMobRarity;
+        resolved.maxMobRarity = source.maxMobRarity;
         resolved.sameTier = source.sameTier;
+        resolved.fixedRarity = source.fixedRarity;
         // A bonus row is no part of the mob's table: not a common mob's
         // independent rolls, not a row the featured draw weighs.
         (source.bonus ? bonusByMob_ : byMob_)[mobIndex].push_back(resolved);
@@ -882,13 +898,19 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
             // table above -- and when one lands it is graded exactly as the
             // featured row is, copies and all.
             for (const DropTables::Entry& entry : tables_.bonusForMob(mobIndex)) {
-                if (rarityIndex(mobRarity) < rarityIndex(entry.minMobRarity)) continue;
+                if (rarityIndex(mobRarity) < rarityIndex(entry.minMobRarity) ||
+                    rarityIndex(mobRarity) > rarityIndex(entry.maxMobRarity)) continue;
                 if (!rng.chance(entry.probability)) continue;
-                const Rarity base = entry.sameTier ? ladderRarity(mobRarity)
-                    : scaleDropRarity(clampRarity(entry.rarityOffset), mobRarity, rng);
-                for (int i = 0; i < copies; ++i) {
+                const Rarity authored = clampRarity(entry.rarityOffset);
+                const Rarity base = entry.fixedRarity ? authored
+                    : entry.sameTier ? ladderRarity(mobRarity)
+                                     : scaleDropRarity(authored, mobRarity, rng);
+                // Fixed bonuses pay one item per successful roll, including on apex kills.
+                const int bonusCopies = entry.fixedRarity ? 1 : copies;
+                for (int i = 0; i < bonusCopies; ++i) {
                     if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
-                    Rarity rarity = entry.sameTier ? base : finishDropRarity(base, mobRarity, rng);
+                    const Rarity rarity = entry.sameTier || entry.fixedRarity
+                        ? base : finishDropRarity(base, mobRarity, rng);
                     const std::uint16_t petalIndex = tables_.petalFor(entry, rng, rarity);
                     if (petalIndex >= content.petalCount() ||
                         !petalComesAt(content.petal(petalIndex), rarity)) {

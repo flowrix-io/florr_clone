@@ -1077,6 +1077,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     serviceAdminPhase();
     movement_->runPlayerPhase(world_, *terrain_, nowMillis, dt);
     stepTrialSecretDiscovery();
+    updateReusableCorruption(nowMillis);
     markTickPhase("players");
     petals_->run(world_, content(), nowMillis, dt, commands_, terrain_.get(), &events_);
     serviceHelPetals(nowMillis);
