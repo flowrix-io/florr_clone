@@ -4015,11 +4015,49 @@ namespace flix
             break;
         }
 
-        case MobArt::Garbage: // the world renderer's pile; no stand-in
+        case MobArt::Garbage: // no petals to build it from: paintGarbagePile
         case MobArt::None:
             break;
         default:
             assert(!"Mob art not covered!");
+        }
+    }
+
+    void paintGarbagePile(Canvas &canvas, std::uint32_t seed, double diameter,
+                          const std::vector<std::uint16_t> &petals,
+                          const GarbagePetalPainter &paintPetal)
+    {
+        if (petals.empty() || !paintPetal || diameter <= 0.0)
+            return;
+
+        // Hashed rather than used raw: ids are small and consecutive, and the
+        // picks below read the seed's low six digits as a fraction of the
+        // petal list, so raw ids would build every pile out of the first few
+        // petals. The browser build seeded on where the mob stood, which
+        // reshuffled it on every push.
+        std::uint32_t h = seed * 374761393u + 0x6A5Du * 668265263u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        const double hashed = static_cast<double>(h ^ (h >> 16)) / 4294967296.0;
+        const long long pileSeed = static_cast<long long>(hashed * 2147483648.0);
+
+        const int count = 5 + static_cast<int>(((pileSeed % 5) + 5) % 5);
+        const double maxRadius = (diameter * 0.5) * 0.8;
+        for (int i = 0; i < count; ++i)
+        {
+            const long long petalSeed =
+                ((pileSeed + i * 1000LL) % 1000000LL + 1000000LL) % 1000000LL;
+            const std::size_t pick = static_cast<std::size_t>(
+                static_cast<double>(petalSeed) / 1000000.0 * static_cast<double>(petals.size()));
+            const std::uint16_t petal = petals[std::min(pick, petals.size() - 1)];
+
+            const double angle = static_cast<double>(i) / count * kTau;
+            const double radius =
+                maxRadius * (0.7 + static_cast<double>(petalSeed % 300) / 1000.0);
+            const double x = std::cos(angle) * radius;
+            const double y = std::sin(angle) * radius + (i % 3) * 3.0;
+            const double rotation = static_cast<double>(petalSeed % 360) * kPi / 180.0;
+            const double size = diameter * (0.6 + static_cast<double>(petalSeed % 200) / 1000.0);
+            paintPetal(canvas, petal, x, y, size, rotation);
         }
     }
 

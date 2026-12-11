@@ -62,7 +62,9 @@
 
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <vector>
 
 #include "canvas.h"
 #include "client/ease.h"
@@ -112,8 +114,10 @@ enum class MobArt : std::uint8_t {
     /// only paints the plain face that stands in when nothing installed one.
     Flower,
     /// florr's garbage: a pile of random droppable petals, seeded on the
-    /// mob's id. The world renderer paints it (WorldRenderer::drawGarbagePile)
-    /// through the same hook as Flower; this case paints nothing.
+    /// mob's id. paintGarbagePile lays it out; the world renderer calls that
+    /// (WorldRenderer::drawGarbagePile) with the petal types and the petal
+    /// drawing it owns, through the same hook as Flower. paintMobArt has no
+    /// petals to build one from, so this case paints nothing.
     Garbage,
     // florr's hel wasp, spider and centipede (head and body segment).
     WaspHel, SpiderHel, CentipedeHel, CentipedeHelBody,
@@ -254,6 +258,27 @@ inline bool rendererDrawn(MobArt art) { return art == MobArt::Flower || art == M
 
 /// Paints `art` about the origin. `None` draws nothing.
 void paintMobArt(Canvas&, MobArt art, const MobArtAttributes&);
+
+/// Draws one petal of a garbage pile: petal type `petal`, centred on (x, y)
+/// and turned by `rotation`, `size` across for a petal whose own size and art
+/// scale are 1 -- the painter multiplies those in.
+using GarbagePetalPainter = std::function<void(Canvas&, std::uint16_t petal, double x, double y,
+                                               double size, double rotation)>;
+
+/// florr's garbage (mobs.json `$garbage`): five to nine petals picked from
+/// `petals` and laid in a ring about the origin, `diameter` across in world
+/// units -- the mob's COLLISION diameter, never its death scale, as the
+/// browser build sized it.
+///
+/// The pile is a pure function of `seed`: the server's net id for the mob,
+/// so every client builds the same pile out of the same petals without a
+/// byte of it crossing the wire, and the pile stays the same pile however far
+/// it is shoved. A picture passes 0 and gets the same pile every time.
+/// `petals` is the droppable-petal list (WorldRenderer::droppablePetals);
+/// empty draws nothing.
+void paintGarbagePile(Canvas&, std::uint32_t seed, double diameter,
+                      const std::vector<std::uint16_t>& petals,
+                      const GarbagePetalPainter& paintPetal);
 
 /// The outline every gardn body wears: its own fill at 0.8 HSV value, which
 /// for an opaque colour is the channels scaled. Also what a petal's

@@ -630,9 +630,9 @@ private:
     /// The radius a glitch flower's tear has to cover: the ring, not just the
     /// body.
     double glitchFlowerReach(const MobConfig&, const MobPose&) const;
-    /// The garbage mob, whose artwork in mobs.json is an empty document: a
-    /// deterministic pile of petals seeded on its net id, so it keeps its
-    /// look when it is pushed.
+    /// The garbage mob (mobs.json `$garbage`): paintGarbagePile's pile,
+    /// seeded on its net id, built from droppablePetals() and drawn with this
+    /// renderer's petal artwork.
     void drawGarbagePile(Canvas&, std::uint32_t netId, double baseSize,
                          double timeSeconds) const;
     /// The eased eye offset a flower-shaped mob looks along. Keyed by netId so

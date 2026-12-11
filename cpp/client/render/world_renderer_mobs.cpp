@@ -234,35 +234,17 @@ const std::vector<std::uint16_t>& WorldRenderer::droppablePetals() const {
 
 void WorldRenderer::drawGarbagePile(Canvas& canvas, std::uint32_t netId, double baseSize,
                                     double timeSeconds) const {
-    const std::vector<std::uint16_t>& eligible = droppablePetals();
-    if (eligible.empty() || !sprites_ || !content_) return;
-
-    // Seeded on the server's id for the mob, so every client builds the same
-    // pile out of the same petals without a byte of it crossing the wire, and
-    // the pile stays the same pile however far it is shoved. The browser build
-    // seeded on where it stood, which reshuffled it on every push. Hashed
-    // rather than used raw: ids are small and consecutive, and the picks below
-    // read the seed's low six digits as a fraction of the petal list, so raw
-    // ids would build every pile out of the first few petals.
-    const long long seed = static_cast<long long>(hash01(netId, 0x6A5Du) * 2147483648.0);
-    const int count = 5 + static_cast<int>(((seed % 5) + 5) % 5);
-    for (int i = 0; i < count; ++i) {
-        const long long petalSeed = ((seed + i * 1000LL) % 1000000LL + 1000000LL) % 1000000LL;
-        const std::size_t pick = static_cast<std::size_t>(
-            static_cast<double>(petalSeed) / 1000000.0 * static_cast<double>(eligible.size()));
-        const std::uint16_t index = eligible[std::min(pick, eligible.size() - 1)];
-
-        const double angle = static_cast<double>(i) / count * kTau;
-        const double maxRadius = (baseSize * 0.5) * 0.8;
-        const double radius = maxRadius * (0.7 + static_cast<double>(petalSeed % 300) / 1000.0);
-        const double x = std::cos(angle) * radius;
-        const double y = std::sin(angle) * radius + (i % 3) * 3.0;
-        const double rotation = static_cast<double>(petalSeed % 360) * kPi / 180.0;
-        const PetalConfig& config = content_->petal(index);
-        const double size = baseSize * (0.6 + static_cast<double>(petalSeed % 200) / 1000.0) *
-                            config.size * petalArtScale(&config);
-        sprites_->drawPetal(canvas, index, Rarity::Common, x, y, size, rotation, timeSeconds);
-    }
+    if (!sprites_ || !content_) return;
+    // The pile itself is paintGarbagePile's; what it is built from -- the
+    // droppable petals and their artwork -- is this renderer's.
+    paintGarbagePile(canvas, netId, baseSize, droppablePetals(),
+                     [&](Canvas& target, std::uint16_t index, double x, double y, double size,
+                         double rotation) {
+                         const PetalConfig& config = content_->petal(index);
+                         sprites_->drawPetal(target, index, Rarity::Common, x, y,
+                                             size * config.size * petalArtScale(&config),
+                                             rotation, timeSeconds);
+                     });
 }
 
 void WorldRenderer::drawDiggerMob(Canvas& canvas, const MobDraw& mob, double radius,
