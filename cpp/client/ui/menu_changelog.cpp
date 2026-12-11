@@ -911,6 +911,7 @@ constexpr ChangelogEntry kChangelog[] = {
         "New petal: Disguise",
         "Balanced sawblade",
         "Fixed Hel mobs droprates",
+        "Buffed Capacitor",
         "Corruption now begins at Eternal rarity"
       }
     }
