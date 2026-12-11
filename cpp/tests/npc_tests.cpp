@@ -2854,11 +2854,11 @@ TEST(the_shipped_assembler_makes_a_sawblade_out_of_fragments_triangles_and_ram) 
     CHECK(saw >= 0);
     if (saw < 0) return;
     const AssemblyRecipe& recipe = config.npc.recipes[static_cast<std::size_t>(saw)];
-    // Ten fragments, ten triangles and five RAM (user, 2026-12-07).
+    // Five fragments, ten triangles and one RAM (user, 2026-12-11).
     CHECK_EQ(recipe.inputs.size(), std::size_t(3));
-    CHECK_EQ(recipe.takes(content().petalIndex("fragment")), std::int64_t(10));
+    CHECK_EQ(recipe.takes(content().petalIndex("fragment")), std::int64_t(5));
     CHECK_EQ(recipe.takes(content().petalIndex("triangle")), std::int64_t(10));
-    CHECK_EQ(recipe.takes(content().petalIndex("ram")), std::int64_t(5));
+    CHECK_EQ(recipe.takes(content().petalIndex("ram")), std::int64_t(1));
     CHECK_EQ(recipe.outputs.size(), std::size_t(1));
     // florr's counts come with them: three honey for a wax, a hundred
     // thousand rocks for a moon, three batteries for a battery and a bolt.

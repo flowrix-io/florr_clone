@@ -315,11 +315,11 @@ TEST(elemental_sticks_spend_mana_and_drop_only_through_the_elemental_stick_row) 
         const auto index = data.petalIndex(stick.id);
         if (index == kInvalidIndex) { CHECK(false); continue; }
         CHECK_EQ(data.petal(index).element, stick.element);
-        // The rarity-ladder pass (2026-12-09) evened the four plain elements
-        // at 41.8 and lightning and glitch at 55.2.
-        const double damage = stick.element == Element::Glitch   ? 55.2
-                            : stick.element == Element::Electro ? 55.2
-                                                                : 41.8;
+        // The buff-only pass (2026-12-11) evened the four plain elements at
+        // 210 and lightning and glitch at 259.
+        const double damage = stick.element == Element::Glitch   ? 259.0
+                            : stick.element == Element::Electro ? 259.0
+                                                                : 210.0;
         CHECK_NEAR(data.petal(index).elementalDamage.value_or(-1), damage, 1e-8);
         CHECK_NEAR(data.petal(index).elementalHit().scale, 1.0, 1e-8);
         CHECK_NEAR(data.petalStats(index, Rarity::Common).damage, damage, 1e-8);

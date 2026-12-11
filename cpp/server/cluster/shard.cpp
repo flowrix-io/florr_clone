@@ -929,6 +929,9 @@ void GameServer::shPatch(ByteReader& reader) {
     Json value = playerRecordJson(record);
     applyRowDifference(value, change);
     record = parsePlayerRecord(value);
+    // Ahead of the row it is now part of: the gateway's row has this edit, so
+    // a recovery (shRecover) must hand back what was done here, not it again.
+    shard_->journal.patched(userId, lease, change.dump(0));
     database_.markDirty();
     adminDbRefreshLive(userId);
 }
@@ -1040,6 +1043,10 @@ void GameServer::shHost(ByteReader& reader) {
     for (const Realm realm : hosted.realms) hosted_.realm[realmIndex(realm)] = true;
     shHostedChanged();
     restoreBossClock(hosted.biome, clockMillis_);
+    // The Infinite's discovered areas as the gateway has them (sent ahead of
+    // this, kBiomeTables). The first restore ran on this server's first tick,
+    // before any biome was dealt here, on an empty table; this one adds to it.
+    restoreDiscoveredAreas();
     bool found = false;
     const Realm hel = worldMaps_.realmOfId("hel", found);
     for (const Realm realm : hosted.realms) {
@@ -1080,6 +1087,8 @@ void GameServer::shRelease(const std::string& biome) {
         persistBossClocks();
         shSendRows();
     }
+    // What was explored since the last periodic persist, ahead of Released.
+    persistDiscoveredAreas();
     const auto leaving = [&](Realm realm) {
         return std::find(hosted.realms.begin(), hosted.realms.end(), realm) != hosted.realms.end();
     };

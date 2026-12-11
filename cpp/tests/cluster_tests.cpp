@@ -2,6 +2,7 @@
 
 #include "client/net_client.h"
 #include "server/cluster/host.h"
+#include "server/cluster/lease_journal.h"
 #include "server/cluster/link.h"
 #include "server/cluster/membership.h"
 #include "server/cluster/placement.h"
@@ -1673,4 +1674,27 @@ TEST(a_kill_that_lands_after_its_flower_crossed_servers_pays_its_bag) {
     Query<DropItem> drops{garden.world()};
     drops.each([&](Entity, DropItem&) { ++lying; });
     CHECK_EQ(lying, 0);
+}
+
+// A server that dies with a row the gateway has not taken hands over the
+// difference. An edit of the gateway's that reached the row on loan (a market
+// sale, loot banked at a crossing) is in the gateway's row already: handed
+// over again with the server's own changes, it would be paid twice.
+TEST(a_recovered_row_does_not_hand_back_the_gateways_own_patch) {
+    cluster::LeaseJournal journal;
+    std::string error;
+    CHECK(journal.open("", error));
+    const std::uint64_t lent = journal.granted("u1", 7, R"({"stars":10,"name":"a"})");
+    // The gateway sells something of this player's: +3 stars, patched in here.
+    const Json patch = rowDifference(Json::parseOrNull(R"({"stars":10})"), Json::parseOrNull(R"({"stars":13})"));
+    journal.patched("u1", 7, patch.dump(0));
+    // Then the flower earns 5 here and the row goes on the link, untaken.
+    journal.changed("u1", 7, R"({"stars":18,"name":"a"})");
+    const auto lost = journal.unacknowledged(lent);
+    CHECK_EQ(lost.size(), std::size_t(1));
+    if (lost.size() != 1) return;
+    // The gateway's row has the sale; the recovery adds only the 5 earned.
+    Json gateway = Json::parseOrNull(R"({"stars":13,"name":"a"})");
+    applyRowDifference(gateway, rowDifference(Json::parseOrNull(lost[0].base), Json::parseOrNull(lost[0].row)));
+    CHECK_EQ(gateway["stars"].asDouble(), 18.0);
 }

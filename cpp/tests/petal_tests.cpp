@@ -1934,8 +1934,8 @@ TEST(a_battery_ignores_a_mob_that_only_touches_the_ring) {
 
 /// PetalSystem's own capacitor figures, private to it and spelt out here for
 /// the reason the battery's are.
-constexpr double kCapacitorMaxCharge = 52.0;
-constexpr double kCapacitorChargePerMillis = 1.5;
+constexpr double kCapacitorMaxCharge = 260.0;
+constexpr double kCapacitorChargePerMillis = 1.0;
 constexpr double kCapacitorWindowMillis = 1000.0;
 
 /// A capacitor on a frozen ring, with a mob sitting on it. Off its centre by a
@@ -7744,7 +7744,8 @@ TEST(the_only_shipped_tier_buffs_are_abilities_and_tanks_carry_real_health) {
     }
     for (std::uint16_t i = 0; i < content.petalCount(); ++i) {
         const PetalConfig& petal = content.petal(i);
-        if (petal.id == "egg" || petal.id == "glitch") continue;
+        // Disguise: a shorter reload per tier, its ability rather than a stat.
+        if (petal.id == "egg" || petal.id == "glitch" || petal.id == "disguise") continue;
         if (!petal.rarityBuffs.empty()) {
             std::printf("    %s still has a tier buff\n", petal.id.c_str());
             CHECK(false);
