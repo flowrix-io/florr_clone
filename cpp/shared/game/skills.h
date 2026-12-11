@@ -93,7 +93,7 @@ inline constexpr std::array<int, 3> kMagnetismTierCost = {5, 8, 12};
 
 /// Prestige's one node. Priced as an endgame goal on its own rather than off
 /// the ladder: it opens a whole second world.
-inline constexpr int kPrestigeCost = 225;
+inline constexpr int kPrestigeCost = 195;
 
 /// What a tier costs, on the branch it belongs to. Every caller that prices a
 /// tier -- the purchase, the refund total, the panel -- asks this rather than
