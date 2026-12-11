@@ -1675,7 +1675,7 @@ TEST(elemental_petal_cards_show_damage_at_the_selected_rarity) {
     CHECK(shows("battery", Rarity::Common, "Electro elemental damage: 42.5 per discharge"));
     CHECK(shows("blue_iris", Rarity::Common, "Cryo elemental damage over time: 153 (76.5/s)"));
     CHECK(shows("iris", Rarity::Common, "Toxo elemental damage over time: 96 (32/s)"));
-    CHECK(shows("javascript", Rarity::Common, "Crypto elemental damage: 345.9"));
+    CHECK(shows("javascript", Rarity::Common, "Crypto elemental damage: 215.9"));
 
     for (const auto index : content().petalDisplayOrder()) {
         const auto type = content().petal(index).element;

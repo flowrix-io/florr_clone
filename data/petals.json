@@ -1,7 +1,7 @@
 {
     "basic": {
         "name": "Basic",
-        "damage": 86,
+        "damage": 20,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -170,7 +170,7 @@
     "poison_cactus": {
         "element": "Toxo",
         "name": "Poison Cactus",
-        "damage": 45,
+        "damage": 38,
         "health": 15,
         "size": 1,
         "cooldown": 600,
@@ -276,7 +276,7 @@
     },
     "missile": {
         "name": "Missile",
-        "damage": 171,
+        "damage": 127,
         "health": 10,
         "size": 1,
         "cooldown": 2000,
@@ -375,7 +375,7 @@
     },
     "wing": {
         "name": "Wing",
-        "damage": 169,
+        "damage": 158,
         "health": 20,
         "size": 1,
         "cooldown": 2500,
@@ -526,7 +526,7 @@
     },
     "javascript": {
         "name": "JavaScript",
-        "damage": 407,
+        "damage": 254,
         "health": 32,
         "size": 1,
         "cooldown": 4000,
@@ -1179,7 +1179,7 @@
     },
     "guided_missile": {
         "name": "Guided Missile",
-        "damage": 210,
+        "damage": 127,
         "health": 5,
         "size": 1,
         "cooldown": 2000,
@@ -1308,7 +1308,7 @@
     },
     "uranium": {
         "name": "Uranium",
-        "damage": 214,
+        "damage": 158,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -1330,7 +1330,7 @@
     },
     "honey": {
         "name": "Honey",
-        "damage": 131,
+        "damage": 107,
         "health": 10,
         "size": 1.1,
         "cooldown": 1700,
@@ -1377,7 +1377,7 @@
     },
     "bur": {
         "name": "Bur",
-        "damage": 131,
+        "damage": 127,
         "health": 5,
         "size": 1,
         "cooldown": 2000,
@@ -1728,7 +1728,7 @@
     },
     "fang": {
         "name": "Fang",
-        "damage": 267,
+        "damage": 222,
         "health": 1,
         "lifesteal": 0.35,
         "size": 1,
@@ -1814,7 +1814,7 @@
     },
     "coin": {
         "name": "Coin",
-        "damage": 118,
+        "damage": 110,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -1864,7 +1864,7 @@
     },
     "plank": {
         "name": "Plank",
-        "damage": 192,
+        "damage": 158,
         "health": 15,
         "size": 3,
         "cooldown": 2500,
@@ -1917,7 +1917,7 @@
     },
     "tomato": {
         "name": "Tomato",
-        "damage": 179,
+        "damage": 158,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -2007,7 +2007,7 @@
     },
     "ram": {
         "name": "RAM",
-        "damage": 342,
+        "damage": 190,
         "health": 25,
         "size": 1,
         "element": "Crypto",
@@ -2157,7 +2157,7 @@
     },
     "icosahedron": {
         "name": "Icosahedron",
-        "damage": 231,
+        "damage": 158,
         "health": 20,
         "petalArmor": 10,
         "size": 2,
@@ -2284,7 +2284,7 @@
     },
     "glitch_missile": {
         "name": "Glitch Missile",
-        "damage": 185,
+        "damage": 127,
         "health": 10,
         "size": 1,
         "cooldown": 2000,
@@ -2474,7 +2474,7 @@
     },
     "file": {
         "name": "File",
-        "damage": 216,
+        "damage": 158,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -2580,7 +2580,7 @@
     },
     "fragment": {
         "name": "Fragment",
-        "damage": 43,
+        "damage": 10,
         "health": 5,
         "size": 1,
         "world_scale": 1,
