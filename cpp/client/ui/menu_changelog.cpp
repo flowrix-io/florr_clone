@@ -917,6 +917,11 @@ constexpr ChangelogEntry kChangelog[] = {
     },
     {"December 11, 2026",
       {
+        "New mob: Lurker"
+      }
+    },
+    {"December 12, 2026",
+      {
         "Balance update! Every petal got buffed up to C++ and C-- (those two didn't change, and nothing got nerfed)",
         "  C++ and C-- are the best petals now, Sawblade is right behind them",
         "  A petal one rarity up beats any petal one rarity down, except Basic (the starter petal)",

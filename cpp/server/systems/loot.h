@@ -111,7 +111,8 @@ public:
         Rarity minMobRarity = Rarity::Common;
         Rarity maxMobRarity = Rarity::Apex;
         /// Bonus rows only: preserve the killed mob's tier rather than grade
-        /// it. The mob gate above never lifts a low-tier kill into a reward.
+        /// it, up to kTopDropRarity -- an apex's is an eternal. The mob gate
+        /// above never lifts a low-tier kill into a reward.
         bool sameTier = false;
         /// Bonus rows only: pay the authored item rarity without grading it.
         bool fixedRarity = false;

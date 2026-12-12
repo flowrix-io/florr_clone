@@ -83,7 +83,7 @@ bool loadShipped() {
 
 } // namespace
 
-TEST(hel_corruption_bonus_rewards_only_super_and_higher_at_the_killed_mobs_tier) {
+TEST(hel_corruption_bonus_rewards_only_super_and_higher_at_the_killed_mobs_tier_capped_at_eternal) {
     const ContentRegistry registry = gatedContent();
     CHECK(registry.loaded());
     const std::string path = writeTable(testsupport::tempDir("hel_gated_drops"), R"({
@@ -108,8 +108,10 @@ TEST(hel_corruption_bonus_rewards_only_super_and_higher_at_the_killed_mobs_tier)
         const std::size_t expected = tier < rarityIndex(Rarity::Super) ? 0 :
                                      rarity == Rarity::Apex ? 10 : 1;
         CHECK_EQ(drops.size(), expected);
+        // The killed mob's own tier, but never past eternal: an apex's ten
+        // copies are eternals, not apex items -- nothing drops at apex.
         for (const auto& item : drops) {
-            CHECK_EQ(item.rarity, rarity);
+            CHECK_EQ(item.rarity, rarity == Rarity::Apex ? Rarity::Eternal : rarity);
             CHECK_EQ(item.eligible.size(), std::size_t{1});
             CHECK_EQ(item.eligible.front().body, player);
         }

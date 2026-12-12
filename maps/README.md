@@ -145,8 +145,16 @@ What a chunk holds:
   once nobody is near and none of its mobs is awake. **Supers here are as on a
   prestige twin** (`SpawnZone::supersAreStock`): the bands' everyday stock,
   never announced nor mourned, asleep when nobody is near, and never upgraded —
-  the realm keeps no boss clock, so no eternal or apex rises there. Unlike a
-  twin, nothing is rolled a tier up. ALT on the minimap (a
+  no eternal rises there. The realm keeps one boss clock (its biome,
+  `infinite`), and it hands out one apex only: the **Lurker**, in a **Jungle**
+  section. A stand-in that exists only at apex (`min_rarity: apex`), with an
+  apex `replace_chance` and a `replace_biomes` naming a section biome outright,
+  claims that biome's sections (`SpawnSystem::endlessApexMob`): when the clock
+  is ready, a super there may come out that stand-in at apex, as a biome's
+  super comes out its apex, and an overdue clock places one in such a section.
+  Every other section keeps no apex. A boss in the Infinite is announced with
+  the name of the area it stands in, to everyone, rather than "somewhere".
+  Unlike a twin, nothing is rolled a tier up. ALT on the minimap (a
   window of 3×3 chunks round the flower here) tints the sections.
 - **One door**, `infinite`, on roomy plain, desert or reef ground nearest the
   generator's origin, filed under the picker tab **Infinite** with the rainbow
@@ -1265,6 +1273,9 @@ derived from the file rather than pinned, because the author is still drawing)
   chunks bake and meet, mobs spawn, and the client's position and walls are
   the server's to a fraction of a unit.
 - `an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded`.
+- `an_overdue_infinite_apex_is_a_lurker_in_a_jungle_section_announced_by_area`
+  — only the Jungle's sections field an apex, an overdue clock puts a Lurker
+  in one, and the server is told its area's name.
 - `endless_areas_have_their_own_generated_names` — every area named in its
   biome's words, the same in a world started afresh, most of them unique.
 - `endless_river_crossings_are_planked_dry_and_reach_the_bank` — every planked

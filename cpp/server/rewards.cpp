@@ -17,6 +17,8 @@
 #include "server/systems/loot.h"
 #include "server/systems/spawning.h"
 #include "shared/game/config.h"
+#include "shared/game/generated_map.h"
+#include "shared/game/map_elements.h"
 #include "shared/game/shop.h"
 
 namespace flix {
@@ -88,6 +90,16 @@ void GameServer::announceBossSpawns() {
                                                   sectionAt(transform->position) == section));
         };
         const std::string line = opening + "A " + tier + " " + name + " has spawned";
+        // The Infinite has no sections to be "here" in, but every point of it
+        // is in a named area: everyone is told which.
+        if (const MapData* map = worldMaps_.forRealm(boss.realm); map != nullptr && map->endless() != nullptr) {
+            const GeneratedSection area = map->endless()->sectionAt(boss.position);
+            if (area.key != 0 && !area.name.empty()) {
+                const std::string named = line + " in " + escapedMarkup(area.name) + "!</b>";
+                announceByPlace(named, named, isHere);
+                continue;
+            }
+        }
         announceByPlace(line + "!</b>", line + " somewhere!</b>", isHere);
     }
     spawning_->bossSpawns.clear();
