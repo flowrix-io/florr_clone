@@ -10,6 +10,7 @@
 #include "shared/game/content_report.h"
 #include "shared/game/prestige.h"
 #include "shared/game/waves.h"
+#include "shared/game/worldgen.h"
 
 namespace flix {
 namespace {
@@ -879,6 +880,19 @@ SpawnSystem::Sacrifice SpawnSystem::planSacrifice(World& world, const ContentReg
         return Sacrifice{SacrificeOutcome::Prestige};
     }
     return plan;
+}
+
+std::uint16_t SpawnSystem::endlessApexMob(const ContentRegistry& content,
+                                         const std::string& biome) {
+    if (biome.empty()) return kInvalidIndex;
+    const std::size_t apex = static_cast<std::size_t>(ladderIndex(Rarity::Apex));
+    for (const std::uint16_t standIn : content.standInMobs()) {
+        const MobConfig& config = content.mob(standIn);
+        if (config.minRarity != Rarity::Apex) continue;
+        if (config.replaceBiomes.empty() || !config.replacesIn(biome)) continue;
+        if (config.replaceChance[apex] > 0.0) return standIn;
+    }
+    return kInvalidIndex;
 }
 
 SpawnSystem::Disguise SpawnSystem::rollDisguise(const ContentRegistry& content, Vec2 at,
@@ -2280,6 +2294,8 @@ void SpawnSystem::refreshEndlessZones(const ContentRegistry& content, const Terr
             zone.supersAreStock = true;
             zone.noRareMobs = section->noRareMobs;
             zone.biomeName = map.biome();
+            zone.sectionBiome = worldgen::biomeInfo(section->biome).id;
+            zone.apexMob = endlessApexMob(content, zone.sectionBiome);
             zone.biome = realmBiome_[realmIndex(realm)];
             resolveZoneRows(zone, parseMobDistribution(section->mobs, nullptr), map.id(), content);
             zone.targetMobs = endlessBandTarget(terrain, realm, zone.bounds, zone.polygon, section->density);
@@ -2312,10 +2328,10 @@ void SpawnSystem::rebuildZones(const ContentRegistry& content) {
         // which biome an operator's spawn landed in wherever it landed.
         // Except a prestige twin's, which has no clock to keep: nothing
         // there is ever upgraded, and an eternal or apex never stands in one.
-        // An endless realm keeps none either: its supers are stock, as a
-        // twin's are (SpawnZone::supersAreStock).
-        const std::uint16_t biome =
-            map.prestige() || map.endless() != nullptr ? kInvalidIndex : bossClockFor(map.biome());
+        // An endless realm keeps one, though its supers are stock, as a twin's
+        // are (SpawnZone::supersAreStock): it upgrades none of them, and hands
+        // out only the apexes a stand-in claims (SpawnZone::apexMob).
+        const std::uint16_t biome = map.prestige() ? kInvalidIndex : bossClockFor(map.biome());
         realmBiome_[realmIndex(map.realm())] = biome;
         for (const MapElement& element : map.elements()) {
             if (!element.isSpawnBand() && !element.isMobRegion()) continue;
@@ -2569,6 +2585,8 @@ std::uint16_t SpawnSystem::overdueApexBand(std::uint16_t slot) {
     for (int tier = rarityIndex(Rarity::Super); tier >= 0; --tier) {
         const auto weight = [&](const SpawnZone& zone) {
             if (zone.biome != slot) return 0.0;
+            // An endless band fields an apex only where a stand-in claims it.
+            if (zone.supersAreStock && zone.apexMob == kInvalidIndex) return 0.0;
             if (hosted != nullptr && !hosted->hosts(zone.realm)) return 0.0;
             return spawnChanceAtLeast(zone.difficulty, static_cast<Rarity>(tier)) *
                    static_cast<double>(zone.targetMobs);
@@ -2980,6 +2998,21 @@ bool SpawnSystem::stockZone(World& world, const Terrain& terrain, const ContentR
     if (rarity == Rarity::Super && !zone.prestige && !zone.supersAreStock && !content.mob(type).neverAmbient) {
         rarity = overdue ? Rarity::Apex : rollBossUpgrade(world, zone, nowMillis);
         upgraded = rarity != Rarity::Super;
+    } else if (rarity == Rarity::Super && zone.supersAreStock && zone.apexMob != kInvalidIndex &&
+               !content.mob(type).neverAmbient) {
+        // An endless band upgrades none of its stock, but a section whose
+        // biome a stand-in claims at apex fields that one instead, on the
+        // realm's apex clock: the Infinite's Jungle and its Lurker. Never an
+        // eternal, and never anything but that stand-in. An overdue one is
+        // owed, so it is not left to the stand-in's chance.
+        if (overdue || rollBossUpgrade(world, zone, nowMillis) == Rarity::Apex) {
+            const std::size_t apex = static_cast<std::size_t>(ladderIndex(Rarity::Apex));
+            if (overdue || rng.chance(content.mob(zone.apexMob).replaceChance[apex])) {
+                type = zone.apexMob;
+                rarity = Rarity::Apex;
+                upgraded = true;
+            }
+        }
     }
     // A fixture, or a mob whose own floor is above super: not an apex.
     if (overdue && !upgraded) return false;

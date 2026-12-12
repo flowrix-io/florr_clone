@@ -721,6 +721,15 @@ public:
     };
     Disguise rollDisguise(const ContentRegistry& content, Vec2 at, Realm realm, Rng& rng);
 
+    /// The apex endless section biome `biome` fields, or kInvalidIndex: the
+    /// first stand-in that exists only at apex (`min_rarity: apex`), has an
+    /// apex `replace_chance` -- the chance a ready clock's apex comes out as
+    /// it -- and whose `replace_biomes` names `biome` outright. A stand-in of
+    /// a lower floor (the magician, the folder) or one that replaces
+    /// everywhere (the square) claims nothing, so the rest of an endless
+    /// realm keeps no apex.
+    static std::uint16_t endlessApexMob(const ContentRegistry& content, const std::string& biome);
+
     /// A random open point inside one of `realm`'s bands -- ground mobs live
     /// on, and so ground a flower can reach. False when the realm has no band
     /// or every try landed in a wall. Where Hel's sacrifice is put down.
@@ -961,9 +970,21 @@ private:
         /// A band of an ENDLESS realm (shared/game/generated_map.h), whose
         /// supers are its stock, as a prestige twin's are: each one sleeps when
         /// nobody is near like any band mob, is never announced (nor its
-        /// defeat), and is never upgraded -- the realm keeps no boss clock.
-        /// Unlike a twin, nothing is rolled a tier higher.
+        /// defeat), and is never upgraded into an eternal. Unlike a twin,
+        /// nothing is rolled a tier higher. The realm's one boss clock hands
+        /// out only the apexes `apexMob` names.
         bool supersAreStock = false;
+        /// An endless band's own section biome (worldgen::BiomeInfo::id,
+        /// "jungle"), where `biomeName` is the realm's ("infinite"). Empty
+        /// for a band drawn on a map.
+        std::string sectionBiome;
+        /// The apex an endless band fields, or kInvalidIndex: the stand-in
+        /// that claims its section biome BY NAME (SpawnSystem::endlessApexMob;
+        /// the Lurker, in the Infinite's Jungle). Such a band's super may come
+        /// out that mob, at apex, when the realm's apex clock is ready -- or
+        /// overdue -- as a biome's super comes out its apex; every other
+        /// endless band's supers stay stock.
+        std::uint16_t apexMob = kInvalidIndex;
         /// No rare finds here: a group row leaves out its members weighted
         /// under kRareGroupWeight, and no stand-in takes a roll's place.
         /// GeneratedSection::noRareMobs -- the Infinite's sections.

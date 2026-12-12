@@ -723,8 +723,9 @@ TEST(a_flower_billions_of_units_out_stands_exactly_where_the_server_says) {
 }
 
 // The Infinite's supers are its stock, as a prestige twin's are: no spawn
-// line, no defeat line, and no boss clock to turn one into an eternal or an
-// apex -- but, unlike a twin, nothing is rolled a tier up.
+// line, no defeat line, and never upgraded into an eternal or an apex (its
+// clock hands out only the Lurker, in a Jungle section) -- but, unlike a
+// twin, nothing is rolled a tier up.
 TEST(an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded) {
     Harness h("endless-quiet-super", [](const std::string& path) {
         seedUser(path, "keeper", "password7", true);
@@ -815,6 +816,94 @@ TEST(an_infinite_super_is_neither_announced_nor_mourned_nor_upgraded) {
     CHECK(!sawText(client, "Super Bee has been defeated"));
 }
 
+
+// The Infinite fields one apex, and only where a stand-in claims the section's
+// biome by name: the Lurker, in its Jungle. It comes on the realm's own apex
+// clock -- here an overdue one -- and the server is told the area it is in.
+TEST(an_overdue_infinite_apex_is_a_lurker_in_a_jungle_section_announced_by_area) {
+    const ContentRegistry& content = shippedContent();
+    const std::uint16_t lurker = content.mobIndex("lurker");
+    CHECK(lurker != kInvalidIndex);
+    CHECK_EQ(content.mob(lurker).minRarity, Rarity::Apex);
+    CHECK_EQ(SpawnSystem::endlessApexMob(content, "jungle"), lurker);
+    // The magician and the folder are stand-ins in the desert and the
+    // computer, but not apex-only ones: those sections keep no apex.
+    for (const char* other : {"garden", "desert", "ocean", "computer", "ant_hell", "infinite", "sewers", "hel"})
+        CHECK_EQ(SpawnSystem::endlessApexMob(content, other), kInvalidIndex);
+
+    Harness h("endless-lurker", [](const std::string& path) {
+        seedUser(path, "keeper", "password7", true);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    WorldMaps clientMaps;
+    std::string mapsError;
+    CHECK(clientMaps.load(dataDir(), nullptr, mapsError));
+    NetClient client;
+    client.setWorldMaps(&clientMaps);
+    CHECK(loginAs(h, client, "keeper", "password7"));
+    client.joinGame(1920, 1080, "infinite", "Keeper");
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
+    World& world = h.server.world();
+    Realm realm = Realm::Overworld;
+    Query<PlayerTag, Transform> people{world};
+    people.each([&](Entity, PlayerTag&, Transform& t) { realm = t.realm; });
+    CHECK(h.server.terrain().isEndless(realm));
+    CHECK(say(h, client, "/admin god on"));
+
+    // The biggest Jungle section round the door, and a flower in it.
+    GeneratedWorld* endless = h.server.worldMaps().forRealm(realm)->endless();
+    GeneratedSection jungle;
+    for (int ring = 0; ring < 40; ++ring)
+        for (const GeneratedSection& section :
+             endless->sectionsNear(endless->door() + Vec2{ring * 64.0 * kTileSize, 0}, 64 * kTileSize))
+            if (section.biome == worldgen::Jungle &&
+                section.bounds.w * section.bounds.h > jungle.bounds.w * jungle.bounds.h)
+                jungle = section;
+    CHECK(jungle.key != 0);
+    if (jungle.key == 0) return;
+    Vec2 inside;
+    bool found = false;
+    for (double y = jungle.bounds.y; y < jungle.bounds.bottom() && !found; y += 97)
+        for (double x = jungle.bounds.x; x < jungle.bounds.right() && !found; x += 89)
+            if (endless->sectionAt({x, y}).key == jungle.key && !h.server.terrain().blocked({x, y}, realm)) {
+                inside = {x, y};
+                found = true;
+            }
+    CHECK(found);
+    people.each([&](Entity, PlayerTag&, Transform& t) { t.position = inside; });
+    h.step(20, {&client});
+
+    // The realm keeps a clock now, and it is overdue.
+    SpawnSystem& spawner = GameServerPeer::spawning(h.server);
+    SpawnSystem::BiomeBossClock* clock = nullptr;
+    for (SpawnSystem::BiomeBossClock& candidate : spawner.bossClocks())
+        if (candidate.biome == "infinite") clock = &candidate;
+    CHECK(clock != nullptr);
+    if (clock == nullptr) return;
+    clock->apexReadyMillis = 0.0;
+    clock->apexDueMillis = 1.0;
+
+    Query<MobTag, MobType, Transform> mobs{world};
+    const auto apexes = [&] {
+        std::vector<std::pair<std::uint16_t, Vec2>> out;
+        mobs.each([&](Entity, MobTag&, MobType& type, Transform& at) {
+            if (at.realm == realm && type.rarity == Rarity::Apex) out.push_back({type.configIndex, at.position});
+        });
+        return out;
+    };
+    CHECK(h.stepUntil({&client}, [&] { return !apexes().empty(); }, 400));
+    const auto standing = apexes();
+    CHECK_EQ(standing.size(), std::size_t(1));
+    if (standing.empty()) return;
+    CHECK_EQ(standing[0].first, lurker);
+    const GeneratedSection where = endless->sectionAt(standing[0].second);
+    CHECK_EQ(where.biome, static_cast<int>(worldgen::Jungle));
+    h.step(5, {&client});
+    CHECK(sawText(client, "Apex Lurker has spawned in " + where.name + "!"));
+    CHECK(!sawText(client, "Apex Lurker has spawned somewhere"));
+    // Spent: the clock is cooling again, and one stands.
+    CHECK(clock->apexReadyMillis > 0.0);
+}
 
 // The page draws a tunnel through a river of the plains or the desert as a
 // bridge; the game lays planks there on a negate_collision layer over the

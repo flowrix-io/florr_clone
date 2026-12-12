@@ -294,19 +294,17 @@ TEST(lurker_creeps_as_a_bush_until_a_hit_lands_then_runs_as_a_leafy_flower) {
     CHECK_EQ(lurker.disguise.mobIndex, content().mobIndex("bush"));
     CHECK(lurker.disguise.hideRotation);
     CHECK(!lurker.hideRotation);
-    // A flower face covered in leaves, with no petal ring round it.
+    // A flower face covered in leaves, its ring only drawn.
     CHECK(lurker.petalRing.present);
     CHECK(lurker.petalRing.flowerFace);
-    CHECK_EQ(lurker.petalRing.petalIndex, kInvalidIndex);
-    CHECK_EQ(lurker.petalRing.countAt(Rarity::Apex), 0);
     CHECK(!lurker.petalRing.shootOnHit && !lurker.petalRing.combatOrbit);
     CHECK(lurker.petalRing.leaves > 0);
-    const MobStats stats = content().mobStats(index, Rarity::Super);
+    const MobStats stats = content().mobStats(index, Rarity::Apex);
     CHECK(stats.speed > 0.0);
     CHECK_NEAR(stats.disguiseSpeed / stats.speed, 0.06, 1e-9);
 
     HelSim sim;
-    const Entity mob = sim.mob("lurker", origin, Rarity::Super);
+    const Entity mob = sim.mob("lurker", origin, Rarity::Apex);
     const Entity player = sim.player(origin + Vec2{300, 0});
     CHECK(sim.world.get<MobAi>(mob).disguised);
     CHECK((computeEntityState(sim.world, mob, sim.now) & net::StateDisguised) != 0);

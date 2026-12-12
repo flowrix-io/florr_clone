@@ -3149,9 +3149,15 @@
             "speed": 0.06,
             "hideRotation": true
         },
-        "min_rarity": "super",
+        "min_rarity": "apex",
         "noEggDrop": true,
         "groups": [],
+        "replace_chance": {
+            "apex": 1
+        },
+        "replace_biomes": [
+            "jungle"
+        ],
         "petal_ring": {
             "petalType": "basic",
             "count": 5,
