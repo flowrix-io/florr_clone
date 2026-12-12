@@ -374,7 +374,7 @@ void App::updateLobby() {
             // is done with the box open, as in the game.
             if (hit(titleChatBox(window_.width(), window_.height()), mouse)) {
                 chatOpen_ = true;
-            } else if (!chatRegion_.contains(mouse)) {
+            } else if (!chatRegion_.contains(mouse) && !chatFormatCaptures(mouse)) {
                 chatOpen_ = false;
             }
 

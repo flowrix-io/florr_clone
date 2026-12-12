@@ -24,6 +24,7 @@
 
 #include "client/app.h"
 #include "client/chat_channels.h"
+#include "client/chat_format.h"
 
 #include <algorithm>
 #include <cctype>
@@ -34,11 +35,13 @@
 
 #include "client/ui/command_match.h"
 #include "client/ui/draw.h"
+#include "client/ui/menu_style.h"
 #include "client/ui/remote_image.h"
 #include "client/ui/text.h"
 #include "client/ui/text_input.h"
 #include "client/ui/touch_scroll.h"
 #include "shared/core/text.h"
+#include "shared/game/chat_images.h"
 #include "shared/game/html_entities.h"
 #include "shared/game/markup.h"
 #include "shared/game/rarity.h"
@@ -190,6 +193,103 @@ constexpr double kChatSuggestionRowHeight = 23.0;   // 4px padding, a 15px line,
 constexpr double kChatSuggestionSize = 13.0;
 /// One notch of the wheel, in pixels of transcript.
 constexpr double kChatWheelStep = 42.0;
+
+// -- the format bar ------------------------------------------------------------
+//
+// The bottom of the open chat box, over the input line: a row showing the
+// draft as the transcript will draw it, and a row of controls under it. Put up
+// and taken down by an "Aa" toggle at the line's right end. While it is up the
+// transcript ends above it rather than running behind it.
+
+constexpr double kChatFormatToggleGap = 6.0;
+constexpr double kChatFormatToggleWidth = 30.0;
+constexpr double kChatFormatPad = 4.0;
+constexpr double kChatFormatRowHeight = 22.0;
+constexpr double kChatFormatGap = 4.0;
+/// Between the styles, the swatches and Image/Clear.
+constexpr double kChatFormatGroupGap = 12.0;
+constexpr double kChatFormatSwatch = 16.0;
+constexpr double kChatFormatLabelSize = 13.0;
+/// The B, I and U buttons, which are square.
+constexpr double kChatFormatLetterWidth = 26.0;
+constexpr double kChatFormatButtonRadius = 3.0;
+/// The preview row's plate: the same ink as a <code> plate, a shade under it.
+constexpr double kChatFormatPreviewAlpha = 0.25;
+constexpr std::uint32_t kChatFormatHintGrey = 0xBBBBBBu;
+
+/// What each of the bar's buttons does, in App::chatFormatChips_ order.
+constexpr ChatFormat kChatFormatChipActions[] = {
+    ChatFormat::Bold,  ChatFormat::Italic, ChatFormat::Underline, ChatFormat::Code,
+    ChatFormat::Blink, ChatFormat::Image,  ChatFormat::Clear,
+};
+constexpr const char* kChatFormatChipLabels[] = {
+    "B", "I", "U", "Code", "Blink", "Image", "Clear",
+};
+constexpr std::size_t kChatFormatChipCount = 7;
+/// B, I, U, Code and Blink come before the swatches; Image and Clear after.
+constexpr std::size_t kChatFormatStyleChips = 5;
+static_assert(sizeof(kChatFormatChipActions) / sizeof(kChatFormatChipActions[0]) ==
+              kChatFormatChipCount);
+static_assert(kChatFormatColourCount == 8, "App::chatFormatSwatches_ holds one rect per colour");
+
+struct ChatFormatBarLayout {
+    Rect toggle;
+    /// The whole band, along the bottom of the transcript's plate.
+    Rect bar;
+    Rect preview;
+    std::array<Rect, kChatFormatChipCount> chips{};
+    std::array<Rect, kChatFormatColourCount> swatches{};
+};
+
+/// Laid out from the input line, which is where both screens anchor the box.
+ChatFormatBarLayout chatFormatBarLayout(Rect field) {
+    ChatFormatBarLayout layout;
+    layout.toggle = {field.right() + kChatFormatToggleGap, field.y, kChatFormatToggleWidth,
+                     field.h};
+
+    const double plateBottom = field.y + kChatFieldUp - kChatPanelDown;
+    const double height = kChatFormatPad * 3 + kChatFormatRowHeight * 2;
+    layout.bar = {kChatX, plateBottom - height, kChatPanelWidth, height};
+    const double x = layout.bar.x + kChatFormatPad;
+    const double inner = layout.bar.w - kChatFormatPad * 2;
+    layout.preview = {x, layout.bar.y + kChatFormatPad, inner, kChatFormatRowHeight};
+
+    const double y = layout.preview.bottom() + kChatFormatPad;
+    double at = x;
+    const auto place = [&](std::size_t i) {
+        const ChatFormat action = kChatFormatChipActions[i];
+        const bool letter = action == ChatFormat::Bold || action == ChatFormat::Italic ||
+                            action == ChatFormat::Underline;
+        const double w = letter ? kChatFormatLetterWidth
+                                : measure(kChatFormatChipLabels[i], kChatFormatLabelSize) + 16.0;
+        layout.chips[i] = {at, y, w, kChatFormatRowHeight};
+        at += w + kChatFormatGap;
+    };
+    for (std::size_t i = 0; i < kChatFormatStyleChips; ++i) place(i);
+    at += kChatFormatGroupGap - kChatFormatGap;
+    const double swatchY = y + (kChatFormatRowHeight - kChatFormatSwatch) * 0.5;
+    for (std::size_t i = 0; i < kChatFormatColourCount; ++i) {
+        layout.swatches[i] = {at, swatchY, kChatFormatSwatch, kChatFormatSwatch};
+        at += kChatFormatSwatch + kChatFormatGap;
+    }
+    at += kChatFormatGroupGap - kChatFormatGap;
+    for (std::size_t i = kChatFormatStyleChips; i < kChatFormatChipCount; ++i) place(i);
+    return layout;
+}
+
+/// One of the bar's buttons, in the chat's own chrome: the channel tabs' dark
+/// see-through plate, lit on hover the way the command list lights its row.
+void chatFormatButton(Canvas& canvas, Rect r, bool lit) {
+    canvas.beginPath();
+    canvas.roundRect(static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w),
+                     static_cast<float>(r.h), static_cast<float>(kChatFormatButtonRadius));
+    setFill(canvas, kInk, kChatPlateAlpha);
+    canvas.fill();
+    if (lit) {
+        setFill(canvas, kPaper, 0.15);
+        canvas.fill();
+    }
+}
 
 /// The slash commands the box offers, in the order the list shows them: the
 /// reference's table (src/chat.ts, in git history at d47055a7), grown with
@@ -604,7 +704,12 @@ std::string withSpaces(std::string word) {
 /// notice, which has no sender, is the text alone in the channel's colour.
 /// The server's own lines carry no tag at all, and a colour their markup
 /// names always wins over the channel's.
-std::vector<ChatToken> chatLineTokens(const ChatLine& line) {
+///
+/// `fetchImages` off draws every picture as the word "[image]" without asking
+/// for it: the format bar's preview runs on a draft, and a URL being typed
+/// one character at a time is a fetch per keystroke of a link that is not one
+/// yet.
+std::vector<ChatToken> chatLineTokens(const ChatLine& line, bool fetchImages = true) {
     std::vector<ChatToken> tokens;
     const int tab = chatTabOf(line.channel);
     std::uint32_t bodyFill = kPaper;
@@ -664,10 +769,10 @@ std::vector<ChatToken> chatLineTokens(const ChatLine& line) {
             // Only a picture that has loaded is a block: its size is what the
             // row is made of. Until then -- and for good on a build that
             // cannot fetch one -- a word says what is there.
-            const RemoteImage picture = remoteImage(span.image);
+            const RemoteImage picture = fetchImages ? remoteImage(span.image) : RemoteImage{};
             ChatToken token;
             token.size = kChatTextSize;
-            if (picture.state == RemoteImage::State::Ready) {
+            if (fetchImages && picture.state == RemoteImage::State::Ready) {
                 token.image = span.image;
                 token.imageWidth = picture.width;
                 token.imageHeight = picture.height;
@@ -734,6 +839,63 @@ std::vector<ChatToken> chatLineTokens(const ChatLine& line) {
         }
     }
     return tokens;
+}
+
+/// One laid-out row of a message, its last baseline at `rowBaseline`: a
+/// picture, or the <code>/<pre> plates and then the runs over them. Shared by
+/// the transcript and the format bar's preview.
+void drawChatRow(Canvas& canvas, const ChatRow& row, Rect column, double rowBaseline,
+                 double time) {
+    const double above = ascent(kChatTextSize);
+    const double below = -descent(kChatTextSize);
+    const double cellBottom = rowBaseline + below;
+    if (!row.image.empty()) {
+        drawRemoteImage(canvas, row.image, column.x,
+                        cellBottom - kChatImageMargin - row.imageHeight, row.imageWidth,
+                        row.imageHeight);
+        return;
+    }
+
+    // The plates first, under every run. A <pre>'s spans the column and abuts
+    // the next row's, so a block reads as one slab; a <code>'s hugs its runs.
+    if (row.pre) {
+        setFill(canvas, kInk, kChatCodeAlpha);
+        canvas.fillRect(static_cast<float>(column.x - kChatCodePad),
+                        static_cast<float>(cellBottom - row.height),
+                        static_cast<float>(column.w + kChatCodePad * 2),
+                        static_cast<float>(row.height));
+    } else {
+        for (std::size_t first = 0; first < row.runs.size();) {
+            std::size_t last = first;
+            const int code = row.runs[first].code;
+            while (code != 0 && last + 1 < row.runs.size() && row.runs[last + 1].code == code) {
+                ++last;
+            }
+            if (code != 0) {
+                const double left = column.x + row.runs[first].x - kChatCodePad;
+                const double right =
+                    column.x + row.runs[last].x + row.runs[last].width + kChatCodePad;
+                canvas.beginPath();
+                canvas.roundRect(static_cast<float>(left),
+                                 static_cast<float>(rowBaseline - above - 1.0),
+                                 static_cast<float>(right - left),
+                                 static_cast<float>(above + below + 2.0),
+                                 static_cast<float>(kChatCodeRadius));
+                setFill(canvas, kInk, kChatCodeAlpha);
+                canvas.fill();
+            }
+            first = last + 1;
+        }
+    }
+
+    for (const ChatPlacedRun& run : row.runs) {
+        // `blink 1s step-start infinite`, which is what the reference's
+        // <blink> resolves to: shown for the first half of every second and
+        // hidden for the second.
+        if (run.blink && std::fmod(time, 1.0) >= 0.5) continue;
+        chatRun(canvas, run.text, column.x + run.x, rowBaseline, run.size, run.fill, 1.0,
+                run.italic, run.underline);
+    }
 }
 
 /// The three flag families `/forcelocalplayerflags` can set, by the names the
@@ -919,6 +1081,10 @@ void App::editChatLine() {
         }
         if (recalled) chatField_.focusAtEnd(chatDraft_, timeSeconds_);
     }
+    // The format bar's presses come first: a press on it is neither one that
+    // closes the line nor one that moves the caret -- the selection it is
+    // about to wrap must survive.
+    if (editChatFormat(typing.maxBytes)) return;
     // A press anywhere outside the chat -- a panel, the world, the strip --
     // closes the line, which is what clicking away from a focused input does
     // everywhere else. The draft is KEPT: reopening with Enter picks it back
@@ -1211,25 +1377,30 @@ bool App::handleClientCommand(const std::string& message) {
 
 void App::drawChat(Canvas& canvas, double time) {
     const double bottom = canvas.height();
-    const Rect panel{kChatX, bottom - kChatPanelUp, kChatPanelWidth,
+    const Rect plate{kChatX, bottom - kChatPanelUp, kChatPanelWidth,
                      kChatPanelUp - kChatPanelDown};
-    const Rect column{panel.x + kChatTextInset, panel.y, panel.w - kChatTextInset * 2, panel.h};
     const Rect field{kChatFieldX, bottom - kChatFieldUp, kChatFieldWidth, kChatFieldHeight};
+    // With the format bar up, the transcript (or the command list) ends where
+    // the bar begins: the bar is the bottom of the same box, drawn by
+    // drawChatField with the line it formats.
+    Rect panel = plate;
+    if (chatOpen_ && chatFormatOpen_) panel.h = chatFormatBarLayout(field).bar.y - plate.y;
+    const Rect column{panel.x + kChatTextInset, panel.y, panel.w - kChatTextInset * 2, panel.h};
     // The transcript, the strip over it while it is up, and the line under
     // it, as one box. A press outside it closes the chat, and a press inside
     // must not -- selecting a message and picking a channel are both done
     // with the box open.
-    const double regionTop = chatOpen_ ? bottom - kChatTabsUp : panel.y;
-    chatRegion_ = {panel.x, regionTop, panel.w, field.bottom() - regionTop};
+    const double regionTop = chatOpen_ ? bottom - kChatTabsUp : plate.y;
+    chatRegion_ = {plate.x, regionTop, plate.w, field.bottom() - regionTop};
     // For the wheel, which runs before this draw and needs last frame's box.
-    chatColumn_ = panel;
+    chatColumn_ = plate;
 
     // Open, the box sits on its panel under the channel strip. Closed, the
     // lines stand over the world on their outlines alone.
     if (chatOpen_) {
         canvas.beginPath();
-        canvas.roundRect(static_cast<float>(panel.x), static_cast<float>(panel.y),
-                         static_cast<float>(panel.w), static_cast<float>(panel.h),
+        canvas.roundRect(static_cast<float>(plate.x), static_cast<float>(plate.y),
+                         static_cast<float>(plate.w), static_cast<float>(plate.h),
                          static_cast<float>(kChatPanelRadius));
         setFill(canvas, kInk, kChatPlateAlpha);
         canvas.fill();
@@ -1392,58 +1563,7 @@ void App::drawChat(Canvas& canvas, double time) {
                     const double cellBottom = rowBaseline + below;
                     const double cellTop = cellBottom - std::max(row.height, above + below);
                     if (cellBottom < panel.y || cellTop > panel.bottom()) continue;
-
-                    if (!row.image.empty()) {
-                        drawRemoteImage(canvas, row.image, column.x,
-                                        cellBottom - kChatImageMargin - row.imageHeight,
-                                        row.imageWidth, row.imageHeight);
-                        continue;
-                    }
-
-                    // The plates first, under every run. A <pre>'s spans the
-                    // column and abuts the next row's, so a block reads as one
-                    // slab; a <code>'s hugs its runs.
-                    if (row.pre) {
-                        setFill(canvas, kInk, kChatCodeAlpha);
-                        canvas.fillRect(static_cast<float>(column.x - kChatCodePad),
-                                        static_cast<float>(cellBottom - row.height),
-                                        static_cast<float>(column.w + kChatCodePad * 2),
-                                        static_cast<float>(row.height));
-                    } else {
-                        for (std::size_t first = 0; first < row.runs.size();) {
-                            std::size_t last = first;
-                            const int code = row.runs[first].code;
-                            while (code != 0 && last + 1 < row.runs.size() &&
-                                   row.runs[last + 1].code == code) {
-                                ++last;
-                            }
-                            if (code != 0) {
-                                const double left = column.x + row.runs[first].x - kChatCodePad;
-                                const double right = column.x + row.runs[last].x +
-                                                     row.runs[last].width + kChatCodePad;
-                                canvas.beginPath();
-                                canvas.roundRect(
-                                    static_cast<float>(left),
-                                    static_cast<float>(rowBaseline - above - 1.0),
-                                    static_cast<float>(right - left),
-                                    static_cast<float>(above + below + 2.0),
-                                    static_cast<float>(kChatCodeRadius));
-                                setFill(canvas, kInk, kChatCodeAlpha);
-                                canvas.fill();
-                            }
-                            first = last + 1;
-                        }
-                    }
-
-                    for (const ChatPlacedRun& run : row.runs) {
-                        // `blink 1s step-start infinite`, which is what the
-                        // reference's <blink> resolves to: shown for the
-                        // first half of every second and hidden for the
-                        // second.
-                        if (run.blink && std::fmod(time, 1.0) >= 0.5) continue;
-                        chatRun(canvas, run.text, column.x + run.x, rowBaseline, run.size,
-                                run.fill, 1.0, run.italic, run.underline);
-                    }
+                    drawChatRow(canvas, row, column, rowBaseline, time);
                 }
                 baseline = firstRow - rows.front().height;
                 if (baseline + below < panel.y) break;
@@ -1522,9 +1642,168 @@ void App::drawChatField(Canvas& canvas, Rect box, double time) {
                 .contains({window_.mouseX(), window_.mouseY()})) {
             window_.setCursorShape(CursorShape::Hand);
         }
+        drawChatFormat(canvas, box, time);
     } else {
+        // The card belongs to the open line: closing the chat, by any of the
+        // paths that do, puts it away too.
+        chatFormatOpen_ = false;
+        chatFormatToggle_ = {};
+        chatFormatPanel_ = {};
         ui::inputField(canvas, box, chatDraft_, "Press Enter to chat...", false, time,
                        &chatField_, false, ui::InputLook::Overlay);
+    }
+}
+
+bool App::chatFormatCaptures(Vec2 point) const {
+    if (chatFormatToggle_.w > 0 && chatFormatToggle_.contains(point)) return true;
+    return chatFormatOpen_ && chatFormatPanel_.w > 0 && chatFormatPanel_.contains(point);
+}
+
+bool App::editChatFormat(std::size_t maxBytes) {
+    const auto apply = [&](ChatFormat format, std::uint32_t colour) {
+        if (applyChatFormat(chatDraft_, chatField_.selection, format, colour, maxBytes)) {
+            // An edit like any other: the caret shows solid, and the line is
+            // no longer the history entry it may have been recalled from.
+            chatField_.caretSeconds = timeSeconds_;
+            chatHistoryAt_ = -1;
+        }
+        chatField_.focused = true;
+    };
+
+    // The word processor's three, which need no bar up. editText skips typed
+    // characters under Ctrl, so the letter does not also land.
+    if (window_.ctrlHeld()) {
+        if (window_.keyPressed(Key::B)) apply(ChatFormat::Bold, 0);
+        if (window_.keyPressed(Key::I)) apply(ChatFormat::Italic, 0);
+        if (window_.keyPressed(Key::U)) apply(ChatFormat::Underline, 0);
+    }
+
+    // Escape takes the bar down before it reaches the line, which it would
+    // close and empty. The command list keeps its own first claim on it.
+    if (chatFormatOpen_ && chatSuggestion_ < 0 && window_.keyPressed(Key::Escape)) {
+        chatFormatOpen_ = false;
+        return true;
+    }
+
+    if (!window_.mousePressed(MouseButton::Left)) return false;
+    const Vec2 pointer{window_.mouseX(), window_.mouseY()};
+    // Against the rects the last frame painted, like the rest of the chat.
+    if (chatFormatToggle_.w > 0 && chatFormatToggle_.contains(pointer)) {
+        chatFormatOpen_ = !chatFormatOpen_;
+        return true;
+    }
+    if (!chatFormatCaptures(pointer)) return false;
+    for (std::size_t i = 0; i < kChatFormatChipCount; ++i) {
+        if (chatFormatChips_[i].contains(pointer)) {
+            apply(kChatFormatChipActions[i], 0);
+            return true;
+        }
+    }
+    for (std::size_t i = 0; i < kChatFormatColourCount; ++i) {
+        if (chatFormatSwatches_[i].contains(pointer)) {
+            apply(ChatFormat::Colour, kChatFormatColours[i]);
+            return true;
+        }
+    }
+    // The rest of the bar is the bar's: a press between its buttons must not
+    // drop the selection they are about to wrap.
+    return true;
+}
+
+void App::drawChatFormat(Canvas& canvas, Rect field, double time) {
+    // Controls, not page text: a press on one must not start a selection.
+    ui::TextCaptureScope off(false);
+    const ChatFormatBarLayout layout = chatFormatBarLayout(field);
+    const Vec2 pointer{window_.mouseX(), window_.mouseY()};
+    const auto hover = [&](Rect r) {
+        const bool over = r.contains(pointer);
+        if (over) window_.setCursorShape(CursorShape::Hand);
+        return over;
+    };
+    // A tap on the bar must not drop a phone's keyboard: to the page it is
+    // part of the field the keyboard is up for (TextFieldRegions).
+    ui::TextFieldRegions& regions = ui::TextFieldRegions::instance();
+
+    chatFormatToggle_ = layout.toggle;
+    regions.record(layout.toggle);
+    chatFormatButton(canvas, layout.toggle, chatFormatOpen_ || hover(layout.toggle));
+    {
+        const double size = 14.0;
+        const double baseline = layout.toggle.y + layout.toggle.h * 0.5 +
+                                (ascent(size) + descent(size)) * 0.5;
+        chatRun(canvas, "Aa", layout.toggle.x + (layout.toggle.w - measure("Aa", size)) * 0.5,
+                baseline, size, kPaper, 1.0);
+    }
+
+    if (!chatFormatOpen_) {
+        chatFormatPanel_ = {};
+        return;
+    }
+    chatFormatPanel_ = layout.bar;
+    chatFormatChips_ = layout.chips;
+    chatFormatSwatches_ = layout.swatches;
+    regions.record(layout.bar);
+
+    // A band a shade darker than the transcript's plate it sits on, so the
+    // bar reads as the bottom of the same box rather than as more lines. On
+    // the title screen with the transcript switched off, it is the band alone.
+    canvas.beginPath();
+    canvas.roundRect(static_cast<float>(layout.bar.x), static_cast<float>(layout.bar.y),
+                     static_cast<float>(layout.bar.w), static_cast<float>(layout.bar.h),
+                     static_cast<float>(kChatPanelRadius));
+    setFill(canvas, kInk, kChatPlateAlpha);
+    canvas.fill();
+
+    // The draft as the transcript will draw it. One row: a draft that wraps
+    // shows its last, which is where the caret usually is.
+    const Rect& preview = layout.preview;
+    canvas.beginPath();
+    canvas.roundRect(static_cast<float>(preview.x), static_cast<float>(preview.y),
+                     static_cast<float>(preview.w), static_cast<float>(preview.h),
+                     static_cast<float>(kChatFormatButtonRadius));
+    setFill(canvas, kInk, kChatFormatPreviewAlpha);
+    canvas.fill();
+    const Rect column{preview.x + kChatTextInset, preview.y, preview.w - kChatTextInset * 2,
+                      preview.h};
+    const double baseline =
+        preview.y + preview.h * 0.5 + (ascent(kChatTextSize) + descent(kChatTextSize)) * 0.5;
+    if (chatDraft_.empty()) {
+        chatRun(canvas,
+                ellipsize("Format text or add images from " + chatImageHostSummary(),
+                          12.0, column.w),
+                column.x, baseline, 12.0, kChatFormatHintGrey, 1.0, true);
+    } else {
+        ChatLine line;
+        line.channel = net::ChatChannel::System;
+        line.text = chatDraft_;
+        const std::vector<ChatRow> rows = layoutChatMessage(chatLineTokens(line, false), column.w);
+        if (!rows.empty()) {
+            canvas.save();
+            canvas.beginPath();
+            canvas.rect(static_cast<float>(preview.x), static_cast<float>(preview.y),
+                        static_cast<float>(preview.w), static_cast<float>(preview.h));
+            canvas.clip();
+            drawChatRow(canvas, rows.back(), column, baseline, time);
+            canvas.restore();
+        }
+    }
+
+    for (std::size_t i = 0; i < kChatFormatChipCount; ++i) {
+        const Rect& r = layout.chips[i];
+        chatFormatButton(canvas, r, hover(r));
+        // B, I and U are drawn in the style they apply, as a word processor's
+        // toolbar draws them -- the face is bold already, so B is just bigger.
+        const ChatFormat action = kChatFormatChipActions[i];
+        const double size = action == ChatFormat::Bold ? 16.0 : kChatFormatLabelSize;
+        const char* label = kChatFormatChipLabels[i];
+        const double y = r.y + r.h * 0.5 + (ascent(size) + descent(size)) * 0.5;
+        chatRun(canvas, label, r.x + (r.w - measure(label, size)) * 0.5, y, size, kPaper, 1.0,
+                action == ChatFormat::Italic, action == ChatFormat::Underline);
+    }
+    for (std::size_t i = 0; i < kChatFormatColourCount; ++i) {
+        const Rect& r = layout.swatches[i];
+        const std::uint32_t colour = kChatFormatColours[i];
+        inlaid(canvas, r, colour, 2.0, 3.0, 1.0, hover(r) ? lighten(colour, 0.2) : colour);
     }
 }
 

@@ -256,6 +256,7 @@ add_library(flix_client STATIC
   client/app_chat.cpp
   client/app_boss_leaderboards.cpp
   client/chat_bubbles.cpp
+  client/chat_format.cpp
   client/net_client.cpp
   client/world_view.cpp
   client/ui/draw.cpp
