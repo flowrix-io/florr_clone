@@ -5342,13 +5342,16 @@ double prismDamageCap(Rarity rarity) {
 
 /// What a prism of `rarity` takes off a body that hits for `bodyDamage` at
 /// the mob tier `mobRarity`, before armour: the body read at the prism's own
-/// tier (CombatSystem::mirrorTierScale), times its body share, up to its cap.
+/// tier (CombatSystem::mirrorTierScale) times its body share, or the live
+/// game's share of the raw body if that is more, up to its cap.
 double prismBodyHit(double bodyDamage, Rarity mobRarity, Rarity rarity) {
     const ContentRegistry& content = testsupport::shippedContent();
     const PetalStats stats = content.petalStats(content.petalIndex("prism_mirror"), rarity);
     const double atPrismTier =
         bodyDamage * petalStrengthScale(rarity) / mobDamageScale(mobRarity);
-    return std::min(atPrismTier * stats.reflectionBodyMultiplier, stats.reflectionDamageCap);
+    const double live = bodyDamage * stats.reflectionDamageMultiplier;
+    return std::min(std::max(atPrismTier * stats.reflectionBodyMultiplier, live),
+                    stats.reflectionDamageCap);
 }
 
 Entity equipPrismMirror(Arena& arena, Entity owner, Vec2 at,
@@ -5641,16 +5644,22 @@ TEST(prism_mirror_body_hits_on_an_apex_hornet_read_it_at_the_prisms_tier_then_ar
     CHECK_NEAR(hornet.damage, 16402500.0, 1e-9);
     CHECK_NEAR(hornet.armor, 729.0, 1e-9);
     // An apex hornet's 16.4M body, read at a Super, Eternal and Apex mirror's
-    // own tier: its common 50 on the petal ladder, times the body share --
-    // not 0.7x, 4x and 400x of the apex figure, which made a prism one tier
-    // down worth more than any petal one tier up. Armour comes off after.
+    // own tier (its common 50 on the petal ladder, times the body share), but
+    // never less than the live game's 0.7x, 4x and 400x of the apex figure
+    // (no nerfs), up to the cap. Armour comes off after.
     for (const Rarity rarity : {Rarity::Super, Rarity::Eternal, Rarity::Apex}) {
+        const PetalStats& prism =
+            content.petalStats(content.petalIndex("prism_mirror"), rarity);
         const double netHit = prismBodyHit(hornet.damage, Rarity::Apex, rarity) - hornet.armor;
         CHECK_NEAR(netHit + hornet.armor,
-                   50.0 * petalStrengthScale(rarity) *
-                       content.petalStats(content.petalIndex("prism_mirror"), rarity)
-                           .reflectionBodyMultiplier,
+                   std::min(std::max(50.0 * petalStrengthScale(rarity) *
+                                         prism.reflectionBodyMultiplier,
+                                     hornet.damage * prism.reflectionDamageMultiplier),
+                            prism.reflectionDamageCap),
                    1e-6);
+        CHECK(netHit + hornet.armor >=
+              std::min(hornet.damage * prism.reflectionDamageMultiplier,
+                       prism.reflectionDamageCap) - 1e-6);
         Arena a;
         const Entity owner = a.player({1500, 1000});
         a.world.add<PlayerModifiers>(owner);

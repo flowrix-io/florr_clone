@@ -926,7 +926,7 @@ constexpr ChangelogEntry kChangelog[] = {
         "Changes:",
         "  Petals trade hits with mobs 2x as fast",
         "  Apex mobs don't one-shot petals and pets anymore (they still hit you 50x harder)",
-        "  Prism Mirror body hits: 240% of the mob's damage, down to 142% at Ultra+. Reflected shots unchanged",
+        "  Prism Mirror body hits got stronger: 240% of the mob's damage (142% at Ultra+), and never less than before. Reflected shots unchanged",
         "  Apex Spaceship pets 3x stronger",
         "  Projectile petals now wait in your orbit for 1s before they shoot (reload shows as \"2s + 1s\"). They can still hit mobs while they wait. Spaceship still fires right away",
         "  Heaviest can't be pushed by mobs anymore, it pushes them out of the way instead",
