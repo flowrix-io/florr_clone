@@ -914,6 +914,11 @@ constexpr ChangelogEntry kChangelog[] = {
         "Buffed Capacitor",
         "Corruption now begins at Eternal rarity"
       }
+    },
+    {"December 11, 2026",
+      {
+        "New mob: Lurker"
+      }
     }
 };
 
