@@ -6,7 +6,8 @@
 // any other. WHAT TIER it comes at is read off what the account already holds,
 // on its three best rungs:
 //
-//   B    the highest ladder tier the account holds at least one petal of
+//   B    the highest ladder tier the account holds at least one petal of,
+//        but never above kDailyRewardTopRarity (eternal)
 //   luck 1 + min(streak, 100) / 50                    1.0 on day one, 3.0 at day 100
 //   P(B)   = min(25%, luck * nB^2  / 16000)           nB:  copies held at B
 //   P(B-1) = min(65%, luck * nB1^2 / 500000)          nB1: copies held at B-1
@@ -15,6 +16,11 @@
 // So the best tier stays nearly out of reach until it is stockpiled -- four
 // copies of it is a 0.1% chance -- while the tier below opens up much sooner,
 // and a long streak multiplies both. A rung below common is common.
+//
+// It is a login gift, not a jackpot: nothing above eternal is ever given, and
+// only petals that are easy to come by are in the draw at all -- never an
+// admin petal, nor a rare drop, a boss's egg or a petal with no ordinary drop
+// (kDailyRewardMaxRank, measured by collectionBaseRanks on the server).
 //
 // Pure and deterministic: the roll is seeded by the account and the day, so the
 // same login always draws the same petal and a reconnect cannot re-roll it.
@@ -38,6 +44,22 @@ namespace flix {
 /// them.
 using DailyRewardTotals = std::array<double, kLadderRarityCount>;
 
+/// The highest tier the daily petal ever comes at, whatever the account holds:
+/// apex is earned, never handed out for logging in.
+inline constexpr Rarity kDailyRewardTopRarity = Rarity::Eternal;
+
+/// The rarest petal the draw may name, on the 1 (everywhere) to 100 (no
+/// ordinary drop) acquisition scale of collectionBaseRanks
+/// (server/collection_ranks.h). 25 keeps every everyday drop and leaves out
+/// the rare ones: c++, c--, amulet, capacitor, yggdrasil, third eye, nazar,
+/// basil, mimic, spaceship, the boss eggs and everything only crafted,
+/// converted or handed out by a rule of its own.
+inline constexpr int kDailyRewardMaxRank = 25;
+
+/// Which petals, by index, are common enough to be the daily petal. Built by
+/// the server from its drop tables; the roll gives nothing outside it.
+using DailyRewardPool = std::vector<bool>;
+
 /// The streak stops adding luck here: day 100 and day 400 roll alike.
 inline constexpr int kDailyRewardLuckStreakCap = 100;
 /// Luck gained per day of streak.
@@ -58,10 +80,14 @@ inline double dailyRewardLuck(int streak) {
     return 1.0 + std::clamp(streak, 0, kDailyRewardLuckStreakCap) * kDailyRewardLuckPerDay;
 }
 
-/// The highest ladder tier held at least once; common for an empty bag.
+/// The highest ladder tier held at least once, capped at
+/// kDailyRewardTopRarity -- an account holding only apex rolls at eternal, not
+/// at common; common for an empty bag.
 inline Rarity dailyRewardBest(const DailyRewardTotals& totals) {
     for (int i = kLadderRarityCount - 1; i > 0; --i) {
-        if (totals[static_cast<std::size_t>(i)] >= 1.0) return static_cast<Rarity>(i);
+        if (totals[static_cast<std::size_t>(i)] >= 1.0) {
+            return static_cast<Rarity>(std::min(i, rarityIndex(kDailyRewardTopRarity)));
+        }
     }
     return Rarity::Common;
 }
@@ -91,9 +117,10 @@ inline DailyRewardOdds dailyRewardOdds(const DailyRewardTotals& totals, int stre
 }
 
 /// Whether the daily roll may hand out this petal to an account whose best
-/// tier is `best`.
+/// tier is `best`, by its config alone (the roll also needs it in the
+/// DailyRewardPool).
 ///
-/// Out: operator-only petals; the ones handed out by a rule of their own (the
+/// Out: operator-only petals; magic and glitch forms; the ones handed out by a rule of their own (the
 /// sacrifice, the crown -- a free copy would void the rule they exist for); the
 /// egg of a mob its config forbids eggs of; anything that only exists above the
 /// ladder; and anything whose lowest tier is above the account's best, which
@@ -102,6 +129,8 @@ inline bool dailyRewardMayGive(std::uint16_t petalIndex, Rarity best) {
     if (petalIndex >= content().petalCount()) return false;
     const PetalConfig& petal = content().petal(petalIndex);
     if (petal.isAdminPetal) return false;
+    // Converted into by an orb, never found as they are.
+    if (content().isMagicForm(petalIndex) || content().isGlitchForm(petalIndex)) return false;
     if (petalHasOwnSource(petal)) return false;
     const int lowest = rarityIndex(petal.minRarity);
     if (lowest >= kLadderRarityCount) return false;
@@ -133,24 +162,26 @@ struct DailyRewardPetal {
     bool given() const { return petalIndex != kNoPetal; }
 };
 
-/// The day's petal for `userId` holding `totals` on day `streak` of a streak.
-/// A petal that does not come as low as the rolled tier comes at its own
+/// The day's petal for `userId` holding `totals` on day `streak` of a streak,
+/// drawn from the petals `pool` marks common enough to give. A petal that does not come as low as the rolled tier comes at its own
 /// lowest instead, which is never above the best (dailyRewardMayGive).
 inline DailyRewardPetal rollDailyRewardPetal(const DailyRewardTotals& totals, int streak,
-                                             const std::string& userId, std::int64_t day) {
+                                             const std::string& userId, std::int64_t day,
+                                             const DailyRewardPool& pool) {
     DailyRewardPetal out;
     const DailyRewardOdds odds = dailyRewardOdds(totals, streak);
 
     // Display order, not load order: the pool, and so the draw, is the same
     // on every machine that loaded the same petals.json.
-    std::vector<std::uint16_t> pool;
+    std::vector<std::uint16_t> candidates;
     for (const std::uint16_t index : content().petalDisplayOrder()) {
-        if (dailyRewardMayGive(index, odds.best)) pool.push_back(index);
+        if (index >= pool.size() || !pool[index]) continue;
+        if (dailyRewardMayGive(index, odds.best)) candidates.push_back(index);
     }
-    if (pool.empty()) return out;
+    if (candidates.empty()) return out;
 
     Rng rng(dailyRewardSeed(userId, day));
-    out.petalIndex = pool[rng.below(static_cast<std::uint32_t>(pool.size()))];
+    out.petalIndex = candidates[rng.below(static_cast<std::uint32_t>(candidates.size()))];
     const double roll = rng.unit();
     Rarity tier = odds.tier[2];
     if (roll < odds.chance[0]) tier = odds.tier[0];

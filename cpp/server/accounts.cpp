@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "server/collection_ranks.h"
 #include "server/game_server_internal.h"
 #include "server/guilds.h"
 #include "server/text.h"
@@ -654,7 +655,8 @@ void GameServer::sendDailyStreak(Session& session, net::Connection& connection) 
     if (streak.newDay) {
         if (const PlayerRecord* record = database_.findProgress(session.userId)) {
             petal = rollDailyRewardPetal(dailyRewardTotals(*record), streak.streak,
-                                         session.userId, streak.day);
+                                         session.userId, streak.day,
+                                         dailyRewardPool(content(), loot_->dropTables()));
         }
         if (petal.given()) {
             database_.addItem(session.userId, petal.rarity,

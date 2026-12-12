@@ -2,11 +2,14 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <map>
 #include <set>
 #include <string>
 
 #include "fixture_content.h"
+#include "server/collection_ranks.h"
+#include "server/systems/loot.h"
 #include "server_harness.h"
 #include "shared/game/config.h"
 #include "shared/game/daily_reward.h"
@@ -49,6 +52,10 @@ test::FixtureContent rewardFixture() {
 
 std::uint16_t petalNamed(const char* id) { return content().petalIndex(id); }
 
+/// A pool that lets every petal through, so a fixture's roll is tested on the
+/// config rules alone.
+DailyRewardPool everyPetal() { return DailyRewardPool(content().petalCount(), true); }
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -67,11 +74,24 @@ TEST(daily_reward_luck_climbs_with_the_streak_and_stops_at_day_100) {
 TEST(daily_reward_best_is_the_highest_tier_held_and_common_for_nothing) {
     CHECK_EQ(dailyRewardBest(DailyRewardTotals{}), Rarity::Common);
     CHECK_EQ(dailyRewardBest(holding({{Rarity::Rare, 3}, {Rarity::Epic, 1}})), Rarity::Epic);
-    CHECK_EQ(dailyRewardBest(holding({{Rarity::Apex, 4}, {Rarity::Common, 9}})), Rarity::Apex);
+    CHECK_EQ(dailyRewardBest(holding({{Rarity::Mythic, 4}, {Rarity::Common, 9}})), Rarity::Mythic);
+}
+
+TEST(daily_reward_best_never_climbs_past_eternal) {
+    // Apex is earned, not handed out for logging in: an account that holds
+    // one rolls as one whose best is eternal.
+    CHECK_EQ(dailyRewardBest(holding({{Rarity::Apex, 4}, {Rarity::Common, 9}})), Rarity::Eternal);
+    CHECK_EQ(dailyRewardBest(holding({{Rarity::Eternal, 1}})), Rarity::Eternal);
+    CHECK_EQ(dailyRewardBest(holding({{Rarity::Ultra, 1}})), Rarity::Ultra);
+    for (const int streak : {1, 100}) {
+        const DailyRewardOdds odds = dailyRewardOdds(holding({{Rarity::Apex, 1000}}), streak);
+        for (const Rarity tier : odds.tier) CHECK(rarityIndex(tier) <= rarityIndex(Rarity::Eternal));
+    }
 }
 
 TEST(daily_reward_odds_for_a_veteran_with_four_apex) {
-    // A real account: four apex is all but out of reach, the eternals are not.
+    // A real account: its apex are out of reach, and it holds so many
+    // eternals and supers that both top chances are capped.
     const DailyRewardTotals veteran = holding({
         {Rarity::Common, 5539791}, {Rarity::Uncommon, 3727395}, {Rarity::Rare, 893258},
         {Rarity::Epic, 605482},    {Rarity::Legendary, 2402247}, {Rarity::Mythic, 41360},
@@ -79,10 +99,20 @@ TEST(daily_reward_odds_for_a_veteran_with_four_apex) {
         {Rarity::Apex, 4},
     });
     const DailyRewardOdds odds = dailyRewardOdds(veteran, 1);
-    CHECK_EQ(odds.best, Rarity::Apex);
-    CHECK_EQ(odds.tier[0], Rarity::Apex);
-    CHECK_EQ(odds.tier[1], Rarity::Eternal);
-    CHECK_EQ(odds.tier[2], Rarity::Super);
+    CHECK_EQ(odds.best, Rarity::Eternal);
+    CHECK_EQ(odds.tier[0], Rarity::Eternal);
+    CHECK_EQ(odds.tier[1], Rarity::Super);
+    CHECK_EQ(odds.tier[2], Rarity::Ultra);
+    CHECK_NEAR(odds.chance[0], kDailyRewardBestCap, 1e-12);
+    CHECK_NEAR(odds.chance[1], kDailyRewardSecondCap, 1e-12);
+    CHECK_NEAR(odds.chance[2], 0.10, 1e-12);
+}
+
+TEST(daily_reward_odds_for_a_newer_account_with_four_mythics) {
+    // Four of the best is all but out of reach, the tier below is not.
+    const DailyRewardOdds odds =
+        dailyRewardOdds(holding({{Rarity::Legendary, 376}, {Rarity::Mythic, 4}}), 1);
+    CHECK_EQ(odds.best, Rarity::Mythic);
     CHECK_NEAR(odds.chance[0], 1.02 * 16.0 / 16000.0, 1e-12);          // 0.102%
     CHECK_NEAR(odds.chance[1], 1.02 * 376.0 * 376.0 / 500000.0, 1e-12);  // 28.8%
     CHECK_NEAR(odds.chance[2], 1.0 - odds.chance[0] - odds.chance[1], 1e-12);
@@ -90,7 +120,7 @@ TEST(daily_reward_odds_for_a_veteran_with_four_apex) {
 
 TEST(daily_reward_odds_cap_the_top_two_tiers_and_leave_the_third_ten_percent) {
     const DailyRewardOdds odds =
-        dailyRewardOdds(holding({{Rarity::Eternal, 5000}, {Rarity::Apex, 64}}), 100);
+        dailyRewardOdds(holding({{Rarity::Legendary, 5000}, {Rarity::Mythic, 64}}), 100);
     CHECK_NEAR(odds.chance[0], kDailyRewardBestCap, 1e-12);
     CHECK_NEAR(odds.chance[1], kDailyRewardSecondCap, 1e-12);
     CHECK_NEAR(odds.chance[2], 0.10, 1e-12);
@@ -113,7 +143,7 @@ TEST(daily_reward_odds_always_sum_to_one) {
         for (const double below : stocks) {
             for (const int streak : {1, 37, 100}) {
                 const DailyRewardOdds odds = dailyRewardOdds(
-                    holding({{Rarity::Ultra, below}, {Rarity::Super, best < 1 ? 1 : best}}), streak);
+                    holding({{Rarity::Legendary, below}, {Rarity::Mythic, best < 1 ? 1 : best}}), streak);
                 const double sum = odds.chance[0] + odds.chance[1] + odds.chance[2];
                 CHECK_NEAR(sum, 1.0, 1e-12);
                 for (const double chance : odds.chance) CHECK(chance >= 0.0);
@@ -160,8 +190,8 @@ TEST(daily_reward_one_account_one_day_always_draws_the_same_petal) {
 
     const DailyRewardTotals totals = holding({{Rarity::Super, 300}, {Rarity::Eternal, 12}});
     for (std::int64_t day = 20000; day < 20050; ++day) {
-        const DailyRewardPetal first = rollDailyRewardPetal(totals, 7, "user-1", day);
-        const DailyRewardPetal again = rollDailyRewardPetal(totals, 7, "user-1", day);
+        const DailyRewardPetal first = rollDailyRewardPetal(totals, 7, "user-1", day, everyPetal());
+        const DailyRewardPetal again = rollDailyRewardPetal(totals, 7, "user-1", day, everyPetal());
         CHECK(first.given());
         CHECK_EQ(first.petalIndex, again.petalIndex);
         CHECK_EQ(first.rarity, again.rarity);
@@ -179,7 +209,7 @@ TEST(daily_reward_rolls_only_givable_petals_at_or_above_their_lowest_tier) {
                                           petalNamed("bee_egg")};
     int lateSeen = 0;
     for (std::int64_t day = 0; day < 2000; ++day) {
-        const DailyRewardPetal petal = rollDailyRewardPetal(totals, 3, "user-2", day);
+        const DailyRewardPetal petal = rollDailyRewardPetal(totals, 3, "user-2", day, everyPetal());
         CHECK(givable.count(petal.petalIndex) == 1);
         CHECK(rarityIndex(petal.rarity) <= rarityIndex(Rarity::Mythic));
         if (petal.petalIndex == petalNamed("late")) {
@@ -194,23 +224,77 @@ TEST(daily_reward_tiers_land_at_the_odds_and_petals_evenly) {
     const test::FixtureContent fixture = rewardFixture();
     if (!fixture.loaded()) { CHECK(false); return; }
 
-    // Both top chances capped: 25% apex, 65% eternal, 10% super. `late` is
-    // mythic, which every one of those is at or above, so it never moves.
-    const DailyRewardTotals totals = holding({{Rarity::Eternal, 5000}, {Rarity::Apex, 64}});
+    // Both top chances capped: 25% mythic, 65% legendary, 10% epic -- read
+    // off the petals that come at every tier; `late` starts at mythic, so it
+    // always comes at mythic.
+    const DailyRewardTotals totals = holding({{Rarity::Legendary, 5000}, {Rarity::Mythic, 64}});
     constexpr int kDays = 40000;
     std::map<Rarity, int> tiers;
     std::map<std::uint16_t, int> petals;
+    int anyTier = 0;
     for (std::int64_t day = 0; day < kDays; ++day) {
-        const DailyRewardPetal petal = rollDailyRewardPetal(totals, 100, "user-3", day);
-        ++tiers[petal.rarity];
+        const DailyRewardPetal petal = rollDailyRewardPetal(totals, 100, "user-3", day, everyPetal());
         ++petals[petal.petalIndex];
+        if (petal.petalIndex == petalNamed("late")) {
+            CHECK_EQ(petal.rarity, Rarity::Mythic);
+            continue;
+        }
+        ++tiers[petal.rarity];
+        ++anyTier;
     }
-    CHECK_NEAR(tiers[Rarity::Apex] / double(kDays), 0.25, 0.015);
-    CHECK_NEAR(tiers[Rarity::Eternal] / double(kDays), 0.65, 0.015);
-    CHECK_NEAR(tiers[Rarity::Super] / double(kDays), 0.10, 0.015);
+    CHECK_NEAR(tiers[Rarity::Mythic] / double(anyTier), 0.25, 0.015);
+    CHECK_NEAR(tiers[Rarity::Legendary] / double(anyTier), 0.65, 0.015);
+    CHECK_NEAR(tiers[Rarity::Epic] / double(anyTier), 0.10, 0.015);
     // Three givable petals, each as likely as the others.
     CHECK_EQ(petals.size(), std::size_t{3});
     for (const auto& [index, count] : petals) CHECK_NEAR(count / double(kDays), 1.0 / 3.0, 0.015);
+}
+
+TEST(daily_reward_rolls_only_petals_in_the_pool) {
+    const test::FixtureContent fixture = rewardFixture();
+    if (!fixture.loaded()) { CHECK(false); return; }
+
+    DailyRewardPool pool(content().petalCount(), false);
+    pool[petalNamed("plain")] = true;
+    const DailyRewardTotals totals = holding({{Rarity::Mythic, 2}});
+    for (std::int64_t day = 0; day < 500; ++day) {
+        CHECK_EQ(rollDailyRewardPetal(totals, 3, "user-4", day, pool).petalIndex, petalNamed("plain"));
+    }
+    // An empty pool gives nothing rather than something it should not.
+    CHECK(!rollDailyRewardPetal(totals, 3, "user-4", 0, DailyRewardPool{}).given());
+}
+
+TEST(the_shipped_daily_pool_has_everyday_drops_and_no_admin_or_rare_petals) {
+    const ContentRegistry& data = testsupport::shippedContent();
+    DropTables drops;
+    std::string error;
+    CHECK(drops.load(data, testsupport::dataFile("mob_drops.json"), error));
+    const DailyRewardPool pool = dailyRewardPool(data, drops);
+    CHECK_EQ(pool.size(), std::size_t{data.petalCount()});
+
+    std::size_t given = 0;
+    for (std::uint16_t i = 0; i < data.petalCount(); ++i) {
+        if (!pool[i]) continue;
+        ++given;
+        CHECK(!data.petal(i).isAdminPetal);
+        CHECK(!petalHasOwnSource(data.petal(i)));
+        CHECK(!data.isMagicForm(i));
+        CHECK(!data.isGlitchForm(i));
+    }
+    CHECK(given > 20);
+
+    const auto in = [&](const char* id) {
+        const std::uint16_t index = data.petalIndex(id);
+        return index != kInvalidIndex && pool[index];
+    };
+    for (const char* everyday : {"rose", "light", "stinger", "leaf", "pollen"}) CHECK(in(everyday));
+    for (const char* rare : {"spaceship", "mimic", "nazar", "c--", "c++", "yggdrasil", "basil",
+                             "golden_leaf", "splitter", "moon", "heaviest", "coin", "mjolnir",
+                             "corruption", "champion_crown", "sacrifice", "nuke", "infinity",
+                             "magic_leaf", "glitch_light", "prism_mirror", "lightning_cutter"}) {
+        if (in(rare)) std::printf("daily pool should not hold %s\n", rare);
+        CHECK(!in(rare));
+    }
 }
 
 TEST(daily_reward_different_accounts_on_one_day_do_not_share_a_draw) {
