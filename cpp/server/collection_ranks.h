@@ -2,6 +2,7 @@
 #include "server/db.h"
 #include "server/systems/loot.h"
 #include "shared/game/collection.h"
+#include "shared/game/daily_reward.h"
 #include <cmath>
 namespace flix {
 // An acquisition-difficulty INDEX, not a literal drop probability. Prefer
@@ -53,4 +54,21 @@ inline double collectionRecordScore(const ContentRegistry& content,const std::ve
     for(const auto& slot:record.loadout)if(slot && slot->type=="petal")score+=collectionUnitScore(content,ranks,content.petalIndex(slot->petalType),slot->rarity);
     return score;
 }
+
+/// The petals the daily streak's roll may name (shared/game/daily_reward.h):
+/// what a `random` drop row may give -- no admin petal, magic form, cutter or
+/// petal with a rule of its own -- that is also no harder to come by than
+/// kDailyRewardMaxRank on the scale above.
+inline DailyRewardPool dailyRewardPool(const ContentRegistry& content, const DropTables& drops) {
+    const std::vector<int> ranks = collectionBaseRanks(content, drops);
+    DailyRewardPool pool(content.petalCount(), false);
+    for (const std::uint16_t index : drops.droppablePetals()) {
+        if (index < pool.size() && index < ranks.size() && !content.petal(index).isAdminPetal &&
+            ranks[index] <= kDailyRewardMaxRank) {
+            pool[index] = true;
+        }
+    }
+    return pool;
+}
+
 }
