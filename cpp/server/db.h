@@ -341,6 +341,9 @@ struct DailyStreakResult {
     int streak = 0;
     /// True when THIS call is the one that claimed today.
     bool newDay = false;
+    /// Today, as UTC days since the epoch: what the day's petal is seeded by
+    /// (shared/game/daily_reward.h), so a second claim cannot draw a second one.
+    std::int64_t day = 0;
     /// Unix millis when the next claim window opens: the next UTC midnight if
     /// today is already claimed, otherwise now.
     std::int64_t nextClaimAtMillis = 0;

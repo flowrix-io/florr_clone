@@ -3187,7 +3187,12 @@ void NetClient::handleDailyStreak(ByteReader& reader) {
     next.starsAwarded = reader.u16();
     next.nextClaimAtMillis = reader.i64();
     next.streakExpiresAtMillis = reader.i64();
+    next.petalId = reader.str();
+    const std::uint8_t petalRarity = reader.u8();
     if (!reader.ok()) return;
+    // A tier this build has no name for is no petal it can show.
+    if (petalRarity >= kRarityCount) next.petalId.clear();
+    else next.petalRarity = static_cast<Rarity>(petalRarity);
     next.known = true;
     dailyStreak_ = next;
 }

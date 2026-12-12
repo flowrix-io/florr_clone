@@ -1191,9 +1191,12 @@ void App::drawDailyStreak(Canvas& canvas, double time) {
     if (!streak.known) return;
 
     constexpr double kWidth = 220.0;
-    constexpr double kHeight = 150.0;
     constexpr double kBorder = 4.0;
-    const Rect card{canvas.width() - kWidth - 16.0, 16.0, kWidth, kHeight};
+    // One row taller on the login that claimed today, for the day's petal.
+    constexpr double kPetalRow = 22.0;
+    const bool showPetal = !streak.petalId.empty();
+    const double petalRow = showPetal ? kPetalRow : 0.0;
+    const Rect card{canvas.width() - kWidth - 16.0, 16.0, kWidth, 150.0 + petalRow};
 
     // Border and body as two filled rounded rects rather than a stroke: that is
     // how the reference draws it, and a centred stroke would round differently.
@@ -1253,15 +1256,29 @@ void App::drawDailyStreak(Canvas& canvas, double time) {
          claimed ? ("Claimed · Day " + std::to_string(streak.streak)) : "Ready to claim!",
          card.x + card.w * 0.5, card.y + 74.0, status);
 
+    if (showPetal) {
+        // Its own name where this build knows the petal, else the id titled.
+        const std::uint16_t index = content().petalIndex(streak.petalId);
+        const std::string name = index != kInvalidIndex ? content().petal(index).name
+                                                        : titleCaseId(streak.petalId);
+        TextStyle reward;
+        reward.size = 13.0;
+        reward.align = Align::Centre;
+        reward.baseline = Baseline::Top;
+        reward.fill = rarityColor(streak.petalRarity);
+        text(canvas, "+1 " + std::string(rarityLabel(streak.petalRarity)) + " " + name,
+             card.x + card.w * 0.5, card.y + 96.0, reward);
+    }
+
     TextStyle countdown;
     countdown.size = 11.0;
     countdown.align = Align::Left;
     countdown.baseline = Baseline::Top;
     text(canvas,
          claimed ? ("Next: " + formatDuration(streak.nextClaimAtMillis - now)) : "Next: now",
-         card.x + 12.0, card.y + 100.0, countdown);
+         card.x + 12.0, card.y + 100.0 + petalRow, countdown);
     text(canvas, "Resets: " + formatDuration(streak.streakExpiresAtMillis - now),
-         card.x + 12.0, card.y + 120.0, countdown);
+         card.x + 12.0, card.y + 120.0 + petalRow, countdown);
 }
 
 } // namespace flix
