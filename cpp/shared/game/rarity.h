@@ -486,6 +486,14 @@ inline double dropUpgradeMultiplier(Rarity mobRarity) {
 inline constexpr double kApexEternalDropChance = 0.30;
 inline constexpr double kApexUltraDropChance = 0.20;
 
+/// The highest tier a mob drop ever comes at, an apex's included: apex items
+/// are made, not found. Every path that hands a drop the mob's own tier (a
+/// `sameTier` bonus row) is held to it, as the apex table above already is.
+inline constexpr Rarity kTopDropRarity = Rarity::Eternal;
+inline constexpr Rarity capDropRarity(Rarity r) {
+    return rarityIndex(r) > rarityIndex(kTopDropRarity) ? kTopDropRarity : r;
+}
+
 /// What a mob's tier multiplies dropDowngradeChance by. A super's graded drop
 /// never slips a tier, so it is a super or an ultra. Shared so the gallery
 /// tooltip quotes what the server rolls.

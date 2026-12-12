@@ -903,7 +903,7 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
                 if (!rng.chance(entry.probability)) continue;
                 const Rarity authored = clampRarity(entry.rarityOffset);
                 const Rarity base = entry.fixedRarity ? authored
-                    : entry.sameTier ? ladderRarity(mobRarity)
+                    : entry.sameTier ? capDropRarity(ladderRarity(mobRarity))
                                      : scaleDropRarity(authored, mobRarity, rng);
                 // Fixed bonuses pay one item per successful roll, including on apex kills.
                 const int bonusCopies = entry.fixedRarity ? 1 : copies;

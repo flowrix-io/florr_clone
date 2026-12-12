@@ -150,7 +150,7 @@ constexpr double kIconInset = kCellRim * 0.5 + 2.0;
 /// eternal (LootSystem::finishDropRarity), and no lesser mob grades past it,
 /// so an apex column there would always be empty.
 constexpr int kTierColumns = kLadderRarityCount;
-constexpr int kDropTiers = kLadderRarityCount - 1;
+constexpr int kDropTiers = rarityIndex(kTopDropRarity) + 1;
 /// What an apex kill drops of every row (LootSystem's `copies`).
 constexpr int kApexDropCopies = 10;
 
@@ -544,7 +544,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
                 continue;
             }
             if (drop->sameTier) {
-                push(*drop, clampRarity(tier), chance * 100.0);
+                push(*drop, capDropRarity(clampRarity(tier)), chance * 100.0);
                 continue;
             }
             if (tier <= rarityIndex(Rarity::Uncommon)) {
