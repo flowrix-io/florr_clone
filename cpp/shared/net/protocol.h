@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 116; // Player visuals carry a Disguise petal's mob.
+inline constexpr std::uint16_t kProtocolVersion = 117; // DailyStreak carries the day's petal.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -353,9 +353,13 @@ enum class ServerMessage : std::uint8_t {
                         ///< it, and the id keeps its place so that the ones
                         ///< after it keep theirs.
     DailyStreak,        ///< u16 streak, u8 newDay, u16 starsAwarded,
-                        ///< i64 nextClaimAtMillis, i64 streakExpiresAtMillis.
+                        ///< i64 nextClaimAtMillis, i64 streakExpiresAtMillis,
+                        ///< str petalId, u8 petalRarity(Rarity).
                         ///< Sent once per authentication, after Profile, so the
                         ///< stars it awarded are already in the profile beside it.
+                        ///< petalId is the day's petal (shared/game/daily_reward.h),
+                        ///< empty on every login but the one that claimed today,
+                        ///< and then petalRarity is meaningless.
     ShopResult,         ///< u8 kind(ShopResultKind), u8 ok, f64 stars, str reason.
                         ///< The shop panel's own reply channel: a refusal is a
                         ///< modal on the card, not a line in the chat, so it
