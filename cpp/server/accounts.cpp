@@ -10,11 +10,34 @@
 #include "server/game_server_internal.h"
 #include "server/guilds.h"
 #include "server/text.h"
+#include "shared/game/daily_reward.h"
 #include "shared/game/skin_format.h"
 
 namespace flix {
 
 namespace {
+
+/// Every petal copy the account holds, by ladder rung: the bag, plus the worn
+/// loadout -- which, live, is out of the bag (playerTree puts it back only when
+/// the row is written). What the daily petal's odds are read from. Read only.
+DailyRewardTotals dailyRewardTotals(const PlayerRecord& record) {
+    DailyRewardTotals totals{};
+    constexpr char kPetalPrefix[] = "petal_";
+    for (int i = 0; i < kLadderRarityCount; ++i) {
+        const Json& bucket = record.inventory[std::string(raritySaveKey(static_cast<Rarity>(i)))];
+        if (!bucket.isObject()) continue;
+        for (const std::string& key : bucket.keys()) {
+            if (key.rfind(kPetalPrefix, 0) != 0) continue;
+            totals[static_cast<std::size_t>(i)] += PlayerRecord::stackCount(bucket[key]);
+        }
+    }
+    for (const std::optional<StoredItem>& slot : record.loadout) {
+        if (!slot || slot->petalType.empty()) continue;
+        const int tier = rarityIndex(slot->rarity);
+        if (tier < kLadderRarityCount) totals[static_cast<std::size_t>(tier)] += 1;
+    }
+    return totals;
+}
 
 /// The wire's answer for each way createUser refuses. Every refusal used to go
 /// out as UsernameTaken, which the client reads as "that account exists, log
@@ -623,6 +646,22 @@ void GameServer::signOut(Session& session) {
 void GameServer::sendDailyStreak(Session& session, net::Connection& connection) {
     const DailyStreakResult streak = database_.processDailyStreak(session.userId);
 
+    // The day's petal, on the one login that claims the day and never on a
+    // reconnect. Counted before it is granted: the odds are what the account
+    // held when it logged in. Granted before the message goes, so the journal
+    // has it before the client is told (Database::flushJournal).
+    DailyRewardPetal petal;
+    if (streak.newDay) {
+        if (const PlayerRecord* record = database_.findProgress(session.userId)) {
+            petal = rollDailyRewardPetal(dailyRewardTotals(*record), streak.streak,
+                                         session.userId, streak.day);
+        }
+        if (petal.given()) {
+            database_.addItem(session.userId, petal.rarity,
+                              "petal_" + content().petal(petal.petalIndex).id, 1);
+        }
+    }
+
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::DailyStreak));
     w.u16(static_cast<std::uint16_t>(std::max(0, streak.streak)));
@@ -630,6 +669,9 @@ void GameServer::sendDailyStreak(Session& session, net::Connection& connection) 
     w.u16(static_cast<std::uint16_t>(std::max(0, streak.starsAwarded)));
     w.i64(streak.nextClaimAtMillis);
     w.i64(streak.streakExpiresAtMillis);
+    // By id, not index: an index means nothing to a client on other content.
+    w.str(petal.given() ? content().petal(petal.petalIndex).id : std::string());
+    w.u8(static_cast<std::uint8_t>(petal.rarity));
     connection.send(w);
 }
 
