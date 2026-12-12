@@ -309,7 +309,7 @@ TEST(hel_requested_mobs_expose_their_full_new_drop_sets_and_rarity_gates) {
     const auto card = registry.petalIndex("card");
     CHECK(card != kInvalidIndex);
     if (card != kInvalidIndex) CHECK_EQ(registry.petal(card).minRarity, Rarity::Rare);
-    const auto eye = registry.petalIndex("magic_eye");
+    const auto eye = registry.petalIndex("magic_third_eye");
     CHECK(eye != kInvalidIndex);
     if (eye != kInvalidIndex) CHECK_EQ(registry.petal(eye).minRarity, Rarity::Mythic);
     for (const char* id : {"hel_spider", "gambler"})
@@ -319,7 +319,7 @@ TEST(hel_requested_mobs_expose_their_full_new_drop_sets_and_rarity_gates) {
 
 TEST(hel_magic_eye_conversion_keeps_third_eye_when_the_orb_cannot_reach_mythic) {
     const auto& registry = testsupport::shippedContent();
-    const auto eye = registry.petalIndex("magic_eye");
+    const auto eye = registry.petalIndex("magic_third_eye");
     const auto third = registry.petalIndex("third_eye");
     const auto orb = registry.petalIndex("magic_orb");
     const auto path = writeTable(testsupport::tempDir("hel_orb_minimum"), R"({
@@ -355,7 +355,7 @@ TEST(hel_magic_eye_conversion_keeps_third_eye_when_the_orb_cannot_reach_mythic) 
 TEST(hel_a_mythic_orb_preserves_a_third_eye_drop_that_rolled_below_magic_eyes_floor) {
     const auto& registry = testsupport::shippedContent();
     const auto third = registry.petalIndex("third_eye");
-    const auto eye = registry.petalIndex("magic_eye");
+    const auto eye = registry.petalIndex("magic_third_eye");
     const auto path = writeTable(testsupport::tempDir("hel_orb_drop_floor"), R"({
         "type":"petal","itemType":"third_eye","rarity":"legendary","probability":1
     })");
@@ -513,7 +513,7 @@ TEST(hel_gambling_and_magic_eye_icons_and_tooltips_render_for_visual_review) {
     CHECK(loadShipped()); CHECK(testsupport::fontsReady());
     SpriteCache sprites;
     CHECK(sprites.build(content(), testsupport::dataDir()));
-    const std::array<const char*, 4> ids = {"domino", "card", "chip", "magic_eye"};
+    const std::array<const char*, 4> ids = {"domino", "card", "chip", "magic_third_eye"};
     const std::array<Rarity, 4> tiers = {Rarity::Common, Rarity::Rare, Rarity::Super, Rarity::Mythic};
     Canvas sheet = Canvas::createVirtual(1600, 640);
     ui::setFill(sheet, 0x232632u); sheet.fillRect(0, 0, 1600, 640);
