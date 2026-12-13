@@ -111,6 +111,9 @@ struct Cell {
 struct Section {
     Rarity rarity = Rarity::Common;
     double labelY = 0;
+    /// Every petal held at this tier, search or not: the figure /profile
+    /// prints for the tier, shown beside its heading.
+    double total = 0;
 };
 
 struct Grid {
@@ -212,9 +215,11 @@ Grid buildGrid(const Profile& profile, const ClientSettings& settings, double in
     for (int tier = kRarityCount - 1; tier >= 0; --tier) {
         const Rarity rarity = clampRarity(tier);
         std::vector<Cell> entries;
+        double total = 0;
         // Favourites first, then alphabetical by display name, within each tier.
         for (const Profile::Stack& stack : profile.inventory) {
             if (stack.rarity != rarity || stack.count == 0) continue;
+            total += static_cast<double>(stack.count);
             if (!matchesSearch(stack.petalIndex, needle)) continue;
             entries.push_back({Rect{}, stack.petalIndex, stack.rarity, stack.count});
         }
@@ -222,7 +227,7 @@ Grid buildGrid(const Profile& profile, const ClientSettings& settings, double in
         sortCells(entries, settings);
 
         y += kLabelHeight;
-        grid.sections.push_back({rarity, y - kLabelToGrid});
+        grid.sections.push_back({rarity, y - kLabelToGrid, total});
         layoutRun(grid, entries, kGridPadding, innerWidth, y);
         y += kSectionGap;
     }
@@ -1329,7 +1334,9 @@ bool InventoryPanel::render(MenuContext& ctx) {
         label.align = Align::Centre;
         label.baseline = Baseline::Bottom;
         label.fill = rarityColor(section.rarity);
-        const std::string caption = rarityLabel(section.rarity);
+        // "Eternal (376)": how many the tier holds, as /profile counts them.
+        const std::string caption =
+            std::string(rarityLabel(section.rarity)) + " (" + withSeparators(section.total) + ")";
 
         // The heading's outline is 60% black, not solid -- solid reads a whole
         // weight heavier. TextStyle carries no stroke alpha, so the outlined
