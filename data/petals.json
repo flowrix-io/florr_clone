@@ -2187,7 +2187,8 @@
             "seekRange": 1000,
             "seekCone": 0.7853981633974483,
             "summonMobType": "glitch_flower",
-            "summonMax": 3
+            "summonMax": 3,
+            "armDelay": 0
         }
     },
     "c--": {
@@ -2327,7 +2328,8 @@
             "count": 1,
             "distance": 1500,
             "speed": 1500,
-            "spreadAngle": 0
+            "spreadAngle": 0,
+            "armDelay": 0
         }
     },
     "magic_strategic_missile": {
@@ -2347,7 +2349,8 @@
             "count": 1,
             "distance": 1500,
             "speed": 1500,
-            "spreadAngle": 0
+            "spreadAngle": 0,
+            "armDelay": 0
         }
     },
     "speed_nuke_missile": {
@@ -2366,7 +2369,8 @@
             "count": 1,
             "distance": 2000,
             "speed": 5000,
-            "spreadAngle": 0
+            "spreadAngle": 0,
+            "armDelay": 0
         }
     },
     "magic_speed_nuke_missile": {
@@ -2386,7 +2390,8 @@
             "count": 1,
             "distance": 2000,
             "speed": 5000,
-            "spreadAngle": 0
+            "spreadAngle": 0,
+            "armDelay": 0
         }
     },
     "nuke": {
@@ -2405,7 +2410,8 @@
             "count": 1,
             "distance": 2000,
             "speed": 5000,
-            "spreadAngle": 0
+            "spreadAngle": 0,
+            "armDelay": 0
         }
     },
     "spray": {
@@ -2424,7 +2430,8 @@
             "count": 300,
             "distance": 2000,
             "speed": 5000,
-            "spreadAngle": 360
+            "spreadAngle": 360,
+            "armDelay": 0
         }
     },
     "concentrated_spray": {
@@ -2443,7 +2450,8 @@
             "count": 3000,
             "distance": 2000,
             "speed": 5000,
-            "fanAngle": 0.2617993877991494
+            "fanAngle": 0.2617993877991494,
+            "armDelay": 0
         }
     },
     "compressed_light": {

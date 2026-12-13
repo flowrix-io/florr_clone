@@ -6,6 +6,7 @@
 #include <iterator>
 #include <unistd.h>
 
+#include "server/cluster/row_merge.h"
 #include "server/durable_file.h"
 #include "shared/core/json.h"
 
@@ -110,6 +111,11 @@ std::uint64_t LeaseJournal::returned(const std::string& user, std::uint32_t leas
     return record('e', user, lease, row);
 }
 
+std::uint64_t LeaseJournal::patched(const std::string& user, std::uint32_t lease,
+                                    const std::string& difference) {
+    return record('p', user, lease, difference);
+}
+
 bool LeaseJournal::flush() {
     if (backlog_.empty() || fd_ < 0) return backlog_.empty() || path_.empty();
     if (!durable::appendWhole(fd_, bytes_, backlog_)) {
@@ -152,10 +158,11 @@ void LeaseJournal::taken(std::uint64_t seq) {
             it = chains_.erase(it);
             continue;
         }
-        // The last entry the gateway has is the base for anything after it.
+        // The last ROW the gateway has is the base for anything after it (a
+        // patch is a difference, and is never one).
         std::size_t base = 0;
         for (std::size_t i = 0; i < chain.entries.size(); ++i) {
-            if (chain.entries[i].seq <= taken_) base = i;
+            if (chain.entries[i].seq <= taken_ && chain.entries[i].kind != 'p') base = i;
         }
         chain.entries.erase(chain.entries.begin(), chain.entries.begin() + static_cast<std::ptrdiff_t>(base));
         ++it;
@@ -198,16 +205,39 @@ void LeaseJournal::compact() {
 std::vector<LeaseJournal::Recovery> LeaseJournal::unacknowledged(std::uint64_t takenSeq) const {
     std::vector<Recovery> out;
     for (const auto& [user, chain] : chains_) {
-        if (chain.entries.empty()) continue;
-        const Entry& last = chain.entries.back();
+        // The last row its players were shown: a patch is not a row.
+        const Entry* lastRow = nullptr;
+        for (auto it = chain.entries.rbegin(); it != chain.entries.rend(); ++it) {
+            if (it->kind != 'p') {
+                lastRow = &*it;
+                break;
+            }
+        }
+        if (lastRow == nullptr) continue;
+        const Entry& last = *lastRow;
         if (last.seq <= takenSeq || last.kind == 'g') continue;
-        // The base: the last entry the gateway took, or the row as it lent it.
+        // The base: the last row the gateway took, or the row as it lent it.
         const Entry* base = &chain.entries.front();
         for (const Entry& entry : chain.entries) {
-            if (entry.seq <= takenSeq || entry.kind == 'g') base = &entry;
+            if (entry.kind != 'p' && (entry.seq <= takenSeq || entry.kind == 'g')) base = &entry;
         }
-        if (base == &last || base->row == last.row) continue;
-        out.push_back(Recovery{user, chain.lease, base->row, last.row});
+        if (base == &last) continue;
+        // Every edit of the gateway's applied here since the base is in the
+        // gateway's row already: laid on the base, so that the difference is
+        // only what this server did. Handed back again, a market sale or a
+        // drop banked at a crossing would be paid twice.
+        std::string from = base->row;
+        bool rebased = false;
+        Json value;
+        for (const Entry& entry : chain.entries) {
+            if (entry.kind != 'p' || entry.seq <= base->seq || entry.seq >= last.seq) continue;
+            if (!rebased) value = Json::parseOrNull(base->row);
+            rebased = true;
+            applyRowDifference(value, Json::parseOrNull(entry.row));
+        }
+        if (rebased) from = value.dump(0);
+        if (from == last.row) continue;
+        out.push_back(Recovery{user, chain.lease, std::move(from), last.row});
     }
     return out;
 }

@@ -393,6 +393,15 @@ const Replicator::SpawnFacts& Replicator::spawnFactsOf(World& world, std::uint32
             facts.ownerPlayer = shot->creditTo;
             if (shot->owner != shot->creditTo) facts.ownerFlags |= net::SpawnIsPet;
         }
+    } else if (const MobRingPetal* seed = world.tryGet<MobRingPetal>(e)) {
+        // A seed on a PET's ring -- a summoned dandelion's -- is that pet's,
+        // so it hides with it under "Hide Other Players' Pets". A wild mob's
+        // seeds belong to nobody.
+        if (const Pet* pet = world.tryGet<Pet>(seed->mob)) {
+            facts.owned = true;
+            facts.ownerPlayer = pet->owner;
+            facts.ownerFlags |= net::SpawnIsPet;
+        }
     }
     if (facts.owned) {
         if (const PlayerAccount* account = world.tryGet<PlayerAccount>(facts.ownerPlayer)) {
@@ -1075,7 +1084,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
         // halves are one person, and the parked half's ring is still theirs.
         // A bot's connection is 0, and so matches nobody.
         const auto dealtByViewer = [&](const WireEvent& event) {
-            if (event.kind != net::EventKind::Damage || event.dealtBy == NULL_ENTITY) return false;
+            if ((event.kind != net::EventKind::Damage && event.kind != net::EventKind::Explosion) ||
+                event.dealtBy == NULL_ENTITY) {
+                return false;
+            }
             return event.dealtBy == viewer ||
                    (event.dealtByConnection != 0 && event.dealtByConnection == viewerOwner);
         };
@@ -1115,6 +1127,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             if (event.kind == net::EventKind::Damage) {
                 if (dealtByViewer(event)) flag |= net::DamageByViewer;
                 if (offView) flag |= net::DamageOffView;
+            }
+            if (event.kind == net::EventKind::Explosion && event.dealtBy != NULL_ENTITY &&
+                !dealtByViewer(event)) {
+                flag |= net::ExplosionForeign;
             }
             out.u8(static_cast<std::uint8_t>(event.kind));
             out.u32(event.netId);

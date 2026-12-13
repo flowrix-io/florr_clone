@@ -3316,6 +3316,17 @@ double swappedRowCameraZoom(const Profile& profile, const ContentRegistry& regis
     return zoom;
 }
 
+double bestOwnedCameraZoom(const Profile& profile, const ContentRegistry& registry) {
+    // The widest view any one petal in the bag would give if it were worn --
+    // what the first equip of an antennae is going to ask the ground for.
+    double zoom = 1.0;
+    for (const Profile::Stack& stack : profile.inventory) {
+        if (stack.count == 0 || stack.petalIndex >= registry.petalCount()) continue;
+        zoom = std::min(zoom, petalCameraZoom(registry, stack.petalIndex, stack.rarity));
+    }
+    return std::min(zoom, loadoutCameraZoom(profile, registry));
+}
+
 } // namespace flix
 
 namespace flix {

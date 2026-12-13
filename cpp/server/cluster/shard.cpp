@@ -672,6 +672,26 @@ void GameServer::shEnter(Session& session, net::Connection& connection, const Fl
     session.lastInputSequence = state.inputSequence;
 
     petals_->restoreRing(world_, content(), body, state.ring, clockMillis_);
+    // This life's look and PvP state, as they were where it walked from.
+    // serviceDisguises keeps a disguise only while the petal is still worn,
+    // and updateReusableCorruption grants no fresh harmless opening to a
+    // flower already corrupted.
+    if (PlayerVisuals* visuals = world_.tryGet<PlayerVisuals>(body)) {
+        if (state.disguiseMob < content().mobCount()) {
+            visuals->disguiseMob = state.disguiseMob;
+            visuals->disguiseRarity = clampLadderRarity(state.disguiseRarity);
+        }
+        visuals->corrupted = visuals->corrupted || state.corrupted;
+        if (state.equippedCorruption < kRarityCount) {
+            visuals->equippedCorruption = static_cast<Rarity>(state.equippedCorruption);
+        }
+        if (state.corruptionHarmlessLeft >= 0.0) {
+            visuals->corruptionHarmless = true;
+            visuals->corruptionHarmlessUntilMillis = clockMillis_ + state.corruptionHarmlessLeft;
+        } else if (visuals->isCorrupted()) {
+            visuals->corruptionHarmless = false;
+        }
+    }
     Health& health = world_.get<Health>(body);
     health.current = health.max * clamp(state.health, 0.0, 1.0);
     health.invulnerableUntilMillis =
@@ -929,6 +949,9 @@ void GameServer::shPatch(ByteReader& reader) {
     Json value = playerRecordJson(record);
     applyRowDifference(value, change);
     record = parsePlayerRecord(value);
+    // Ahead of the row it is now part of: the gateway's row has this edit, so
+    // a recovery (shRecover) must hand back what was done here, not it again.
+    shard_->journal.patched(userId, lease, change.dump(0));
     database_.markDirty();
     adminDbRefreshLive(userId);
 }
@@ -975,6 +998,15 @@ FlowerState GameServer::shCapture(Session& session, FlowerState::How how) {
     state.splitLeft = std::max(0.0, session.splitReadyAtMillis - clockMillis_);
     state.inputSequence = session.lastInputSequence;
     state.ring = petals_->captureRing(world_, content(), body, clockMillis_);
+    if (const PlayerVisuals* visuals = world_.tryGet<PlayerVisuals>(body)) {
+        state.disguiseMob = visuals->disguiseMob;
+        state.disguiseRarity = static_cast<std::uint8_t>(rarityIndex(visuals->disguiseRarity));
+        state.corrupted = visuals->corrupted;
+        state.equippedCorruption = static_cast<std::uint8_t>(rarityIndex(visuals->equippedCorruption));
+        if (visuals->corruptionHarmless) {
+            state.corruptionHarmlessLeft = std::max(0.0, visuals->corruptionHarmlessUntilMillis - clockMillis_);
+        }
+    }
     return state;
 }
 
@@ -1040,6 +1072,10 @@ void GameServer::shHost(ByteReader& reader) {
     for (const Realm realm : hosted.realms) hosted_.realm[realmIndex(realm)] = true;
     shHostedChanged();
     restoreBossClock(hosted.biome, clockMillis_);
+    // The Infinite's discovered areas as the gateway has them (sent ahead of
+    // this, kBiomeTables). The first restore ran on this server's first tick,
+    // before any biome was dealt here, on an empty table; this one adds to it.
+    restoreDiscoveredAreas();
     bool found = false;
     const Realm hel = worldMaps_.realmOfId("hel", found);
     for (const Realm realm : hosted.realms) {
@@ -1080,6 +1116,8 @@ void GameServer::shRelease(const std::string& biome) {
         persistBossClocks();
         shSendRows();
     }
+    // What was explored since the last periodic persist, ahead of Released.
+    persistDiscoveredAreas();
     const auto leaving = [&](Realm realm) {
         return std::find(hosted.realms.begin(), hosted.realms.end(), realm) != hosted.realms.end();
     };

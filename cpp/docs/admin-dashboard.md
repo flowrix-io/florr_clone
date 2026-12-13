@@ -556,6 +556,16 @@ remove XP, stopping at zero; removing another admin's XP follows the existing
 database editor rank rule (only lower-ranked admins may be targeted). Changes are
 logged and persist with the account; invalid or overflowing amounts are refused.
 
+### Taking petals
+
+`/admin take <username> <petal> <rarity|all> [amount|all]` removes petals from
+an online or offline account: from the bag first, then from equipped slots
+(the secondary row before the active one). The amount defaults to 1; `all`
+takes every copy, and rarity `all` does it at every rarity. It needs the give
+power (tiers 1–2 and Owner); another admin's petals can be taken only by a
+higher-ranked admin. A playing flower's petals update immediately, and the
+take is logged.
+
 ### Hover kill
 
 Equip an **Admin-rarity Cursor**, point at a mob, pet or non-admin player,

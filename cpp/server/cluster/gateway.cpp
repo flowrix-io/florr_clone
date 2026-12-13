@@ -10,6 +10,7 @@
 #include <set>
 
 #include "server/cluster/row_merge.h"
+#include "shared/game/discovery.h"
 #include "server/account_limits.h"
 #include "server/crypto.h"
 #include "shared/net/websocket.h"
@@ -69,7 +70,8 @@ bool sharedTable(const std::string& key) { return key == "guilds" || key == "cha
 
 /// The ones a biome's server WRITES, sent with the biome and written back by
 /// whoever has it.
-constexpr const char* kBiomeTables[] = {"bossClocks", "sacrificeSpawn", "adminArena", "adminEvents"};
+constexpr const char* kBiomeTables[] = {"bossClocks", "sacrificeSpawn", "adminArena", "adminEvents",
+                                        "discoveredAreas"};
 
 /// The host part of a peer address ("1.2.3.4:5678", "::ffff:1.2.3.4:5678"),
 /// as a URL would have it.
@@ -430,6 +432,16 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             if (!reader.ok() || session == nullptr || client == nullptr || client->closing() ||
                 (session->elsewhere.carrier != slot && session->elsewhere.lastCarrier != slot) ||
                 reader.remaining() == 0) {
+                // Not carried out -- but that server holds everything the
+                // client sends after it until it is told the request is done
+                // (Session::awaitingGateway). Unanswered, the flower would
+                // steer and do nothing else there, for good.
+                if (reader.ok() && reader.remaining() > 0 &&
+                    cluster::awaitsGateway(static_cast<net::ClientMessage>(reader.rest()[0]))) {
+                    ByteWriter w = begin(ToServer::Handled);
+                    w.u32(id);
+                    gwSend(slot, w);
+                }
                 break;
             }
             const auto kind = static_cast<net::ClientMessage>(reader.rest()[0]);
@@ -1100,9 +1112,11 @@ int GameServer::gwServerForCommand(Session& session, const std::vector<std::stri
         // Nobody by that name: a bot, perhaps, and only its server knows.
         return slot != 0 ? slot : -1;
     }
+    // `apex` and `trials` only read what their server simulates: asked of the
+    // gateway alone they always answered "none".
     if (any({"set_max_enemies", "set_bot_count", "squads", "bots", "killall", "kill_all",
              "clear_mobs", "clear_npcs", "teleport_all", "tpall", "teleport_bots", "tpbots",
-             "fixnpc", "change-maze", "change_maze"})) {
+             "fixnpc", "change-maze", "change_maze", "apex", "trials"})) {
         return -1;
     }
     if (any({"sacrifice", "spawn_sacrifice", "spawn-sacrifice"})) {
@@ -2147,6 +2161,24 @@ void GameServer::gwTable(int slot, const std::string& key, const std::string& te
             for (const Gateway::Biome& b : gateway_->biomes) {
                 if (b.name == biome && b.slot == slot) table[biome] = value[biome];
             }
+        }
+        database_.markDirty();
+    } else if (key == "discoveredAreas") {
+        // The Infinite's explored areas (server/discovery.cpp), found on
+        // whichever server simulates it. Discoveries only ever grow, so the
+        // two sets are joined: a late write from a server the biome has since
+        // left can add, never take away.
+        Json& table = database_.rawTable(key);
+        if (!table.isObject()) table = Json::object();
+        for (const std::string& map : value.keys()) {
+            if (!value[map].isString()) continue;
+            // decode clears what it is given; encode drops duplicates.
+            std::vector<std::uint64_t> keys;
+            std::vector<std::uint64_t> found;
+            if (table[map].isString()) decodeDiscoveredAreas(table[map].asString(), keys);
+            decodeDiscoveredAreas(value[map].asString(), found);
+            keys.insert(keys.end(), found.begin(), found.end());
+            table[map] = Json(encodeDiscoveredAreas(std::move(keys)));
         }
         database_.markDirty();
     } else if ((key == "sacrificeSpawn" && found && gwSlotOfRealm(hel) == slot) ||

@@ -1026,6 +1026,7 @@ struct GameServerPeer {
         return server.unlockedTrialFloor(session);
     }
     static SpawnSystem& spawning(GameServer& server) { return *server.spawning_; }
+    static NpcSystem& npcs(GameServer& server) { return *server.npcs_; }
     /// The tick's three broadphases: the shared one, separation's, and the
     /// petals' attraction grid.
     static const SpatialGrid& grid(const GameServer& server) { return server.grid_; }

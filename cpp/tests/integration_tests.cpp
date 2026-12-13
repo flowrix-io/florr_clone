@@ -889,6 +889,49 @@ TEST(a_dropped_players_flower_is_taken_out_once_ten_seconds_pass) {
     CHECK_EQ(bodiesNamed(world, "lapsed"), 0);
 }
 
+TEST(a_flower_taken_out_leaves_no_petal_of_its_own_behind) {
+    // The ghost petals: a body is reaped at the end of the tick it is taken
+    // out in, and until then the petal pass can still put a fresh petal on its
+    // ring -- one the destroy list, copied when the removal was asked for,
+    // never saw. Such a petal outlived its flower, unhittable at zero health
+    // and still swinging at every mob that walked over it. Whatever the body
+    // owns when the queue is flushed goes with it.
+    Harness h("ghost-petals", {}, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    World& world = h.server.world();
+    NetClient watcher;
+    CHECK(!registerAndJoin(h, watcher, "watcher").empty());
+    Entity body = NULL_ENTITY;
+    {
+        NetClient leaving;
+        CHECK(!registerAndJoin(h, leaving, "leaving").empty());
+        Query<PlayerTag, PlayerAccount> players{world};
+        players.each([&](Entity e, PlayerTag&, PlayerAccount& account) {
+            if (account.username == "leaving") body = e;
+        });
+        CHECK(body != NULL_ENTITY);
+        if (body == NULL_ENTITY) return;
+        // A petal of its own that its loadout's list does not name, as one
+        // put out on the removal tick is not named there.
+        const Entity stray = world.create();
+        PetalInstance instance;
+        instance.owner = body;
+        world.add<PetalInstance>(stray, instance);
+        world.add<Transform>(stray, world.get<Transform>(body));
+        world.add<Body>(stray, Body{10.0, 1.0});
+        world.add<Health>(stray, Health{0.0, 10.0});
+        leaving.disconnect();
+    }
+    h.step(5, {&watcher});
+    CHECK(!world.isAlive(body));
+    int orphans = 0;
+    Query<PetalInstance> petals{world};
+    petals.each([&](Entity, PetalInstance& petal) {
+        if (!world.isAlive(petal.owner)) ++orphans;
+    });
+    CHECK_EQ(orphans, 0);
+}
+
 TEST(a_held_flower_can_still_die_and_then_is_not_waited_for) {
     Harness h("reconnect-death", {}, flix::testsupport::dataDir(), 0,
               [](ServerConfig& c) { c.reconnectGraceMillis = 10000.0; });

@@ -212,6 +212,11 @@ double loadoutCameraZoom(const Profile& profile, const ContentRegistry& registry
 /// swapping antennae in finds the zoomed-out view already drawn.
 double swappedRowCameraZoom(const Profile& profile, const ContentRegistry& registry);
 
+/// The camera zoom of the widest-viewing petal the account owns, worn or in
+/// the bag (1 with none): the zoom the ground is baked ahead at when no other
+/// row is waiting, so the FIRST antennae equip finds its chunks ready.
+double bestOwnedCameraZoom(const Profile& profile, const ContentRegistry& registry);
+
 /// How far the loadout bar reaches up from the bottom edge of an in-game
 /// viewport. What anything else anchored to the bottom hangs above -- the bar
 /// is centred and already nearly touches the edge, so there is no room under

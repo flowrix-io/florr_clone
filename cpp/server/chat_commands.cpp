@@ -1254,6 +1254,8 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
             command("give all &lt;rarity&gt; &lt;amount&gt; [username] [--exclude &lt;petal&gt; "
                     "...] - Every petal (same give permissions)");
             command("give_xp &lt;amount&gt; [username] - (same give permissions)");
+            command("take &lt;username&gt; &lt;petal&gt; &lt;rarity|all&gt; [amount|all] - Take "
+                    "petals, from the bag then the bar (tiers 1-2)");
             command("set_skin &lt;username&gt; &lt;skin|none&gt;");
             command("corrupt &lt;username&gt; [on|off|toggle] - Corrupted flowers fight players "
                     "anywhere, not just in PVP");
@@ -3571,6 +3573,102 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
                     : database_.canonicalUsername(words[1]) + " (offline)"));
         audit("gave " + std::to_string(amount) + "x " + adminRarityName(rarity) + " " + itemType + " to " +
               (online ? target.name : database_.canonicalUsername(words[1]) + " (offline)"));
+        return;
+    }
+
+    if (verb == "take") {
+        // The reverse of give, under the same power: tiers that may give to
+        // anyone may take from anyone. Taking from another admin follows the
+        // database editor's rank rule, as removing XP does. The bag is
+        // emptied first, then worn copies are taken off the bar.
+        if (words.size() < 4 || words.size() > 5) {
+            out("Usage: take <username> <petal> <rarity|all> [amount|all]");
+            out("  amount: how many to take (default 1); \"all\" takes every copy.");
+            out("  Takes from the bag first, then from equipped slots.");
+            out("  Examples: take Username rose legendary 5   take Username mjolnir all all");
+            out("  Valid rarities: " + rarityList());
+            return;
+        }
+        if (!adminMay(session, AdminPower::GivePetals)) {
+            out("Tier " + std::to_string(adminTier(session)) + " admins cannot take petals (tiers 1-" +
+                std::to_string(lowestTierWith(AdminPower::GivePetals)) + " only).");
+            return;
+        }
+        const std::string itemType = lowerCase(words[2]);
+        const std::uint16_t petalIndex = content().petalIndex(itemType);
+        if (petalIndex == kInvalidIndex) {
+            out("Petal type \"" + itemType + "\" does not exist.");
+            return;
+        }
+        const std::string rarityText = lowerCase(words[3]);
+        const bool everyRarity = rarityText == "all";
+        Rarity only = Rarity::Common;
+        if (!everyRarity && !parseRarityStrict(rarityText, only)) {
+            out("Invalid rarity. Valid rarities: " + rarityList() + ", or all");
+            return;
+        }
+        const bool takeAll = words.size() == 5 && lowerCase(words[4]) == "all";
+        int amount = 1;
+        if (words.size() == 5 && !takeAll && (!parseInteger(words[4], amount) || amount < 1)) {
+            out("Invalid amount \"" + words[4] + "\". Use a whole number from 1, or all.");
+            return;
+        }
+        Session* online = sessionForUser(words[1]);
+        const Account* account = online ? database_.findUserById(online->userId)
+                                        : database_.findUser(words[1]);
+        if (!account) {
+            out("Player \"" + words[1] + "\" not found.");
+            return;
+        }
+        if (account->id != session.userId && account->admin &&
+            account->adminTier <= adminTier(session)) {
+            out("Only a higher-ranked admin can take petals from another admin.");
+            return;
+        }
+        const std::string key = "petal_" + content().petal(petalIndex).id;
+        PlayerRecord& record = database_.progress(account->id);
+        std::int64_t taken = 0;
+        std::string detail;
+        for (int tier = 0; tier < kRarityCount; ++tier) {
+            const Rarity rarity = static_cast<Rarity>(tier);
+            if (!everyRarity && rarity != only) continue;
+            int left = takeAll ? std::numeric_limits<int>::max() : amount;
+            int here = 0;
+            const int inBag = std::min(left, record.itemCount(rarity, key));
+            if (inBag > 0) {
+                record.addItem(rarity, key, -inBag);
+                left -= inBag;
+                here += inBag;
+            }
+            // Then off the bar, the secondary row before the active one.
+            for (std::size_t slot = record.loadout.size(); slot-- > 0 && left > 0;) {
+                std::optional<StoredItem>& worn = record.loadout[slot];
+                if (!worn || worn->petalType != content().petal(petalIndex).id ||
+                    worn->rarity != rarity) {
+                    continue;
+                }
+                worn.reset();
+                --left;
+                ++here;
+            }
+            if (here > 0) {
+                taken += here;
+                detail += (detail.empty() ? "" : ", ") + std::to_string(here) + "x " +
+                          adminRarityName(rarity);
+            }
+        }
+        if (taken == 0) {
+            out(account->username + " has no " + itemType +
+                (everyRarity ? std::string() : std::string(" at ") + adminRarityName(only)) + " to take.");
+            return;
+        }
+        database_.markDirty();
+        // Rebuilds the live flower's petals from the edited bar and sends the
+        // profile, as the database editor does after a loadout edit.
+        adminDbRefreshLive(account->id);
+        out("Took " + detail + " " + itemType + " from " + account->username +
+            (online ? std::string() : " (offline)") + ".");
+        audit("took " + detail + " " + itemType + " from " + account->username);
         return;
     }
 

@@ -618,7 +618,7 @@ TEST(projectile_reflection_damage_cap_climbs_the_petal_damage_ladder) {
     const auto prism = actual.petalIndex("prism_mirror");
     CHECK(prism != kInvalidIndex);
     if (prism == kInvalidIndex) return;
-    CHECK_NEAR(actual.petal(prism).projectileReflection.damageCap, 70.0, 1e-9);
+    CHECK_NEAR(actual.petal(prism).projectileReflection.damageCap, 350.0, 1e-9);
     for (int tier = 0; tier < kRarityCount; ++tier) {
         const Rarity rarity = static_cast<Rarity>(tier);
         // The cap climbs with the petal's base strength (buildPetalStats). For
@@ -630,13 +630,13 @@ TEST(projectile_reflection_damage_cap_climbs_the_petal_damage_ladder) {
                                  : petalStrengthScale(rarity);
         CHECK_NEAR(r.petalStats(r.petalIndex("capped"), rarity).reflectionDamageCap,
                    40.0 * scale, 1e-6);
-        CHECK_NEAR(actual.petalStats(prism, rarity).reflectionDamageCap, 70.0 * scale, 1e-6);
+        CHECK_NEAR(actual.petalStats(prism, rarity).reflectionDamageCap, 350.0 * scale, 1e-6);
         CHECK_NEAR(r.petalStats(r.petalIndex("uncapped"), rarity).reflectionDamageCap, 0.0, 1e-9);
         CHECK_NEAR(r.petalStats(r.petalIndex("plain"), rarity).reflectionDamageCap, 0.0, 1e-9);
     }
-    CHECK_NEAR(actual.petalStats(prism, Rarity::Common).reflectionDamageCap, 70.0, 1e-9);
-    CHECK_NEAR(actual.petalStats(prism, Rarity::Uncommon).reflectionDamageCap, 210.0, 1e-9);
-    CHECK_NEAR(actual.petalStats(prism, Rarity::Apex).reflectionDamageCap, 1377810.0, 1e-6);
+    CHECK_NEAR(actual.petalStats(prism, Rarity::Common).reflectionDamageCap, 350.0, 1e-9);
+    CHECK_NEAR(actual.petalStats(prism, Rarity::Uncommon).reflectionDamageCap, 1050.0, 1e-9);
+    CHECK_NEAR(actual.petalStats(prism, Rarity::Apex).reflectionDamageCap, 6889050.0, 1e-6);
     CHECK(!warned(r, "damageCap"));
 }
 

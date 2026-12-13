@@ -432,6 +432,17 @@ struct ContactClock {
     bool bites() const { return biting; }
 };
 
+/// How many times a ring petal trades hits with a mob it is touching, per
+/// contact bite (kContactBitesPerSecond, above) -- not per tick, so the trades
+/// a second do not move with the tick rate: its damage into the mob, then the
+/// mob's bite back out of its health.
+/// The trade after the first happens only if the petal and the mob both came
+/// through the one before (CombatSystem::resolveMelee). A petal that breaks
+/// on its first hit is unchanged; one with the health for many hits deals
+/// them -- and breaks -- this many times as fast (the user's call,
+/// 2026-12-08: it doubles what the health-heavy petals are worth).
+inline constexpr int kPetalContactExchanges = 2;
+
 // -- ring physics ------------------------------------------------------------
 //
 // gardn's original petal movement, and nothing else (the user's call; its later

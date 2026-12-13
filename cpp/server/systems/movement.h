@@ -317,6 +317,10 @@ private:
         double radius = 0;
         double mass = 1;
         Realm realm = Realm::Overworld;
+        /// False for the moon: flowers walk through it (it is the thing their
+        /// ring orbits, and getting shoved by your own moon only got in the
+        /// way). Mobs and other loose petals still meet it.
+        bool playerSolid = true;
     };
 
     /// A homing candidate, flattened out of the ECS once per tick. Projectiles
@@ -360,6 +364,13 @@ private:
         bool insideParent = false;
         /// Accumulated push, applied after every pair has been evaluated.
         Vec2 push;
+        /// A flower's summon. A pet and a wild mob are solid to each other:
+        /// their overlap is resolved whole, every tick, rather than eased
+        /// out at the capped crowd rate -- which a charging mob outran, and
+        /// walked straight through the pet. See hardPush.
+        bool pet = false;
+        /// The pet-against-wild share of the push: uncapped, on top of `push`.
+        Vec2 hardPush;
     };
 
     /// Not an index into the set. Fills the slot table for every entity that
@@ -388,7 +399,7 @@ private:
     /// of one tick, but either phase may be the first to run in a test.
     void collectNpcDiscs();
     /// Rebuilds looseDiscs_ from the live transforms, and writes it back.
-    void collectLooseDiscs();
+    void collectLooseDiscs(World& world);
     void storeLooseDiscs(World& world) const;
     /// A flower walking into a loose petal: half the overlap is taken back
     /// this tick (softLooseContact in movement.cpp), the petal giving way by
