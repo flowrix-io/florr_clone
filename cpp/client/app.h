@@ -138,6 +138,8 @@ struct AppConfig {
     /// otherwise out of a screenshot run's reach.
     bool autoChatOpen = false;
     std::string autoChatDraft;
+    /// ...with the format bar up in the box.
+    bool autoChatFormat = false;
 
     /// Treat the browser's input as possibly synthetic: a mouse that does not
     /// move like a physical one, or a touch a script made, lands at a random
@@ -457,6 +459,16 @@ private:
     /// The chat input slot, shared by the title screen and the game so the two
     /// cannot drift apart.
     void drawChatField(Canvas&, Rect box, double time);
+    /// The format bar along the bottom of the open chat box
+    /// (client/chat_format.h): its "Aa" toggle at the line's right end and,
+    /// while it is up, the bar itself.
+    void drawChatFormat(Canvas&, Rect field, double time);
+    /// One frame of the bar's presses and the Ctrl+B/I/U shortcuts. True when
+    /// a press landed on the toggle or the bar, which the field must not also
+    /// take as a press outside it.
+    bool editChatFormat(std::size_t maxBytes);
+    /// Whether `point` is on the toggle or the open bar, as last painted.
+    bool chatFormatCaptures(Vec2 point) const;
     void drawConnectionState(Canvas&, double time);
     void drawSessionReplaced(Canvas&, double time);
     /// The red strip across the top of a live game whose socket has dropped.
@@ -856,6 +868,15 @@ private:
     /// The tab Enter sends to: Local, Global, Squad, Guild, Whisper, or Admin.
     /// Admin sends through /admin announce and requires a full admin account.
     int chatSendTab_ = 0;
+    /// The format bar. Its toggle sits right of the open line; the bar,
+    /// while up, along the bottom of the chat box over it. Rects are as last
+    /// painted, for the input pass, and empty while not drawn.
+    bool chatFormatOpen_ = false;
+    Rect chatFormatToggle_{};
+    Rect chatFormatPanel_{};
+    /// Bold, Italic, Underline, Code, Blink, Image, Clear.
+    std::array<Rect, 7> chatFormatChips_{};
+    std::array<Rect, 8> chatFormatSwatches_{};
 
     // -- death ---------------------------------------------------------------
     /// Whether the card is up. Raised when the server says the body is gone,

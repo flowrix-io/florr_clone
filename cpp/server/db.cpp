@@ -3178,6 +3178,7 @@ DailyStreakResult Database::processDailyStreak(const std::string& userId) {
 
     DailyStreakResult result;
     result.streak = record.dailyStreak;
+    result.day = today;
 
     if (record.lastStreakDate != todayText) {
         const std::optional<std::int64_t> last = parseUtcDate(record.lastStreakDate);

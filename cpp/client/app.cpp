@@ -336,6 +336,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
         chatOpen_ = true;
         chatDraft_ = config.autoChatDraft;
         chatField_.focusAtEnd(chatDraft_, 0.0);
+        chatFormatOpen_ = config.autoChatFormat;
     }
 
     screen_ = Screen::Connecting;
@@ -1340,7 +1341,8 @@ void App::updateTextSelection(Canvas& canvas) {
         // button is the defend control, and a card there would eat it.
         const bool overOwnUi = overField || menus_.capturesMouse(mouse) ||
                                selectable.overText(mouse) ||
-                               (chatOpen_ && chatBox_.contains(mouse));
+                               (chatOpen_ && (chatBox_.contains(mouse) ||
+                                              chatFormatCaptures(mouse)));
         const std::uint16_t petal = menus_.inventoryPetalUnderPointer();
         if (petal != kNoPetal && !overField) {
             // A petal in the inventory: the only thing to do with one here is
