@@ -5330,28 +5330,10 @@ constexpr double kPrismMirrorReturnedShares[kRarityCount] = {
     0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.7, 4.0, 400.0, 400.0, 400.0
 };
 
-/// A common Prism Mirror's share of a body's damage (its
-/// bodyDamageMultiplierByRarity in petals.json).
-constexpr double kPrismCommonBodyShare = 2.4;
-
 /// 40 at common, on the 3x petal damage ladder.
 double prismDamageCap(Rarity rarity) {
     const ContentRegistry& content = testsupport::shippedContent();
     return content.petalStats(content.petalIndex("prism_mirror"), rarity).reflectionDamageCap;
-}
-
-/// What a prism of `rarity` takes off a body that hits for `bodyDamage` at
-/// the mob tier `mobRarity`, before armour: the body read at the prism's own
-/// tier (CombatSystem::mirrorTierScale) times its body share, or the live
-/// game's share of the raw body if that is more, up to its cap.
-double prismBodyHit(double bodyDamage, Rarity mobRarity, Rarity rarity) {
-    const ContentRegistry& content = testsupport::shippedContent();
-    const PetalStats stats = content.petalStats(content.petalIndex("prism_mirror"), rarity);
-    const double atPrismTier =
-        bodyDamage * petalStrengthScale(rarity) / mobDamageScale(mobRarity);
-    const double live = bodyDamage * stats.reflectionDamageMultiplier;
-    return std::min(std::max(atPrismTier * stats.reflectionBodyMultiplier, live),
-                    stats.reflectionDamageCap);
 }
 
 Entity equipPrismMirror(Arena& arena, Entity owner, Vec2 at,
@@ -5611,8 +5593,8 @@ TEST(prism_mirror_melee_uses_its_reflection_percentage_without_extra_talent_scal
             const auto type = content.mobIndex(target.id);
             const double bodyDamage = content.mobStats(type, target.rarity).damage;
             CHECK(bodyDamage > 0.0);
-            // Keep the target alive after the largest body return.
-            const double initialHealth = 1e13;
+            // Keep the target alive after the full 400x Apex body return.
+            const double initialHealth = bodyDamage * 600.0;
             const Entity mob = a.mob({1000, 1000}, initialHealth);
             // As the spawner does: ContactDamage is already scaled to the
             // mob's tier. Apply only the mirror's return percentage, never
@@ -5622,11 +5604,12 @@ TEST(prism_mirror_melee_uses_its_reflection_percentage_without_extra_talent_scal
             const Entity mirror = equipPrismMirror(a, owner, {1010, 1000},
                                                    static_cast<Rarity>(tier));
             a.step(1000.0, content);
-            // ...read at the mirror's tier and up to the tier's damage cap,
-            // which the owner's bonus does not lift either.
-            const double expected =
-                prismBodyHit(bodyDamage, target.rarity, static_cast<Rarity>(tier));
-            CHECK_NEAR(initialHealth - a.health(mob), expected, 1e-6 * std::max(1.0, expected));
+            const double returnedShare = kPrismMirrorReturnedShares[tier];
+            // ...up to the tier's damage cap, which the owner's bonus does not
+            // lift either.
+            const double expected = std::min(bodyDamage * returnedShare,
+                                              prismDamageCap(static_cast<Rarity>(tier)));
+            CHECK_NEAR(initialHealth - a.health(mob), expected, 1e-6);
             CHECK(!a.world.has<Dead>(mob));
             CHECK(!a.world.has<Health>(mirror));
             CHECK(!a.world.has<Dead>(mirror));
@@ -5635,7 +5618,7 @@ TEST(prism_mirror_melee_uses_its_reflection_percentage_without_extra_talent_scal
     }
 }
 
-TEST(prism_mirror_body_hits_on_an_apex_hornet_read_it_at_the_prisms_tier_then_armor) {
+TEST(prism_mirror_body_hits_on_an_apex_hornet_stop_at_the_damage_cap_before_armor) {
     const ContentRegistry& content = testsupport::shippedContent();
     const auto hornetIndex = content.mobIndex("hornet");
     CHECK(hornetIndex != kInvalidIndex);
@@ -5643,23 +5626,16 @@ TEST(prism_mirror_body_hits_on_an_apex_hornet_read_it_at_the_prisms_tier_then_ar
     const auto& hornet = content.mobStats(hornetIndex, Rarity::Apex);
     CHECK_NEAR(hornet.damage, 16402500.0, 1e-9);
     CHECK_NEAR(hornet.armor, 729.0, 1e-9);
-    // An apex hornet's 16.4M body, read at a Super, Eternal and Apex mirror's
-    // own tier (its common 50 on the petal ladder, times the body share), but
-    // never less than the live game's 0.7x, 4x and 400x of the apex figure
-    // (no nerfs), up to the cap. Armour comes off after.
-    for (const Rarity rarity : {Rarity::Super, Rarity::Eternal, Rarity::Apex}) {
-        const PetalStats& prism =
-            content.petalStats(content.petalIndex("prism_mirror"), rarity);
-        const double netHit = prismBodyHit(hornet.damage, Rarity::Apex, rarity) - hornet.armor;
-        CHECK_NEAR(netHit + hornet.armor,
-                   std::min(std::max(50.0 * petalStrengthScale(rarity) *
-                                         prism.reflectionBodyMultiplier,
-                                     hornet.damage * prism.reflectionDamageMultiplier),
-                            prism.reflectionDamageCap),
-                   1e-6);
-        CHECK(netHit + hornet.armor >=
-              std::min(hornet.damage * prism.reflectionDamageMultiplier,
-                       prism.reflectionDamageCap) - 1e-6);
+    // Uncapped, a Super, Eternal and Apex mirror would return 0.7x, 4x and
+    // 400x of that 16.4M body. The cap (350 at common, on the 3x petal damage
+    // ladder) is reached first, and armour comes off what is left.
+    const struct { Rarity rarity; double netHit; } cases[] = {
+        {Rarity::Super, 765450.0 - 729.0},
+        {Rarity::Eternal, 2296350.0 - 729.0},
+        {Rarity::Apex, 6889050.0 - 729.0}
+    };
+    for (const auto& sample : cases) {
+        CHECK_NEAR(prismDamageCap(sample.rarity) - hornet.armor, sample.netHit, 1e-9);
         Arena a;
         const Entity owner = a.player({1500, 1000});
         a.world.add<PlayerModifiers>(owner);
@@ -5668,13 +5644,13 @@ TEST(prism_mirror_body_hits_on_an_apex_hornet_read_it_at_the_prisms_tier_then_ar
         a.world.add<MobType>(target, MobType{hornetIndex, Rarity::Apex});
         a.world.add<ContactDamage>(target, ContactDamage{hornet.damage});
         a.world.add<Armor>(target, Armor{hornet.armor});
-        const Entity mirror = equipPrismMirror(a, owner, {1010, 1000}, rarity);
+        const Entity mirror = equipPrismMirror(a, owner, {1010, 1000}, sample.rarity);
         a.step(1000.0, content);
-        CHECK_NEAR(hornet.health - a.health(target), netHit, 1e-6);
+        CHECK_NEAR(hornet.health - a.health(target), sample.netHit, 1e-6);
         a.step(1999.0, content);
-        CHECK_NEAR(hornet.health - a.health(target), netHit, 1e-6);
+        CHECK_NEAR(hornet.health - a.health(target), sample.netHit, 1e-6);
         a.step(2000.0, content);
-        CHECK_NEAR(hornet.health - a.health(target), netHit * 2.0, 1e-6);
+        CHECK_NEAR(hornet.health - a.health(target), sample.netHit * 2.0, 1e-6);
         CHECK(!a.world.has<Dead>(target));
         CHECK(!a.world.has<Dead>(mirror));
     }
@@ -5776,29 +5752,27 @@ TEST(prism_mirror_copies_each_new_targets_live_damage_on_its_global_hit_interval
     const ContentRegistry& content = testsupport::shippedContent();
     Arena a;
     const Entity owner = a.player({1500, 1000});
-    // A common mirror's body share (240% since the rarity-ladder pass).
-    const double share = kPrismCommonBodyShare;
-    const Entity first = a.mob({1000, 1000}, 1000.0);
-    const Entity second = a.mob({1300, 1000}, 1000.0);
+    const Entity first = a.mob({1000, 1000}, 200.0);
+    const Entity second = a.mob({1300, 1000}, 200.0);
     a.world.add<ContactDamage>(first, ContactDamage{20.0});
     a.world.add<ContactDamage>(second, ContactDamage{75.0});
     const Entity mirror = equipPrismMirror(a, owner, {1000, 1000});
     a.step(1000.0, content);
-    CHECK_NEAR(a.health(first), 1000.0 - 20.0 * share, 1e-9);
+    CHECK_NEAR(a.health(first), 198.0, 1e-9);
     // A new target cannot bypass the global cooldown, and its damage must
     // be read at the hit rather than cached from the first victim.
     a.world.get<Transform>(first).position = {500, 1000};
     a.world.get<Transform>(second).position = {1000, 1000};
     a.step(1100.0, content);
     a.step(1999.0, content);
-    CHECK_NEAR(a.health(second), 1000.0, 1e-9);
+    CHECK_NEAR(a.health(second), 200.0, 1e-9);
     a.step(2000.0, content);
-    CHECK_NEAR(a.health(second), 1000.0 - 75.0 * share, 1e-9);
+    CHECK_NEAR(a.health(second), 192.5, 1e-9);
     // A live body-damage change (such as division) is followed on the next
     // hit, without respawning or re-equipping the mirror.
     a.world.get<ContactDamage>(second).amount = 13.0;
     a.step(3000.0, content);
-    CHECK_NEAR(a.health(second), 1000.0 - (75.0 + 13.0) * share, 1e-9);
+    CHECK_NEAR(a.health(second), 191.2, 1e-9);
     CHECK(!a.world.has<Health>(mirror));
     CHECK(!a.world.has<Dead>(mirror));
 }
@@ -5812,7 +5786,7 @@ TEST(prism_mirror_reflects_even_while_its_glass_like_melee_hit_is_recharging) {
         a.world.add<ContactDamage>(mob, ContactDamage{37.0});
         const Entity mirror = equipPrismMirror(a, owner, {1000, 1000});
         a.step(1000.0, content);
-        CHECK_NEAR(a.health(mob), 100.0 - 37.0 * kPrismCommonBodyShare, 1e-9);
+        CHECK_NEAR(a.health(mob), 96.3, 1e-9);
         CHECK(!a.world.get<HitCooldowns>(mirror).globalReady(1100.0));
         a.world.get<Transform>(mob).position = {500, 1000};
         const Entity shot = spawnDurableShot(a, {swept ? 1200.0 : 1000.0, 1000},
@@ -5846,7 +5820,7 @@ TEST(prism_mirror_does_not_invent_damage_for_zero_or_missing_mob_body_attacks) {
         a.step(1100.0, content);
         CHECK_NEAR(a.health(mob), 100.0, 1e-9);
         a.step(2000.0, content);
-        CHECK_NEAR(a.health(mob), 100.0 - 40.0 * kPrismCommonBodyShare, 1e-9);
+        CHECK_NEAR(a.health(mob), 96.0, 1e-9);
     }
 }
 
@@ -5863,14 +5837,12 @@ TEST(prism_mirror_copies_actual_body_damage_before_normal_target_defenses) {
     a.world.add<Armor>(mob, Armor{3.0});
     equipPrismMirror(a, owner, {1010, 1000});
     a.step(1000.0, content);
-    // The mob currently deals 60 * 1.5 = 90. Common copies its body share
-    // of that, then its armor subtracts 3. The owner's 20x petal bonus is
-    // not applied.
-    const double hit = 90.0 * kPrismCommonBodyShare - 3.0;
-    CHECK_NEAR(a.health(mob), 1000.0 - hit, 1e-9);
+    // The mob currently deals 60 * 1.5 = 90. Common returns 10% (9),
+    // then its armor subtracts 3. The owner's 20x petal bonus is not applied.
+    CHECK_NEAR(a.health(mob), 994.0, 1e-9);
     a.world.get<Health>(mob).invulnerableUntilMillis = 10000.0;
     a.step(2000.0, content);
-    CHECK_NEAR(a.health(mob), 1000.0 - hit, 1e-9);
+    CHECK_NEAR(a.health(mob), 994.0, 1e-9);
 }
 
 TEST(prism_mirror_does_not_copy_body_damage_from_other_players) {

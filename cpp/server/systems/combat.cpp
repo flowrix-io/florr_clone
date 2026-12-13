@@ -461,15 +461,6 @@ double contactDamageOf(const World& world, Entity mob) {
     return contact != nullptr ? contact->amount : 1.0;
 }
 
-/// A body's damage moved from its own tier to a prism's: over the mob's
-/// damage ladder, onto the petal strength ladder (see resolveMelee). 1 for a
-/// body with no tier (an NPC).
-double mirrorTierScale(const World& world, Entity body, Rarity prismRarity) {
-    const MobType* type = world.tryGet<MobType>(body);
-    if (type == nullptr) return 1.0;
-    return petalStrengthScale(prismRarity) / mobDamageScale(type->rarity);
-}
-
 /// What a wild mob's hit is worth against a PETAL or a PET, over what it is
 /// worth against a flower: the plain 3x petal ladder over the mob damage
 /// ladder. 1 at every tier but apex (and universal, which reads apex), where
@@ -3467,23 +3458,8 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                                     (world.has<MobTag>(victim) || world.has<NpcTag>(victim));
             // Prism returns the same rarity-dependent share of a body's
             // damage as of a projectile's, before normal target defences.
-            //
-            // The body's damage is read at the PRISM's tier, not the mob's:
-            // the mob's own figure over its tier's damage ladder, times the
-            // prism's strength. So a prism still hits harder off a mob that
-            // hits harder -- a hornet over a ladybug -- but a mob a tier up is
-            // not worth three times as much to it, which made a prism one
-            // tier down worth more than any petal one tier up (user's rarity-
-            // ladder rule, 2026-12-09).
-            //
-            // Never below the live game's share, though (the owner's no-nerf
-            // rule, 2026-12-11): the body's own damage times the projectile
-            // share -- 4x at Eternal, 400x at Apex, and the whole figure off a
-            // mob above the prism's tier. Whichever of the two is more.
             double swing = copiesBody ? mirroredBodyDamage(world, victim) *
-                                           std::max(source.reflectionDamageMultiplier,
-                                                    mirrorTierScale(world, victim, source.rarity) *
-                                                        source.reflectionBodyMultiplier)
+                                           source.reflectionDamageMultiplier
                                      : swingDamage(world, source.damage, source.critDamage, victim);
             // ...and no more than the Prism's damage cap for its tier.
             if (copiesBody && source.reflectionDamageCap > 0.0) {

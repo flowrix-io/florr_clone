@@ -315,11 +315,7 @@ TEST(elemental_sticks_spend_mana_and_drop_only_through_the_elemental_stick_row) 
         const auto index = data.petalIndex(stick.id);
         if (index == kInvalidIndex) { CHECK(false); continue; }
         CHECK_EQ(data.petal(index).element, stick.element);
-        // The buff-only pass (2026-12-11) evened the four plain elements at
-        // 210 and lightning and glitch at 259.
-        const double damage = stick.element == Element::Glitch   ? 259.0
-                            : stick.element == Element::Electro ? 259.0
-                                                                : 210.0;
+        const double damage = stick.element == Element::Glitch ? 50.0 : 100.0 * 2 / 3;
         CHECK_NEAR(data.petal(index).elementalDamage.value_or(-1), damage, 1e-8);
         CHECK_NEAR(data.petal(index).elementalHit().scale, 1.0, 1e-8);
         CHECK_NEAR(data.petalStats(index, Rarity::Common).damage, damage, 1e-8);
@@ -397,7 +393,7 @@ TEST(elemental_stick_of_glitch_upgrades_a_reaction_in_combat) {
     kit.equip(3, "magic_orb", Rarity::Common);
     kit.equip(4, "magic_orb", Rarity::Common);
     // Long enough for a glitch bolt to land while a Vaporize is live: every
-    // stick orbits a second before it fires (ProjectileSpec::armMillis).
+    // stick orbits half a second before it fires (ProjectileSpec::armMillis).
     kit.run(ticksFor(25));
     CHECK(kit.times(Element::Glitch) > 0);
     CHECK(kit.times(Element::RapidVaporization) > 0);

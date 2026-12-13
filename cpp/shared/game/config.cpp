@@ -1736,8 +1736,6 @@ inline constexpr double kEggStarsPerXp = 10.0;
 inline constexpr double kMinEggPrice = 10.0;
 /// A generated egg's secondary reload: how often it hatches once on the ring.
 inline constexpr double kEggHatchMillis = 500.0;
-/// A generated egg's own contact damage at common (see eggPetal).
-inline constexpr double kEggDamage = 36.0;
 
 /// One synthesised `<mob>_egg`, exactly as src/petals.ts:784-820 builds it.
 ///
@@ -1757,10 +1755,7 @@ PetalConfig eggPetal(const std::string& mobId, const MobConfig& mob,
     p.image = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" "
               "viewBox=\"0 0 32 32\" fill=\"none\">\n<circle r=\"13\" cx=\"16\" cy=\"16\" fill=\"" +
               mob.color + "\" stroke=\"" + darkenHex(mob.color) + "\" stroke-width=\"4\"/>\n</svg>";
-    // The egg's own body is a Basic's hit, so an egg whose pet does little
-    // is still worth a Basic on the ring (the rarity ladder: no egg one tier
-    // up may be worse than any petal one tier down).
-    p.damage = kEggDamage;
+    p.damage = 10.0;
     p.health = 10.0;
     p.size = 1.0;
     p.cooldownMillis = 5000.0;

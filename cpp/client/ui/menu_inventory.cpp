@@ -366,7 +366,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         // An egg or a stick waits out a SECOND timer once it is on the ring
         // before the pet comes out (PetalSystem's actionIntervalMillis: the
         // petal's own unscaled reload times petSummonIntervalScale), so an
-        // egg reads "5s + 0.5s". A shooter's is its arm delay: "2s + 1s".
+        // egg reads "5s + 0.5s". A shooter's is its arm delay: "2s + 0.5s".
         const double charge =
             config.id == "dark_mark"                 ? darkMarkActivationMillis(rarity)
             : stats.mana > 0.0                       ? stats.manaChargeMillis

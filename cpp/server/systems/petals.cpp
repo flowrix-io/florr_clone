@@ -4760,17 +4760,11 @@ void PetalSystem::landShots(World& world, const ContentRegistry& registry,
         if (out < spec.summonMax) {
             // The flower petal's rule for the tier: apex is clamped to eternal
             // rather than left to multiply the one summon this landing buys.
-            // The eternal pet stands in for an apex one at the apex trio's
-            // strength (kApexPetCount): a summon capped at summonMax has no
-            // room for the trio itself, so without this an apex ship fielded
-            // exactly what an eternal one does (user's rarity-ladder rule).
-            const bool apexShip = ladderRarity(landing.rarity) == Rarity::Apex;
-            const Rarity petRarity = apexShip ? Rarity::Eternal : landing.rarity;
-            const double petStrength =
-                strengthBoost(landing.rarity) * (apexShip ? static_cast<double>(kApexPetCount) : 1.0);
+            const Rarity petRarity =
+                ladderRarity(landing.rarity) == Rarity::Apex ? Rarity::Eternal : landing.rarity;
             const std::size_t before = slotState.pets.size();
             summonPets(world, registry, landing.owner, landing.slot, mobIndex, petRarity, 1,
-                       landing.at, *state, petStrength);
+                       landing.at, *state, strengthBoost(landing.rarity));
             if (slotState.pets.size() > before) {
                 const Entity pet = slotState.pets[before];
                 putDown(pet, world.get<Transform>(pet).position, landing.realm);

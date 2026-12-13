@@ -128,7 +128,7 @@ struct NpcSpec {
 /// projectile whose fields all happen to be zero".
 /// What a projectile petal waits on the ring before its first shot when its
 /// entry names no `armDelay`. See ProjectileSpec::armMillis.
-inline constexpr double kDefaultProjectileArmMillis = 1000.0;
+inline constexpr double kDefaultProjectileArmMillis = 500.0;
 
 struct ProjectileSpec {
     bool present = false;
@@ -197,7 +197,7 @@ struct ProjectileSpec {
     /// A petal's SECOND timer, milliseconds (petals.json `armDelay`): once it
     /// is back on the ring it orbits this long before it may shoot, however
     /// hard its flower attacks -- so a ring held out still shows its missiles
-    /// for a moment rather than spitting each out the tick it reappears. The
+    /// for a moment (0.5 s by default) rather than spitting each out the tick it reappears. The
     /// card reads it after the reload, as an egg's hatch time is ("2s + 1s").
     /// Flat at every tier. Mobs ignore it; their cadence is their own.
     double armMillis = kDefaultProjectileArmMillis;

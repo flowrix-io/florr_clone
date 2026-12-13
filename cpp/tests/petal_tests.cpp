@@ -1934,7 +1934,7 @@ TEST(a_battery_ignores_a_mob_that_only_touches_the_ring) {
 
 /// PetalSystem's own capacitor figures, private to it and spelt out here for
 /// the reason the battery's are.
-constexpr double kCapacitorMaxCharge = 260.0;
+constexpr double kCapacitorMaxCharge = 90.0;
 constexpr double kCapacitorChargePerMillis = 1.0;
 constexpr double kCapacitorWindowMillis = 1000.0;
 
@@ -1977,8 +1977,8 @@ TEST(a_capacitor_discharges_what_it_banked_when_contact_ends) {
     pullAway(rig, mob);
     rig.tick();
     CHECK_EQ(countStrikes(rig), std::size_t(1));
-    // One and a half points a millisecond: one tick against the mob, held to
-    // the cap (a 50 ms tick banks 75, more than the 52 a capacitor holds).
+    // One point a millisecond: one tick against the mob banks 50, under the
+    // 90 a capacitor holds.
     CHECK_NEAR(lastStrikeDamage(rig),
                std::min(net::kTickMillis * kCapacitorChargePerMillis, kCapacitorMaxCharge), 1e-6);
 
@@ -2146,7 +2146,7 @@ TEST(the_reload_talent_shortens_a_broken_petals_cooldown) {
 
 TEST(a_shooter_orbits_its_arm_delay_before_it_fires) {
     // The second timer: a projectile petal back on the ring waits out its
-    // armDelay (1 s unless petals.json says otherwise) before it may shoot,
+    // armDelay (0.5 s unless petals.json says otherwise) before it may shoot,
     // however hard the flower attacks -- and then fires straight away.
     if (!contentLoaded()) return;
     Rig rig;
@@ -7715,7 +7715,7 @@ TEST(golden_leaves_cut_a_shovel_even_below_its_talent_floor) {
     CHECK_NEAR(ReloadScale(1.0, 0.5).apply(basic, 1000.0), 500.0, 1e-9);
 }
 
-TEST(the_only_shipped_tier_buffs_are_abilities_and_tanks_carry_real_health) {
+TEST(the_only_shipped_tier_buffs_are_the_glitch_and_egg_abilities) {
     const ContentRegistry& content = testsupport::shippedContent();
     if (content.petalCount() == 0) return;
     const auto stats = [&](const char* id, Rarity r) {
@@ -7724,24 +7724,7 @@ TEST(the_only_shipped_tier_buffs_are_abilities_and_tanks_carry_real_health) {
     // The per-tier stat buffs were reverted (user's rule, 2026-12-02): every
     // tier is the plain 3x ladder again. What stays are two abilities that are
     // not stats -- an apex egg's two extra pets and an eternal glitch healing
-    // its wearer's own pets. The tanks' eternal health (2026-12-08) became
-    // plain health on every tier instead (2026-12-09): a stat that jumped at
-    // one tier made an eternal tank many times a petal one tier up.
-    //
-    // Each tank's health covers its hits from the hardest ordinary biter
-    // (Hornet, Bee, Wasp: 50) one rarity above it, which bites 3x. Mobs hit
-    // petals on the petal ladder (an Apex included), so this holds at every tier.
-    const struct { const char* id; int hits; } tanks[] = {
-        {"corn", 6}, {"moon", 5}, {"wax", 5}, {"heaviest", 4},
-        {"rock", 3}, {"pearl", 3}, {"jelly", 3},
-    };
-    for (const auto& t : tanks) {
-        const double health = content.petal(content.petalIndex(t.id)).health;
-        if (health < t.hits * 50.0 * 3.0) {
-            std::printf("    %s breaks in fewer than %d hits\n", t.id, t.hits);
-            CHECK(false);
-        }
-    }
+    // its wearer's own pets.
     for (std::uint16_t i = 0; i < content.petalCount(); ++i) {
         const PetalConfig& petal = content.petal(i);
         // Disguise: a shorter reload per tier, its ability rather than a stat.
@@ -7751,8 +7734,6 @@ TEST(the_only_shipped_tier_buffs_are_abilities_and_tanks_carry_real_health) {
             CHECK(false);
         }
     }
-    CHECK_NEAR(stats("corn", Rarity::Eternal).health,
-               content.petal(content.petalIndex("corn")).health * petalStatScale(Rarity::Eternal), 1e-6);
     CHECK_EQ(stats("egg", Rarity::Apex).extraPets, 2);
     CHECK_EQ(stats("egg", Rarity::Eternal).extraPets, 0);
     CHECK(stats("glitch", Rarity::Eternal).healsOwnPets);
