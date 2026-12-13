@@ -997,7 +997,7 @@ void App::drawTrialPicker(Canvas& canvas) {
 
         ButtonStyle claimStyle;
         const bool claimable = net_.trialProgress().claimable[static_cast<std::size_t>(floor - 1)];
-        claimStyle.fill = claimable ? kAccent : 0x5A5861u;
+        claimStyle.fill = claimable ? kContinue : 0x5A5861u;
         claimStyle.textSize = 13.0;
         button(canvas, layout.claims[i], "Claim Rewards", hit(layout.claims[i], mouse), false,
                claimStyle);
@@ -1046,7 +1046,7 @@ void App::drawTrialPicker(Canvas& canvas) {
     text(canvas, footer, panel.x + panel.w * 0.5, panel.bottom() - 87.0, small);
     ButtonStyle startStyle;
     const bool canStart = selectedTrialFloor_ <= net_.trialProgress().unlockedFloor;
-    startStyle.fill = canStart ? kAccent : 0x514E58u;
+    startStyle.fill = canStart ? kContinue : 0x514E58u;
     startStyle.textSize = 16.0;
     button(canvas, layout.start, canStart ? "Start Floor" : "Floor Locked",
            canStart && hit(layout.start, mouse), false, startStyle);

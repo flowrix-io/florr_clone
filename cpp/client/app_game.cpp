@@ -72,7 +72,7 @@ constexpr double kDeathRingPhase = 0.96;
 
 /// Continue is a gardn button: a 132x40 box under a 6-unit rim at 0.8 of its
 /// fill, which button() derives, in gardn's button green (DeathScreen.cc
-/// 0xff1dd129) -- kAccent, the colour of every confirm/continue button. Close is the same button, smaller and grey.
+/// 0xff1dd129) -- kAccent. Close is the same button, smaller and grey.
 constexpr double kDeathContinueY = 95.0;
 constexpr double kDeathContinueWidth = 132.0;
 constexpr double kDeathContinueHeight = 40.0;
@@ -742,7 +742,7 @@ void App::drawTrialHud(Canvas& canvas, double time) {
         const double height = 24.0 * kWaveUi;
         trialStartButton_ = Rect{middle - width * 0.5, y, width, height};
         ButtonStyle style;
-        style.fill = kAccent;
+        style.fill = kContinue;
         style.textSize = 12.0 * kWaveUi;
         const Vec2 mouse{window_.mouseX(), window_.mouseY()};
         button(canvas, trialStartButton_, "Start Room " + std::to_string(trial.chamber),

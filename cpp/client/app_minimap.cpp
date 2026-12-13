@@ -636,9 +636,8 @@ constexpr double kCheckpointsPlaceH = 28.0;
 constexpr double kCheckpointsStatusH = 24.0;
 constexpr double kCheckpointsGoW = 46.0;
 constexpr double kCheckpointsButtonH = 24.0;
-/// Go and Place checkpoint here: the death screen's Continue green, like every
-/// confirm/continue button.
-constexpr std::uint32_t kCheckpointsGo = kAccent;
+/// Go and Place checkpoint here: gardn's blue, like every continue button.
+constexpr std::uint32_t kCheckpointsGo = kContinue;
 constexpr std::uint32_t kCheckpointsRefused = 0xFF9A9Au;
 
 /// Whether a checkpoint may go down where the flower stands, as the server

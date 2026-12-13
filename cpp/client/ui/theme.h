@@ -17,6 +17,10 @@ inline constexpr std::uint32_t kInk        = 0x000000u;  ///< every outline
 inline constexpr std::uint32_t kPaper      = 0xFFFFFFu;  ///< text and highlights
 inline constexpr std::uint32_t kPanel      = 0x599FDCu;  ///< inventory-blue panel body
 inline constexpr std::uint32_t kAccent     = 0x1DD129u;  ///< Ready / primary action
+/// Every continue-style button that is not the death screen's Continue (which
+/// stays kAccent): gardn's blue button fill (Ui/TitleScreen/MainScreen.cc
+/// 0xff5a9fdb).
+inline constexpr std::uint32_t kContinue   = 0x5A9FDBu;
 inline constexpr std::uint32_t kDanger     = 0xFF4444u;
 inline constexpr std::uint32_t kWarning    = 0xFFE65Du;
 /// Every green bar in the game is this one green -- the HUD's track, a

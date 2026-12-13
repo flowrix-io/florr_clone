@@ -99,7 +99,7 @@ constexpr double kCaptionPopScale = 0.35;
 
 constexpr double kExploreChipW = 132.0;
 constexpr double kExploreChipH = 30.0;
-constexpr std::uint32_t kExploreOn = kAccent;
+constexpr std::uint32_t kExploreOn = kContinue;
 
 constexpr double kWorldMapMargin = 24.0;
 constexpr double kWorldMapHeader = 56.0;
