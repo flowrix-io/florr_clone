@@ -959,6 +959,7 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Pollen copies: 1 up to Rare, 2 at Epic, 3 from Legendary",
         "  Lightning's health now grows with rarity",
         "  Each extra Triangle adds 80% damage (was 50%)",
+        "  Apex mobs now hit 3x harder than Eternal, like every other rarity (was 50x)",
         "Petal changes:",
         "  Azalea: Heal 18 -> 43.2",
         "  Bean: Damage 24 -> 20",

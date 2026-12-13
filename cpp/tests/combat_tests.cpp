@@ -5626,13 +5626,13 @@ TEST(prism_mirror_body_hits_on_an_apex_hornet_stop_at_the_damage_cap_before_armo
     CHECK(hornetIndex != kInvalidIndex);
     if (hornetIndex == kInvalidIndex) return;
     const auto& hornet = content.mobStats(hornetIndex, Rarity::Apex);
-    CHECK_NEAR(hornet.damage, 16402500.0, 1e-9);
+    // Apex mob damage is 3x eternal's (2026-12-13): 50 x 19683.
+    CHECK_NEAR(hornet.damage, 984150.0, 1e-9);
     CHECK_NEAR(hornet.armor, 729.0, 1e-9);
-    // Uncapped, a Super, Eternal and Apex mirror would return 0.7x, 4x and
-    // 400x of that 16.4M body. The cap (350 at common, on the 3x petal damage
-    // ladder) is reached first, and armour comes off what is left.
+    // Uncapped, an Eternal and an Apex mirror would return 4x and 400x of
+    // that 984k body. The cap (350 at common, on the 3x petal damage ladder)
+    // is reached first, and armour comes off what is left.
     const struct { Rarity rarity; double netHit; } cases[] = {
-        {Rarity::Super, 765450.0 - 729.0},
         {Rarity::Eternal, 2296350.0 - 729.0},
         {Rarity::Apex, 6889050.0 - 729.0}
     };
