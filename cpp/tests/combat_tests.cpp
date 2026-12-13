@@ -2235,8 +2235,10 @@ TEST(a_triangle_hits_harder_for_every_other_triangle_worn) {
         CHECK_NEAR(a.health(mob), 1000.0 - kPetalContactExchanges * 10.0 * triangleStackScale(worn), 1e-9);
     }
     CHECK_NEAR(triangleStackScale(1), 1.0, 1e-12);
-    CHECK_NEAR(triangleStackScale(2), 1.5, 1e-12);
-    CHECK_NEAR(triangleStackScale(3), 2.0, 1e-12);
+    // florr's +4 a triangle on a 5 base: each other triangle adds 0.8.
+    CHECK_NEAR(triangleStackScale(2), 1.8, 1e-12);
+    CHECK_NEAR(triangleStackScale(3), 2.6, 1e-12);
+    CHECK_NEAR(5.0 * triangleStackScale(10), 41.0, 1e-9);
 }
 
 TEST(a_petal_hits_with_its_config_stats_and_its_own_cooldown) {
@@ -5624,13 +5626,13 @@ TEST(prism_mirror_body_hits_on_an_apex_hornet_stop_at_the_damage_cap_before_armo
     CHECK(hornetIndex != kInvalidIndex);
     if (hornetIndex == kInvalidIndex) return;
     const auto& hornet = content.mobStats(hornetIndex, Rarity::Apex);
-    CHECK_NEAR(hornet.damage, 16402500.0, 1e-9);
+    // Apex mob damage is 3x eternal's (2026-12-13): 50 x 19683.
+    CHECK_NEAR(hornet.damage, 984150.0, 1e-9);
     CHECK_NEAR(hornet.armor, 729.0, 1e-9);
-    // Uncapped, a Super, Eternal and Apex mirror would return 0.7x, 4x and
-    // 400x of that 16.4M body. The cap (350 at common, on the 3x petal damage
-    // ladder) is reached first, and armour comes off what is left.
+    // Uncapped, an Eternal and an Apex mirror would return 4x and 400x of
+    // that 984k body. The cap (350 at common, on the 3x petal damage ladder)
+    // is reached first, and armour comes off what is left.
     const struct { Rarity rarity; double netHit; } cases[] = {
-        {Rarity::Super, 765450.0 - 729.0},
         {Rarity::Eternal, 2296350.0 - 729.0},
         {Rarity::Apex, 6889050.0 - 729.0}
     };
