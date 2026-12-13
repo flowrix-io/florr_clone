@@ -919,6 +919,13 @@ constexpr ChangelogEntry kChangelog[] = {
       {
         "New mob: Lurker"
       }
+    },
+    {"December 12, 2026",
+      {
+        "Changed some UI colors",
+        "Daily streak now gives petals",
+        "Waves can now spawn in all biomes"
+      }
     }
 };
 
