@@ -30,6 +30,7 @@
 #include "server/game_server.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 #include "server/systems/petals.h"
@@ -225,23 +226,77 @@ bool GameServer::splitSession(Session& session) {
     const double invulnerableUntil = wounded != nullptr ? wounded->invulnerableUntilMillis : 0.0;
     const PlayerProgress* earned = world_.tryGet<PlayerProgress>(session.entity);
     const PlayerProgress progress = earned != nullptr ? *earned : PlayerProgress{};
-    Vec2 left{centre.x - reach, centre.y};
-    Vec2 right{centre.x + reach, centre.y};
-    // A seam that puts either half inside a wall is not a seam: that half
-    // stays where the flower was standing, and the ordinary body separation
-    // pushes the pair apart on the next tick. Tested on the CENTRE -- the
-    // flower already fits where it is standing, and a swept test of the whole
-    // body that refused every seam touching a wall would refuse most of the
-    // maze -- and on the straight path to it: a half is placed, not walked,
-    // and a wall thinner than the hop (the sewers grate's 14-unit rail) would
-    // otherwise be stepped clean over. A bigger flower (Air) hops further, so
-    // that was a way through every rail on the map.
-    if (terrain_->blocked(left, realm) || terrain_->segmentBlocked(centre, left, realm)) {
-        left = centre;
+    const double radius = shape != nullptr ? shape->radius : kPlayerBaseRadius;
+
+    // WHERE A HALF CAN STAND: its whole body clear of every wall, not just its
+    // centre. A half whose centre was open but whose body sat in a wall was
+    // left pressed into it, and the movement step refuses to carry a body out
+    // of an overlap it cannot untangle -- the half was stuck there. So the
+    // spot is pushed clear of any wall it touches, and kept only if that
+    // comes out clean and the straight path from the flower to it crosses
+    // nothing: a half is placed, not walked, and a wall thinner than the hop
+    // (the sewers grate's 14-unit rail) would otherwise be stepped clean over.
+    // A bigger flower (Air) hops further, so that was a way through every
+    // rail on the map.
+    const auto landing = [&](Vec2 want, Vec2& out) {
+        if (terrain_->blocked(want, realm) || terrain_->segmentBlocked(centre, want, realm)) {
+            return false;
+        }
+        const Terrain::WallResolution wall = terrain_->resolveWall(want, radius, realm);
+        if (wall.unresolved) return false;
+        if (wall.collided) {
+            if (terrain_->blocked(wall.position, realm) ||
+                terrain_->segmentBlocked(centre, wall.position, realm) ||
+                terrain_->resolveWall(wall.position, radius, realm).collided) {
+                return false;
+            }
+        }
+        out = wall.position;
+        return true;
+    };
+
+    // Along the seam first -- left and right -- then turned through the other
+    // angles until both halves fit, so a flower against a wall still splits,
+    // along the wall instead of into it.
+    constexpr double kPi = 3.14159265358979323846;
+    constexpr double kSeamTurns[] = {0.0, 0.5, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875};
+    Vec2 left = centre;
+    Vec2 right = centre;
+    bool found = false;
+    for (const double turn : kSeamTurns) {
+        const Vec2 along{std::cos(turn * kPi) * reach, std::sin(turn * kPi) * reach};
+        Vec2 a, b;
+        if (landing(centre - along, a) && landing(centre + along, b)) {
+            left = a;
+            right = b;
+            found = true;
+            break;
+        }
     }
-    if (terrain_->blocked(right, realm) || terrain_->segmentBlocked(centre, right, realm)) {
-        right = centre;
+    // No room for both to step off the seam: the flower's own half stays where
+    // it stands and the other goes a whole body away, wherever that fits.
+    if (!found) {
+        Vec2 stay;
+        const bool stays = landing(centre, stay);
+        for (const double turn : kSeamTurns) {
+            if (!stays || found) break;
+            for (const double side : {1.0, -1.0}) {
+                const Vec2 along{std::cos(turn * kPi) * reach * 2.0 * side,
+                                 std::sin(turn * kPi) * reach * 2.0 * side};
+                Vec2 b;
+                if (landing(centre + along, b)) {
+                    left = stay;
+                    right = b;
+                    found = true;
+                    break;
+                }
+            }
+        }
     }
+    // Nowhere for a second flower to stand -- a corridor no wider than one.
+    // Not yet: the splitter tries again every tick, and splits the moment the
+    // flower has room.
+    if (!found) return false;
 
     const Entity clone = createPlayerBody(session, realm, right);
     if (clone == NULL_ENTITY) return false;
