@@ -1273,6 +1273,18 @@ void drawGalleryMob(Canvas& canvas, const ContentRegistry& content, const Sprite
                     const WorldRenderer& renderer, std::uint16_t mobIndex, Rarity rarity,
                     Rect plate, double timeSeconds);
 
+/// The Mob Gallery's card for mob `mob` at `rarity`: its name, tier, stats
+/// and drop table, beside `cellOnScreen` (the cell it describes, in screen
+/// coordinates), kept on screen and no higher than `minTop`. Painted at
+/// `opacity`, through `layer` while it is below one.
+void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds,
+                  std::uint16_t mob, Rarity rarity, Rect cellOnScreen, double minTop,
+                  double opacity, std::unique_ptr<Canvas>& layer);
+
+/// Every mob in the bestiary's row order: mobs.json's own order, not the
+/// registry's sorted one. The profile card's gallery reads the same rows.
+const std::vector<std::uint16_t>& galleryMobOrder();
+
 /// The bestiary: every mob at every tier it can appear at, and what the
 /// account has actually killed.
 class GalleryPanel {
@@ -1532,10 +1544,15 @@ public:
     static double preferredWidth();
     static Rect bounds(int viewWidth, int viewHeight);
 
+    /// The card's two pages, chosen by the counters down its left: the bar
+    /// and the bag (Overview), and the kill index.
+    enum class Tab { Overview, Index };
+
 private:
     ui::Scroller scroll_;
     /// The card the scroll position belongs to: a new answer starts at the top.
     std::string shownName_;
+    Tab tab_ = Tab::Overview;
     /// The translucent frame, painted once per size and faded as one picture.
     std::unique_ptr<Canvas> cardLayer_;
     std::uint64_t cardLayerKey_ = 0;

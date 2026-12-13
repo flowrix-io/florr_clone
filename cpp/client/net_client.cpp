@@ -2159,6 +2159,19 @@ void NetClient::handlePlayerProfileView(ByteReader& reader) {
         if (stack.petalIndex < petals && stack.count > 0) next.inventory.push_back(stack);
     }
 
+    const std::size_t mobs = content().mobCount();
+    next.mobKills.assign(mobs * kRarityCount, 0);
+    const std::uint16_t killCells = reader.u16();
+    for (std::uint16_t i = 0; i < killCells; ++i) {
+        const std::uint16_t mobIndex = reader.u16();
+        const int tier = reader.u8();
+        const std::uint32_t count = reader.u32();
+        // A mob or tier this build has no entry for is skipped, not a crash.
+        if (mobIndex >= mobs || tier >= kRarityCount) continue;
+        next.mobKills[static_cast<std::size_t>(mobIndex) * kRarityCount +
+                      static_cast<std::size_t>(tier)] = count;
+    }
+
     // Replace only once the whole message decoded.
     if (!reader.ok()) return;
     playerProfileView_ = std::move(next);

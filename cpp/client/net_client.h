@@ -131,6 +131,14 @@ struct PlayerProfileView {
     std::string guild;      ///< the guild's tag, empty for none
     std::vector<Profile::Slot> loadout;
     std::vector<Profile::Stack> inventory;  ///< rarest first
+    /// The account's mob gallery, Profile::mobKills's shape: kills per mob
+    /// and tier, flattened as `mobIndex * kRarityCount + tier`.
+    std::vector<std::uint32_t> mobKills;
+
+    std::uint32_t killCount(std::uint16_t mobIndex, Rarity rarity) const {
+        const std::size_t at = static_cast<std::size_t>(mobIndex) * kRarityCount + rarityIndex(rarity);
+        return at < mobKills.size() ? mobKills[at] : 0;
+    }
 };
 
 /// One row of the Achievements panel, in kAchievements' order
