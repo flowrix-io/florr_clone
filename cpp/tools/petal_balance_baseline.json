@@ -1,0 +1,1303 @@
+{
+  "source": "petals.json and mobs.json at 99c0694e (the first C++ version), mob_drops.json at 21c634bb (its src/mob_drops.ts table, extracted verbatim). Written by petal_balance --snapshot.",
+  "petals": {
+    "basic": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1200,
+      "poisonDuration": 0
+    },
+    "rose": {
+      "damage": 5,
+      "health": 5,
+      "burstHeal": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 3500,
+      "poisonDuration": 0
+    },
+    "stinger": {
+      "damage": 100,
+      "health": 2,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 5000,
+      "poisonDuration": 0
+    },
+    "light": {
+      "damage": 5,
+      "health": 5,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 400,
+      "poisonDuration": 0
+    },
+    "rock": {
+      "damage": 15,
+      "health": 45,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 400,
+      "poisonDuration": 0
+    },
+    "sand": {
+      "damage": 10,
+      "health": 3,
+      "count": 4,
+      "projectileCount": 1,
+      "cooldown": 800,
+      "poisonDuration": 0
+    },
+    "yggdrasil": {
+      "damage": 1,
+      "health": 1,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2048000,
+      "poisonDuration": 0
+    },
+    "dandelion": {
+      "damage": 8,
+      "health": 8,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "clover": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2500,
+      "poisonDuration": 0
+    },
+    "bone": {
+      "damage": 12,
+      "health": 15,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1500,
+      "poisonDuration": 0
+    },
+    "cactus": {
+      "damage": 15,
+      "health": 15,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "poison_cactus": {
+      "damage": 15,
+      "poison": 0.005,
+      "health": 15,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 600,
+      "poisonDuration": 3000
+    },
+    "iris": {
+      "damage": 0,
+      "poison": 0.009,
+      "health": 1,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 1000
+    },
+    "lightning": {
+      "damage": 25,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 700,
+      "poisonDuration": 0
+    },
+    "missile": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2000,
+      "poisonDuration": 0
+    },
+    "jelly": {
+      "damage": 1,
+      "health": 100,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "yucca": {
+      "damage": 10,
+      "health": 10,
+      "passiveHeal": 1,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "leaf": {
+      "damage": 10,
+      "health": 10,
+      "passiveHeal": 1,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "cutter": {
+      "damage": 1,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1,
+      "poisonDuration": 0
+    },
+    "lightning_cutter": {
+      "damage": 1,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1,
+      "poisonDuration": 0
+    },
+    "wing": {
+      "damage": 20,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2500,
+      "poisonDuration": 0
+    },
+    "square": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "golden_leaf": {
+      "damage": 1,
+      "health": 100,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 200,
+      "poisonDuration": 0
+    },
+    "blood_leaf": {
+      "damage": 0.6,
+      "health": 500,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1500,
+      "poisonDuration": 0
+    },
+    "bulb": {
+      "damage": 8,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 627,
+      "poisonDuration": 0
+    },
+    "gas": {
+      "damage": 0,
+      "poison": 0.002,
+      "count": 1,
+      "projectileCount": 10,
+      "cooldown": 800,
+      "poisonDuration": 0
+    },
+    "starfish": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2000,
+      "poisonDuration": 0
+    },
+    "sponge": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2000,
+      "poisonDuration": 0
+    },
+    "javascript": {
+      "damage": 10,
+      "health": 128,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2000,
+      "poisonDuration": 0
+    },
+    "glitch": {
+      "damage": -1,
+      "health": 128,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2000,
+      "poisonDuration": 0
+    },
+    "corn": {
+      "damage": 5,
+      "health": 100,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 3500,
+      "poisonDuration": 0
+    },
+    "third_eye": {
+      "damage": 0,
+      "count": 0,
+      "projectileCount": 1,
+      "cooldown": 1,
+      "poisonDuration": 0
+    },
+    "antennae": {
+      "damage": 0,
+      "count": 0,
+      "projectileCount": 1,
+      "cooldown": 1,
+      "poisonDuration": 0
+    },
+    "observer": {
+      "damage": 0,
+      "count": 0,
+      "projectileCount": 1,
+      "cooldown": 1,
+      "poisonDuration": 0
+    },
+    "faster": {
+      "damage": 5,
+      "health": 5,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 500,
+      "poisonDuration": 0
+    },
+    "pollen": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "powder": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "peas": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 4,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "soil": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "air": {
+      "damage": 0,
+      "health": 0,
+      "count": 0,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "magnet": {
+      "damage": 1,
+      "health": 5,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2000,
+      "poisonDuration": 0
+    },
+    "yin_yang": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "lentil": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "bubble": {
+      "damage": 0,
+      "health": 1,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "rainbow": {
+      "damage": 10,
+      "count": 1,
+      "projectileCount": 10,
+      "cooldown": 800,
+      "poisonDuration": 0
+    },
+    "bomb": {
+      "damage": 0,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1500,
+      "poisonDuration": 0
+    },
+    "flower": {
+      "damage": 5,
+      "health": 15,
+      "count": 1,
+      "projectileCount": 5,
+      "cooldown": 50000,
+      "poisonDuration": 0
+    },
+    "raindrop": {
+      "damage": 5,
+      "health": 15,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2000,
+      "poisonDuration": 0
+    },
+    "dahlia": {
+      "damage": 3,
+      "health": 3,
+      "burstHeal": 3,
+      "count": 3,
+      "projectileCount": 1,
+      "cooldown": 1.2,
+      "poisonDuration": 0
+    },
+    "azalea": {
+      "damage": 3,
+      "health": 3,
+      "burstHeal": 20,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1.2,
+      "poisonDuration": 0
+    },
+    "sparkle": {
+      "damage": 9999999999,
+      "health": 99999,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 500,
+      "poisonDuration": 0
+    },
+    "healing": {
+      "damage": 5,
+      "health": 15,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2000,
+      "poisonDuration": 0
+    },
+    "explosive": {
+      "damage": 25,
+      "health": 5,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 3000,
+      "poisonDuration": 0
+    },
+    "test_explosive": {
+      "damage": 15,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2000,
+      "poisonDuration": 0
+    },
+    "shield": {
+      "damage": 10,
+      "health": 20,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 5000,
+      "poisonDuration": 0
+    },
+    "splitter": {
+      "damage": 5,
+      "health": 15,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 10000,
+      "poisonDuration": 0
+    },
+    "hornet_missile": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2000,
+      "poisonDuration": 0
+    },
+    "action_test": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "egg": {
+      "damage": 5,
+      "health": 5,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "glass": {
+      "damage": 12,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "glasss": {
+      "damage": 15,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 500,
+      "poisonDuration": 0
+    },
+    "infinity": {
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1000,
+      "poisonDuration": 0
+    },
+    "web": {
+      "damage": 5,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 3000,
+      "poisonDuration": 0
+    },
+    "guided_missile": {
+      "damage": 25,
+      "health": 5,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2000,
+      "poisonDuration": 0
+    },
+    "blue_iris": {
+      "damage": 0,
+      "poison": 0.015,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1500,
+      "poisonDuration": 2000
+    },
+    "stick": {
+      "damage": 1,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 3000,
+      "poisonDuration": 0
+    },
+    "pincer": {
+      "damage": 10,
+      "poison": 0.005,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2500,
+      "poisonDuration": 1000
+    },
+    "moon": {
+      "damage": 1,
+      "health": 1000,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 10000,
+      "poisonDuration": 0
+    },
+    "lotus": {
+      "damage": 5,
+      "health": 5,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2000,
+      "poisonDuration": 0
+    },
+    "heaviest": {
+      "damage": 10,
+      "health": 200,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 15000,
+      "poisonDuration": 0
+    },
+    "rice": {
+      "damage": 5,
+      "health": 2,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 50,
+      "poisonDuration": 0
+    },
+    "uranium": {
+      "damage": 4,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 2500,
+      "poisonDuration": 0
+    },
+    "honey": {
+      "damage": 10,
+      "health": 10,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 1700,
+      "poisonDuration": 0
+    },
+    "shell": {
+      "damage": 5,
+      "health": 25,
+      "burstShield": 22,
+      "count": 1,
+      "projectileCount": 1,
+      "cooldown": 3500,
+      "poisonDuration": 0
+    }
+  },
+  "mobHealth": {
+    "ant_hole": 750,
+    "baby_ant": 25,
+    "bee": 35,
+    "beetle": 100,
+    "bubble": 1,
+    "bush": 0,
+    "cactus": 35,
+    "centipede": 25,
+    "centipede_body": 25,
+    "dandelion": 25,
+    "dark_ladybug": 85,
+    "desert_centipede": 25,
+    "desert_centipede_body": 25,
+    "digger": 1000,
+    "evil_centipede": 25,
+    "evil_centipede_body": 25,
+    "fire_ant_hole": 750,
+    "fly": 5,
+    "garbage": 250,
+    "glitch": 250,
+    "glitch_flower": 400,
+    "hel_beetle": 150,
+    "hornet": 60,
+    "javascript": 175,
+    "jellyfish": 75,
+    "ladybug": 60,
+    "leafbug": 0,
+    "mantis": 0,
+    "moth": 15,
+    "queen_ant": 250,
+    "roach": 50,
+    "rock": 50,
+    "sandstorm": 125,
+    "shell": 50,
+    "shiny_ladybug": 85,
+    "soldier_ant": 100,
+    "soldier_fire_ant": 100,
+    "spider": 60,
+    "sponge_1": 100,
+    "sponge_2": 100,
+    "starfish": 50,
+    "sun": 100,
+    "target_dummy": 1000000000,
+    "worker_ant": 60
+  },
+  "drops": {
+    "bee": [
+      {
+        "itemType": "stinger",
+        "probability": 0.3,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "faster",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "pollen",
+        "probability": 0.8,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "ladybug": [
+      {
+        "itemType": "rose",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "rose",
+        "probability": 0.1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "light",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "soldier_ant": [
+      {
+        "itemType": "glass",
+        "probability": 0.8,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "clover",
+        "probability": 0.1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "clover",
+        "probability": 0.1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "worker_ant": [
+      {
+        "itemType": "corn",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "leaf",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "baby_ant": [
+      {
+        "itemType": "light",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "leaf",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "ant_hole": [
+      {
+        "itemType": "soil",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "soldier_ant_egg",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 10
+      }
+    ],
+    "fire_ant_hole": [
+      {
+        "itemType": "magnet",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "rock": [
+      {
+        "itemType": "rock",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "dandelion": [
+      {
+        "itemType": "dandelion",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "soldier_fire_ant": [
+      {
+        "itemType": "bone",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "bone",
+        "probability": 0.2,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "yucca",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "shiny_ladybug": [
+      {
+        "itemType": "yggdrasil",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "rose",
+        "probability": 0.2,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "azalea",
+        "probability": 0.1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "dahlia",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "dark_ladybug": [
+      {
+        "itemType": "dahlia",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "bone",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "yin_yang",
+        "probability": 0.1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "sandstorm": [
+      {
+        "itemType": "sand",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "sand",
+        "probability": 0.2,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "rock",
+        "probability": 0.6,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "stick",
+        "probability": 0.25,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "cactus": [
+      {
+        "itemType": "cactus",
+        "probability": 0.7,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "poison_cactus",
+        "probability": 0.3,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "beetle": [
+      {
+        "itemType": "lentil",
+        "probability": 0.2,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "lentil",
+        "probability": 0.8,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "iris",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "iris",
+        "probability": 0.1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "hel_beetle": [
+      {
+        "itemType": "bone",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "bone",
+        "probability": 0.2,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "blood_leaf",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "blood_leaf",
+        "probability": 0.2,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "jellyfish": [
+      {
+        "itemType": "lightning",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "lightning",
+        "probability": 0.2,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "jelly",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "jelly",
+        "probability": 0.2,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "bubble": [
+      {
+        "itemType": "bubble",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "air",
+        "probability": 0.9,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "starfish": [
+      {
+        "itemType": "starfish",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "sponge_1": [
+      {
+        "itemType": "sponge",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "sponge_2": [
+      {
+        "itemType": "sponge",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "hornet": [
+      {
+        "itemType": "missile",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "antennae",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "leafbug": [
+      {
+        "itemType": "leaf",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "bush": [
+      {
+        "itemType": "leaf",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "leaf",
+        "probability": 0.1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "raindrop",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "mantis": [
+      {
+        "itemType": "leaf",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "fly": [
+      {
+        "itemType": "wing",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "moth": [
+      {
+        "itemType": "wing",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "bulb",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "target_dummy": [
+      {
+        "itemType": "square",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 3
+      }
+    ],
+    "garbage": [
+      {
+        "itemType": "random",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "gas",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "roach": [
+      {
+        "itemType": "golden_leaf",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "faster",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "spider": [
+      {
+        "itemType": "third_eye",
+        "probability": 0.05,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "faster",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "javascript": [
+      {
+        "itemType": "javascript",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "bomb",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "glitch": [
+      {
+        "itemType": "glitch",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "random",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "glitch_flower": [
+      {
+        "itemType": "glitch",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      },
+      {
+        "itemType": "javascript",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "bomb",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "glass",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "desert_centipede": [
+      {
+        "itemType": "powder",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 0
+      }
+    ],
+    "desert_centipede_body": [
+      {
+        "itemType": "powder",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 0
+      }
+    ],
+    "centipede": [
+      {
+        "itemType": "peas",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 0
+      }
+    ],
+    "centipede_body": [
+      {
+        "itemType": "peas",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 0
+      }
+    ],
+    "sun": [
+      {
+        "itemType": "glass",
+        "probability": 1,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "rock",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "sand",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "pollen",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "shell": [
+      {
+        "itemType": "magnet",
+        "probability": 0.8,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "shell",
+        "probability": 0.6,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "evil_centipede": [
+      {
+        "itemType": "blue_iris",
+        "probability": 0.35,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "iris",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "evil_centipede_body": [
+      {
+        "itemType": "blue_iris",
+        "probability": 0.2,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "iris",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "queen_ant": [
+      {
+        "itemType": "wing",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "iris",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "stinger",
+        "probability": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ],
+    "digger": [
+      {
+        "itemType": "uranium",
+        "probability": 0.5,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemType": "cutter",
+        "probability": 0.15,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      }
+    ]
+  }
+}

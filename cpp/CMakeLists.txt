@@ -988,6 +988,16 @@ target_compile_definitions(hitbox_fit PRIVATE
   FLIX_TEST_DATA_DIR="${FLIX_DATA_DIR}")
 add_dependencies(hitbox_fit flix_data)
 
+# Rescales each petal's health, damage and healing so its power per unit of
+# drop rate is what it was in the first C++ version (99c0694e), whose content
+# is snapshotted beside it. Reads and, with --write, patches the source tree's
+# data/petals.json. See the file's own header.
+add_executable(petal_balance tools/petal_balance.cpp)
+target_link_libraries(petal_balance PRIVATE flix_shared)
+target_compile_definitions(petal_balance PRIVATE
+  FLIX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../data"
+  FLIX_BASELINE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/tools/petal_balance_baseline.json")
+
 # --- tests -------------------------------------------------------------------
 enable_testing()
 # Globbed deliberately: tests are added often and a stale list is a test that
