@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -34,14 +35,32 @@ constexpr int kWaveMaxStartWave = std::numeric_limits<int>::max(); // nobody wou
 constexpr std::size_t kWaveMaxIconGroups = 64;
 
 // The hourly rift (user, 2026-11-13): at the top of every wall-clock hour with
-// no game of waves open, one chance in five of a garden rift, opened in the
-// garden's common zone -- its difficulty-0 band -- and nowhere else.
+// no game of waves open, one chance in five of a rift. It opens in a biome
+// drawn evenly from every authored map that grows mobs -- not the Infinite
+// realm and not the maze (user, 2026-12-12) -- in that map's common zone, its
+// easiest spawn band, and its waves are that biome's.
 constexpr double kHourlyRiftChance = 0.2;
 constexpr std::int64_t kHourMillis = 60 * 60 * 1000;
-constexpr const char* kHourlyRiftMapId = "garden";
-constexpr double kHourlyRiftDifficulty = 0.0;
-constexpr WaveBiome kHourlyRiftBiome = WaveBiome::Garden;
+// The process that rolls, in a sharded game: the one hosting the garden, so
+// one hour has one roll however many shards there are.
+constexpr const char* kHourlyRiftRollerMapId = "garden";
 constexpr int kHourlyRiftStartWave = 1;
+
+// `ant_hell` -> `Ant Hell`, for a map the picker has no label for.
+std::string readableId(const std::string& id) {
+    std::string out;
+    bool boundary = true;
+    for (const char c : id) {
+        if (c == '_' || c == '-') {
+            out += ' ';
+            boundary = true;
+            continue;
+        }
+        out += boundary ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+        boundary = false;
+    }
+    return out;
+}
 
 bool readWaveNumber(const std::string& word, int& out) {
     const auto parsed = std::from_chars(word.data(), word.data() + word.size(), out);
@@ -63,9 +82,13 @@ void GameServer::runStartWavesCommand(Session& admin, net::Connection& connectio
     const std::string usage = "Usage: start_waves [" + biomes + "] [starting wave]";
     if (args.size() > 2) { out(usage); return; }
     WaveBiome biome = WaveBiome::Garden;
+    bool biomeGiven = false;
     int startWave = 1;
     std::size_t next = 0;
-    if (next < args.size() && waveBiomeNamed(lowerCase(args[next]), biome)) ++next;
+    if (next < args.size() && waveBiomeNamed(lowerCase(args[next]), biome)) {
+        biomeGiven = true;
+        ++next;
+    }
     if (next < args.size() && !readWaveNumber(args[next++], startWave)) { out(usage); return; }
     if (next != args.size()) { out(usage); return; }
 
@@ -86,6 +109,8 @@ void GameServer::runStartWavesCommand(Session& admin, net::Connection& connectio
         return;
     }
     const Realm realm = at.realm;
+    // Named or not, the waves are the biome's whose map the rift opens on.
+    if (!biomeGiven) biome = waveBiomeOfRealm(realm);
     const Vec2 ahead{at.position.x + std::cos(at.angle) * kRiftOffset,
                      at.position.y + std::sin(at.angle) * kRiftOffset};
     openRift(biome, startWave, realm, terrain_->findOpenSpawn(rng_, ahead, kRiftOffsetJitter, realm),
@@ -103,10 +128,63 @@ void GameServer::openRift(WaveBiome biome, int startWave, Realm realm, Vec2 at,
     waves_.riftRealm = realm;
     waves_.riftPosition = at;
 
-    std::printf("[waves] %s opened a %s rift at wave %d (%.0f, %.0f)\n", by.c_str(),
-                waveBiomeInfo(biome).id, startWave, at.x, at.y);
+    const std::string place = riftPlaceLabel(realm);
+    std::printf("[waves] %s opened a %s rift at wave %d in %s (%.0f, %.0f)\n", by.c_str(),
+                waveBiomeInfo(biome).id, startWave, place.c_str(), at.x, at.y);
     broadcastRiftState();
-    broadcastChat(net::ChatChannel::System, "", "<b style=\"color: #555555;\">A Mysterious rift has opened!</b>");
+    broadcastChat(net::ChatChannel::System, "",
+                  "<b style=\"color: #555555;\">A Mysterious rift has opened in the " +
+                      escapedMarkup(place) + "!</b>");
+}
+
+std::string GameServer::riftPlaceLabel(Realm realm) const {
+    // What the picker calls the map: "Garden", "Ant Hell", "Prestige Desert".
+    const std::string biome = biomeOfRealm(realm);
+    std::string label = biomeLabel(biome);
+    if (const MapData* map = worldMaps_.forRealm(realm); map != nullptr && label == biome) {
+        // Nothing in the picker has this map's name (the pyramid, reached by
+        // pad, or a dungeon copy): its own caption, or its id made readable.
+        label = !map->displayName().empty() ? map->displayName() : readableId(map->templateId());
+    }
+    return label.empty() ? std::string("world") : label;
+}
+
+WaveBiome GameServer::waveBiomeOfRealm(Realm realm) const {
+    // A map grows its biome's mobs, and a rift on it sends that biome's waves.
+    // A map with no wave table of its own -- the ant hell, whose ants are the
+    // garden's -- sends the garden's.
+    WaveBiome biome = WaveBiome::Garden;
+    if (const MapData* map = worldMaps_.forRealm(realm)) {
+        if (!waveBiomeNamed(lowerCase(map->biome()), biome) &&
+            !waveBiomeNamed(lowerCase(map->templateId()), biome)) {
+            biome = WaveBiome::Garden;
+        }
+    }
+    return biome;
+}
+
+std::vector<Realm> GameServer::hourlyRiftRealms() const {
+    // Every authored map that grows mobs: a biome. Not the Infinite realm,
+    // whose world is generated rather than drawn; not a prestige twin, which
+    // most flowers cannot enter; not a dungeon copy, the trial room or any
+    // other map with no spawn band. The maze, the arenas and the trials are
+    // not maps at all. A door the picker does not offer still counts: the
+    // pyramid is reached by pad, and is a biome all the same.
+    std::vector<Realm> realms;
+    for (int slot = 0; slot < worldMaps_.count(); ++slot) {
+        const Realm realm = worldRealm(slot);
+        if (realm == kAdminArenaRealm || !hosted_.hosts(realm)) continue;
+        const MapData* map = worldMaps_.forRealm(realm);
+        if (map == nullptr || map->prestige() || map->endless() != nullptr) continue;
+        if (map->id() != map->templateId()) continue;
+        const bool grows = std::any_of(map->elements().begin(), map->elements().end(),
+                                       [](const MapElement& element) {
+                                           return element.isSpawnBand() && !element.isSingularBand() &&
+                                                  element.difficulty >= 0.0;
+                                       });
+        if (grows) realms.push_back(realm);
+    }
+    return realms;
 }
 
 void GameServer::stepHourlyRift() {
@@ -123,44 +201,57 @@ void GameServer::stepHourlyRift() {
     riftHour_ = hour;
     if (waves_.phase != WavePhase::Idle) return;
     bool found = false;
-    const Realm garden = worldMaps_.realmOfId(kHourlyRiftMapId, found);
-    if (found && !hosted_.hosts(garden)) return;
+    const Realm roller = worldMaps_.realmOfId(kHourlyRiftRollerMapId, found);
+    if (found && !hosted_.hosts(roller)) return;
     if (!(rng_.unit() < kHourlyRiftChance)) return;
     if (!openHourlyRift()) {
-        std::printf("[waves] the hourly rift found no common ground in %s\n", kHourlyRiftMapId);
+        std::printf("[waves] the hourly rift found no common ground to open on\n");
     }
 }
 
 bool GameServer::openHourlyRift() {
-    bool found = false;
-    const Realm realm = worldMaps_.realmOfId(kHourlyRiftMapId, found);
-    const MapData* map = found ? worldMaps_.forRealm(realm) : nullptr;
-    if (map == nullptr) return false;
-    // Weighted by area, so a common zone drawn in pieces is one zone.
-    std::vector<const MapElement*> common;
-    double total = 0.0;
-    for (const MapElement& element : map->elements()) {
-        if (!element.isSpawnBand() || element.isSingularBand()) continue;
-        if (element.difficulty != kHourlyRiftDifficulty) continue;
-        common.push_back(&element);
-        total += element.area();
-    }
-    if (common.empty() || !(total > 0.0)) return false;
-    constexpr int kAttempts = 20;
-    for (int attempt = 0; attempt < kAttempts; ++attempt) {
-        double roll = rng_.unit() * total;
-        const MapElement* zone = common.back();
-        for (const MapElement* candidate : common) {
-            roll -= candidate->area();
-            if (roll < 0.0) {
-                zone = candidate;
-                break;
-            }
+    std::vector<Realm> realms = hourlyRiftRealms();
+    // A biome whose map has no ground to open on is passed over for the next.
+    while (!realms.empty()) {
+        const std::size_t pick = rng_.below(static_cast<std::uint32_t>(realms.size()));
+        const Realm realm = realms[pick];
+        realms.erase(realms.begin() + static_cast<std::ptrdiff_t>(pick));
+        const MapData* map = worldMaps_.forRealm(realm);
+        if (map == nullptr) continue;
+        // The common zone: the map's easiest band, which on every map drawn so
+        // far is its difficulty-0 one. Weighted by area, so a zone drawn in
+        // pieces is one zone.
+        double easiest = std::numeric_limits<double>::infinity();
+        for (const MapElement& element : map->elements()) {
+            if (!element.isSpawnBand() || element.isSingularBand()) continue;
+            if (element.difficulty >= 0.0) easiest = std::min(easiest, element.difficulty);
         }
-        Vec2 at;
-        if (!map->spawnInElement(*zone, rng_, *terrain_, at)) continue;
-        openRift(kHourlyRiftBiome, kHourlyRiftStartWave, realm, at, "the hour");
-        return true;
+        if (!std::isfinite(easiest)) continue;
+        std::vector<const MapElement*> common;
+        double total = 0.0;
+        for (const MapElement& element : map->elements()) {
+            if (!element.isSpawnBand() || element.isSingularBand()) continue;
+            if (element.difficulty != easiest) continue;
+            common.push_back(&element);
+            total += element.area();
+        }
+        if (common.empty() || !(total > 0.0)) continue;
+        constexpr int kAttempts = 20;
+        for (int attempt = 0; attempt < kAttempts; ++attempt) {
+            double roll = rng_.unit() * total;
+            const MapElement* zone = common.back();
+            for (const MapElement* candidate : common) {
+                roll -= candidate->area();
+                if (roll < 0.0) {
+                    zone = candidate;
+                    break;
+                }
+            }
+            Vec2 at;
+            if (!map->spawnInElement(*zone, rng_, *terrain_, at)) continue;
+            openRift(waveBiomeOfRealm(realm), kHourlyRiftStartWave, realm, at, "the hour");
+            return true;
+        }
     }
     return false;
 }
