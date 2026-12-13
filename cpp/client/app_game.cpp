@@ -396,6 +396,8 @@ void App::updatePlaying(double dt) {
     if (!worldMapUp) {
         pressSquadInvite();
         updateCheckpoints();
+        // What the map would open on, baked ahead so it opens drawn.
+        prebakeWorldMap();
     }
 
     const NetClient::TrialView& trial = net_.trial();
