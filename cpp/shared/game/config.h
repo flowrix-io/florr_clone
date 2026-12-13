@@ -962,8 +962,9 @@ struct PetalConfig {
 
     /// `"rarityCounts": {"rare": 2, "eternal": 3}`: how many copies the petal
     /// fields from a tier up, the highest entry at or below the tier winning
-    /// and `count` below the first. Each copy has the petal's full damage and
-    /// health. Sorted by tier.
+    /// and `count` below the first. The copies share the slot's damage, and
+    /// any copies past `count` share its health too (buildPetalStats). Sorted
+    /// by tier.
     struct RarityCount {
         Rarity from = Rarity::Common;
         int count = 1;
@@ -1071,6 +1072,9 @@ struct PetalConfig {
     /// stick, a wand or a spaceship is tuned without touching the mob it
     /// calls (whose own egg keeps the mob's figure). 1 for every other petal.
     double petDamageScale = 1.0;
+    /// petals.json `flatHealth`: the petal's health is the same at every tier
+    /// (florr's Stinger, Fang, Coral and Bubble: 1 from common to eternal).
+    bool flatHealth = false;
     /// What a claw adds to its swing while the victim is still above
     /// kClawCritHealthFraction of its health, before rarity. A flat figure
     /// on the petal damage ladder, added to `damage` rather than replacing it.

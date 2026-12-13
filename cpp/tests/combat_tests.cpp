@@ -2235,8 +2235,10 @@ TEST(a_triangle_hits_harder_for_every_other_triangle_worn) {
         CHECK_NEAR(a.health(mob), 1000.0 - kPetalContactExchanges * 10.0 * triangleStackScale(worn), 1e-9);
     }
     CHECK_NEAR(triangleStackScale(1), 1.0, 1e-12);
-    CHECK_NEAR(triangleStackScale(2), 1.5, 1e-12);
-    CHECK_NEAR(triangleStackScale(3), 2.0, 1e-12);
+    // florr's +4 a triangle on a 5 base: each other triangle adds 0.8.
+    CHECK_NEAR(triangleStackScale(2), 1.8, 1e-12);
+    CHECK_NEAR(triangleStackScale(3), 2.6, 1e-12);
+    CHECK_NEAR(5.0 * triangleStackScale(10), 41.0, 1e-9);
 }
 
 TEST(a_petal_hits_with_its_config_stats_and_its_own_cooldown) {

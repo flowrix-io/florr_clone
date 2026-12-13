@@ -285,9 +285,15 @@ TEST(light_and_pollen_gain_petals_with_rarity) {
     CHECK_EQ(r.petalStats(light, Rarity::Common).count, 1);
     CHECK_EQ(r.petalStats(light, Rarity::Epic).count, 3);
     CHECK_EQ(r.petalStats(light, Rarity::Mythic).count, 5);
+    // florr's pollen: one to rare, two at epic, three from legendary.
+    CHECK_EQ(r.petalStats(pollen, Rarity::Rare).count, 1);
+    CHECK_EQ(r.petalStats(pollen, Rarity::Epic).count, 2);
     CHECK_EQ(r.petalStats(pollen, Rarity::Legendary).count, 3);
-    CHECK_EQ(r.petalStats(pollen, Rarity::Ultra).count, 5);
-    CHECK_EQ(r.petalStats(pollen, Rarity::Apex).count, 7);
+    CHECK_EQ(r.petalStats(pollen, Rarity::Apex).count, 3);
+    // The pieces a tier adds share the authored piece's health, as florr's
+    // do: an uncommon light is two pieces of 7.5 (15 split two ways).
+    CHECK_NEAR(r.petalStats(light, Rarity::Uncommon).health, 7.5, 1e-9);
+    CHECK_NEAR(r.petalStats(light, Rarity::Mythic).health, 5.0 * 243.0 / 5.0, 1e-9);
     // Everything else stays flat across the ladder.
     const std::uint16_t plain = r.petalIndex("plain");
     CHECK_EQ(r.petalStats(plain, Rarity::Apex).count, 2);
@@ -756,8 +762,8 @@ TEST(a_universal_petal_is_an_apex_one_with_three_times_its_health_and_damage) {
         // that override the ladder with a flat figure keep it -- the privet's
         // pool is its one flat point at every tier.
         const bool flatBody = id == "yggdrasil";
-        const bool flatHealth = flatBody || id == "lightning" || id == "glitch_lightning" ||
-                                id == "privet";
+        const bool flatHealth = flatBody || id == "glitch_lightning" || id == "privet" ||
+                                r.petal(i).flatHealth;
         if (!near(u.damage, flatBody ? a.damage : a.damage * boost)) {
             std::printf("    %s universal damage %g, apex %g\n", id.c_str(), u.damage, a.damage);
             CHECK(false);
@@ -2325,25 +2331,25 @@ TEST(an_egg_hatches_half_a_second_after_it_reaches_the_ring) {
     }
 }
 
-TEST(soil_and_cactus_extra_health_double_every_tier_with_cactus_at_half_the_soil) {
+TEST(soil_and_cactus_extra_health_triple_every_tier_from_florrs_figures) {
     const ContentRegistry& r = shipped().registry;
     const std::uint16_t soil = r.petalIndex("soil");
     const std::uint16_t cactus = r.petalIndex("cactus");
     const std::uint16_t poisonCactus = r.petalIndex("poison_cactus");
     CHECK(soil != kInvalidIndex && cactus != kInvalidIndex && poisonCactus != kInvalidIndex);
     if (soil == kInvalidIndex || cactus == kInvalidIndex || poisonCactus == kInvalidIndex) return;
-    // The user's rule (2026-12-04): super soil is what super cactus used to be
-    // (+30% times 1.5^7, about +513%), doubling every tier from there with no
-    // cap; a cactus -- and a poison cactus -- gives half the soil of its tier.
-    const double oldSuperCactus = 0.3 * std::pow(1.5, 7);
-    CHECK_NEAR(r.petalStats(soil, Rarity::Super).modifiers.maxHealth - 1.0, oldSuperCactus, 1e-6);
-    const double common = r.petalStats(soil, Rarity::Common).modifiers.maxHealth - 1.0;
+    // florr's flat flower health (soil +50, cactus +30 at common, tripling a
+    // tier) as a share of a florr flower at an average level, 11.6k (the
+    // user's figure, 2026-12-13): the same share of ours, which is about 2.4
+    // times the pool. A poison cactus is a cactus.
     for (int t = 0; t < kLadderRarityCount; ++t) {
         const Rarity tier = static_cast<Rarity>(t);
-        const double soilBonus = r.petalStats(soil, tier).modifiers.maxHealth - 1.0;
-        CHECK_NEAR(soilBonus, common * std::pow(2.0, t), 1e-6 * (1.0 + soilBonus));
-        CHECK_NEAR(r.petalStats(cactus, tier).modifiers.maxHealth - 1.0, soilBonus / 2.0, 1e-6 * (1.0 + soilBonus));
-        CHECK_NEAR(r.petalStats(poisonCactus, tier).modifiers.maxHealth - 1.0, soilBonus / 2.0, 1e-6 * (1.0 + soilBonus));
+        const double ladder = std::pow(3.0, t);
+        const double tolerance = 1e-6 * (1.0 + ladder);
+        CHECK_NEAR(r.petalStats(soil, tier).modifiers.maxHealth - 1.0, 50.0 / 11600.0 * ladder, tolerance);
+        CHECK_NEAR(r.petalStats(cactus, tier).modifiers.maxHealth - 1.0, 30.0 / 11600.0 * ladder, tolerance);
+        CHECK_NEAR(r.petalStats(poisonCactus, tier).modifiers.maxHealth - 1.0,
+                   r.petalStats(cactus, tier).modifiers.maxHealth - 1.0, 1e-12);
     }
 }
 
