@@ -955,6 +955,9 @@ struct GameServerPeer {
     }
     /// The one game of waves.
     static auto& waves(GameServer& server) { return server.waves_; }
+    static std::string riftPlaceLabel(const GameServer& server, Realm realm) {
+        return server.riftPlaceLabel(realm);
+    }
     /// The Trial Grounds runs, one per trial realm, and the clock they run on.
     static auto& trials(GameServer& server) { return server.trials_; }
     static double clockMillis(const GameServer& server) { return server.clockMillis_; }

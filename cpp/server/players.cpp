@@ -422,9 +422,26 @@ Entity GameServer::spawnPlayer(Session& session) {
     // the walls: the reference refuses a spawn point that overlaps a body or
     // that has more than a handful of mobs within 200 units, which is what
     // stops a fresh flower materialising inside a swarm.
-    const Realm realm = spawnRealmFor(session);
+    Realm realm = spawnRealmFor(session);
+    // A player who dropped while alive comes back where they were, if the
+    // join is into the ordinary world and that map is still there. Taken
+    // either way: a spot is for the next join, not one some day later.
+    LogoutSpot resume;
+    if (!session.userId.empty()) {
+        const LogoutSpot held = database_.takeLogoutSpot(session.userId);
+        bool found = false;
+        const Realm heldRealm = held.held() ? worldMaps_.realmOfId(held.map, found) : Realm::Overworld;
+        if (found && resumableRealm(realm) && resumableRealm(heldRealm) &&
+            session.trialFloor == 0 && helConfinementRemaining(session) <= 0) {
+            resume = held;
+            realm = heldRealm;
+        }
+    }
     Vec2 spawn;
-    if (realm == kAdminArenaRealm) {
+    if (resume.held()) {
+        // On floor even if the map was edited under the spot.
+        spawn = terrain_->findOpenSpawn(rng_, Vec2{resume.x, resume.y}, kTileSize, realm);
+    } else if (realm == kAdminArenaRealm) {
         spawn = terrain_->findOpenSpawn(rng_, terrain_->spawnPoint(realm), kTileSize, realm);
     } else if (realm == Realm::Arena) {
         spawn = kArenaSpawn;
@@ -469,6 +486,8 @@ Entity GameServer::spawnPlayer(Session& session) {
     // it inherits what the flower it was cut from was carrying.
     Health& health = world_.get<Health>(entity);
     health.current = health.max;
+    // Back with the health it left with, never less than a sliver.
+    if (resume.held()) health.current = health.max * std::clamp(resume.health, 0.05, 1.0);
     health.invulnerableUntilMillis = monotonicMillis() + kRespawnInvulnerabilitySeconds * 1000.0;
 
     session.entity = entity;
@@ -629,6 +648,33 @@ void GameServer::applyAccountToSession(Session& session) {
     for (const Entity body : bodiesOf(session)) {
         if (body != NULL_ENTITY && world_.isAlive(body)) applyAccountToEntity(record, body);
     }
+}
+
+bool GameServer::resumableRealm(Realm realm) const {
+    // One server only: a cluster deals flowers out to shards by map.
+    if (shard_ || gateway_ || door_) return false;
+    if (isDiscRealm(realm) || isTrialRealm(realm)) return false;
+    // Null for the ring, the maze and the hosted arena.
+    if (worldMaps_.forRealm(realm) == nullptr) return false;
+    // A dungeon copy is one party's, and would not be theirs again.
+    return !ubiquitousRealm(realm);
+}
+
+void GameServer::rememberLogoutSpot(const Session& session) {
+    if (session.userId.empty() || !session.playing()) return;
+    if (session.split() || session.inTrial()) return;
+    if (session.arena || session.eventKit || session.adminArenaAdmitted) return;
+    if (!world_.isAlive(session.entity)) return;
+    const Health* health = world_.tryGet<Health>(session.entity);
+    const Transform* transform = world_.tryGet<Transform>(session.entity);
+    if (health == nullptr || !health->alive() || transform == nullptr) return;
+    if (!resumableRealm(transform->realm)) return;
+    LogoutSpot spot;
+    spot.map = worldMaps_.forRealm(transform->realm)->id();
+    spot.x = transform->position.x;
+    spot.y = transform->position.y;
+    spot.health = health->max > 0 ? std::clamp(health->current / health->max, 0.0, 1.0) : 1.0;
+    database_.setLogoutSpot(session.userId, spot);
 }
 
 void GameServer::persistPlayer(const Session& session) {

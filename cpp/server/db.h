@@ -84,6 +84,24 @@ struct SavedCheckpoint {
 
 /// Everything an account owns. Keyed by userId, not by username, so renaming
 /// an account never has to move its progress.
+/// Where a flower was standing when its player dropped while it was alive,
+/// so the next join puts them back there instead of at a door. By map ID, not
+/// realm: realms are numbered by load order, which a new map can shift.
+/// Empty map means nothing is held. Taken (and cleared) by the next spawn,
+/// and forgotten once kLogoutSpotKeepMillis have gone by without one.
+inline constexpr std::int64_t kLogoutSpotKeepMillis = 2 * 60 * 1000;
+
+struct LogoutSpot {
+    std::string map;
+    double x = 0;
+    double y = 0;
+    /// Health as a fraction of max, so dropping out is not a free heal.
+    double health = 1;
+    /// When it was held (Database::nowMillis), stamped by setLogoutSpot.
+    std::int64_t savedAtMillis = 0;
+    bool held() const { return !map.empty(); }
+};
+
 struct PlayerRecord {
     double totalXp = 0;
     double stars = 0;   ///< see PlayerProgress::stars for why it is not an int
@@ -93,6 +111,7 @@ struct PlayerRecord {
     /// "YYYY-MM-DD" in UTC. A date string rather than a timestamp because the
     /// reward is per calendar day, and comparing days is what the rule is.
     std::string lastStreakDate;
+    LogoutSpot logoutSpot;
     std::uint32_t renderFlags = 0;
     std::string equippedSkinId;
     /// This account's votes on other players' skins, by skin id; a skin it
@@ -1000,6 +1019,13 @@ public:
     /// rest of the row rendered (PlayerRecord::RenderedParts). It is made on
     /// every tick either moves, and the row goes into the journal each time.
     void setLiveProgress(const std::string& userId, bool maze, double totalXp, double stars);
+    /// Holds where an account's flower was when its player dropped, stamped
+    /// with the time.
+    void setLogoutSpot(const std::string& userId, const LogoutSpot& spot);
+    /// The held spot, cleared as it is handed out. Nothing held (and nothing
+    /// written) when there is none; nothing held either, though it is cleared,
+    /// once it is older than kLogoutSpotKeepMillis.
+    LogoutSpot takeLogoutSpot(const std::string& userId);
     /// progress(userId).recordKill(...), keeping the rendered inventory: a
     /// farming flower's row goes into the journal on every kill, and only its
     /// kill counts changed. Returns the row, for a change to its head (stars,

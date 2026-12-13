@@ -626,17 +626,24 @@ named biome.
 ### Wave survival: `/admin start_waves`
 
 `/admin start_waves [garden|desert|ocean|jungle|computer|hel|sewers|pyramid]
-[starting wave]` (default garden, wave 1, at most 65535; tier 1 admins and the
-server owner only) opens a black portal 450 units in front of you and
-tells every player "A Mysterious rift has opened!". It only opens on a map, not
+[starting wave]` (default: the biome of the map you are on, the garden's for a
+map with no waves of its own such as the ant hell; wave 1, at most 65535; tier
+1 admins and the server owner only) opens a black portal 450 units in front of
+you and tells every player where it opened: "A Mysterious rift has opened in
+the Desert!". It only opens on a map, not
 in the PVP arena, the maze or a hosted game, and one is open at a time. The rift
 also shows as a black dot on that map's minimap.
 
 Rifts also open on their own: at the top of every hour (server wall clock),
 when no rift is open and no game of waves is running, there is a 20% chance of
-a garden rift at wave 1, somewhere in the garden map's common zone (its
-difficulty-0 band) and nowhere else. It is announced with the same line, and
-stays open until somebody plays it or `/admin stop_waves` closes it.
+a rift at wave 1 in a biome drawn evenly from every authored map that grows
+mobs: garden, desert, computer, ocean, jungle, hel, ant hell, sewers and
+pyramid -- never the Infinite realm, the maze, a prestige twin or a dungeon
+room. It opens somewhere in that map's common zone (its easiest band,
+difficulty 0 on every map so far), sends that biome's waves (the garden's from
+the ant hell), and is announced with the same line naming the biome. It stays
+open until somebody plays it or `/admin stop_waves` closes it. On a cluster the
+server hosting the garden rolls, and draws only from the maps it hosts.
 
 Stand on it for a second, as on any teleporter, and you are on a disc in a realm
 of its own. The disc starts at radius 1500 and grows by 50 each wave, up to 8000

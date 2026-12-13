@@ -213,7 +213,8 @@ struct ServerConfig {
     /// The longest one pass of the loop waits on its sockets.
     int maxPollMillis = 5;
     /// Whether the hourly rift rolls (server/waves.cpp): on the hour, by the
-    /// wall clock, a one-in-five chance of a garden rift when no game of waves
+    /// wall clock, a one-in-five chance of a rift in a random biome (any
+    /// authored map but the Infinite realm or the maze) when no game of waves
     /// is open. Only the test harness turns it off, so that a test which
     /// happens to run across an hour is not handed a rift it never asked for.
     bool hourlyRifts = true;
@@ -668,6 +669,12 @@ private:
     /// revoked, and the session and its view erased. onDisconnect's body, and
     /// the only place a session ends.
     void endSession(net::ConnectionId);
+    /// Holds where a session's living flower stands, for the next join to put
+    /// it back there (Database::setLogoutSpot). Only on one plain server, in
+    /// an ordinary shared map: not the ring, the maze, a trial, a dungeon copy.
+    void rememberLogoutSpot(const Session&);
+    /// True for a map a flower may be put back into where it logged out.
+    bool resumableRealm(Realm) const;
     /// A dropped socket whose player is out in the world: instead of ending
     /// the session, keeps it -- flower standing still where it was, its mob
     /// damage and loot claims intact, able to take hits and die -- for
@@ -1067,9 +1074,19 @@ private:
     void openRift(WaveBiome, int startWave, Realm realm, Vec2 at, const std::string& by);
     /// On the hour by the wall clock, rolls the hourly rift; see ServerConfig::hourlyRifts.
     void stepHourlyRift();
-    /// Opens a garden rift at wave 1 somewhere in the garden's common zone.
-    /// False, and nothing opened, when there is no such ground.
+    /// Opens a rift at wave 1 in the common zone of a biome drawn from
+    /// hourlyRiftRealms(), with that biome's waves. False, and nothing opened,
+    /// when none of them has such ground.
     bool openHourlyRift();
+    /// The maps an hourly rift may open on: every authored map with spawn
+    /// bands that this process hosts -- not the Infinite realm, not the maze,
+    /// not a prestige twin, a dungeon copy or the trial room.
+    std::vector<Realm> hourlyRiftRealms() const;
+    /// The waves a rift on `realm` sends: its map's biome's, or the garden's
+    /// for a map with no wave table of its own.
+    WaveBiome waveBiomeOfRealm(Realm) const;
+    /// Where a rift on `realm` is, as the announcement names it.
+    std::string riftPlaceLabel(Realm) const;
     void stepWaves(double nowMillis);
     void stepRiftPortal(double nowMillis, double dt);
     void stopChargingRift();

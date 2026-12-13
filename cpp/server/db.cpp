@@ -202,6 +202,14 @@ PlayerRecord playerFromJson(const Json& value) {
     record.casinoReadyAt = value["casinoReadyAt"].asDouble(0);
     record.dailyStreak = value["dailyStreak"].asInt(0);
     record.lastStreakDate = value["lastStreakDate"].asString();
+    if (value["logoutSpot"].isObject()) {
+        const Json& spot = value["logoutSpot"];
+        record.logoutSpot.map = spot["map"].asString();
+        record.logoutSpot.x = spot["x"].asDouble(0);
+        record.logoutSpot.y = spot["y"].asDouble(0);
+        record.logoutSpot.health = std::clamp(spot["health"].asDouble(1), 0.0, 1.0);
+        record.logoutSpot.savedAtMillis = static_cast<std::int64_t>(spot["savedAt"].asDouble(0));
+    }
     record.renderFlags = static_cast<std::uint32_t>(value["renderFlags"].asDouble(0)) &
                          ~kRetiredRenderFlags;
     record.equippedSkinId = value["equippedSkinId"].asString();
@@ -302,7 +310,7 @@ PlayerRecord playerFromJson(const Json& value) {
         }
     }
 
-    collectExtras(value, {"totalXP", "stars", "casinoChips", "casinoReadyAt", "dailyStreak", "lastStreakDate", "renderFlags",
+    collectExtras(value, {"totalXP", "stars", "casinoChips", "casinoReadyAt", "dailyStreak", "lastStreakDate", "logoutSpot", "renderFlags",
                           "equippedSkinId", "skinVotes", "favoriteSkins", "checkpoints", "inventory", "mobKills", "loadout",
                           "loadoutInInventory", "loadoutPresets", "skills", "tp", "mazeTotalXP", "mazeSkills", "mazeTp"},
                   record.extra);
@@ -408,6 +416,15 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
     }
     if (record.dailyStreak != 0) out["dailyStreak"] = record.dailyStreak;
     if (!record.lastStreakDate.empty()) out["lastStreakDate"] = record.lastStreakDate;
+    if (record.logoutSpot.held()) {
+        Json spot = Json::object();
+        spot["map"] = record.logoutSpot.map;
+        spot["x"] = record.logoutSpot.x;
+        spot["y"] = record.logoutSpot.y;
+        spot["health"] = record.logoutSpot.health;
+        spot["savedAt"] = static_cast<double>(record.logoutSpot.savedAtMillis);
+        out["logoutSpot"] = std::move(spot);
+    }
     appendExtras(record.extra, out);
     return out;
 }
@@ -3159,6 +3176,25 @@ void Database::setLiveProgress(const std::string& userId, bool maze, double tota
     record->stars = stars;
     if (patch != nullptr) patch->progress = true;
     markDirty();
+}
+
+void Database::setLogoutSpot(const std::string& userId, const LogoutSpot& spot) {
+    LogoutSpot& held = progress(userId).logoutSpot;
+    held = spot;
+    held.savedAtMillis = nowMillis();
+    markDirty();
+}
+
+LogoutSpot Database::takeLogoutSpot(const std::string& userId) {
+    const PlayerRecord* found = findProgress(userId);
+    if (found == nullptr || !found->logoutSpot.held()) return {};
+    PlayerRecord& record = progress(userId);
+    LogoutSpot spot = std::move(record.logoutSpot);
+    record.logoutSpot = LogoutSpot{};
+    markDirty();
+    // Away too long: the spot is forgotten and the join is an ordinary door.
+    if (nowMillis() - spot.savedAtMillis > kLogoutSpotKeepMillis) return {};
+    return spot;
 }
 
 const PlayerRecord* Database::findProgress(const std::string& userId) const {
