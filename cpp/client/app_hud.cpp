@@ -554,7 +554,7 @@ void App::drawSquadInvite(Canvas& canvas) {
          layout.card.x + layout.card.w * 0.5, layout.card.y + 50.0, from);
 
     ButtonStyle join;
-    join.fill = 0x45B85Au;
+    join.fill = kAccent;
     join.textSize = 14.0;
     join.outlineWidth = 4.0;
     button(canvas, layout.join, "Join", hit(layout.join, mouse), false, join);

@@ -150,6 +150,9 @@ constexpr double kRowButtonRight = 34.0;
 
 constexpr std::uint32_t kAcceptFace = 0x6CBF5Eu;
 constexpr std::uint32_t kAcceptRim = borderOf(kAcceptFace);
+/// Accept, Save and Send: every confirm button is the lobby's Ready green.
+constexpr std::uint32_t kConfirmFace = kAccent;
+constexpr std::uint32_t kConfirmRim = borderOf(kConfirmFace);
 
 /// How far below the true middle a `Baseline::Middle` line is set. At the
 /// card's 13-16 unit bold sizes this rasterizer's 'middle' seats the letters a
@@ -568,7 +571,7 @@ bool GuildPanel::render(MenuContext& ctx) {
             const double buttonY = card.y + (card.h - kButtonHeight) * 0.5;
             const Rect decline{card.right() - 13.0 - declineW, buttonY, declineW, kButtonHeight};
             const Rect accept{decline.x - kButtonGap - acceptW, buttonY, acceptW, kButtonHeight};
-            cardButton(canvas, accept, "Accept", kAcceptFace, kAcceptRim,
+            cardButton(canvas, accept, "Accept", kConfirmFace, kConfirmRim,
                        pointing && accept.contains(mouse));
             cardButton(canvas, decline, "Decline", kCloseFace, kCloseRim,
                        pointing && decline.contains(mouse));
@@ -737,12 +740,12 @@ bool GuildPanel::render(MenuContext& ctx) {
             }
             case Mode::Edit:
                 rightButtons({{"Save", GuildAction::Save}, {"Cancel", GuildAction::Cancel}},
-                             kAcceptFace, kAcceptRim);
+                             kConfirmFace, kConfirmRim);
                 break;
             case Mode::Invite: {
                 const double left = rightButtons(
                     {{"Send", GuildAction::SendInvite}, {"Cancel", GuildAction::Cancel}},
-                    kAcceptFace, kAcceptRim);
+                    kConfirmFace, kConfirmRim);
                 const Rect field{panel.x + kButtonMargin, buttonY,
                                  left - kButtonGap - (panel.x + kButtonMargin), kFieldHeight};
                 inputField(canvas, field, f.invitee.value, "Username to invite",
