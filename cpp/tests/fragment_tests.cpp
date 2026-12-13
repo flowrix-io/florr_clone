@@ -23,36 +23,41 @@ DropTables shippedDrops() {
 
 } // namespace
 
-TEST(a_fragment_fields_one_two_or_three_copies_by_tier_sharing_half_a_basic) {
+TEST(a_fragment_fields_one_two_or_three_copies_by_tier_as_florrs_does) {
     const auto& data = testsupport::shippedContent();
     const std::uint16_t fragment = data.petalIndex("fragment");
-    const std::uint16_t basic = data.petalIndex("basic");
     if (fragment == kInvalidIndex) { CHECK(false); return; }
+    // florr's fragment: 1 damage and 1 health at common on the 3x ladder, one
+    // piece to mythic, two at ultra, three from super.
     const std::pair<Rarity, int> expected[] = {
-        {Rarity::Common, 1},   {Rarity::Uncommon, 1}, {Rarity::Rare, 2},  {Rarity::Epic, 2},
-        {Rarity::Legendary, 2}, {Rarity::Mythic, 2},  {Rarity::Ultra, 2}, {Rarity::Super, 2},
+        {Rarity::Common, 1},   {Rarity::Uncommon, 1}, {Rarity::Rare, 1},  {Rarity::Epic, 1},
+        {Rarity::Legendary, 1}, {Rarity::Mythic, 1},  {Rarity::Ultra, 2}, {Rarity::Super, 3},
         {Rarity::Eternal, 3},  {Rarity::Apex, 3},     {Rarity::Universal, 3},
     };
     for (const auto& [tier, count] : expected) {
         const PetalStats& stats = data.petalStats(fragment, tier);
         CHECK_EQ(stats.count, count);
-        // The slot's damage is half a basic of the same tier, split among
-        // the copies as every multi-piece petal's is; health is per copy.
-        CHECK_NEAR(stats.damage * count, data.petalStats(basic, tier).damage * 0.5, 1e-6);
-        CHECK_NEAR(stats.health, data.petalStats(basic, tier).health * 0.5, 1e-6);
+        // The slot's damage and the pieces' health are the ladder's figure,
+        // split among the copies (florr's 364.5 a piece at ultra).
+        const double ladder = petalStrengthScale(tier);
+        CHECK_NEAR(stats.damage * count, ladder, 1e-6 * ladder);
+        CHECK_NEAR(stats.health * count, ladder, 1e-6 * ladder);
     }
 }
 
-TEST(the_universal_mjolnir_hits_for_fifteen_million_and_has_ten_million_health) {
+TEST(the_universal_mjolnir_is_florrs_unique_one_two_tiers_up) {
     const auto& data = testsupport::shippedContent();
     const std::uint16_t mjolnir = data.petalIndex("mjolnir");
     if (mjolnir == kInvalidIndex) { CHECK(false); return; }
     const PetalConfig& config = data.petal(mjolnir);
     CHECK_EQ(config.name, std::string("Mj\xC3\xB6lnir"));
     const PetalStats& stats = data.petalStats(mjolnir, Rarity::Universal);
-    CHECK(std::abs(stats.damage - 15e6) < 15e6 * 0.001);
-    CHECK(std::abs(stats.health - 10e6) < 10e6 * 0.001);
-    CHECK_NEAR(stats.reloadMillis, 17500.0, 1e-9);
+    // florr's unique Mjolnir, 328050 damage and health, is our eternal tier:
+    // 50 at common, so universal is 50 x 3^10 (about 2.95 million).
+    CHECK_NEAR(stats.damage, 50.0 * petalStrengthScale(Rarity::Universal), 1e-3);
+    CHECK_NEAR(stats.health, 50.0 * petalStrengthScale(Rarity::Universal), 1e-3);
+    CHECK_NEAR(50.0 * petalStrengthScale(Rarity::Eternal), 328050.0, 1e-6);
+    CHECK_NEAR(stats.reloadMillis, 8000.0, 1e-9);
     CHECK(config.faceOutward);
     // Twice the body of a size-1 petal, so twice the hitbox, drawn at that
     // size; its card holds it at 1.44 of a size-1 icon (2 x 0.72).

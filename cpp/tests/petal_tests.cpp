@@ -4243,18 +4243,18 @@ TEST(attacking_throws_one_web_and_consumes_its_petal) {
 TEST(defending_drops_pollen_with_discrete_damage_and_consumes_it) {
     if (!contentLoaded()) return;
     Rig rig;
-    rig.equip(0, "pollen", Rarity::Rare);
+    rig.equip(0, "pollen", Rarity::Epic);
     rig.settleEquips();
     rig.setFlags(net::InputDefend);
     rig.tick();
 
     Query<GroundEffect, Lifetime> fields{rig.world};
-    // Rare pollen has two independently-consumed instances, which split the
+    // Epic pollen has two independently-consumed instances, which split the
     // slot's damage between them.
     CHECK_EQ(fields.count(), std::size_t(2));
     fields.each([&](Entity, GroundEffect& field, Lifetime& lifetime) {
         CHECK_EQ(field.kind, GroundEffectKind::Poison);
-        CHECK_NEAR(field.damagePerHit, 10.0 * petalStatScale(Rarity::Rare) / 2.0, 1e-9);
+        CHECK_NEAR(field.damagePerHit, 10.0 * petalStatScale(Rarity::Epic) / 2.0, 1e-9);
         // Once per mob: the re-bite never comes round before the puff is gone.
         CHECK(field.damageIntervalMillis >= lifetime.remainingSeconds * 1000.0);
         CHECK_NEAR(lifetime.remainingSeconds, 5.0, 1e-12);
@@ -5381,11 +5381,11 @@ TEST(duplicator_without_mythic_absorption_adds_nothing) {
 
 TEST(a_duplicated_unclumped_petal_takes_a_ring_place_per_copy) {
     if (!contentLoaded()) return;
-    // Uncommon pollen fields two, unclumped, so Duplicator makes it three
+    // Epic pollen fields two, unclumped, so Duplicator makes it three
     // ring places -- with the anchor, the ring is quartered.
     Rig rig;
     buyDuplicator(rig, 0);
-    rig.equip(0, "pollen", Rarity::Uncommon);
+    rig.equip(0, "pollen", Rarity::Epic);
     rig.freezeRing();
     rig.settleEquips();
     rig.settleRing();
@@ -5405,7 +5405,7 @@ TEST(buying_or_resetting_duplicator_rebuilds_the_slots_it_resizes) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.world.add<PlayerSkillTree>(rig.player);
-    rig.equip(0, "pollen", Rarity::Uncommon);   // two copies, one shared pool
+    rig.equip(0, "pollen", Rarity::Epic);       // two copies, one shared pool
     rig.equip(1, "sandy");                      // four copies, each its own
     rig.equip(2, "basic");
     rig.settleEquips();
@@ -5420,7 +5420,7 @@ TEST(buying_or_resetting_duplicator_rebuilds_the_slots_it_resizes) {
     rig.settleEquips();
     const std::vector<Entity> pollen = rig.petals(0);
     CHECK_EQ(pollen.size(), std::size_t(3));
-    const double pool = fixture().registry.petalStats(petalId("pollen"), Rarity::Uncommon).health;
+    const double pool = fixture().registry.petalStats(petalId("pollen"), Rarity::Epic).health;
     for (const Entity petal : pollen) {
         CHECK_NEAR(rig.world.get<Health>(petal).max, pool, 1e-9);
         CHECK_NEAR(rig.healthOf(petal), pool, 1e-9);
@@ -7742,6 +7742,8 @@ TEST(the_only_shipped_tier_buffs_are_the_glitch_and_egg_abilities) {
     const auto& cpp = content.petal(content.petalIndex("c++"));
     CHECK_NEAR(stats("c++", Rarity::Eternal).damage,
                cpp.damage * petalStatScale(Rarity::Eternal), 1e-6);
-    const auto& fang = content.petal(content.petalIndex("fang"));
-    CHECK_NEAR(stats("fang", Rarity::Apex).health, fang.health * petalStatScale(Rarity::Apex), 1e-6);
+    // (Fang's health is florr's flat 1 at every tier: flatHealth, not a buff.)
+    const auto& wing = content.petal(content.petalIndex("wing"));
+    CHECK_NEAR(stats("wing", Rarity::Apex).health, wing.health * petalStatScale(Rarity::Apex), 1e-6);
+    CHECK_NEAR(stats("fang", Rarity::Apex).health, 1.0, 1e-12);
 }

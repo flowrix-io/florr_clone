@@ -915,3 +915,60 @@ TEST(a_split_never_hops_a_half_over_a_thin_wall) {
         CHECK(at.position.x < railWest);   // still on the near side
     }
 }
+
+TEST(a_split_against_a_wall_never_puts_a_half_inside_it) {
+    using flix::testsupport::fixtureDoor;
+    using flix::testsupport::fixtureMap;
+    using flix::testsupport::stageDataDir;
+    // A flower standing near a wall, closer than a body's width: the seam's
+    // right half had its centre on open floor and half its body in the wall,
+    // and was stuck there -- the movement step will not carry a body out of
+    // an overlap it cannot untangle. Both halves have to come out clear.
+    const auto wallAt = [](int x, int y) {
+        return x == 0 || y == 0 || x == 11 || y == 7 || (x == 6 && y >= 1 && y <= 6);
+    };
+    const std::string dir = stageDataDir(
+        "splitter-wall",
+        {{"walled", fixtureMap(12, 8, fixtureDoor("door", "Door", 2 * kTileSize, 3 * kTileSize,
+                                                  kTileSize, kTileSize),
+                               "", "", wallAt)}});
+    CHECK(!dir.empty());
+    if (dir.empty()) return;
+    Harness h("splitter-wall", {}, dir, 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient alice;
+    CHECK(loginNew(h, alice, "alice", "hunter2!"));
+    alice.joinGame(1280, 720, {}, "alice");
+    CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
+
+    World& world = h.server.world();
+    const Terrain& terrain = h.server.terrain();
+    const Entity body = soleBody(world, "alice");
+    CHECK(body != NULL_ENTITY);
+    if (body == NULL_ENTITY) return;
+    const Realm realm = world.get<Transform>(body).realm;
+    const double radius = world.get<Body>(body).radius;
+
+    // The wall's west face, along a row through the middle of the map.
+    const double y = 3.5 * 256.0;
+    double face = 0;
+    for (double x = 4.0 * 256.0; x < 7.0 * 256.0; x += 1.0) {
+        if (terrain.blocked({x, y}, realm)) { face = x; break; }
+    }
+    CHECK(face > 0);
+    if (face <= 0) return;
+
+    // Clear of the wall itself, but a seam's hop to the right lands inside it.
+    const Vec2 standAt{face - radius * 1.4, y};
+    world.get<Transform>(body).position = standAt;
+    CHECK(!terrain.resolveWall(standAt, radius, realm).collided);
+    CHECK(GameServerPeer::split(h.server, "alice"));
+    const std::vector<Entity> halves = bodiesNamed(world, "alice");
+    CHECK_EQ(halves.size(), std::size_t{2});
+    for (const Entity half : halves) {
+        const Vec2 at = world.get<Transform>(half).position;
+        CHECK(at.x < face);
+        CHECK(!terrain.blocked(at, realm));
+        CHECK(!terrain.resolveWall(at, world.get<Body>(half).radius, realm).collided);
+    }
+}

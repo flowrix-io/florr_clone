@@ -1547,6 +1547,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.armorPerStack = ctx.range(src, "armorPerStack", 0.0, 0.0, kMaxBaseStat);
     p.petalArmor = ctx.range(src, "petalArmor", 0.0, 0.0, kMaxBaseStat);
     p.petDamageScale = ctx.range(src, "petDamageScale", 1.0, 0.0, 1000.0);
+    p.flatHealth = ctx.boolean(src, "flatHealth");
     p.clawCritDamage = ctx.range(src, "clawCritDamage", 0.0, 0.0, kMaxBaseStat);
     p.bonusMobGroup = ctx.text(src, "bonusMobGroup");
     p.bonusMobGroupDamage = ctx.range(src, "bonusMobGroupDamage", 1.0, 0.0, kMaxBaseStat);
@@ -2295,8 +2296,9 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
         s.damage = 1.0;
         s.health = 1.0;
         s.reloadMillis = 512000.0 / std::pow(2.0, rarityIndex(tier));
-    } else if (c.id == "lightning" || c.id == "glitch_lightning") {
-        // The glitch form keeps the flat pool of the petal it copies.
+    } else if (c.id == "glitch_lightning") {
+        // A flat pool; the lightning it copies climbs the ladder (florr's
+        // lightning is 20 health at common, tripling a tier).
         s.health = 10.0;
     } else if (c.id == "bubble" || c.id == "magic_bubble") {
         // The magic bubble is a bubble with a mana price, and it pays the same
@@ -2423,8 +2425,9 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
         static constexpr std::array<int, kLadderRarityCount> kLightCount = {
             1, 2, 2, 3, 3, 5, 5, 5, 5, 5,
         };
+        // florr's pollen: one to rare, two at epic, three from legendary.
         static constexpr std::array<int, kLadderRarityCount> kPollenCount = {
-            1, 2, 2, 2, 3, 3, 5, 5, 5, 7,
+            1, 1, 1, 2, 3, 3, 3, 3, 3, 3,
         };
         static constexpr std::array<int, kLadderRarityCount> kStingerCount = {
             1, 1, 1, 1, 1, 3, 5, 5, 5, 7,
@@ -2444,11 +2447,20 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     // going legendary -> mythic, one to three, holds each at 8100, and mythic
     // -> ultra, three to five, takes each from 8100 to 14580. Duplicator's
     // extra pieces (SkillSet::petalCopies) each hit for this same share, so
-    // they still add to the slot. Heals, health and the rest stay per piece.
+    // they still add to the slot. Heals and the rest stay per piece.
+    //
+    // Health is per piece, as authored, but the pieces a tier ADDS share it,
+    // as florr's do: a light is 5 at common and 7.5 a piece at uncommon (15
+    // split two ways), where sand's four grains are four at every tier and
+    // keep their 1.25 each.
     if (s.count > 1) {
         s.damage /= s.count;
         s.poisonPerSecond /= s.count;
     }
+    const int authoredCount = std::max(1, c.count);
+    if (s.count > authoredCount) s.health *= static_cast<double>(authoredCount) / s.count;
+    // florr's Stinger, Fang, Coral and Bubble hold one health at every tier.
+    if (c.flatHealth) s.health = c.health;
     s.breakable = c.breakable;
     // Geometric, not the passive-modifier curve the rest of this block takes:
     // see petalZoomScale.

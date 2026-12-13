@@ -166,9 +166,10 @@ inline constexpr std::array<double, kLadderRarityCount> kMobHealthScale = {
 };
 
 /// Mob damage per tier -- a clean 3x ladder, so a tier above you roughly
-/// triples what one touch costs. Apex is the one jump past it: 50x eternal's.
+/// triples what one touch costs. Apex too (the user's call, 2026-12-13): it
+/// used to jump 50x past eternal.
 inline constexpr std::array<double, kLadderRarityCount> kMobDamageScale = {
-    1.0, 3.0, 9.0, 27.0, 81.0, 243.0, 729.0, 2187.0, 6561.0, 328050.0,
+    1.0, 3.0, 9.0, 27.0, 81.0, 243.0, 729.0, 2187.0, 6561.0, 19683.0,
 };
 
 /// kMobDamageScale for any rarity: universal and Admin read apex's, as a mob

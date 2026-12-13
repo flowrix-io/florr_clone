@@ -27,6 +27,7 @@
 #include "client/ease.h"
 #include "client/render/art_cache.h"
 #include "client/ui/draw.h"
+#include "client/ui/item_tile.h"
 #include "client/ui/menu_style.h"
 #include "client/ui/text_input.h"
 #include "shared/game/prestige.h"
@@ -1192,10 +1193,18 @@ void App::drawDailyStreak(Canvas& canvas, double time) {
 
     constexpr double kWidth = 220.0;
     constexpr double kBorder = 4.0;
-    // One row taller on the login that claimed today, for the day's petal.
-    constexpr double kPetalRow = 22.0;
+    // Taller on the login that claimed today, for the day's petal: its tile,
+    // named inside as the inventory's are -- or, for a petal this build does
+    // not know, a line saying what it was.
+    constexpr double kPetalTile = 60.0;
+    constexpr double kPetalLine = 22.0;
     const bool showPetal = !streak.petalId.empty();
-    const double petalRow = showPetal ? kPetalRow : 0.0;
+    const std::uint16_t petalIndex =
+        showPetal ? content().petalIndex(streak.petalId) : kInvalidIndex;
+    // The tile only where this build knows the petal: there is no art to draw
+    // for one it does not, and the line alone still says what it was.
+    const bool petalTile = petalIndex != kInvalidIndex;
+    const double petalRow = showPetal ? (petalTile ? kPetalTile + 12.0 : kPetalLine) : 0.0;
     const Rect card{canvas.width() - kWidth - 16.0, 16.0, kWidth, 150.0 + petalRow};
 
     // Border and body as two filled rounded rects rather than a stroke: that is
@@ -1256,17 +1265,27 @@ void App::drawDailyStreak(Canvas& canvas, double time) {
          claimed ? ("Claimed · Day " + std::to_string(streak.streak)) : "Ready to claim!",
          card.x + card.w * 0.5, card.y + 74.0, status);
 
-    if (showPetal) {
-        // Its own name where this build knows the petal, else the id titled.
-        const std::uint16_t index = content().petalIndex(streak.petalId);
-        const std::string name = index != kInvalidIndex ? content().petal(index).name
-                                                        : titleCaseId(streak.petalId);
+    if (showPetal && petalTile) {
+        // The petal as the inventory draws it: its tile, its name inside.
+        ItemTile tile;
+        tile.petalIndex = petalIndex;
+        tile.rarity = streak.petalRarity;
+        tile.tooltip = false;
+        tile.timeSeconds = time;
+        drawItemTile(canvas, sprites_,
+                     Rect{card.x + (card.w - kPetalTile) * 0.5, card.y + 96.0, kPetalTile,
+                          kPetalTile},
+                     tile);
+    } else if (showPetal) {
+        // No art for a petal this build does not know: its id, titled.
         TextStyle reward;
         reward.size = 13.0;
         reward.align = Align::Centre;
         reward.baseline = Baseline::Top;
         reward.fill = rarityColor(streak.petalRarity);
-        text(canvas, "+1 " + std::string(rarityLabel(streak.petalRarity)) + " " + name,
+        text(canvas,
+             "+1 " + std::string(rarityLabel(streak.petalRarity)) + " " +
+                 titleCaseId(streak.petalId),
              card.x + card.w * 0.5, card.y + 96.0, reward);
     }
 
