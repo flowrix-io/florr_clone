@@ -668,6 +668,12 @@ private:
     /// revoked, and the session and its view erased. onDisconnect's body, and
     /// the only place a session ends.
     void endSession(net::ConnectionId);
+    /// Holds where a session's living flower stands, for the next join to put
+    /// it back there (Database::setLogoutSpot). Only on one plain server, in
+    /// an ordinary shared map: not the ring, the maze, a trial, a dungeon copy.
+    void rememberLogoutSpot(const Session&);
+    /// True for a map a flower may be put back into where it logged out.
+    bool resumableRealm(Realm) const;
     /// A dropped socket whose player is out in the world: instead of ending
     /// the session, keeps it -- flower standing still where it was, its mob
     /// damage and loot claims intact, able to take hits and die -- for

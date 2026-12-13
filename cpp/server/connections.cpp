@@ -295,6 +295,8 @@ void GameServer::endSession(net::ConnectionId id) {
         // Before the body is destroyed, so the line the squad is told still
         // knows what this flower was called.
         departSquad(*session, nullptr, squadDisplayName(squadIdOf(*session)));
+        // Still standing when the player went: the next join puts them back.
+        rememberLogoutSpot(*session);
         // The session is erased below: its body goes first.
         dropBody(*session);
         if (shard_ && session->lease != 0) shReturnLease(*session, nullptr);
