@@ -1148,6 +1148,11 @@ private:
     void abandonTrial(Session&);
     void clearTrialMobs(TrialRun&);
     void sendTrialProgress(Session&, net::Connection* = nullptr);
+    /// Every achievement's progress and claim, read off the account's record
+    /// (net::ServerMessage::Achievements). Read only. achievements.cpp.
+    void sendAchievements(Session&, net::Connection&);
+    /// Pays a complete, unclaimed achievement's stars and records the claim.
+    void handleClaimAchievement(Session&, net::Connection&, ByteReader&);
     void sendTrialState(Session&, const TrialRun&);
     void handleClaimTrialReward(Session&, net::Connection&, ByteReader&);
     void handleStartTrialChamber(Session&, ByteReader&);

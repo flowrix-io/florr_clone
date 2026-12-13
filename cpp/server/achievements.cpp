@@ -1,0 +1,243 @@
+// Achievements: reading an account's progress off its record, telling the
+// client, and paying a claim.
+//
+// Nothing here runs on a timer. Progress is worked out when the client asks
+// for it (the panel opening, a claim, sign-in), from the record alone and
+// through the const accessors, so an account that is only being looked at
+// never has its row rewritten. The one write is a claim, which is a click.
+
+#include "server/achievements.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <unordered_set>
+
+#include "server/game_server.h"
+#include "server/game_server_internal.h"
+#include "shared/game/constants.h"
+#include "shared/game/skills.h"
+#include "shared/game/trials.h"
+
+namespace flix {
+
+namespace {
+
+/// The rung a database tier key names, or -1. Takes the old "unique" key the
+/// file still files eternals under (kRaritySaveKeys).
+int tierOfSaveKey(const std::string& key) {
+    for (int i = 0; i < kRarityCount; ++i) {
+        if (key == kRaritySaveKeys[static_cast<std::size_t>(i)]) return i;
+    }
+    return -1;
+}
+
+/// A kill or item count as the file holds it: anything that is not a positive
+/// number counts as nothing.
+double positiveCount(const Json& value) {
+    const double n = value.asDouble(0);
+    return n > 0 ? n : 0;
+}
+
+/// Floors whose clear the Trial Grounds' save records. Its `cleared` field is
+/// a bitmask (writeProgress); a save from before that wrote an array of flags.
+int trialFloorsCleared(const PlayerRecord& record) {
+    const Json& cleared = record.extra["trialGrounds"]["cleared"];
+    int floors = 0;
+    if (cleared.isNumber()) {
+        const auto bits = static_cast<std::uint64_t>(std::max<std::int64_t>(0, cleared.asInt64(0)));
+        for (int i = 0; i < kTrialFloorCount; ++i) {
+            if ((bits >> i) & 1u) ++floors;
+        }
+    } else if (cleared.isArray()) {
+        for (const Json& flag : cleared.items()) {
+            if (flag.asBool(false) || flag.asDouble(0) > 0) ++floors;
+        }
+    }
+    return std::min(floors, kTrialFloorCount);
+}
+
+} // namespace
+
+AchievementStats achievementStats(const PlayerRecord& record) {
+    AchievementStats stats;
+    stats.level = levelFromTotalXp(record.totalXp).level;
+    stats.mazeLevel = levelFromTotalXp(record.mazeTotalXp).level;
+    stats.stars = record.stars;
+    stats.dailyStreak = record.dailyStreak;
+    stats.talentPointsSpent = record.skills.spent();
+    stats.trialFloorsCleared = trialFloorsCleared(record);
+    stats.skinEquipped = !record.equippedSkinId.empty();
+
+    if (record.mobKills.isObject()) {
+        for (const auto& [mob, tiers] : record.mobKills.members()) {
+            if (!tiers.isObject()) continue;
+            double mobTotal = 0;
+            for (const auto& [tierKey, count] : tiers.members()) {
+                const double n = positiveCount(count);
+                if (n <= 0) continue;
+                const int tier = tierOfSaveKey(tierKey);
+                if (tier >= 0) stats.killsByRarity[static_cast<std::size_t>(tier)] += n;
+                mobTotal += n;
+            }
+            if (mobTotal <= 0) continue;
+            stats.killsByMob[mob] = mobTotal;
+            stats.totalKills += mobTotal;
+            ++stats.speciesKilled;
+        }
+    }
+
+    // The bag, and the worn loadout, which is out of the bag while the row is
+    // in memory (see dailyRewardTotals in accounts.cpp).
+    std::unordered_set<std::string> species;
+    constexpr char kPetalPrefix[] = "petal_";
+    if (record.inventory.isObject()) {
+        for (const auto& [tierKey, bucket] : record.inventory.members()) {
+            const int tier = tierOfSaveKey(tierKey);
+            if (tier < 0 || !bucket.isObject()) continue;
+            for (const auto& [item, count] : bucket.members()) {
+                if (item.rfind(kPetalPrefix, 0) != 0) continue;
+                const int n = PlayerRecord::stackCount(count);
+                if (n <= 0) continue;
+                stats.petalsByRarity[static_cast<std::size_t>(tier)] += n;
+                species.insert(item.substr(sizeof(kPetalPrefix) - 1));
+            }
+        }
+    }
+    for (const std::optional<StoredItem>& slot : record.loadout) {
+        if (!slot || slot->petalType.empty()) continue;
+        const int tier = rarityIndex(slot->rarity);
+        if (tier < 0 || tier >= kRarityCount) continue;
+        stats.petalsByRarity[static_cast<std::size_t>(tier)] += 1;
+        species.insert(slot->petalType);
+    }
+    stats.petalSpecies = static_cast<int>(species.size());
+
+    const Json& claims = record.extra[kAchievementsKey];
+    if (claims.isObject()) {
+        for (const std::string& id : claims.keys()) {
+            if (achievementIndex(id.c_str()) >= 0) ++stats.claimed;
+        }
+    }
+    return stats;
+}
+
+double achievementProgress(const AchievementDef& def, const AchievementStats& stats) {
+    const auto fromTier = [](const std::array<double, kRarityCount>& tiers, Rarity lowest) {
+        double total = 0;
+        for (int i = rarityIndex(lowest); i < kRarityCount; ++i) {
+            total += tiers[static_cast<std::size_t>(i)];
+        }
+        return total;
+    };
+
+    double value = 0;
+    switch (def.goal) {
+        case AchievementGoal::Level:          value = stats.level; break;
+        case AchievementGoal::TotalKills:     value = stats.totalKills; break;
+        case AchievementGoal::KillsAtRarity:  value = fromTier(stats.killsByRarity, def.param); break;
+        case AchievementGoal::MobKills: {
+            const auto it = stats.killsByMob.find(def.mob);
+            value = it == stats.killsByMob.end() ? 0 : it->second;
+            break;
+        }
+        case AchievementGoal::SpeciesKilled:  value = stats.speciesKilled; break;
+        case AchievementGoal::PetalAtRarity:  value = fromTier(stats.petalsByRarity, def.param); break;
+        case AchievementGoal::PetalSpecies:   value = stats.petalSpecies; break;
+        case AchievementGoal::StarsHeld:      value = stats.stars; break;
+        case AchievementGoal::DailyStreak:    value = stats.dailyStreak; break;
+        case AchievementGoal::TalentPoints:   value = stats.talentPointsSpent; break;
+        case AchievementGoal::TrialFloors:    value = stats.trialFloorsCleared; break;
+        case AchievementGoal::MazeLevel:      value = stats.mazeLevel; break;
+        case AchievementGoal::SkinEquipped:   value = stats.skinEquipped ? 1 : 0; break;
+        case AchievementGoal::AchievementsClaimed: value = stats.claimed; break;
+    }
+    if (!(value > 0)) return 0;  // NaN included
+    return std::min(value, def.target);
+}
+
+bool achievementClaimed(const PlayerRecord& record, const AchievementDef& def) {
+    const Json& claims = record.extra[kAchievementsKey];
+    return claims.isObject() && claims.contains(def.id);
+}
+
+// ---------------------------------------------------------------------------
+// GameServer
+// ---------------------------------------------------------------------------
+
+void GameServer::sendAchievements(Session& session, net::Connection& connection) {
+    if (!session.authenticated()) return;
+    // Read only: a mutable accessor would mark the row for the journal on
+    // every look, and the panel looks every few seconds while it is open.
+    const PlayerRecord* record = std::as_const(database_).findProgress(session.userId);
+    const PlayerRecord empty;
+    const PlayerRecord& source = record != nullptr ? *record : empty;
+    const AchievementStats stats = achievementStats(source);
+
+    ByteWriter w;
+    w.u8(static_cast<std::uint8_t>(net::ServerMessage::Achievements));
+    w.u16(static_cast<std::uint16_t>(kAchievementCount));
+    for (const AchievementDef& def : kAchievements) {
+        std::uint8_t flags = 0;
+        if (achievementClaimed(source, def)) flags |= net::kAchievementClaimed;
+        w.u8(flags);
+        w.f64(achievementProgress(def, stats));
+    }
+    connection.send(w);
+}
+
+void GameServer::handleClaimAchievement(Session& session, net::Connection& connection,
+                                        ByteReader& reader) {
+    const std::uint16_t index = reader.u16();
+    if (!reader.ok() || !session.authenticated()) return;
+    if (index >= kAchievementCount) {
+        sendAchievements(session, connection);
+        return;
+    }
+    const AchievementDef& def = kAchievements[index];
+
+    // Checked on the read-only row first, so a refused claim (a modified
+    // client, or a double click racing the answer) writes nothing.
+    const PlayerRecord* current = std::as_const(database_).findProgress(session.userId);
+    if (current == nullptr) {
+        sendNotice(connection, net::NoticeSeverity::Warning, "Your account has no progress yet.");
+        return;
+    }
+    if (achievementClaimed(*current, def)) {
+        sendAchievements(session, connection);
+        return;
+    }
+    if (!achievementComplete(def, achievementStats(*current))) {
+        sendNotice(connection, net::NoticeSeverity::Warning,
+                   std::string("\"") + def.name + "\" is not complete yet.");
+        sendAchievements(session, connection);
+        return;
+    }
+
+    const int stars = achievementRewardStars(def);
+    PlayerRecord& record = database_.progress(session.userId);
+    record.extra[kAchievementsKey][def.id] = static_cast<double>(database_.nowMillis());
+    record.stars += stars;
+    // A flower in the world holds the live stars, and its record is brought
+    // into line with IT every tick: paid only onto the record, the reward
+    // would be overwritten at the next sync. Paid as a trial reward is.
+    const bool hasBody = !session.eventKit && session.playing() &&
+                         world_.isAlive(session.entity) &&
+                         world_.has<PlayerProgress>(session.entity);
+    if (hasBody) {
+        for (const Entity body : bodiesOf(session)) {
+            if (body == NULL_ENTITY || !world_.isAlive(body)) continue;
+            if (PlayerProgress* live = world_.tryGet<PlayerProgress>(body)) live->stars = record.stars;
+        }
+        persistPlayer(session);
+    }
+    database_.markDirty();
+
+    sendNotice(connection, net::NoticeSeverity::Good,
+               std::string("Achievement claimed: ") + def.name + "! +" + std::to_string(stars) +
+                   (stars == 1 ? " star" : " stars"));
+    sendFullProfile(session, connection);
+    sendAchievements(session, connection);
+}
+
+} // namespace flix

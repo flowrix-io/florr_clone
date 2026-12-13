@@ -174,6 +174,7 @@ target_include_directories(flix_shared PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 add_library(flix_server STATIC
   server/game_server.cpp
   server/accounts.cpp
+  server/achievements.cpp
   server/admin_cursor.cpp
   server/chat.cpp
   server/connections.cpp
@@ -296,6 +297,7 @@ add_library(flix_client STATIC
   client/ui/menu_skins.cpp
   client/ui/skin_draft.cpp
   client/ui/menu_leaderboard.cpp
+  client/ui/menu_achievements.cpp
   client/ui/menu_player_profile.cpp
   client/ui/menu_notifications.cpp
   client/ui/menu_account.cpp

@@ -13,6 +13,7 @@
 #endif
 #include "client/web/reload.h"
 #include "shared/game/absorb.h"
+#include "shared/game/achievements.h"
 #include "shared/core/text.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/tiled_map.h"
@@ -98,6 +99,8 @@ const char* clientMessageName(std::uint8_t id) {
         case net::ClientMessage::Checkpoint:          return "checkpoint";
         case net::ClientMessage::RequestDiscoveredAreas: return "requestDiscoveredAreas";
         case net::ClientMessage::SetExploring:        return "setExploring";
+        case net::ClientMessage::RequestAchievements: return "requestAchievements";
+        case net::ClientMessage::ClaimAchievement:    return "claimAchievement";
     }
     return "unknown";
 }
@@ -164,6 +167,7 @@ const char* serverMessageName(std::uint8_t id) {
         case net::ServerMessage::Checkpoints:         return "checkpoints";
         case net::ServerMessage::DiscoveredAreas:     return "discoveredAreas";
         case net::ServerMessage::AreaDiscovered:      return "areaDiscovered";
+        case net::ServerMessage::Achievements:        return "achievements";
     }
     return "unknown";
 }
@@ -424,6 +428,7 @@ void NetClient::forgetAccount() {
     favoriteSkins_.clear();
     playerProfileView_ = PlayerProfileView{};
     playerProfileRequested_ = false;
+    achievements_.clear();
     leaderboard_.clear();
     leaderboardPending_ = false;
     notifications_.clear();
@@ -1365,6 +1370,7 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ServerMessage::Checkpoints: handleCheckpoints(reader); break;
         case net::ServerMessage::DiscoveredAreas: handleDiscoveredAreas(reader); break;
         case net::ServerMessage::AreaDiscovered: handleAreaDiscovered(reader); break;
+        case net::ServerMessage::Achievements: handleAchievements(reader); break;
         // Timed from when the bytes arrived, not from this read of them. The
         // client reads once a frame, so a reply that came straight back still
         // sat in the page until the next one, and the readout said the frame
@@ -2229,6 +2235,47 @@ void NetClient::handleAreaDiscovered(ByteReader& reader) {
     ++discoveredAreas_.revision;
     // Kept for the minimap and the map to celebrate; a handful at most.
     if (freshDiscoveries_.size() < 16) freshDiscoveries_.push_back(key);
+}
+
+void NetClient::handleAchievements(ByteReader& reader) {
+    const std::uint16_t count = reader.u16();
+    std::vector<AchievementState> next(static_cast<std::size_t>(kAchievementCount));
+    for (std::uint16_t i = 0; i < count; ++i) {
+        const std::uint8_t flags = reader.u8();
+        const double progress = reader.f64();
+        if (!reader.ok()) return;
+        // Rows past this build's table are a newer server's; the handshake
+        // keeps that from happening, and they are skipped if it ever does.
+        if (i >= kAchievementCount) continue;
+        AchievementState& state = next[i];
+        state.claimed = (flags & net::kAchievementClaimed) != 0;
+        state.progress = std::isfinite(progress) && progress > 0 ? progress : 0.0;
+    }
+    if (!reader.ok()) return;
+    achievements_ = std::move(next);
+}
+
+int NetClient::claimableAchievements() const {
+    int count = 0;
+    const std::size_t rows = std::min(achievements_.size(), static_cast<std::size_t>(kAchievementCount));
+    for (std::size_t i = 0; i < rows; ++i) {
+        if (!achievements_[i].claimed && achievements_[i].progress >= kAchievements[i].target) ++count;
+    }
+    return count;
+}
+
+void NetClient::requestAchievements() {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::RequestAchievements);
+    send(w);
+}
+
+void NetClient::claimAchievement(int index) {
+    if (index < 0 || index >= kAchievementCount) return;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::ClaimAchievement);
+    w.u16(static_cast<std::uint16_t>(index));
+    send(w);
 }
 
 void NetClient::handleNotifications(ByteReader& reader) {

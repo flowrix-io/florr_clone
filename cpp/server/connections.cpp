@@ -387,6 +387,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::Absorb:
         case net::ClientMessage::BuyPetal:
         case net::ClientMessage::ClaimTrialReward:
+        case net::ClientMessage::ClaimAchievement:
         case net::ClientMessage::UpgradeSkill:
         case net::ClientMessage::ResetSkills:
         case net::ClientMessage::RedeemCode:
@@ -418,6 +419,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::SetProfileHidden:
         case net::ClientMessage::Checkpoint:
         case net::ClientMessage::RequestDiscoveredAreas:
+        case net::ClientMessage::RequestAchievements:
             if (!spend(session->requestAllowance)) return;
             break;
         // PublishSkin and EditSkin are billed too, but by their handler, which
@@ -433,6 +435,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
             case net::ClientMessage::Trade: case net::ClientMessage::TitanForge:
             case net::ClientMessage::Assemble: case net::ClientMessage::Absorb:
             case net::ClientMessage::BuyPetal: case net::ClientMessage::ClaimTrialReward:
+            case net::ClientMessage::ClaimAchievement:
                 sendNotice(connection,net::NoticeSeverity::Warning,"Economy changes are disabled during hosted events.");return;
             default:break;
         }
@@ -447,7 +450,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
             case net::ClientMessage::Trade: case net::ClientMessage::TitanForge:
             case net::ClientMessage::Assemble: case net::ClientMessage::Absorb:
             case net::ClientMessage::BuyPetal: case net::ClientMessage::ClaimTrialReward:
-            case net::ClientMessage::RedeemCode:
+            case net::ClientMessage::RedeemCode: case net::ClientMessage::ClaimAchievement:
                 sendNotice(connection, net::NoticeSeverity::Warning,
                            "Your inventory is read-only in the Trial Grounds.");
                 return;
@@ -545,6 +548,12 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
             break;
         case net::ClientMessage::StartTrialChamber:
             handleStartTrialChamber(*session, reader);
+            break;
+        case net::ClientMessage::RequestAchievements:
+            sendAchievements(*session, connection);
+            break;
+        case net::ClientMessage::ClaimAchievement:
+            handleClaimAchievement(*session, connection, reader);
             break;
         case net::ClientMessage::Logout:        handleLogout(*session); break;
         case net::ClientMessage::AdminDb:       handleAdminDb(*session, connection, reader); break;

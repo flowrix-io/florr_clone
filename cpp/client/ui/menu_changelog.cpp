@@ -1037,7 +1037,11 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Uranium: Damage 26 -> 50, Health 10 -> 75",
         "  Web: Health 10 -> 5",
         "  Wing: Damage 40 -> 20, Health 20 -> 10, Reload 2.5s -> 3s",
-        "  Yucca: Damage 10 -> 5, Reload 1s -> 2.5s, Heal/s 4 -> 5.4"
+        "  Yucca: Damage 10 -> 5, Reload 1s -> 2.5s, Heal/s 4 -> 5.4",
+        "Achievements: the new trophy button on the top bar",
+        "  43 tasks to complete, from Common to Apex rarity",
+        "  Five difficulties, Easy to Insane: the harder the task, the more stars it pays",
+        "  Progress you made before today counts, so check what you can already claim"
       }
     }
 };

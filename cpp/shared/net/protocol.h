@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 117; // DailyStreak carries the day's petal.
+inline constexpr std::uint16_t kProtocolVersion = 118; // Achievements.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -309,6 +309,14 @@ enum class ClientMessage : std::uint8_t {
                         ///< areas it stands in (server/discovery.cpp). A
                         ///< session starts off; the client restates it on
                         ///< every join and on entering a realm. (Version 112.)
+    RequestAchievements, ///< (empty) -- this account's progress on every
+                        ///< achievement (shared/game/achievements.h). Answered
+                        ///< with Achievements. (Version 118.)
+    ClaimAchievement,   ///< u16 index -- claims kAchievements[index], which
+                        ///< must be complete and not yet claimed. Pays its
+                        ///< stars; answered with a Notice, a Profile and
+                        ///< Achievements, or with Achievements alone when
+                        ///< there was nothing to claim. (Version 118.)
 };
 
 enum class ServerMessage : std::uint8_t {
@@ -651,6 +659,19 @@ enum class ServerMessage : std::uint8_t {
                         ///< discovered that area, the first anyone has (sent
                         ///< only with SetExploring on). The client counts it
                         ///< as discovered and celebrates it. (Version 112.)
+    Achievements,       ///< u16 count, { u8 flags (kAchievementClaimed), f64
+                        ///< progress }*count -- one entry per row of
+                        ///< kAchievements, in that table's order: how far the
+                        ///< account is along each, capped at its target, and
+                        ///< whether it was claimed. Sent at sign-in and in
+                        ///< answer to RequestAchievements and ClaimAchievement.
+                        ///< (Version 118.)
+};
+
+/// Achievements' per-entry flags.
+enum AchievementFlags : std::uint8_t {
+    /// The reward was paid; the achievement is done for good.
+    kAchievementClaimed = 1u << 0,
 };
 
 /// PlayerProfileView's flags.

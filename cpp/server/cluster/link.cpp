@@ -129,6 +129,10 @@ Where whereHandled(net::ClientMessage id) {
         case net::ClientMessage::RequestDiscoveredAreas:
         // ...and so is who is exploring it.
         case net::ClientMessage::SetExploring:
+        // Read from, and paid onto, the row the body's server holds: the
+        // gateway's copy lags the flower's XP, kills and stars.
+        case net::ClientMessage::RequestAchievements:
+        case net::ClientMessage::ClaimAchievement:
             return Where::There;
         // The handlers on the gateway that spend from the account, or change
         // what the body wears: run on the gateway's copy of the row, once

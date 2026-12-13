@@ -133,6 +133,14 @@ struct PlayerProfileView {
     std::vector<Profile::Stack> inventory;  ///< rarest first
 };
 
+/// One row of the Achievements panel, in kAchievements' order
+/// (net::ServerMessage::Achievements).
+struct AchievementState {
+    /// The goal's figure, capped at the achievement's target.
+    double progress = 0;
+    bool claimed = false;
+};
+
 /// One row of the account leaderboard.
 struct LeaderboardRow {
     std::string name;
@@ -751,6 +759,16 @@ public:
     /// (AreaDiscovered), oldest first, for the minimap and the map to
     /// celebrate; each is handed out once.
     std::vector<std::uint64_t> takeFreshDiscoveries() { return std::exchange(freshDiscoveries_, {}); }
+    /// Asks for every achievement's progress (net::RequestAchievements),
+    /// answered into achievements().
+    void requestAchievements();
+    /// Claims kAchievements[index]. The server checks it is complete.
+    void claimAchievement(int index);
+    /// One entry per row of kAchievements, once the server has answered;
+    /// empty before that.
+    const std::vector<AchievementState>& achievements() const { return achievements_; }
+    /// Complete and not yet claimed: what the strip button's badge counts.
+    int claimableAchievements() const;
     void sendInput(const net::InputFrame&);
     void sendChat(const std::string& text);
     void setLoadoutSlot(int slot, std::uint16_t petalIndex, Rarity rarity);
@@ -1406,6 +1424,7 @@ private:
     void handleCheckpoints(ByteReader&);
     void handleDiscoveredAreas(ByteReader&);
     void handleAreaDiscovered(ByteReader&);
+    void handleAchievements(ByteReader&);
     void handleNotifications(ByteReader&);
     /// Schedules the next redial, lengthening the wait each time it is
     /// called without a handshake in between.
@@ -1543,6 +1562,7 @@ private:
 
     PlayerProfileView playerProfileView_;
     bool playerProfileRequested_ = false;
+    std::vector<AchievementState> achievements_;
     std::vector<LeaderboardRow> leaderboard_;
     MobDamageBoardState mobDamageBoard_;
     CheckpointState checkpoints_;

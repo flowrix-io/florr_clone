@@ -95,6 +95,10 @@ enum class MenuId : std::uint8_t {
     /// server's answer to `/profile <name>` and by nothing else: it is on no
     /// strip button, and its key is unbound and not rebindable.
     PlayerProfile,
+    /// Tasks to complete for a star reward, each with a rarity and a
+    /// difficulty (shared/game/achievements.h). On the top strip once there
+    /// is an account; its key is unbound by default.
+    Achievements,
     Count,
 };
 
@@ -186,7 +190,7 @@ inline constexpr const char* kDiscordInvite = "https://discord.gg/mDQRVWeEq5";
 /// bottom-left one. Not every one is shown at once -- see drawIconStrip -- and
 /// two of the top row open no panel (Discord is a link and exit leaves the
 /// game), so this is not `kMenuCount`.
-inline constexpr int kStripSlotCount = 16;
+inline constexpr int kStripSlotCount = 17;
 
 /// The range ClientSettings::zoom is held to, and how far one press of a zoom
 /// key moves it. The step is the browser's own ZOOM_STEP; the range is this
@@ -1536,6 +1540,26 @@ private:
     std::uint64_t cardLayerKey_ = 0;
 };
 
+/// The achievements: every task in shared/game/achievements.h with how far the
+/// account is along it, filtered by difficulty and rarity, and a Claim button
+/// on each one that is complete. Asks the server for progress on opening and
+/// every few seconds while it stays open.
+class AchievementsPanel {
+public:
+    bool render(MenuContext&);
+    void reset();
+    static double preferredWidth();
+    static Rect bounds(int viewWidth, int viewHeight);
+
+private:
+    ui::Scroller scroll_;
+    /// When the panel last asked for progress (MenuContext::timeSeconds), or
+    /// negative to ask on the next frame.
+    double requestedAt_ = -1.0;
+    /// The foot's checkbox: leave claimed cards out of the list.
+    bool hideClaimed_ = false;
+};
+
 /// Frame time and memory graphs, client and server, this frame's drawing
 /// broken down, and where the server's tick time goes. Reachable only while
 /// the settings switch that puts the bug button in the strip is on.
@@ -1956,6 +1980,12 @@ private:
     /// render(), which is the only entry point holding a NetClient -- the
     /// login screen's strip has no account and so never badges anything.
     int notificationsUnread_ = 0;
+    /// What the badge on the achievements button draws: complete and not yet
+    /// claimed. Recomputed by render(), like the count above.
+    int achievementsClaimable_ = 0;
+    /// When render() last asked the server for achievement progress, so the
+    /// badge follows a player who is earning them without the panel open.
+    double achievementsPolledAt_ = -1e9;
     /// Whether this session has already asked for its first page. See the note
     /// in render(): the badge cannot count a feed nobody fetched.
     bool notificationsPrimed_ = false;
@@ -2129,6 +2159,7 @@ private:
     GuildPanel guild_;
     PollCreatorPanel pollCreator_;
     PlayerProfilePanel playerProfile_;
+    AchievementsPanel achievements_;
     Rect pollRect_;
     bool externalPointerBlock_ = false;
     DebugPanel debug_;
