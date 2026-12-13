@@ -208,6 +208,15 @@ struct HitCooldowns {
         return true;
     }
 
+    /// Whether `victim` has an entry at all, ready or not: a body this source
+    /// has met within the last sweep, as against one it has only just reached.
+    bool knows(Entity victim) const {
+        for (const Entry& e : entries) {
+            if (e.victim == victim) return true;
+        }
+        return false;
+    }
+
     void arm(Entity victim, double readyAtMillis) {
         for (Entry& e : entries) {
             if (e.victim == victim) { e.readyAtMillis = readyAtMillis; return; }

@@ -2717,8 +2717,11 @@ void GameServer::botRoam(Bot& bot, const BotSenses& senses, double nowMillis) {
         ai.stuckMillis = 0;
         // Look around while stopped: the aim drifts rather than staying
         // welded to the last heading.
-        input->current.aimAngle =
-            wrapAngle(input->current.aimAngle + botNoise(nowMillis, persona.noisePhase) * 0.06);
+        // 0.06 rad per 20 Hz tick, so 1.2 rad a second at the noise's peak
+        // whatever the tick rate.
+        input->current.aimAngle = wrapAngle(input->current.aimAngle +
+                                            botNoise(nowMillis, persona.noisePhase) * 1.2 *
+                                                net::kTickSeconds);
         return;
     }
     ai.idleUntilMillis = 0;
@@ -2731,8 +2734,14 @@ void GameServer::botRoam(Bot& bot, const BotSenses& senses, double nowMillis) {
     // The walk itself: the heading DRIFTS. It is not re-picked, which is what
     // makes the path a curve instead of a sequence of straight dashes with
     // hard corners and dead stops between them.
+    //
+    // A random walk, so its spread over a second goes with the square root of
+    // the steps taken in it, not with their number: a step of rate * dt would
+    // walk a faster server's bots straighter. Each step is scaled by the root
+    // of dt over a 20 Hz tick, which is dt itself at 20 Hz.
     constexpr double dt = net::kTickSeconds;
-    ai.roamAngle = wrapAngle(ai.roamAngle + botRng_.range(-1.0, 1.0) * kBotRoamDriftRate * dt);
+    const double drift = kBotRoamDriftRate * std::sqrt(dt / 20.0);
+    ai.roamAngle = wrapAngle(ai.roamAngle + botRng_.range(-1.0, 1.0) * drift);
 
     // Near the edge of its ground, the heading is pulled back toward the
     // middle -- continuously, in proportion to how far out it is, so there is
