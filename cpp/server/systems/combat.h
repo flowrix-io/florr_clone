@@ -599,6 +599,8 @@ private:
         /// A Prism Mirror sends hostile shots back instead of damaging them.
         double reflectionSpeedMultiplier = 0.0;
         double reflectionDamageMultiplier = 1.0;
+        /// The share of a mob's body damage a copied body hit deals.
+        double reflectionBodyMultiplier = 1.0;
         /// The most one of its returned shots or copied body hits may deal.
         /// Zero: uncapped.
         double reflectionDamageCap = 0.0;

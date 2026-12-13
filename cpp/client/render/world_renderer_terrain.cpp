@@ -5,6 +5,7 @@
 #include "client/render/world_renderer_internal.h"
 
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -501,8 +502,14 @@ constexpr std::size_t kMaxChunkBytes = 96u << 20;
 /// most this many bakes a frame, and no more cells than the second figure
 /// between them once the first is done; every bake is also a GPU raster
 /// flush of its own on the web (see the glitch atlas in world_renderer.h).
-constexpr int kMaxChunkBakesPerFrame = 6;
+constexpr int kMaxChunkBakesPerFrame = 24;
+/// The count alone when no time budget is set (setChunkBakeMillis(0)).
+constexpr int kMaxChunkBakesUntimed = 6;
 constexpr int kChunkBakeCellsPerFrame = 1024;
+double terrainBakeMillis(std::chrono::steady_clock::time_point since) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since)
+        .count();
+}
 
 } // namespace
 
@@ -1082,6 +1089,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
     // would cut them off.
     int bakes = 0;
     int bakedCells = 0;
+    const auto bakeStarted = std::chrono::steady_clock::now();
     const auto bake = [&](TerrainChunks& gen, int kx, int ky) {
         const int n = gen.cells;
         const double left = cornerFor(gen, kx * n);
@@ -1093,8 +1101,18 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
         }
         const CellSpan region = bakeRegion(n, kx, ky);
         const int area = (region.x1 - region.x0 + 1) * (region.y1 - region.y0 + 1);
-        const bool inBudget = bakes == 0 || (bakes < kMaxChunkBakesPerFrame &&
-                                             bakedCells + area <= kChunkBakeCellsPerFrame);
+        // One bake always. Past it, with a time budget (the web build), the
+        // budget is the cap: bakes go on while the frame has spent less than
+        // it, a handful of large chunks or a couple of dozen small ones --
+        // every chunk still a hole is painted straight again next frame, which
+        // costs more than baking it would. Without one, the fixed allowance.
+        const bool timed = chunkBakeMillis_ > 0.0;
+        const bool inBudget =
+            bakes == 0 ||
+            (timed ? bakes < kMaxChunkBakesPerFrame &&
+                         terrainBakeMillis(bakeStarted) < chunkBakeMillis_
+                   : bakes < kMaxChunkBakesUntimed &&
+                         bakedCells + area <= kChunkBakeCellsPerFrame);
         const std::size_t bytes = static_cast<std::size_t>(width) * height * 4;
         if (!inBudget || !makeRoom(gen, bytes)) return false;
         Canvas bitmap = Canvas::createVirtual(width, height);
@@ -1106,6 +1124,8 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
         gen.bytes += bytes;
         ++bakes;
         bakedCells += area;
+        ++terrainStats_.chunksBaked;
+        terrainStats_.cellsBaked += area;
         return true;
     };
 
@@ -1201,6 +1221,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
             const int r1 = std::min(maxRow + 1, (ky + 1) * cells) - 1;
             if (c1 < c0 || r1 < r0) continue;
             holes.push_back(Hole{Rect{ox + sx0, oy + sy0, sx1 - sx0, sy1 - sy0}, c0, r0, c1, r1});
+            ++terrainStats_.holes;
         }
     }
 
@@ -1286,10 +1307,22 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
                             static_cast<float>(box.w), static_cast<float>(box.h));
             }
             canvas.clip();
-            const double straightSide = tileBakePixels(kTileSize * scale);
+            // On the CURRENT GENERATION's grid, at its tile size, scaled onto
+            // the frame -- exactly what its chunk will be once baked. Never at
+            // the frame's own scale: mid-ease that changes every frame, the
+            // tile pictures are cached by the pixel size they are baked at,
+            // and each frame then re-rasterised every tile picture in the
+            // holes from its SVG (the first-use antennae hitch: nothing is
+            // baked at the new zoom yet, so the holes are most of the
+            // screen). The art cache rounds the scale here to quarter octaves
+            // while the ease runs, so the pictures are reused.
+            canvas.translate(static_cast<float>(ox), static_cast<float>(oy));
+            canvas.scale(static_cast<float>(shrink), static_cast<float>(shrink));
+            const double straightSide = tileBakePixels(kTileSize * bakeScale);
             paint(canvas, straight, straightSide, [&](int tx, int ty) {
-                return Vec2{ox + screenCorner(tx), oy + screenCorner(ty)};
+                return Vec2{cornerFor(cache, tx), cornerFor(cache, ty)};
             });
+            terrainStats_.straightCells += (straight.x1 - straight.x0 + 1) * (straight.y1 - straight.y0 + 1);
             canvas.restore();
         }
     }

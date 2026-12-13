@@ -270,10 +270,13 @@ struct HitCooldowns {
 /// solo player's poison and keying on the victim alone -- which is what a
 /// single scalar does -- throws away everyone but the strongest poisoner, both
 /// in damage and in the kill credit that decides who gets loot.
-/// The most poison stacks one mob carries at once (see Afflictions). Enough
-/// for a full ring of fast poisoners from a few flowers; a bound so a crowd
-/// cannot grow a boss's list without limit.
+/// The most poison stacks one PLAYER keeps on one mob at once (see
+/// Afflictions). Enough for a full ring of fast poisoners; per player, so a
+/// crowd on one target never evicts anyone's bites for someone else's.
 inline constexpr std::size_t kMaxPoisonStacks = 64;
+/// And the bound on one mob's whole list, so a crowd still cannot grow a
+/// boss's list without limit.
+inline constexpr std::size_t kMaxPoisonStacksTotal = 512;
 
 struct PoisonStack {
     Entity source = NULL_ENTITY;
@@ -295,6 +298,22 @@ struct ElementalStatus {
         Entity source = NULL_ENTITY;
     };
     std::array<Reaction, 9> reactions{};
+    /// The damage-over-time reactions (Burning, Extreme Cold, Venom) tick
+    /// PER PLAYER: each flower that sets one off on this mob gets its own
+    /// pulse, at its own strength and to its own credit, for as long as its
+    /// own hits keep it going. `reactions` above still says the mob is
+    /// burning -- the multiplier every hit on it gets -- but one owner's
+    /// entry there used to be the whole burn, so a second player's sticks
+    /// could neither start nor feed it while the first player's ran.
+    struct Dot {
+        std::uint8_t rule = 0;     ///< index into the reaction rules
+        ElementalDamage damage = ElementalDamage::None;
+        Entity source = NULL_ENTITY;
+        double tickDamage = 0;
+        double nextTick = 0;
+        double until = 0;
+    };
+    std::vector<Dot> dots;
 };
 
 /// Damage-over-time and movement debuffs.

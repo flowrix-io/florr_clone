@@ -1965,9 +1965,16 @@ Entity MobAiSystem::acquirePetPrey(World& world, const Terrain& terrain, const S
     candidates_.clear();
     for (const Entity candidate : gridScratch_) {
         if (candidate == self) continue;
-        // Wild mobs only: pets do not fight each other, and a pet chasing its
+        // Wild mobs, and the hostiles' NPCs -- a target dummy, which is there
+        // to be hit and whose DPS line counts a pet's bites like any other.
+        // Not other pets: pets do not fight each other, and a pet chasing its
         // owner's other summon is a squad that never reaches anything.
-        if (!world.has<MobTag>(candidate) || world.has<Pet>(candidate)) continue;
+        const bool hostileNpc = [&] {
+            if (!world.has<NpcTag>(candidate)) return false;
+            const Faction* faction = world.tryGet<Faction>(candidate);
+            return faction != nullptr && faction->team == Team::Hostiles;
+        }();
+        if (!hostileNpc && (!world.has<MobTag>(candidate) || world.has<Pet>(candidate))) continue;
         if (!isStanding(world, candidate)) continue;
         const Transform* at = world.tryGet<Transform>(candidate);
         if (at == nullptr) continue;

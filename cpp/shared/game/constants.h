@@ -389,6 +389,15 @@ inline constexpr double kDefaultPetalReloadMillis = 10000.0;
 /// `damageCooldownPerMob` (glass), which keeps the window per victim.
 inline constexpr double kPetalHitIntervalMillis = 0.0;
 
+/// How many times a ring petal trades hits with a mob it is touching, per
+/// tick: its damage into the mob, then the mob's bite back out of its health.
+/// The trade after the first happens only if the petal and the mob both came
+/// through the one before (CombatSystem::resolveMelee). A petal that breaks
+/// on its first hit is unchanged; one with the health for many hits deals
+/// them -- and breaks -- this many times as fast (the user's call,
+/// 2026-12-08: it doubles what the health-heavy petals are worth).
+inline constexpr int kPetalContactExchanges = 2;
+
 // -- ring physics ------------------------------------------------------------
 //
 // gardn's original petal movement, and nothing else (the user's call; its later

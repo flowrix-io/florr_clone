@@ -362,7 +362,7 @@ void MovementSystem::collectNpcDiscs() {
     });
 }
 
-void MovementSystem::collectLooseDiscs() {
+void MovementSystem::collectLooseDiscs(World& world) {
     looseDiscs_.clear();
     queries_->looseBodies.each([&](Entity e, LoosePetal&, Transform& transform, Body& body) {
         // A degenerate coordinate would put a NaN into every flower and mob it
@@ -376,6 +376,7 @@ void MovementSystem::collectLooseDiscs() {
         disc.radius = sanitizeCollisionRadius(body.radius);
         disc.mass = bodyMass(&body);
         disc.realm = transform.realm;
+        disc.playerSolid = !world.has<RingAnchor>(e);
         looseDiscs_.push_back(disc);
     });
 }
@@ -413,7 +414,7 @@ void MovementSystem::coastRingAnchors(World& world, const Terrain& terrain, doub
 void MovementSystem::movePlayers(World& world, const Terrain& terrain,
                                  double nowMillis, double dt) {
     collectNpcDiscs();
-    collectLooseDiscs();
+    collectLooseDiscs(world);
 
     queries_->players.each([&](Entity e, PlayerTag&, Transform& transform, Motion& motion,
                                Body& body, PlayerInput& input) {
@@ -501,7 +502,7 @@ void MovementSystem::shoveLooseBodies(const Terrain& terrain, Transform& transfo
     const double radius = sanitizeCollisionRadius(body.radius);
     const double mass = bodyMass(&body);
     for (LooseDisc& disc : looseDiscs_) {
-        if (disc.realm != transform.realm) continue;
+        if (disc.realm != transform.realm || !disc.playerSolid) continue;
         const double reach = disc.radius + radius;
         const Vec2 offset = transform.position - disc.position;
         const double gapSq = offset.lengthSq();
@@ -518,7 +519,7 @@ void MovementSystem::shoveLooseBodies(const Terrain& terrain, Transform& transfo
 }
 
 void MovementSystem::collideLooseBodies(World& world, const Terrain& terrain) {
-    collectLooseDiscs();
+    collectLooseDiscs(world);
     if (looseDiscs_.empty()) return;
     collectNpcDiscs();
     const ContentRegistry& registry = content();
@@ -1052,6 +1053,7 @@ void MovementSystem::buildSeparationSet(World& world) {
             entry.gardnChain = config.gardnChain;
         }
         if (const Faction* faction = world.tryGet<Faction>(e)) entry.team = faction->team;
+        entry.pet = world.has<Pet>(e);
         if (const HoleTether* tether = world.tryGet<HoleTether>(e)) {
             if (tether->emerging) entry.emergingFrom = tether->hole;
         }
@@ -1124,6 +1126,17 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
             if (other.emergingFrom == self.entity) continue;
             if (!(distance > 0.0)) continue;
 
+            // A pet and a wild mob: each takes half the overlap, whole -- out
+            // to half the buffer, so the pair still TOUCHES for the contact
+            // pass (whose reach is the radii plus the whole buffer) and a pet
+            // held off a mob still bites it.
+            if (self.pet != other.pet) {
+                const double solid = self.radius + other.radius + kMobCollisionBuffer * 0.5;
+                if (distance < solid) {
+                    self.hardPush -= toOther * ((solid - distance) * 0.5 / distance);
+                }
+                continue;
+            }
             const double push = std::min((minDistance - distance) * 0.5, kMobSeparationMaxPushPerPair);
             self.push -= toOther * (push / distance);
         }
@@ -1139,7 +1152,8 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
                 tether->emerging = false;
             }
         }
-        if (entry.push.x == 0.0 && entry.push.y == 0.0) continue;
+        if (entry.push.x == 0.0 && entry.push.y == 0.0 && entry.hardPush.x == 0.0 &&
+            entry.hardPush.y == 0.0) continue;
         Transform* transform = world.tryGet<Transform>(entry.entity);
         if (!transform) continue;
         // Separation must not shove a mob into a wall. This runs after the
@@ -1147,9 +1161,33 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
         // push is stepped, not resolved in one go: it can be longer than a
         // point is allowed to plunge into a thin wall in one substep.
         Vec2 position = entry.position;
-        stepCollide(terrain, entry.realm, position, entry.push.clampedLength(cap), kMobWallRadius,
-                    1.0);
+        stepCollide(terrain, entry.realm, position,
+                    entry.push.clampedLength(cap) + entry.hardPush, kMobWallRadius, 1.0);
         transform->position = position;
+    }
+
+    // Pets against NPCs: a target dummy is as solid to a pet as it is to a
+    // flower. The NPC never moves, so the pet is put back out against its
+    // skin -- inside the contact reach (kMobCollisionBuffer), so a pet
+    // pressed against the dummy still bites it.
+    collectNpcDiscs();
+    if (npcDiscs_.empty()) return;
+    for (const SeparationEntry& entry : separationSet_) {
+        if (!entry.pet) continue;
+        Transform* transform = world.tryGet<Transform>(entry.entity);
+        if (!transform) continue;
+        for (const NpcDisc& disc : npcDiscs_) {
+            if (disc.realm != entry.realm) continue;
+            const double reach = disc.radius + entry.radius + kMobCollisionBuffer * 0.5;
+            const Vec2 offset = transform->position - disc.position;
+            const double gapSq = offset.lengthSq();
+            if (gapSq >= reach * reach) continue;
+            const double gap = std::sqrt(gapSq);
+            const Vec2 out = gap > 1e-9 ? offset * (1.0 / gap) : Vec2{1.0, 0.0};
+            Vec2 position = transform->position;
+            stepCollide(terrain, entry.realm, position, out * (reach - gap), kMobWallRadius, 1.0);
+            transform->position = position;
+        }
     }
 }
 

@@ -1608,6 +1608,30 @@ TEST(a_pet_fights_the_wild_mob_nearest_its_owner_not_itself) {
     CHECK(sim.velocityOf(pet).x < 0.0);
 }
 
+TEST(a_pet_goes_for_a_target_dummy_but_never_the_oracle) {
+    // A target dummy stands on the hostiles' side to be hit -- a pet included,
+    // whose bites its DPS line counts. The players' own NPCs are left alone.
+    CHECK(contentReady());
+    Sim sim;
+    const Entity owner = sim.spawnPlayer(kOrigin);
+    const Entity pet = sim.spawnMob("soldier_ant", kOrigin + Vec2{400, 0});
+    sim.world.add<Pet>(pet, Pet{owner, 0});
+    const auto npc = [&](Vec2 at, Team side) {
+        const Entity e = sim.world.create();
+        sim.world.add<NpcTag>(e);
+        sim.world.add<Faction>(e, Faction{side, false});
+        sim.world.add<Transform>(e, Transform{at, 0.0});
+        sim.world.add<Body>(e, Body{40.0, 1.0});
+        sim.world.add<Health>(e, Health{1000, 1000});
+        return e;
+    };
+    const Entity oracle = npc(kOrigin + Vec2{-100, 0}, Team::Players);
+    const Entity dummy = npc(kOrigin + Vec2{-300, 0}, Team::Hostiles);
+    (void)oracle;
+    sim.tick();
+    CHECK_EQ(sim.brainOf(pet).target, dummy);
+}
+
 TEST(a_pet_switches_to_a_mob_that_comes_nearer_its_owner) {
     CHECK(contentReady());
     Sim sim;
