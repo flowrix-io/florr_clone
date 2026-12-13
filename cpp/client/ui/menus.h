@@ -33,6 +33,7 @@
 #include "client/interpolation.h"
 #include "client/render/world_renderer.h"
 #include "client/ui/menu_widgets.h"
+#include "client/ui/star_shower.h"
 #include "client/ui/touch_scroll.h"
 #include "client/ui/item_tile.h"
 #include "shared/core/types.h"
@@ -1558,6 +1559,11 @@ private:
     double requestedAt_ = -1.0;
     /// The foot's checkbox: leave claimed cards out of the list.
     bool hideClaimed_ = false;
+    /// Each row's claimed flag as the last answer had it, so a Claim this
+    /// panel sent is seen landing; empty until the first answer.
+    std::vector<bool> claimedSeen_;
+    /// The stars a landed claim rains down the screen.
+    ui::StarShower shower_;
 };
 
 /// Frame time and memory graphs, client and server, this frame's drawing

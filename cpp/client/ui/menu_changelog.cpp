@@ -1040,8 +1040,9 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Yucca: Damage 10 -> 5, Reload 1s -> 2.5s, Heal/s 4 -> 5.4",
         "Achievements: the new trophy button on the top bar",
         "  43 tasks to complete, from Common to Apex rarity",
-        "  Five difficulties, Easy to Insane: the harder the task, the more stars it pays",
-        "  Progress you made before today counts, so check what you can already claim"
+        "  The harder the task, the more stars it pays",
+        "  Progress you made before today counts, so check what you can already claim",
+        "  Claiming one rains stars down the screen, as redeeming a shop code does"
       }
     }
 };

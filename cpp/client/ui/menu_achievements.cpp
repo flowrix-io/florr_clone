@@ -34,6 +34,7 @@
 #include "client/ui/menu_style.h"
 #include "client/ui/menu_theme.h"
 #include "client/ui/menus.h"
+#include "client/ui/star_shower.h"
 #include "client/ui/text.h"
 #include "client/ui/touch_scroll.h"
 #include "shared/game/achievements.h"
@@ -105,15 +106,9 @@ constexpr double kButtonSize = 14.0;
 constexpr double kDoneSize = 24.0;
 constexpr double kDoneVeil = 0.5;
 
-/// This game's additions to the card, in the same idiom: the difficulty on a
-/// small button-shaped tag after the name, the reward at 14 under the button,
-/// and a progress bar in the total's style under the description.
-constexpr double kTagSize = 12.0;
-constexpr double kTagHeight = 18.0;
-constexpr double kTagPad = 4.0;
-constexpr double kTagGap = 8.0;
-constexpr double kTagBorder = 3.0;
-constexpr double kTagRadius = 3.0;
+/// This game's additions to the card, in the same idiom: the reward at 14
+/// under the button, and a progress bar in the total's style under the
+/// description.
 constexpr double kRewardSize = 14.0;
 constexpr double kBarGap = 4.0;
 constexpr double kBarThick = 16.0;
@@ -141,6 +136,10 @@ constexpr double kRefreshSeconds = 3.0;
 /// How long a clicked Claim stays greyed waiting for the answer, so a double
 /// click does not send two (the server would refuse the second anyway).
 constexpr double kClaimPendingSeconds = 2.0;
+/// How long after a click a row turning claimed still counts as that click
+/// landing, and sets off the star shower. Longer than the pending grey, for a
+/// slow answer; a row claimed from another tab was never clicked here.
+constexpr double kClaimLandSeconds = 15.0;
 
 /// 1234567 -> "1,234,567". Progress figures are whole numbers.
 std::string withCommas(double value) {
@@ -264,6 +263,8 @@ void AchievementsPanel::reset() {
     scroll_ = {};
     requestedAt_ = -1.0;
     std::fill(claimClickedAt().begin(), claimClickedAt().end(), -1e9);
+    claimedSeen_.clear();
+    shower_.clear();
 }
 
 bool AchievementsPanel::render(MenuContext& ctx) {
@@ -281,6 +282,22 @@ bool AchievementsPanel::render(MenuContext& ctx) {
     const std::vector<AchievementState>& states = ctx.net.achievements();
     const bool known = states.size() == static_cast<std::size_t>(kAchievementCount);
     const auto stateOf = [&](int i) { return rowState(kAchievements[i], states[static_cast<std::size_t>(i)]); };
+
+    // A Claim this panel sent has landed when its row comes back claimed: the
+    // stars it paid rain down, as the shop's do for a redeemed code. Only on
+    // the server's word, so a refused claim shows nothing.
+    if (known) {
+        const bool seen = claimedSeen_.size() == states.size();
+        bool landed = false;
+        for (std::size_t i = 0; i < states.size(); ++i) {
+            if (seen && states[i].claimed && !claimedSeen_[i] && now - claimClickedAt()[i] < kClaimLandSeconds) {
+                landed = true;
+            }
+        }
+        if (landed) shower_.spawn(ctx.window.width());
+        claimedSeen_.resize(states.size());
+        for (std::size_t i = 0; i < states.size(); ++i) claimedSeen_[i] = states[i].claimed;
+    }
 
     // --- what is listed, where ----------------------------------------------
     int claimedTotal = 0;
@@ -385,6 +402,8 @@ bool AchievementsPanel::render(MenuContext& ctx) {
     }
 
     // --- the window ----------------------------------------------------------
+    // The shower first, so it falls behind the window as the shop's does.
+    if (!shower_.empty()) shower_.draw(canvas, ctx.dt, ctx.window.height());
     drawFlorrPanel(canvas, panel, skin.fill);
     text(canvas, "Achievements", panel.x + panel.w * 0.5, panel.y + kTitleMiddle,
          florrText(kTitleSize, Align::Centre));
@@ -446,18 +465,9 @@ bool AchievementsPanel::render(MenuContext& ctx) {
         const double inTop = card.y + kCardPad;
         fillQuadRound(canvas, card, kCardRadius, tier);
 
-        // The name, and after it the difficulty on a tag of its own colour --
-        // a small florr button, so it reads on a card of any rarity.
+        // The name alone, as florr's cards have it. The difficulty is not
+        // shown: it only sets the reward, which is under the button.
         text(canvas, def.name, left, inTop + kDescTop * 0.5, florrText(kNameSize));
-        {
-            const std::string tag = achievementDifficultyLabel(def.difficulty);
-            const Rect r{left + textBox(def.name, kNameSize) + kTagGap,
-                         inTop + (kDescTop - kTagHeight) * 0.5, textBox(tag, kTagSize) + kTagPad * 2.0,
-                         kTagHeight};
-            drawFlorrButton(canvas, r, achievementDifficultyColor(def.difficulty), kTagBorder, kTagRadius,
-                            false, false);
-            text(canvas, tag, r.x + r.w * 0.5, r.y + r.h * 0.5, florrText(kTagSize, Align::Centre));
-        }
 
         for (std::size_t n = 0; n < item.lines.size(); ++n) {
             text(canvas, item.lines[n], left, inTop + kDescTop + kDescLine * (static_cast<double>(n) + 0.5),

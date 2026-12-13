@@ -305,6 +305,7 @@ add_library(flix_client STATIC
   client/ui/menu_settings.cpp
   client/ui/mobile_controls.cpp
   client/ui/touch_scroll.cpp
+  client/ui/star_shower.cpp
   client/ui/tutorial.cpp
   client/render/art_cache.cpp
   client/render/darkness.cpp
