@@ -16,6 +16,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "canvas.h"
@@ -138,6 +139,8 @@ struct AppConfig {
     /// otherwise out of a screenshot run's reach.
     bool autoChatOpen = false;
     std::string autoChatDraft;
+    /// ...with the format bar up in the box.
+    bool autoChatFormat = false;
 
     /// Treat the browser's input as possibly synthetic: a mouse that does not
     /// move like a physical one, or a touch a script made, lands at a random
@@ -395,8 +398,14 @@ private:
     bool updateWorldMap();
     void drawWorldMap(Canvas&);
     /// Bakes the areas of zones in view the map has not got yet, nearest
-    /// first, within a few milliseconds a frame.
-    void bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1);
+    /// first, within `budgetMillis` this frame.
+    void bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1, double budgetMillis);
+    /// While the map is shut in an endless realm, bakes what it would open
+    /// on round the flower, a little a frame, so it opens already drawn.
+    void prebakeWorldMap();
+    /// Notes the zones the latest discovered-areas answer covered
+    /// (worldMapAnswered_).
+    void noteWorldMapAnswers();
     /// Paints zone (i, j)'s ground into its block's picture
     /// (worldMapGround_), making the picture if it has none.
     void paintWorldMapGround(int i, int j);
@@ -448,6 +457,16 @@ private:
     /// The chat input slot, shared by the title screen and the game so the two
     /// cannot drift apart.
     void drawChatField(Canvas&, Rect box, double time);
+    /// The format bar along the bottom of the open chat box
+    /// (client/chat_format.h): its "Aa" toggle at the line's right end and,
+    /// while it is up, the bar itself.
+    void drawChatFormat(Canvas&, Rect field, double time);
+    /// One frame of the bar's presses and the Ctrl+B/I/U shortcuts. True when
+    /// a press landed on the toggle or the bar, which the field must not also
+    /// take as a press outside it.
+    bool editChatFormat(std::size_t maxBytes);
+    /// Whether `point` is on the toggle or the open bar, as last painted.
+    bool chatFormatCaptures(Vec2 point) const;
     void drawConnectionState(Canvas&, double time);
     void drawSessionReplaced(Canvas&, double time);
     /// The red strip across the top of a live game whose socket has dropped.
@@ -818,6 +837,15 @@ private:
     /// The tab Enter sends to: Local, Global, Squad, Guild, Whisper, or Admin.
     /// Admin sends through /admin announce and requires a full admin account.
     int chatSendTab_ = 0;
+    /// The format bar. Its toggle sits right of the open line; the bar,
+    /// while up, along the bottom of the chat box over it. Rects are as last
+    /// painted, for the input pass, and empty while not drawn.
+    bool chatFormatOpen_ = false;
+    Rect chatFormatToggle_{};
+    Rect chatFormatPanel_{};
+    /// Bold, Italic, Underline, Code, Blink, Image, Clear.
+    std::array<Rect, 7> chatFormatChips_{};
+    std::array<Rect, 8> chatFormatSwatches_{};
 
     // -- death ---------------------------------------------------------------
     /// Whether the card is up. Raised when the server says the body is gone,
@@ -858,6 +886,12 @@ private:
     Vec2 worldMapDragCentre_{0.0, 0.0};
     /// When the discovered areas were last asked for, on renderClockMillis().
     double worldMapAskedAt_ = -1e9;
+    /// The zones some discovered-areas answer has covered since the realm's
+    /// state was last reset: their areas are known discovered or not. The
+    /// rest are drawn black, as not loaded yet. The generation moves on every change.
+    std::unordered_set<std::uint64_t> worldMapAnswered_;
+    int worldMapAnsweredRect_[4] = {0, 0, -1, -1};   ///< the answer last noted
+    std::uint32_t worldMapAnsweredGeneration_ = 0;
     /// The areas of every zone the map has baked, by zone, for the endless
     /// map named by worldMapZonesOf_. Built from the realm's seed (the server
     /// sends only which are discovered) and kept while the map is used.
@@ -870,6 +904,7 @@ private:
     struct WorldMapTile {
         int zonesBaked = -1;               ///< of its zones, when last built
         std::size_t discoveredSeen = 0;    ///< discovered keys known then
+        std::uint32_t answeredSeen = 0;    ///< worldMapAnsweredGeneration_ then
         std::vector<std::pair<std::uint32_t, Path2D>> fills;
         Path2D outlines;
         struct Label {

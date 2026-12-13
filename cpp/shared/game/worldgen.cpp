@@ -123,6 +123,13 @@ Grid stepMajority(Grid a, int w, int h, int K, int iters) {
         for (int y = 1; y < h - 1; ++y) {
             for (int x = 1; x < w - 1; ++x) {
                 const int i = y * w + x;
+                // A cell agreeing with four or more of its neighbours holds
+                // five of the nine: no other state can outnumber it. Most
+                // cells do, so the full count below is the rare case.
+                const std::uint8_t c = a[i];
+                const int same = (a[i - w - 1] == c) + (a[i - w] == c) + (a[i - w + 1] == c) + (a[i - 1] == c) +
+                                 (a[i + 1] == c) + (a[i + w - 1] == c) + (a[i + w] == c) + (a[i + w + 1] == c);
+                if (same >= 4) continue;   // b[i] is already a[i]
                 cnt.fill(0);
                 cnt[a[i - w - 1]]++; cnt[a[i - w]]++; cnt[a[i - w + 1]]++;
                 cnt[a[i - 1]]++; cnt[a[i]]++; cnt[a[i + 1]]++;

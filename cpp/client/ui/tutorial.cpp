@@ -117,7 +117,7 @@ constexpr double kButtonRim = 3.0;
 constexpr double kButtonRadius = 3.0;
 constexpr std::uint32_t kSkipFill = 0x666666u;      ///< the death card's Close
 constexpr std::uint32_t kSkipArmedFill = 0xBB5555u;
-constexpr std::uint32_t kNextFill = kAccent;
+constexpr std::uint32_t kNextFill = kContinue;
 
 constexpr double kCounterSize = 14.0;
 constexpr double kCounterAlpha = 0.7;

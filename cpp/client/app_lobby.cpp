@@ -374,7 +374,7 @@ void App::updateLobby() {
             // is done with the box open, as in the game.
             if (hit(titleChatBox(window_.width(), window_.height()), mouse)) {
                 chatOpen_ = true;
-            } else if (!chatRegion_.contains(mouse)) {
+            } else if (!chatRegion_.contains(mouse) && !chatFormatCaptures(mouse)) {
                 chatOpen_ = false;
             }
 
@@ -785,7 +785,7 @@ void App::drawLobby(Canvas& canvas, double time) {
                "This flower is called...", nameField_.focused, time, &nameField_);
 
     ButtonStyle readyStyle;
-    readyStyle.fill = 0x1DD129u;
+    readyStyle.fill = kAccent;
     readyStyle.textSize = 18.0;
     button(canvas, layout.ready, "Ready", freeMouse && insideInclusive(layout.ready, mouse),
            freeMouse && pressedControl_ == "start", readyStyle);
@@ -997,7 +997,7 @@ void App::drawTrialPicker(Canvas& canvas) {
 
         ButtonStyle claimStyle;
         const bool claimable = net_.trialProgress().claimable[static_cast<std::size_t>(floor - 1)];
-        claimStyle.fill = claimable ? 0x45B85Au : 0x5A5861u;
+        claimStyle.fill = claimable ? kContinue : 0x5A5861u;
         claimStyle.textSize = 13.0;
         button(canvas, layout.claims[i], "Claim Rewards", hit(layout.claims[i], mouse), false,
                claimStyle);
@@ -1046,7 +1046,7 @@ void App::drawTrialPicker(Canvas& canvas) {
     text(canvas, footer, panel.x + panel.w * 0.5, panel.bottom() - 87.0, small);
     ButtonStyle startStyle;
     const bool canStart = selectedTrialFloor_ <= net_.trialProgress().unlockedFloor;
-    startStyle.fill = canStart ? 0x45B85Au : 0x514E58u;
+    startStyle.fill = canStart ? kContinue : 0x514E58u;
     startStyle.textSize = 16.0;
     button(canvas, layout.start, canStart ? "Start Floor" : "Floor Locked",
            canStart && hit(layout.start, mouse), false, startStyle);
@@ -1191,9 +1191,12 @@ void App::drawDailyStreak(Canvas& canvas, double time) {
     if (!streak.known) return;
 
     constexpr double kWidth = 220.0;
-    constexpr double kHeight = 150.0;
     constexpr double kBorder = 4.0;
-    const Rect card{canvas.width() - kWidth - 16.0, 16.0, kWidth, kHeight};
+    // One row taller on the login that claimed today, for the day's petal.
+    constexpr double kPetalRow = 22.0;
+    const bool showPetal = !streak.petalId.empty();
+    const double petalRow = showPetal ? kPetalRow : 0.0;
+    const Rect card{canvas.width() - kWidth - 16.0, 16.0, kWidth, 150.0 + petalRow};
 
     // Border and body as two filled rounded rects rather than a stroke: that is
     // how the reference draws it, and a centred stroke would round differently.
@@ -1253,15 +1256,29 @@ void App::drawDailyStreak(Canvas& canvas, double time) {
          claimed ? ("Claimed · Day " + std::to_string(streak.streak)) : "Ready to claim!",
          card.x + card.w * 0.5, card.y + 74.0, status);
 
+    if (showPetal) {
+        // Its own name where this build knows the petal, else the id titled.
+        const std::uint16_t index = content().petalIndex(streak.petalId);
+        const std::string name = index != kInvalidIndex ? content().petal(index).name
+                                                        : titleCaseId(streak.petalId);
+        TextStyle reward;
+        reward.size = 13.0;
+        reward.align = Align::Centre;
+        reward.baseline = Baseline::Top;
+        reward.fill = rarityColor(streak.petalRarity);
+        text(canvas, "+1 " + std::string(rarityLabel(streak.petalRarity)) + " " + name,
+             card.x + card.w * 0.5, card.y + 96.0, reward);
+    }
+
     TextStyle countdown;
     countdown.size = 11.0;
     countdown.align = Align::Left;
     countdown.baseline = Baseline::Top;
     text(canvas,
          claimed ? ("Next: " + formatDuration(streak.nextClaimAtMillis - now)) : "Next: now",
-         card.x + 12.0, card.y + 100.0, countdown);
+         card.x + 12.0, card.y + 100.0 + petalRow, countdown);
     text(canvas, "Resets: " + formatDuration(streak.streakExpiresAtMillis - now),
-         card.x + 12.0, card.y + 120.0, countdown);
+         card.x + 12.0, card.y + 120.0 + petalRow, countdown);
 }
 
 } // namespace flix

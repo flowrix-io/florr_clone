@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <set>
 #include <string>
 
@@ -88,7 +89,7 @@ void killMobsLeaving(Harness& h, int keep) {
 
 bool heardRiftLine(const NetClient& client) {
     for (const auto& line : client.chat()) {
-        if (line.text.find("A Mysterious rift has opened!") != std::string::npos) return true;
+        if (line.text.find("A Mysterious rift has opened in the ") != std::string::npos) return true;
     }
     return false;
 }
@@ -110,16 +111,29 @@ void hourlyRifts(ServerConfig& config) { config.hourlyRifts = true; }
 
 /// Whether `at` is on the garden's common ground: inside one of its bands at
 /// difficulty 0, read from the map the server loaded.
-bool onGardenCommonGround(const GameServer& server, Realm realm, Vec2 at) {
-    bool found = false;
-    const Realm garden = server.worldMaps().realmOfId("garden", found);
-    if (!found || realm != garden) return false;
-    const MapData* map = server.worldMaps().forRealm(garden);
+/// On the common ground of the map `realm` is -- its easiest spawn band.
+bool onCommonGround(const GameServer& server, Realm realm, Vec2 at) {
+    const MapData* map = server.worldMaps().forRealm(realm);
     if (map == nullptr) return false;
+    double easiest = std::numeric_limits<double>::infinity();
     for (const MapElement& element : map->elements()) {
-        if (element.isSpawnBand() && element.difficulty == 0.0 && element.contains(at)) return true;
+        if (element.isSpawnBand() && !element.isSingularBand() && element.difficulty >= 0.0) {
+            easiest = std::min(easiest, element.difficulty);
+        }
+    }
+    for (const MapElement& element : map->elements()) {
+        if (element.isSpawnBand() && element.difficulty == easiest && element.contains(at)) return true;
     }
     return false;
+}
+
+/// The last rift line a client heard.
+std::string lastRiftLine(const NetClient& client) {
+    std::string last;
+    for (const auto& line : client.chat()) {
+        if (line.text.find("A Mysterious rift has opened in the ") != std::string::npos) last = line.text;
+    }
+    return last;
 }
 
 } // namespace
@@ -536,29 +550,21 @@ TEST(a_rift_only_opens_on_a_map) {
     CHECK(GameServerPeer::waves(h.server).phase == WavePhase::Idle);
 }
 
-TEST(on_the_hour_one_time_in_five_a_rift_opens_on_the_gardens_common_ground) {
+TEST(on_the_hour_one_time_in_five_a_rift_opens_on_the_common_ground_of_any_biome) {
     Harness h("waves-hourly", seedWaves, dataDir(), 0, hourlyRifts);
     CHECK(h.ready);
     if (!h.ready) return;
     NetClient boss;
     CHECK(playing(h, boss, "boss"));
     driveTheHour(h);
-    // The garden has common ground for this to land on at all.
-    bool gardenFound = false;
-    const Realm garden = h.server.worldMaps().realmOfId("garden", gardenFound);
-    CHECK(gardenFound);
-    bool anyCommon = false;
-    if (const MapData* map = h.server.worldMaps().forRealm(garden)) {
-        for (const MapElement& element : map->elements()) {
-            anyCommon = anyCommon || (element.isSpawnBand() && element.difficulty == 0.0);
-        }
-    }
-    CHECK(anyCommon);
 
-    constexpr int kHours = 150;
+    constexpr int kHours = 300;
     int opened = 0;
     int midHour = 0;
     int offGround = 0;
+    int unnamed = 0;
+    std::set<std::string> places;
+    std::set<std::string> labels;
     for (int hour = 0; hour < kHours; ++hour) {
         // The rest of the hour rolls nothing, however many ticks it has.
         h.step(3, {&boss});
@@ -572,14 +578,32 @@ TEST(on_the_hour_one_time_in_five_a_rift_opens_on_the_gardens_common_ground) {
         const auto& waves = GameServerPeer::waves(h.server);
         if (waves.phase == WavePhase::Open) {
             ++opened;
-            if (!onGardenCommonGround(h.server, waves.riftRealm, waves.riftPosition)) ++offGround;
-            CHECK(waves.biome == WaveBiome::Garden);
+            const MapData* map = h.server.worldMaps().forRealm(waves.riftRealm);
+            CHECK(map != nullptr);
+            if (map == nullptr) break;
+            // Never the Infinite realm, a twin or a dungeon copy, and never off
+            // an authored map (the maze has none).
+            CHECK(isWorldRealm(waves.riftRealm));
+            CHECK(map->endless() == nullptr);
+            CHECK(!map->prestige());
+            CHECK(map->id() == map->templateId());
+            if (!onCommonGround(h.server, waves.riftRealm, waves.riftPosition)) ++offGround;
+            // The waves are the map's biome's, the garden's for the ant hell.
+            WaveBiome own = WaveBiome::Garden;
+            if (waveBiomeNamed(map->biome(), own)) CHECK(waves.biome == own);
+            else CHECK(waves.biome == WaveBiome::Garden);
             CHECK_EQ(waves.startWave, 1);
-            if (opened == 1) {
-                CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open && heardRiftLine(boss); }));
-                CHECK(boss.rift().realm == garden);
+            places.insert(map->id());
+            // Everyone hears where.
+            CHECK(h.stepUntil({&boss}, [&] { return boss.rift().open && heardRiftLine(boss); }));
+            CHECK(boss.rift().realm == waves.riftRealm);
+            const std::string line = lastRiftLine(boss);
+            const std::string place = GameServerPeer::riftPlaceLabel(h.server, waves.riftRealm);
+            if (place.empty() || place == "world" || line.find(place) == std::string::npos) {
+                ++unnamed;
             }
-            // Not say(): the client keeps 100 chat lines, and 150 hours of
+            labels.insert(place);
+            // Not say(): the client keeps 100 chat lines, and 300 hours of
             // rifts fill them, so a reply no longer grows the list.
             boss.sendChat("/admin stop_waves");
             CHECK(h.stepUntil({&boss}, [&] {
@@ -588,11 +612,19 @@ TEST(on_the_hour_one_time_in_five_a_rift_opens_on_the_gardens_common_ground) {
         }
         hourlyWallMillis += kHour / 2;
     }
-    std::printf("  hourly rifts: %d of %d hours\n", opened, kHours);
+    std::string where;
+    for (const std::string& place : places) where += " " + place;
+    for (const std::string& label : labels) where += " '" + label + "'";
+    std::printf("  hourly rifts: %d of %d hours, in%s\n", opened, kHours, where.c_str());
     CHECK_EQ(midHour, 0);
     CHECK_EQ(offGround, 0);
-    // One in five: 30 expected, sd ~4.9.
-    CHECK(opened >= 12 && opened <= 50);
+    CHECK_EQ(unnamed, 0);
+    CHECK(places.count("garden") == 1);
+    CHECK(places.count("desert") == 1);
+    CHECK(places.count("pyramid") == 1);
+    CHECK(places.size() >= 7);
+    // One in five: 60 expected, sd ~6.9.
+    CHECK(opened >= 35 && opened <= 85);
 }
 
 TEST(the_hour_leaves_an_open_or_running_game_of_waves_alone) {
@@ -650,6 +682,22 @@ TEST(start_waves_reads_its_biome_and_starting_wave) {
     CHECK(say(h, boss, "/admin start_waves 7"));
     CHECK(GameServerPeer::waves(h.server).biome == WaveBiome::Garden);
     CHECK_EQ(GameServerPeer::waves(h.server).startWave, 7);
+}
+
+TEST(start_waves_with_no_biome_sends_the_waves_of_the_map_it_opens_on_and_says_where) {
+    Harness h("waves-here", seedWaves, dataDir(), 0);
+    CHECK(h.ready);
+    if (!h.ready) return;
+    NetClient boss;
+    CHECK(playing(h, boss, "boss", "desert"));
+    CHECK(say(h, boss, "/admin start_waves 3"));
+    CHECK(GameServerPeer::waves(h.server).biome == WaveBiome::Desert);
+    CHECK(h.stepUntil({&boss}, [&] { return heardRiftLine(boss); }));
+    CHECK(lastRiftLine(boss).find("opened in the Desert!") != std::string::npos);
+    CHECK(say(h, boss, "/admin stop_waves"));
+    // A biome named is the one sent, wherever the rift opens.
+    CHECK(say(h, boss, "/admin start_waves ocean"));
+    CHECK(GameServerPeer::waves(h.server).biome == WaveBiome::Ocean);
 }
 
 TEST(standing_on_the_rift_takes_a_flower_to_the_disc_and_starts_the_first_wave) {

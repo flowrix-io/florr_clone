@@ -62,8 +62,11 @@ namespace {
 constexpr int kWorldMapTileZones = 8;
 /// A zone's side in world units.
 constexpr double kZoneWorld = kSectionZoneTiles * kTileSize;
-/// The baking budget per frame, in milliseconds.
-constexpr double kWorldMapBakeMillis = 4.0;
+/// The baking budget per frame while the map is open, in milliseconds: it is
+/// a modal over a dimmed world, so it may take half a frame.
+constexpr double kWorldMapBakeMillis = 8.0;
+/// The budget while it is shut, baking ahead round the flower.
+constexpr double kWorldMapPrebakeMillis = 1.5;
 /// The zoom the map opens at: this many zones across its longer side.
 constexpr double kWorldMapOpenZones = 12.0;
 /// The nearest it zooms: this many zones across its shorter side.
@@ -75,11 +78,14 @@ constexpr std::size_t kWorldMapZoneCache = 3000;
 /// How often an open map asks again, for what was discovered meanwhile.
 constexpr double kWorldMapRefreshMillis = 4000.0;
 /// The soonest it asks again after an answer that did not cover the view.
-constexpr double kWorldMapRetryMillis = 1000.0;
+constexpr double kWorldMapRetryMillis = 250.0;
 
 /// The undiscovered areas, hiding the ground; and the discovered ones' wash of
 /// their tier's colour, light enough for the ground to read through it.
 constexpr std::uint32_t kUndiscoveredFill = 0x7A7D84u;
+/// What is not loaded yet: zones not baked, and areas whose zone no answer
+/// has covered, so whether they are discovered is not known.
+constexpr std::uint32_t kNotLoadedFill = 0x000000u;
 constexpr double kUndiscoveredAlpha = 1.0;
 constexpr double kDiscoveredAlpha = 0.45;
 /// The ground pictures kept past those on the map: a block's is 256 KB.
@@ -99,7 +105,7 @@ constexpr double kCaptionPopScale = 0.35;
 
 constexpr double kExploreChipW = 132.0;
 constexpr double kExploreChipH = 30.0;
-constexpr std::uint32_t kExploreOn = 0x45B85Au;
+constexpr std::uint32_t kExploreOn = kContinue;
 
 constexpr double kWorldMapMargin = 24.0;
 constexpr double kWorldMapHeader = 56.0;
@@ -242,6 +248,26 @@ void worldMapScaleBounds(const Rect& map, double& lo, double& hi) {
     hi = std::max(lo, std::min(map.w, map.h) / (kWorldMapNearestZones * kZoneWorld));
 }
 
+/// The scale the map opens at on an inset of `map`.
+double worldMapOpenScale(const Rect& map) {
+    double lo = 0.0, hi = 0.0;
+    worldMapScaleBounds(map, lo, hi);
+    return std::clamp(std::max(map.w, map.h) / (kWorldMapOpenZones * kZoneWorld), lo, hi);
+}
+
+/// The zones the map draws for an inset of `map` centred on `centre` at
+/// `scale`: those in view and a zone round them, as drawWorldMap bakes.
+void worldMapZonesInView(const Rect& map, Vec2 centre, double scale, int& zx0, int& zy0, int& zx1, int& zy1) {
+    const Vec2 middle{map.x + map.w * 0.5, map.y + map.h * 0.5};
+    const auto toWorld = [&](Vec2 screen) { return centre + (screen - middle) * (1.0 / scale); };
+    const Vec2 topLeft = toWorld({map.x, map.y});
+    const Vec2 bottomRight = toWorld({map.right(), map.bottom()});
+    zx0 = zoneOfWorld(topLeft.x) - 1;
+    zy0 = zoneOfWorld(topLeft.y) - 1;
+    zx1 = zoneOfWorld(bottomRight.x) + 1;
+    zy1 = zoneOfWorld(bottomRight.y) + 1;
+}
+
 } // namespace
 
 void App::openWorldMap() {
@@ -249,9 +275,7 @@ void App::openWorldMap() {
     worldMapDragging_ = false;
     worldMapCentre_ = net_.view().selfDrawnPosition();
     const WorldMapLayout layout = worldMapLayout();
-    double lo = 0.0, hi = 0.0;
-    worldMapScaleBounds(layout.map, lo, hi);
-    worldMapScale_ = std::clamp(std::max(layout.map.w, layout.map.h) / (kWorldMapOpenZones * kZoneWorld), lo, hi);
+    worldMapScale_ = worldMapOpenScale(layout.map);
     // Asked at once, for whatever was found since the map was last open.
     worldMapAskedAt_ = -1e9;
 }
@@ -338,13 +362,53 @@ bool App::updateWorldMap() {
     return true;
 }
 
-void App::bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1) {
+void App::prebakeWorldMap() {
+    if (worldMapOpen_ || !worldMapAvailable() || !net_.selfPlaced()) return;
+    const WorldMapLayout layout = worldMapLayout();
+    int zx0 = 0, zy0 = 0, zx1 = 0, zy1 = 0;
+    worldMapZonesInView(layout.map, net_.view().selfDrawnPosition(), worldMapOpenScale(layout.map), zx0, zy0, zx1,
+                        zy1);
+    bakeWorldMapZones(zx0, zy0, zx1, zy1, kWorldMapPrebakeMillis);
+}
+
+void App::noteWorldMapAnswers() {
+    const DiscoveredAreasState& discovered = net_.discoveredAreas();
+    int* noted = worldMapAnsweredRect_;
+    if (!discovered.known) {
+        // Reset with the realm: nothing is known again.
+        if (!worldMapAnswered_.empty()) {
+            worldMapAnswered_.clear();
+            ++worldMapAnsweredGeneration_;
+        }
+        noted[0] = 0, noted[1] = 0, noted[2] = -1, noted[3] = -1;
+        return;
+    }
+    if (discovered.x0 == noted[0] && discovered.y0 == noted[1] && discovered.x1 == noted[2] &&
+        discovered.y1 == noted[3]) {
+        return;
+    }
+    noted[0] = discovered.x0, noted[1] = discovered.y0, noted[2] = discovered.x1, noted[3] = discovered.y1;
+    if (discovered.x1 < discovered.x0 || discovered.y1 < discovered.y0) return;
+    // Bounded by the query's own cap; the set is let go once it grows large.
+    if (worldMapAnswered_.size() > 200000) worldMapAnswered_.clear();
+    const int x1 = std::min(discovered.x1, discovered.x0 + kDiscoveryQueryMaxZones - 1);
+    const int y1 = std::min(discovered.y1, discovered.y0 + kDiscoveryQueryMaxZones - 1);
+    for (int j = discovered.y0; j <= y1; ++j)
+        for (int i = discovered.x0; i <= x1; ++i) worldMapAnswered_.insert(zoneKey(i, j));
+    ++worldMapAnsweredGeneration_;
+}
+
+void App::bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1, double budgetMillis) {
     const MapData* map = worldMaps_.forRealm(net_.view().realm());
     if (map == nullptr || map->endless() == nullptr) return;
     if (worldMapZonesOf_ != map->id()) {
         worldMapZones_.clear();
         worldMapTiles_.clear();
         worldMapGround_.clear();
+        worldMapAnswered_.clear();
+        ++worldMapAnsweredGeneration_;
+        worldMapAnsweredRect_[0] = 0, worldMapAnsweredRect_[1] = 0;
+        worldMapAnsweredRect_[2] = -1, worldMapAnsweredRect_[3] = -1;
         worldMapZonesOf_ = map->id();
     }
     const auto groundPainted = [&](int i, int j) {
@@ -374,7 +438,7 @@ void App::bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1) {
         if (!groundPainted(i, j)) paintWorldMapGround(i, j);
         const double spent =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
-        if (spent >= kWorldMapBakeMillis) break;
+        if (spent >= budgetMillis) break;
     }
     // Let go of zones far from the view once too many are kept.
     if (worldMapZones_.size() > kWorldMapZoneCache) {
@@ -492,10 +556,8 @@ void App::drawWorldMap(Canvas& canvas) {
 
     // The zones in view, and a zone round them: an area can stand a block
     // outside its zone's lattice cell.
-    const Vec2 topLeft = toWorld({map.x, map.y});
-    const Vec2 bottomRight = toWorld({map.right(), map.bottom()});
-    const int zx0 = zoneOfWorld(topLeft.x) - 1, zy0 = zoneOfWorld(topLeft.y) - 1;
-    const int zx1 = zoneOfWorld(bottomRight.x) + 1, zy1 = zoneOfWorld(bottomRight.y) + 1;
+    int zx0 = 0, zy0 = 0, zx1 = 0, zy1 = 0;
+    worldMapZonesInView(map, worldMapCentre_, scale, zx0, zy0, zx1, zy1);
 
     // Which of them anyone has discovered: asked for with a margin, so a
     // drag does not ask again at every step.
@@ -511,10 +573,11 @@ void App::drawWorldMap(Canvas& canvas) {
         net_.requestDiscoveredAreas(zx0 - padX, zy0 - padY, zx1 + padX, zy1 + padY);
     }
 
-    bakeWorldMapZones(zx0, zy0, zx1, zy1);
+    bakeWorldMapZones(zx0, zy0, zx1, zy1, kWorldMapBakeMillis);
+    noteWorldMapAnswers();
 
-    // The inset: the frame's shade where nothing is baked yet.
-    fillRound(canvas, map, kMenuRadius, skin.border);
+    // The inset: black where nothing is baked yet.
+    fillRound(canvas, map, kMenuRadius, kNotLoadedFill);
     canvas.save();
     canvas.beginPath();
     canvas.rect(static_cast<float>(map.x), static_cast<float>(map.y), static_cast<float>(map.w),
@@ -562,9 +625,11 @@ void App::drawWorldMap(Canvas& canvas) {
                     baked += static_cast<int>(
                         worldMapZones_.count(zoneKey(tx * kWorldMapTileZones + i, ty * kWorldMapTileZones + j)));
             const Vec2 origin{tx * kWorldMapTileZones * kZoneWorld, ty * kWorldMapTileZones * kZoneWorld};
-            if (tile.zonesBaked != baked || tile.discoveredSeen != discovered.keys.size()) {
+            if (tile.zonesBaked != baked || tile.discoveredSeen != discovered.keys.size() ||
+                tile.answeredSeen != worldMapAnsweredGeneration_) {
                 tile.zonesBaked = baked;
                 tile.discoveredSeen = discovered.keys.size();
+                tile.answeredSeen = worldMapAnsweredGeneration_;
                 tile.fills.clear();
                 tile.outlines.clear();
                 tile.labels.clear();
@@ -582,10 +647,15 @@ void App::drawWorldMap(Canvas& canvas) {
                         const auto found =
                             worldMapZones_.find(zoneKey(tx * kWorldMapTileZones + i, ty * kWorldMapTileZones + j));
                         if (found == worldMapZones_.end()) continue;
+                        // Not yet answered for: an area found already is
+                        // shown, the rest are black until the answer comes.
+                        const bool answered = worldMapAnswered_.count(found->first) != 0;
                         for (const GeneratedSection& section : found->second) {
                             if (section.polygon.size() < 3) continue;
                             const bool known = discovered.keys.count(section.key) != 0;
-                            Path2D& fill = pathFor(known ? tierFill(section) : kUndiscoveredFill);
+                            Path2D& fill = pathFor(known      ? tierFill(section)
+                                                   : answered ? kUndiscoveredFill
+                                                              : kNotLoadedFill);
                             for (std::size_t k = 0; k < section.polygon.size(); ++k) {
                                 const Vec2 p = local(section.polygon[k]);
                                 if (k == 0) fill.moveTo(static_cast<float>(p.x), static_cast<float>(p.y));
@@ -608,7 +678,9 @@ void App::drawWorldMap(Canvas& canvas) {
             canvas.translate(static_cast<float>(at.x), static_cast<float>(at.y));
             canvas.scale(pixelsPerTile, pixelsPerTile);
             for (const auto& fill : tile.fills) {
-                setFill(canvas, fill.first, fill.first == kUndiscoveredFill ? kUndiscoveredAlpha : kDiscoveredAlpha);
+                setFill(canvas, fill.first,
+                        fill.first == kUndiscoveredFill || fill.first == kNotLoadedFill ? kUndiscoveredAlpha
+                                                                                        : kDiscoveredAlpha);
                 canvas.fill(fill.second, "evenodd");
             }
             setStroke(canvas, kInk, 0.35);

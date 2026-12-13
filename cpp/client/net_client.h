@@ -608,6 +608,10 @@ struct DailyStreak {
     int starsAwarded = 0;
     std::int64_t nextClaimAtMillis = 0;
     std::int64_t streakExpiresAtMillis = 0;
+    /// The petal this login's claim granted, by petals.json id; empty when it
+    /// granted none, which is every login but the one that claimed today.
+    std::string petalId;
+    Rarity petalRarity = Rarity::Common;
 };
 
 class NetClient : public net::TransportHandler {

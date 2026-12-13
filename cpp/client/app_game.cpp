@@ -71,14 +71,15 @@ constexpr double kDeathRingY = 29.0;
 constexpr double kDeathRingPhase = 0.96;
 
 /// Continue is a gardn button: a 132x40 box under a 6-unit rim at 0.8 of its
-/// fill, which button() derives. Close is the same button, smaller and grey.
+/// fill, which button() derives, in gardn's button green (DeathScreen.cc
+/// 0xff1dd129) -- kAccent. Close is the same button, smaller and grey.
 constexpr double kDeathContinueY = 95.0;
 constexpr double kDeathContinueWidth = 132.0;
 constexpr double kDeathContinueHeight = 40.0;
 constexpr double kDeathContinueRim = 6.0;
 constexpr double kDeathContinueRadius = 4.0;
 constexpr double kDeathContinueTextSize = 24.0;
-constexpr std::uint32_t kDeathContinueFill = 0x62CE49u;
+constexpr std::uint32_t kDeathContinueFill = kAccent;
 constexpr double kDeathCloseY = 140.0;
 constexpr double kDeathCloseWidth = 68.0;
 constexpr double kDeathCloseHeight = 24.0;
@@ -395,6 +396,8 @@ void App::updatePlaying(double dt) {
     if (!worldMapUp) {
         pressSquadInvite();
         updateCheckpoints();
+        // What the map would open on, baked ahead so it opens drawn.
+        prebakeWorldMap();
     }
 
     const NetClient::TrialView& trial = net_.trial();
@@ -741,7 +744,7 @@ void App::drawTrialHud(Canvas& canvas, double time) {
         const double height = 24.0 * kWaveUi;
         trialStartButton_ = Rect{middle - width * 0.5, y, width, height};
         ButtonStyle style;
-        style.fill = 0x45B85Au;
+        style.fill = kContinue;
         style.textSize = 12.0 * kWaveUi;
         const Vec2 mouse{window_.mouseX(), window_.mouseY()};
         button(canvas, trialStartButton_, "Start Room " + std::to_string(trial.chamber),

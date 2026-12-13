@@ -79,7 +79,8 @@ void usage(const char* program) {
         "                     guild, whisper, whisper-sent or system; author -\n"
         "                     for none\n"
         "  --chat-open        start with the chat line open\n"
-        "  --chat-draft <t>   ...holding this draft\n",
+        "  --chat-draft <t>   ...holding this draft\n"
+        "  --chat-format      ...with the format bar up\n",
         program);
 }
 
@@ -168,6 +169,10 @@ int main(int argc, char** argv) {
             config.seedChannelChat.push_back(std::move(line));
         }
         else if (arg == "--chat-open") config.autoChatOpen = true;
+        else if (arg == "--chat-format") {
+            config.autoChatOpen = true;
+            config.autoChatFormat = true;
+        }
         else if (arg == "--chat-draft") {
             config.autoChatOpen = true;
             config.autoChatDraft = next("--chat-draft");
