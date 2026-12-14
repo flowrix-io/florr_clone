@@ -128,11 +128,6 @@ inline constexpr int kMaxSubstepCount = 16;
 /// a percent, so the same reach spent through shoveSpeed glides the same way.
 inline constexpr double kBubblePopDistance = 175.0;
 
-/// The plain bubble's secondary reload (the user's call, 2026-12-13): once it
-/// is back on the ring it waits this long before defending can pop it, so a
-/// bubble spam has a beat between throws.
-inline constexpr double kBubbleArmMillis = 100.0;
-
 /// How far past a popping bubble MOB's skin its blast reaches, edge to edge.
 /// Everything within it takes the full kBubblePopDistance (over its mass);
 /// nothing past it is touched.

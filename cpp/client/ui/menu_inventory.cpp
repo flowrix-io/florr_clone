@@ -21,6 +21,7 @@
 #include "client/ui/text_input.h"
 #include "shared/core/text.h"
 #include "shared/game/config.h"
+#include "shared/game/constants.h"
 #include "shared/game/hel.h"
 #include "shared/game/petal_effects.h"
 
@@ -378,6 +379,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             : (stats.heal > 0.0 || stats.shield > 0.0) ? stats.healChargeMillis
             : config.hatchesPets() ? stats.reloadMillis * config.petSummonIntervalScale
             : config.projectile.present ? config.projectile.armMillis
+            : config.id == "bubble"     ? kBubbleArmMillis
                                    : 0.0;
         if (charge > 0.0) reload += " + " + reloadSeconds(charge);
         title.badges.push_back({reload, kPaper, TooltipIcon::Reload});

@@ -471,7 +471,7 @@ TEST(yin_yangs_turn_the_ring_by_how_many_are_worn) {
 /// its point travels back the way gardn's would, second for second. gardn's
 /// own step is run beside it at its own 20 Hz, and the two are compared at
 /// every instant both clocks share (every tenth of a second).
-TEST(the_ring_step_moves_a_petal_as_gardns_does) {
+TEST(the_ring_step_moves_a_petal_on_its_own_bouncier_swing) {
     if (!contentLoaded()) return;
     Rig rig;
     rig.equip(0, "basic");
@@ -484,8 +484,9 @@ TEST(the_ring_step_moves_a_petal_as_gardns_does) {
     const double knock = 100.0;
     rig.world.get<Transform>(petal).position = point + out * knock;
 
-    // gardn, Server/Process/Flower.cc and Motion.cc, per 20 Hz tick: friction
-    // DEFAULT_FRICTION * 1.5, acceleration half the gap.
+    // gardn's form (Server/Process/Flower.cc and Motion.cc), per 20 Hz tick,
+    // at our own bouncier figures: keep kRingPetalKeep, add kRingPetalPull of
+    // the gap.
     double gardnGap = knock;
     double gardnVelocity = 0.0;
     double deepest = 0.0;
@@ -495,8 +496,8 @@ TEST(the_ring_step_moves_a_petal_as_gardns_does) {
         rig.tick();
         if (tick % perTenth != 0) continue;
         for (int step = 0; step < 2; ++step) {
-            gardnVelocity *= 1.0 - 0.5;
-            gardnVelocity += 0.5 * (0.0 - gardnGap);
+            gardnVelocity *= kRingPetalKeep;
+            gardnVelocity += kRingPetalPull * (0.0 - gardnGap);
             gardnGap += gardnVelocity;
         }
         const Vec2 off = rig.position(petal) - point;
@@ -508,8 +509,9 @@ TEST(the_ring_step_moves_a_petal_as_gardns_does) {
         if (tick >= 2 * perTenth) worst = std::max(worst, std::fabs(ours - gardnGap));
     }
     CHECK(worst < knock * 0.025);
-    // And it is gardn's swing, not a settle: it goes a quarter past the point.
-    CHECK(deepest < -knock * 0.2);
+    // And it is a swing, not a settle: it goes well past the point -- more
+    // than gardn's quarter.
+    CHECK(deepest < -knock * 0.3);
 }
 
 /// The buttons set the ring at once to one of gardn's three states, and the
@@ -528,9 +530,10 @@ TEST(attacking_and_defending_set_the_ring_and_the_petals_travel_to_it) {
 
     rig.settleRing();
     // On a turning ring the step holds the petal a fixed fraction outside its
-    // point, chasing it round; about a hundredth at the base spin rate.
+    // point, chasing it round; under three hundredths at the base spin rate
+    // on our bouncier step (gardn's was about one).
     const double restOrbitRatio = rig.radiusOf(rig.petals(0).front()) / rig.ring().radius;
-    CHECK_NEAR(restOrbitRatio, 1.0, 0.02);
+    CHECK_NEAR(restOrbitRatio, 1.0, 0.035);
 
     rig.setFlags(net::InputAttack);
     rig.tick();
@@ -1004,10 +1007,10 @@ TEST(a_petal_orbits_a_mob_its_ring_passes_and_goes_back_after) {
         if (radius == 10.0) CHECK(around < -2.0 * kPi * 0.8);
         CHECK(worst < 20000.0);
         // Gone on round the ring, and not yet back to the mob: on the ring --
-        // the steady orbit a turning ring's spring settles into, 1.02 out at
-        // gardn's 20 Hz and 0.97 at 30.
+        // the steady orbit a turning ring's spring settles into, about 1.03
+        // out on our bouncier step (gardn's was 1.02).
         rig.tick(ticksFor(1.0));
-        CHECK_NEAR(rig.radiusOf(petal), kRestOrbit, 1.1);
+        CHECK_NEAR(rig.radiusOf(petal), kRestOrbit, 2.2);
     }
 }
 

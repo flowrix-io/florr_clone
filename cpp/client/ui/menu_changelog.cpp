@@ -1045,7 +1045,8 @@ constexpr ChangelogEntry kChangelog[] = {
         "Petals now pop in when they reload, overshooting their size a little and settling, like florr.io",
         "Petals pulled toward a mob (Lentil) now fly there smoothly at up to 800 speed instead of jumping, so being closer to the mob means faster hits",
         "A petal that dies on a mob now plays its death at the mob, not halfway there",
-        "Bubble now waits 0.1s after reloading before it can pop"
+        "Bubble now waits 0.1s after reloading before it can pop (shown on its card as \"1s + 0.1s\")",
+        "Petals are bouncier: they swing further past their spot when you attack, defend, let go, or stop moving"
       }
     }
 };

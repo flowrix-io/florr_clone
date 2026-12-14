@@ -430,13 +430,19 @@ inline constexpr int kGardnPetalRate = 20;
 inline constexpr double kGardnPetalKeep = 0.5;
 inline constexpr double kGardnPetalPull = 0.5;
 
+/// Ours, bouncier than gardn's (the user's call, 2026-12-14: florr's ring
+/// springs more when the buttons go down or up and when a running flower
+/// stops). Per 20 Hz tick it keeps 0.65 of its velocity and adds 0.4 of the
+/// gap: a ring step overshoots by about 39% instead of gardn's 25%, settles in
+/// about 0.65 s instead of 0.45 s, and trails a running flower nearly as far.
+inline constexpr double kRingPetalKeep = 0.65;
+inline constexpr double kRingPetalPull = 0.4;
+
 /// The share of a petal's velocity it keeps from one tick to the next.
-/// gardn's 1 - 0.5 per 20 Hz tick.
-inline constexpr double kPetalFriction = tickrate::retainedPerTick(kGardnPetalKeep, kGardnPetalRate);
+inline constexpr double kPetalFriction = tickrate::retainedPerTick(kRingPetalKeep, kGardnPetalRate);
 /// The share of the gap to its target added to a petal's per-tick velocity.
-/// gardn's 0.5 per 20 Hz tick.
 inline constexpr double kPetalPull =
-    tickrate::ringPullPerTick(kGardnPetalKeep, kGardnPetalPull, kGardnPetalRate);
+    tickrate::ringPullPerTick(kRingPetalKeep, kRingPetalPull, kGardnPetalRate);
 /// What a homing petal -- rose, shell, orb -- is pushed toward its flower by,
 /// in units per tick per tick, in place of the pull: gardn's burst heal and
 /// shield set the acceleration to a flat `PLAYER_ACCELERATION * 4` toward the
@@ -497,6 +503,11 @@ inline constexpr double kPetalHomingTimeoutMillis = 1000.0;
 /// (kPetalHomingPush). Never below twice the ring's own speed, so a petal
 /// circling a mob's edge keeps up with its point.
 inline constexpr double kAttractedPetalMaxSpeed = 800.0;
+
+/// The plain bubble's secondary reload (the user's call, 2026-12-13): once it
+/// is back on the ring it waits this long before defending can pop it, so a
+/// bubble spam has a beat between throws. Its card reads "1s + 0.1s".
+inline constexpr double kBubbleArmMillis = 100.0;
 
 // -- raindrop aura -----------------------------------------------------------
 //
