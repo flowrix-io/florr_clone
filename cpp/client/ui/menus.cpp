@@ -2082,6 +2082,10 @@ void MenuSystem::swapLoadoutSlots(NetClient& net, double timeSeconds, int a, int
     expectLoadout(net, timeSeconds);
     std::swap(expectedLoadout_[static_cast<std::size_t>(a)],
               expectedLoadout_[static_cast<std::size_t>(b)]);
+    // The tiles change slots with their petals, so each slides across. The
+    // bar cannot tell that two identical petals moved by looking at them.
+    std::swap(loadoutTiles_[static_cast<std::size_t>(a)],
+              loadoutTiles_[static_cast<std::size_t>(b)]);
     net.swapLoadoutSlots(a, b);
 }
 
@@ -2110,23 +2114,30 @@ void MenuSystem::clearLoadoutSlot(NetClient& net, double timeSeconds, int slot) 
     setLoadoutSlot(net, timeSeconds, slot, kNoPetal, Rarity::Common);
 }
 
-void MenuSystem::useLoadoutSlot(NetClient& net, int slot) {
-    // Only in game. On the title screen the bar is a dressing room: the
-    // flower the petal would act on does not exist yet.
-    if (!inGame_ || slot < 0 || slot >= kLoadoutActiveSlots) return;
+void MenuSystem::clickLoadoutSlot(NetClient& net, double timeSeconds, int slot) {
     const std::vector<Profile::Slot>& shown =
         expectedLoadout_.empty() ? net.profile().loadout : expectedLoadout_;
     const auto at = static_cast<std::size_t>(slot);
     if (at >= shown.size() || shown[at].empty()) return;
-    if (!petalIsClickToUse(content().petal(shown[at].petalIndex))) return;
-    // A petal still reloading is not there to be clicked. The server refuses
-    // one anyway -- it owns the cooldown -- but a click that flew off and did
-    // nothing is a click the player would try again harder.
-    if (slotReloadProgress(net, slot) < 1.0) return;
-    // Nor is one that is switched off (a splitter while the flower is
-    // Undead): it is drawn as not loaded, and the server would not act on it.
-    if (slotOutranked(net, slot)) return;
-    net.usePetal(slot);
+    // Only in game. On the title screen the bar is a dressing room: the
+    // flower the petal would act on does not exist yet.
+    if (inGame_ && slot < kLoadoutActiveSlots &&
+        petalIsClickToUse(content().petal(shown[at].petalIndex))) {
+        // A petal still reloading is not there to be clicked. The server
+        // refuses one anyway -- it owns the cooldown. Nor is one that is
+        // switched off (a splitter while the flower is Undead): it is drawn
+        // as not loaded, and the server would not act on it. Neither swaps:
+        // a click tried again harder must not take the petal out of orbit.
+        if (slotReloadProgress(net, slot) < 1.0 || slotOutranked(net, slot)) return;
+        net.usePetal(slot);
+        return;
+    }
+    // The same column of the other row. An empty slot is never swapped with.
+    const int partner = slot < kLoadoutBarPrimary ? slot + kLoadoutBarPrimary
+                                                  : slot - kLoadoutBarPrimary;
+    const auto other = static_cast<std::size_t>(partner);
+    if (other >= shown.size() || shown[other].empty()) return;
+    swapLoadoutSlots(net, timeSeconds, slot, partner);
 }
 
 void MenuSystem::updateLoadoutInput(Window& window, NetClient& net, double timeSeconds) {
@@ -2140,8 +2151,10 @@ void MenuSystem::updateLoadoutInput(Window& window, NetClient& net, double timeS
 
     // Picking a petal up off the bar. Nothing is sent yet: a drag that ends
     // back where it started must not have unequipped anything on the way.
+    // A press the open card or the poll is standing on is theirs.
+    const Vec2 pointer{window.mouseX(), window.mouseY()};
     if (window.mousePressed(MouseButton::Left) && hovered >= 0 && hovered < kLoadoutBarSlots &&
-        !drag_.active()) {
+        !drag_.active() && !panelRect_.contains(pointer) && !pollRect_.contains(pointer)) {
         const auto at = static_cast<std::size_t>(hovered);
         if (hovered < owned && !shown[at].empty()) {
             drag_.source = DragState::Source::LoadoutSlot;
@@ -2161,7 +2174,7 @@ void MenuSystem::updateLoadoutInput(Window& window, NetClient& net, double timeS
     // next slot swapped the two.
     if (drag_.source == DragState::Source::LoadoutSlot && drag_.slot < owned &&
         (Vec2{window.mouseX(), window.mouseY()} - loadoutGrabAt_).length() <= kLoadoutClickSlop) {
-        useLoadoutSlot(net, drag_.slot);
+        clickLoadoutSlot(net, timeSeconds, drag_.slot);
         drag_.clear();
         return;
     }
@@ -2172,15 +2185,8 @@ void MenuSystem::updateLoadoutInput(Window& window, NetClient& net, double timeS
                 setLoadoutSlot(net, timeSeconds, hovered, drag_.petalIndex, drag_.rarity);
             } else if (drag_.slot != hovered) {
                 swapLoadoutSlots(net, timeSeconds, drag_.slot, hovered);
-            } else {
-                // Picked up and put straight back down: a CLICK, not a drag.
-                // The petals that do something when they are used are used
-                // here -- the splitter swaps which of its two flowers you are
-                // steering -- which is this client's answer to the browser
-                // build's U + slot-number chord. Everything else is the same
-                // no-op it always was.
-                useLoadoutSlot(net, hovered);
             }
+            // Dragged away and brought back: nothing changes.
         }
         drag_.clear();
         return;

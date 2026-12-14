@@ -951,13 +951,14 @@ constexpr ChangelogEntry kChangelog[] = {
     },
     {"December 13, 2026",
       {
-        "DPS of builds are now the similar to florr.io, instead of wildly inflated",
+        "DPS of builds are now similar to florr.io, instead of wildly inflated",
         "Added 43 achievements in the Achievements menu",
         "Achievements now unlock name styles for your nameplate instead of paying stars: colours, pulses, shimmers and rainbows, worn from the Achievements menu",
         "Pressing ALT in inventory now shows the amount of petals for each rarity",
         "Increased Ant Hell biome density in Infinite",
         "You can now create mobs and petals in skin editor",
-        "New profile menu"
+        "New profile menu",
+        "Clicking on a loadout slot now swaps the petal below it"
       }
     }
 };

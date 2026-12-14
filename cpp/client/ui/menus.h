@@ -1979,14 +1979,14 @@ private:
     void setLoadoutSlot(NetClient&, double timeSeconds, int slot, std::uint16_t petalIndex,
                         Rarity rarity);
     void clearLoadoutSlot(NetClient&, double timeSeconds, int slot);
-    /// A CLICK on a loadout slot -- picked up and put straight back down.
+    /// A CLICK or tap on a filled loadout slot -- pressed and released in
+    /// place.
     ///
-    /// The petals that do something when they are used do it here: a splitter
-    /// swaps which of its two flowers the player is steering. This client has
-    /// no U + slot-number chord, and a tile that answers to a click is the
-    /// discoverable version of one. Silent for every other petal, which is
-    /// nearly all of them, and silent for a slot still reloading.
-    void useLoadoutSlot(NetClient&, int slot);
+    /// Swaps it with the slot in the same column of the other row, if that one
+    /// is filled too. The exception is a petal that does something when used
+    /// (the splitter), on the active row in game: it is used instead, since
+    /// this client has no other way to do that.
+    void clickLoadoutSlot(NetClient&, double timeSeconds, int slot);
     void drawDragged(Canvas&, Window&, const SpriteCache&, double timeSeconds);
     void activateStripSlot(int slot);
     /// While this client is steering another player's flower: a "Release

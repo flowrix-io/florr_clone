@@ -859,7 +859,7 @@ void App::drawLobby(Canvas& canvas, double time) {
         "Arrow keys to move",
         "Hold space to extend petals",
         "Press Z to open the inventory.",
-        "Click a loadout item to use it.",
+        "Click a loadout slot to swap it with secondary loadout",
         "Press number keys 1-9 to swap items with secondary loadout",
         "Press K to switch between mouse and keyboard controls",
         "Use Q and E to swap petals",
