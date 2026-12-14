@@ -420,6 +420,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::Checkpoint:
         case net::ClientMessage::RequestDiscoveredAreas:
         case net::ClientMessage::RequestAchievements:
+        case net::ClientMessage::SetNameStyle:
             if (!spend(session->requestAllowance)) return;
             break;
         // PublishSkin and EditSkin are billed too, but by their handler, which
@@ -554,6 +555,9 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
             break;
         case net::ClientMessage::ClaimAchievement:
             handleClaimAchievement(*session, connection, reader);
+            break;
+        case net::ClientMessage::SetNameStyle:
+            handleSetNameStyle(*session, connection, reader);
             break;
         case net::ClientMessage::Logout:        handleLogout(*session); break;
         case net::ClientMessage::AdminDb:       handleAdminDb(*session, connection, reader); break;

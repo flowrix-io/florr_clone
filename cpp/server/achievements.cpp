@@ -1,10 +1,12 @@
 // Achievements: reading an account's progress off its record, telling the
-// client, and paying a claim.
+// client, recording a claim, and wearing the name style a claim unlocks
+// (shared/game/name_styles.h).
 //
 // Nothing here runs on a timer. Progress is worked out when the client asks
 // for it (the panel opening, a claim, sign-in), from the record alone and
 // through the const accessors, so an account that is only being looked at
-// never has its row rewritten. The one write is a claim, which is a click.
+// never has its row rewritten. The only writes are a claim and a change of
+// worn style, each a click.
 
 #include "server/achievements.h"
 
@@ -16,6 +18,7 @@
 #include "server/game_server.h"
 #include "server/game_server_internal.h"
 #include "shared/game/constants.h"
+#include "shared/game/name_styles.h"
 #include "shared/game/skills.h"
 #include "shared/game/trials.h"
 
@@ -161,6 +164,15 @@ bool achievementClaimed(const PlayerRecord& record, const AchievementDef& def) {
     return claims.isObject() && claims.contains(def.id);
 }
 
+std::uint8_t wornNameStyle(const PlayerRecord& record) {
+    const Json& worn = record.extra[kNameStyleKey];
+    if (!worn.isString()) return kNoNameStyle;
+    const int index = achievementIndex(worn.asString().c_str());
+    // A style whose claim is gone -- an edited row -- is not worn.
+    if (index < 0 || !achievementClaimed(record, kAchievements[index])) return kNoNameStyle;
+    return nameStyleByte(index);
+}
+
 // ---------------------------------------------------------------------------
 // GameServer
 // ---------------------------------------------------------------------------
@@ -173,13 +185,16 @@ void GameServer::sendAchievements(Session& session, net::Connection& connection)
     const PlayerRecord empty;
     const PlayerRecord& source = record != nullptr ? *record : empty;
     const AchievementStats stats = achievementStats(source);
+    const std::uint8_t worn = wornNameStyle(source);
 
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::Achievements));
     w.u16(static_cast<std::uint16_t>(kAchievementCount));
-    for (const AchievementDef& def : kAchievements) {
+    for (int i = 0; i < kAchievementCount; ++i) {
+        const AchievementDef& def = kAchievements[i];
         std::uint8_t flags = 0;
         if (achievementClaimed(source, def)) flags |= net::kAchievementClaimed;
+        if (worn == nameStyleByte(i)) flags |= net::kAchievementStyleWorn;
         w.u8(flags);
         w.f64(achievementProgress(def, stats));
     }
@@ -214,30 +229,61 @@ void GameServer::handleClaimAchievement(Session& session, net::Connection& conne
         return;
     }
 
-    const int stars = achievementRewardStars(def);
     PlayerRecord& record = database_.progress(session.userId);
     record.extra[kAchievementsKey][def.id] = static_cast<double>(database_.nowMillis());
-    record.stars += stars;
-    // A flower in the world holds the live stars, and its record is brought
-    // into line with IT every tick: paid only onto the record, the reward
-    // would be overwritten at the next sync. Paid as a trial reward is.
-    const bool hasBody = !session.eventKit && session.playing() &&
-                         world_.isAlive(session.entity) &&
-                         world_.has<PlayerProgress>(session.entity);
-    if (hasBody) {
-        for (const Entity body : bodiesOf(session)) {
-            if (body == NULL_ENTITY || !world_.isAlive(body)) continue;
-            if (PlayerProgress* live = world_.tryGet<PlayerProgress>(body)) live->stars = record.stars;
-        }
-        persistPlayer(session);
-    }
+    // The first style an account earns goes straight on; after that, a new
+    // one waits in the panel rather than replacing the one the player chose.
+    const bool wear = wornNameStyle(record) == kNoNameStyle;
+    if (wear) record.extra[kNameStyleKey] = std::string(def.id);
     database_.markDirty();
+    if (wear) applyNameStyle(session, nameStyleByte(index));
 
     sendNotice(connection, net::NoticeSeverity::Good,
-               std::string("Achievement claimed: ") + def.name + "! +" + std::to_string(stars) +
-                   (stars == 1 ? " star" : " stars"));
-    sendFullProfile(session, connection);
+               std::string("Achievement claimed: ") + def.name +
+                   (wear ? "! Its name style is now on your nameplate."
+                         : "! New name style unlocked -- wear it from the Achievements panel."));
     sendAchievements(session, connection);
+}
+
+void GameServer::handleSetNameStyle(Session& session, net::Connection& connection,
+                                    ByteReader& reader) {
+    const std::uint16_t index = reader.u16();
+    if (!reader.ok() || !session.authenticated()) return;
+    constexpr std::uint16_t kTakeOff = 0xFFFF;
+
+    // Checked on the read-only row, so a refused change writes nothing.
+    const PlayerRecord* current = std::as_const(database_).findProgress(session.userId);
+    if (current == nullptr) return;
+    if (index != kTakeOff &&
+        (index >= kAchievementCount || !achievementClaimed(*current, kAchievements[index]))) {
+        sendAchievements(session, connection);
+        return;
+    }
+    const std::uint8_t worn = index == kTakeOff ? kNoNameStyle : nameStyleByte(index);
+    if (wornNameStyle(*current) == worn) {
+        sendAchievements(session, connection);
+        return;
+    }
+
+    PlayerRecord& record = database_.progress(session.userId);
+    if (worn == kNoNameStyle) {
+        record.extra.erase(kNameStyleKey);
+    } else {
+        record.extra[kNameStyleKey] = std::string(kAchievements[index].id);
+    }
+    database_.markDirty();
+    applyNameStyle(session, worn);
+    sendAchievements(session, connection);
+}
+
+void GameServer::applyNameStyle(Session& session, std::uint8_t worn) {
+    // Onto the live bodies too, or the change waits for the next respawn:
+    // the snapshot reads the component, never the account row.
+    if (!session.playing()) return;
+    for (const Entity body : bodiesOf(session)) {
+        if (body == NULL_ENTITY || !world_.isAlive(body)) continue;
+        world_.ensure<PlayerVisuals>(body).nameStyle = worn;
+    }
 }
 
 } // namespace flix

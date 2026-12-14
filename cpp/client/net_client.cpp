@@ -101,6 +101,7 @@ const char* clientMessageName(std::uint8_t id) {
         case net::ClientMessage::SetExploring:        return "setExploring";
         case net::ClientMessage::RequestAchievements: return "requestAchievements";
         case net::ClientMessage::ClaimAchievement:    return "claimAchievement";
+        case net::ClientMessage::SetNameStyle:        return "setNameStyle";
     }
     return "unknown";
 }
@@ -2268,6 +2269,7 @@ void NetClient::handleAchievements(ByteReader& reader) {
         if (i >= kAchievementCount) continue;
         AchievementState& state = next[i];
         state.claimed = (flags & net::kAchievementClaimed) != 0;
+        state.styleWorn = (flags & net::kAchievementStyleWorn) != 0;
         state.progress = std::isfinite(progress) && progress > 0 ? progress : 0.0;
     }
     if (!reader.ok()) return;
@@ -2294,6 +2296,14 @@ void NetClient::claimAchievement(int index) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::ClaimAchievement);
     w.u16(static_cast<std::uint16_t>(index));
+    send(w);
+}
+
+void NetClient::setNameStyle(int index) {
+    if (index >= kAchievementCount) return;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::SetNameStyle);
+    w.u16(index < 0 ? std::uint16_t{0xFFFF} : static_cast<std::uint16_t>(index));
     send(w);
 }
 

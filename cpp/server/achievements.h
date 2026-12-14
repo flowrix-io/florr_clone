@@ -55,4 +55,9 @@ inline bool achievementComplete(const AchievementDef& def, const AchievementStat
 /// Whether the record already holds a claim of `def`. Read only.
 bool achievementClaimed(const PlayerRecord& record, const AchievementDef& def);
 
+/// The name style the record wears, as the wire carries it
+/// (PlayerVisuals::nameStyle): kNoNameStyle unless the record names a style
+/// whose achievement it has claimed. Read only.
+std::uint8_t wornNameStyle(const PlayerRecord& record);
+
 } // namespace flix

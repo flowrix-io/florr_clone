@@ -262,6 +262,7 @@ add_library(flix_client STATIC
   client/net_client.cpp
   client/world_view.cpp
   client/ui/draw.cpp
+  client/ui/name_style.cpp
   client/ui/text.cpp
   client/ui/face_metrics.cpp
   client/ui/text_cache.cpp

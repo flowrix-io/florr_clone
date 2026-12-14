@@ -10,10 +10,12 @@
 // one sits under a half-black veil with "Done" across it.
 //
 // What is ON the cards is this game's own: the tasks in
-// shared/game/achievements.h, Common to Apex, with a difficulty and a star
-// reward each, which must be claimed. So where florr has "Track" a finished
-// card here has "Claim", every unfinished card carries a progress bar in
-// florr's bar style, and "Done" means claimed.
+// shared/game/achievements.h, Common to Apex, each paying a name style
+// (shared/game/name_styles.h) once claimed. So where florr has "Track" a
+// finished card here has "Claim", every unfinished card carries a progress bar
+// in florr's bar style, and a claimed card, dimmed, has "Wear" -- or "Worn",
+// which takes the style off again. Every card's name is drawn in the style it
+// pays, so the list is its own preview.
 //
 // The panel owns no progress of its own. It asks the server on opening and
 // every few seconds while it stays open (NetClient::requestAchievements), and
@@ -34,10 +36,11 @@
 #include "client/ui/menu_style.h"
 #include "client/ui/menu_theme.h"
 #include "client/ui/menus.h"
-#include "client/ui/star_shower.h"
+#include "client/ui/name_style.h"
 #include "client/ui/text.h"
 #include "client/ui/touch_scroll.h"
 #include "shared/game/achievements.h"
+#include "shared/game/name_styles.h"
 
 namespace flix {
 
@@ -103,10 +106,9 @@ constexpr double kButtonHeight = 24.0;
 constexpr double kButtonBorder = 4.0;
 constexpr double kButtonRadius = 4.0;
 constexpr double kButtonSize = 14.0;
-constexpr double kDoneSize = 24.0;
 constexpr double kDoneVeil = 0.5;
 
-/// This game's additions to the card, in the same idiom: the reward at 14
+/// This game's additions to the card, in the same idiom: what it pays at 14
 /// under the button, and a progress bar in the total's style under the
 /// description.
 constexpr double kRewardSize = 14.0;
@@ -114,7 +116,6 @@ constexpr double kBarGap = 4.0;
 constexpr double kBarThick = 16.0;
 constexpr double kBarBlock = kBarGap + kBarThick + 2.0;
 constexpr double kBarSize = 12.0;
-constexpr std::uint32_t kStarGold = 0xFFD700u;
 
 /// The foot: florr's checkbox (a 25 box in a 35 cell, its label at 16 after
 /// it), here beside a Claim all button, the pair centred on the window.
@@ -133,13 +134,9 @@ constexpr std::uint32_t kIdleFace = 0x777777u;
 
 /// How often an open panel asks the server again.
 constexpr double kRefreshSeconds = 3.0;
-/// How long a clicked Claim stays greyed waiting for the answer, so a double
-/// click does not send two (the server would refuse the second anyway).
+/// How long a clicked Claim, Wear or Worn stays greyed waiting for the
+/// answer, so a double click does not send two.
 constexpr double kClaimPendingSeconds = 2.0;
-/// How long after a click a row turning claimed still counts as that click
-/// landing, and sets off the star shower. Longer than the pending grey, for a
-/// slow answer; a row claimed from another tab was never clicked here.
-constexpr double kClaimLandSeconds = 15.0;
 
 /// 1234567 -> "1,234,567". Progress figures are whole numbers.
 std::string withCommas(double value) {
@@ -263,8 +260,8 @@ void AchievementsPanel::reset() {
     scroll_ = {};
     requestedAt_ = -1.0;
     std::fill(claimClickedAt().begin(), claimClickedAt().end(), -1e9);
-    claimedSeen_.clear();
-    shower_.clear();
+    wearAsked_ = -1;
+    wearAskedAt_ = -1e9;
 }
 
 bool AchievementsPanel::render(MenuContext& ctx) {
@@ -283,21 +280,15 @@ bool AchievementsPanel::render(MenuContext& ctx) {
     const bool known = states.size() == static_cast<std::size_t>(kAchievementCount);
     const auto stateOf = [&](int i) { return rowState(kAchievements[i], states[static_cast<std::size_t>(i)]); };
 
-    // A Claim this panel sent has landed when its row comes back claimed: the
-    // stars it paid rain down, as the shop's do for a redeemed code. Only on
-    // the server's word, so a refused claim shows nothing.
+    // The row whose style is worn, or -1 for the plain name; and whether a
+    // Wear or Worn click is still waiting for the server to agree.
+    int worn = -1;
     if (known) {
-        const bool seen = claimedSeen_.size() == states.size();
-        bool landed = false;
-        for (std::size_t i = 0; i < states.size(); ++i) {
-            if (seen && states[i].claimed && !claimedSeen_[i] && now - claimClickedAt()[i] < kClaimLandSeconds) {
-                landed = true;
-            }
+        for (int i = 0; i < kAchievementCount; ++i) {
+            if (states[static_cast<std::size_t>(i)].styleWorn) worn = i;
         }
-        if (landed) shower_.spawn(ctx.window.width());
-        claimedSeen_.resize(states.size());
-        for (std::size_t i = 0; i < states.size(); ++i) claimedSeen_[i] = states[i].claimed;
     }
+    const bool wearWaiting = now - wearAskedAt_ < kClaimPendingSeconds && worn != wearAsked_;
 
     // --- what is listed, where ----------------------------------------------
     int claimedTotal = 0;
@@ -367,6 +358,12 @@ bool AchievementsPanel::render(MenuContext& ctx) {
         ctx.net.claimAchievement(index);
         claimClickedAt()[static_cast<std::size_t>(index)] = now;
     };
+    // Wear a claimed row's style, or take it off if it is the one worn.
+    const auto wear = [&](int index) {
+        wearAsked_ = index == worn ? -1 : index;
+        wearAskedAt_ = now;
+        ctx.net.setNameStyle(wearAsked_);
+    };
 
     // The foot: the checkbox and its label, then Claim all, centred together.
     const std::string hideLabel = "Hide claimed";
@@ -395,15 +392,14 @@ bool AchievementsPanel::render(MenuContext& ctx) {
         }
         if (view.contains(mouse)) {
             for (const Item& item : items) {
-                if (item.divider || item.state != RowState::Claimable || pending(item.index)) continue;
-                if (claimRect(cardRect(item)).contains(mouse)) claim(item.index);
+                if (item.divider || !claimRect(cardRect(item)).contains(mouse)) continue;
+                if (item.state == RowState::Claimable && !pending(item.index)) claim(item.index);
+                if (item.state == RowState::Claimed && !wearWaiting) wear(item.index);
             }
         }
     }
 
     // --- the window ----------------------------------------------------------
-    // The shower first, so it falls behind the window as the shop's does.
-    if (!shower_.empty()) shower_.draw(canvas, ctx.dt, ctx.window.height());
     drawFlorrPanel(canvas, panel, skin.fill);
     text(canvas, "Achievements", panel.x + panel.w * 0.5, panel.y + kTitleMiddle,
          florrText(kTitleSize, Align::Centre));
@@ -464,33 +460,45 @@ bool AchievementsPanel::render(MenuContext& ctx) {
         const double left = card.x + kCardPad;
         const double inTop = card.y + kCardPad;
         fillQuadRound(canvas, card, kCardRadius, tier);
+        if (item.state == RowState::Claimed) {
+            // florr's finished card is half black. Under the text here rather
+            // than over it, so the name -- the style's preview -- and the
+            // Wear button stay bright.
+            canvas.save();
+            canvas.setGlobalAlpha(canvas.globalAlpha() * static_cast<float>(kDoneVeil));
+            fillQuadRound(canvas, card, kCardRadius, kInk);
+            canvas.restore();
+        }
 
-        // The name alone, as florr's cards have it. The difficulty is not
-        // shown: it only sets the reward, which is under the button.
-        text(canvas, def.name, left, inTop + kDescTop * 0.5, florrText(kNameSize));
+        // The name alone, as florr's cards have it, in the style the card
+        // pays. The difficulty is not shown: it only sets how showy that is.
+        styledName(canvas, def.name, left, inTop + kDescTop * 0.5, florrText(kNameSize),
+                   &kNameStyles[item.index], now);
 
         for (std::size_t n = 0; n < item.lines.size(); ++n) {
             text(canvas, item.lines[n], left, inTop + kDescTop + kDescLine * (static_cast<double>(n) + 0.5),
                  florrText(kDescSize));
         }
 
-        // The button column: Claim once the task is done, and what it pays.
+        // The button column: Claim once the task is done; once claimed, Wear
+        // the style it paid, or Worn for the one on the nameplate now.
         const Rect button = claimRect(card);
-        if (item.state == RowState::Claimable) {
-            const bool waiting = pending(item.index);
+        if (item.state != RowState::InProgress) {
+            const bool claimed = item.state == RowState::Claimed;
+            const bool isWorn = claimed && item.index == worn;
+            const bool waiting = claimed ? wearWaiting : pending(item.index);
             const bool hover = !waiting && button.contains(mouse) && view.contains(mouse);
-            drawFlorrButton(canvas, button, waiting ? kIdleFace : tier, kButtonBorder, kButtonRadius, hover,
+            const std::uint32_t face = waiting ? kIdleFace : (isWorn ? kClaimFace : tier);
+            drawFlorrButton(canvas, button, face, kButtonBorder, kButtonRadius, hover,
                             hover && ctx.window.mouseDown(MouseButton::Left));
-            text(canvas, waiting ? "..." : "Claim", button.x + button.w * 0.5, button.y + button.h * 0.5,
+            const char* label = waiting ? "..." : (!claimed ? "Claim" : (isWorn ? "Worn" : "Wear"));
+            text(canvas, label, button.x + button.w * 0.5, button.y + button.h * 0.5,
                  florrText(kButtonSize, Align::Centre));
         }
         {
-            const std::string reward = "+" + withCommas(achievementRewardStars(def));
+            // What the card pays, under the button.
             const double y = button.bottom() + kRewardSize * kLineHeight * 0.5 + 2.0;
-            const double w = textBox(reward, kRewardSize) + 4.0 + kRewardSize;
-            const double x = button.x + (button.w - w) * 0.5;
-            text(canvas, reward, x, y, florrText(kRewardSize));
-            fillStar(canvas, Vec2{x + w - kRewardSize * 0.5, y}, kRewardSize * 0.5, kStarGold);
+            text(canvas, "Name style", button.x + button.w * 0.5, y, florrText(kRewardSize, Align::Centre));
         }
 
         // Progress, in the total's style: the card's shade for the track and
@@ -502,14 +510,6 @@ bool AchievementsPanel::render(MenuContext& ctx) {
             florrBar(canvas, left, y, kTextWidth, kBarThick, fraction, borderOf(tier), tier);
             text(canvas, withCommas(std::min(state.progress, def.target)) + " / " + withCommas(def.target),
                  left + kTextWidth * 0.5, y, florrText(kBarSize, Align::Centre));
-        } else {
-            // florr's finished card: half black over it, "Done" across it.
-            canvas.save();
-            canvas.setGlobalAlpha(canvas.globalAlpha() * static_cast<float>(kDoneVeil));
-            fillQuadRound(canvas, card, kCardRadius, kInk);
-            canvas.restore();
-            text(canvas, "Done", card.x + card.w * 0.5, card.y + card.h * 0.5,
-                 florrText(kDoneSize, Align::Centre));
         }
     }
     canvas.restore();

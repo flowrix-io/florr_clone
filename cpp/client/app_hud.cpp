@@ -29,6 +29,7 @@
 #include "client/ui/draw.h"
 #include "client/ui/menu_style.h"
 #include "client/ui/menu_theme.h"
+#include "client/ui/name_style.h"
 #include "client/ui/text.h"
 #include "client/ui/text_input.h"
 #include "shared/game/config.h"
@@ -337,7 +338,12 @@ void App::drawHud(Canvas& canvas, double time) {
             : (selfEntity != net_.view().entities().end() && !selfEntity->second.name.empty()
                    ? selfEntity->second.name
                    : std::string("Flower"));
-    text(canvas, plate, kHudBarX + kHudBarWidth * 0.5, kHudHealthY + kHudBarHeight * 0.5, label);
+    // The name in the style this flower wears; the figures stay plain.
+    const std::uint8_t wornStyle =
+        !altHeld && selfEntity != net_.view().entities().end() ? selfEntity->second.nameStyle
+                                                                : kNoNameStyle;
+    styledName(canvas, plate, kHudBarX + kHudBarWidth * 0.5, kHudHealthY + kHudBarHeight * 0.5, label,
+               wornStyle, time);
 
     const LevelProgress progress = levelFromTotalXp(self.totalXp);
     hudBar(canvas, kHudXpX, kHudXpY, kHudXpWidth, kHudXpHeight,
@@ -473,8 +479,8 @@ void App::drawSquadHud(Canvas& canvas, double time) {
                   : invulnerable ? kInvulnerableHealth
                                  : kHealth,
                   kScale);
-        text(canvas, member.name.empty() ? std::string("Squadmate") : member.name,
-             barX + barWidth * 0.5, centreY, label);
+        styledName(canvas, member.name.empty() ? std::string("Squadmate") : member.name,
+                   barX + barWidth * 0.5, centreY, label, body.nameStyle, time);
 
         if (!body.guildName.empty()) {
             text(canvas, "[" + body.guildName + "]", barX - 7.5 * kScale,

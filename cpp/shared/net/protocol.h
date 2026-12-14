@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 119; // PlayerProfileView carries the mob gallery.
+inline constexpr std::uint16_t kProtocolVersion = 120; // Achievements pay name styles: SetNameStyle, the worn style on the player record.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -319,10 +319,15 @@ enum class ClientMessage : std::uint8_t {
                         ///< achievement (shared/game/achievements.h). Answered
                         ///< with Achievements. (Version 118.)
     ClaimAchievement,   ///< u16 index -- claims kAchievements[index], which
-                        ///< must be complete and not yet claimed. Pays its
-                        ///< stars; answered with a Notice, a Profile and
-                        ///< Achievements, or with Achievements alone when
-                        ///< there was nothing to claim. (Version 118.)
+                        ///< must be complete and not yet claimed. Unlocks
+                        ///< its name style (shared/game/name_styles.h), and
+                        ///< wears it if none is worn; answered with a Notice
+                        ///< and Achievements, or with Achievements alone when
+                        ///< there was nothing to claim. (Version 120.)
+    SetNameStyle,       ///< u16 index -- wears kAchievements[index]'s name
+                        ///< style, which must be claimed; 0xFFFF takes the
+                        ///< worn style off. Answered with Achievements.
+                        ///< (Version 120.)
 };
 
 enum class ServerMessage : std::uint8_t {
@@ -668,19 +673,22 @@ enum class ServerMessage : std::uint8_t {
                         ///< discovered that area, the first anyone has (sent
                         ///< only with SetExploring on). The client counts it
                         ///< as discovered and celebrates it. (Version 112.)
-    Achievements,       ///< u16 count, { u8 flags (kAchievementClaimed), f64
+    Achievements,       ///< u16 count, { u8 flags (AchievementFlags), f64
                         ///< progress }*count -- one entry per row of
                         ///< kAchievements, in that table's order: how far the
                         ///< account is along each, capped at its target, and
-                        ///< whether it was claimed. Sent at sign-in and in
-                        ///< answer to RequestAchievements and ClaimAchievement.
-                        ///< (Version 118.)
+                        ///< whether it was claimed and its name style is
+                        ///< worn. Sent at sign-in and in answer to
+                        ///< RequestAchievements, ClaimAchievement and
+                        ///< SetNameStyle. (Version 120.)
 };
 
 /// Achievements' per-entry flags.
 enum AchievementFlags : std::uint8_t {
     /// The reward was paid; the achievement is done for good.
     kAchievementClaimed = 1u << 0,
+    /// The account wears this achievement's name style. (Version 120.)
+    kAchievementStyleWorn = 1u << 1,
 };
 
 /// PlayerProfileView's flags.
@@ -979,8 +987,10 @@ enum class EntityKind : std::uint8_t {
 /// (zero outside the PVP ring, where nothing keeps one), u8 shield in 255ths
 /// of max health, u16 disguise mob index (0xFFFF for none) and u8 its rarity
 /// (a worn Disguise petal; version 116), the str id of the custom skin that
-/// flower is wearing, "" for none, and the str tag of its player's guild, "" for none (version 97), then the
-/// str account name of its player, "" for none (version 99); a
+/// flower is wearing, "" for none, and the str tag of its player's guild, "" for none (version 97), the
+/// u8 name style it wears (0 for none, else 1 + its kAchievements index;
+/// version 120), then the str account name of its player, "" for none
+/// (version 99); a
 /// Petal record carries the u32 net id of the flower it orbits, which is what lets the
 /// client anchor a ring to the DRAWN owner rather than to a snapshot-old one;
 /// an Npc record carries u8 recipe, the index into its mob's `npc.recipes` of
@@ -1110,7 +1120,8 @@ enum UpdateFields : std::uint8_t {
     /// health; the white pill rides the health bar, so that is the scale it
     /// has to be measured in), u16 disguise mob index (0xFFFF for none), u8
     /// disguise rarity, str equipped custom-skin id ("" for none), str guild
-    /// tag ("" for none).
+    /// tag ("" for none), u8 name style (0 for none, else 1 + its
+    /// kAchievements index; version 120).
     /// Set only for players; the payload remains self-contained for decoding.
     FieldPlayerVisuals = 1 << 5,
     /// Modifies FieldHealth: the fraction is an f32, not a u16. Meaningless

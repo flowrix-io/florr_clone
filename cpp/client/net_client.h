@@ -147,6 +147,8 @@ struct AchievementState {
     /// The goal's figure, capped at the achievement's target.
     double progress = 0;
     bool claimed = false;
+    /// The account wears this achievement's name style.
+    bool styleWorn = false;
 };
 
 /// One row of the account leaderboard.
@@ -772,6 +774,9 @@ public:
     void requestAchievements();
     /// Claims kAchievements[index]. The server checks it is complete.
     void claimAchievement(int index);
+    /// Wears kAchievements[index]'s name style (net::SetNameStyle), or takes
+    /// the worn one off for a negative index. The server checks the claim.
+    void setNameStyle(int index);
     /// One entry per row of kAchievements, once the server has answered;
     /// empty before that.
     const std::vector<AchievementState>& achievements() const { return achievements_; }

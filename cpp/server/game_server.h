@@ -1156,11 +1156,17 @@ private:
     void abandonTrial(Session&);
     void clearTrialMobs(TrialRun&);
     void sendTrialProgress(Session&, net::Connection* = nullptr);
-    /// Every achievement's progress and claim, read off the account's record
-    /// (net::ServerMessage::Achievements). Read only. achievements.cpp.
+    /// Every achievement's progress, claim and worn name style, read off the
+    /// account's record (net::ServerMessage::Achievements). Read only.
+    /// achievements.cpp.
     void sendAchievements(Session&, net::Connection&);
-    /// Pays a complete, unclaimed achievement's stars and records the claim.
+    /// Records a complete, unclaimed achievement's claim, which unlocks its
+    /// name style, and wears that style if the account wears none.
     void handleClaimAchievement(Session&, net::Connection&, ByteReader&);
+    /// Wears a claimed achievement's name style, or takes it off.
+    void handleSetNameStyle(Session&, net::Connection&, ByteReader&);
+    /// Puts the account's worn name style on every body the session plays.
+    void applyNameStyle(Session&, std::uint8_t worn);
     void sendTrialState(Session&, const TrialRun&);
     void handleClaimTrialReward(Session&, net::Connection&, ByteReader&);
     void handleStartTrialChamber(Session&, ByteReader&);

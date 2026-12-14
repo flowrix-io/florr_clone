@@ -1,6 +1,7 @@
 #pragma once
-// Achievements: tasks a player completes once, for good, and claims a reward
-// for from the Achievements panel.
+// Achievements: tasks a player completes once, for good, and claims from the
+// Achievements panel. A claim pays a name style (shared/game/name_styles.h),
+// one per achievement, which the player can then wear on their nameplate.
 //
 // The table is CODE on both sides rather than data shipped over the wire: the
 // client draws every name, description, rarity and difficulty from this same
@@ -16,7 +17,8 @@
 //   - RARITY is how prestigious the achievement is, Common through Apex, drawn
 //     in the same tier colours as petals and mobs so a player reads it the
 //     same way.
-//   - DIFFICULTY is how much effort it takes, and is what sets the reward.
+//   - DIFFICULTY is how much effort it takes, and is what sets how showy the
+//     name style it pays is.
 // They usually move together, but not always: a lucky early drop can make a
 // rare achievement an easy one.
 //
@@ -58,12 +60,6 @@ inline constexpr std::array<std::uint32_t, kAchievementDifficultyCount> kAchieve
     0xD03CF0u,  // insane  magenta
 };
 
-/// Stars a claim pays, by difficulty. A mythic kill is worth one star
-/// (starsForKill), so Easy is a handful of those and Insane is a fortune.
-inline constexpr std::array<int, kAchievementDifficultyCount> kAchievementDifficultyStars = {
-    10, 40, 150, 600, 2500,
-};
-
 inline constexpr const char* achievementDifficultyLabel(AchievementDifficulty d) {
     const int i = static_cast<int>(d);
     return i >= 0 && i < kAchievementDifficultyCount ? kAchievementDifficultyLabels[i] : "Easy";
@@ -71,10 +67,6 @@ inline constexpr const char* achievementDifficultyLabel(AchievementDifficulty d)
 inline constexpr std::uint32_t achievementDifficultyColor(AchievementDifficulty d) {
     const int i = static_cast<int>(d);
     return i >= 0 && i < kAchievementDifficultyCount ? kAchievementDifficultyColors[i] : 0xFFFFFFu;
-}
-inline constexpr int achievementDifficultyStars(AchievementDifficulty d) {
-    const int i = static_cast<int>(d);
-    return i >= 0 && i < kAchievementDifficultyCount ? kAchievementDifficultyStars[i] : 0;
 }
 
 /// What an achievement counts. Each reads one figure off the account (see
@@ -219,11 +211,6 @@ inline constexpr int kAchievementCount =
 /// achievement impossible or free.
 static_assert(kAchievements[kAchievementCount - 1].target == kAchievementCount - 1,
               "completionist must count every other achievement");
-
-/// Stars a claim of `def` pays.
-inline constexpr int achievementRewardStars(const AchievementDef& def) {
-    return achievementDifficultyStars(def.difficulty);
-}
 
 /// Every row's index, in the order the panel lists them: by rarity, Common
 /// first, then by difficulty, then in table order.

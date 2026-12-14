@@ -744,6 +744,10 @@ struct PlayerVisuals {
     /// the authority, and GameServer::refreshGuildBodies re-reads it onto every
     /// playing body before each snapshot pass.
     std::string guildTag;
+    /// The name style this body's player wears (shared/game/name_styles.h):
+    /// 0 for the plain name, else 1 + the kAchievements index that paid it.
+    /// Account data, copied on at spawn and whenever the player changes it.
+    std::uint8_t nameStyle = 0;
     /// The mob a worn Disguise petal makes this flower look like, and the tier
     /// it is shown at; kNoDisguise while no disguise is up. Rolled once, from
     /// the band the flower stood in, and kept until the petal leaves the

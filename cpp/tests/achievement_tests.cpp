@@ -1,5 +1,6 @@
 // Achievements (shared/game/achievements.h): the table, the progress read off
-// a record, and the claim end to end over loopback.
+// a record, and the claim end to end over loopback -- which pays a name style
+// (shared/game/name_styles.h), worn on the nameplate.
 
 #include "test.h"
 
@@ -9,6 +10,7 @@
 #include "server/achievements.h"
 #include "server_harness.h"
 #include "shared/game/config.h"
+#include "shared/game/name_styles.h"
 #include "shared/game/trials.h"
 #include "test_data.h"
 
@@ -40,12 +42,6 @@ TEST(every_achievement_has_a_unique_id_a_target_and_a_real_mob) {
             CHECK(shippedContent().mobIndex(a.mob) != kInvalidIndex);
         }
         if (a.goal == AchievementGoal::TrialFloors) CHECK(a.target <= kTrialFloorCount);
-        CHECK(achievementRewardStars(a) > 0);
-    }
-    // Harder pays more.
-    for (int d = 1; d < kAchievementDifficultyCount; ++d) {
-        CHECK(kAchievementDifficultyStars[static_cast<std::size_t>(d)] >
-              kAchievementDifficultyStars[static_cast<std::size_t>(d - 1)]);
     }
     // Every difficulty and more than one rarity is in use.
     std::set<int> difficulties;
@@ -137,7 +133,51 @@ TEST(only_known_claims_count_toward_the_meta_achievements) {
     CHECK_EQ(achievementProgress(def("half_done"), stats), 2.0);
 }
 
-TEST(a_complete_achievement_is_claimed_once_and_pays_its_stars) {
+TEST(every_achievement_pays_its_own_name_style) {
+    // The table's shape is checked at compile time; this is what it says.
+    for (int i = 0; i < kAchievementCount; ++i) {
+        CHECK_EQ(std::string(kNameStyles[i].achievement), std::string(kAchievements[i].id));
+        CHECK(nameStyleOf(nameStyleByte(i)) == &kNameStyles[i]);
+    }
+    CHECK(nameStyleOf(kNoNameStyle) == nullptr);
+    CHECK(nameStyleOf(static_cast<std::uint8_t>(kAchievementCount + 1)) == nullptr);
+    CHECK_EQ(nameStyleByte(-1), kNoNameStyle);
+    CHECK_EQ(nameStyleByte(kAchievementCount), kNoNameStyle);
+}
+
+TEST(a_name_style_steps_rather_than_eases) {
+    // Animated colours land on a few steps a cycle, so the text atlas sees
+    // the same coloured glyph again and bakes it.
+    std::set<std::uint32_t> seen;
+    const NameStyle& rainbow = kNameStyles[indexOf("kill_apex")];
+    for (int frame = 0; frame < 600; ++frame) {
+        seen.insert(nameStyleColor(rainbow, 0.0, frame / 60.0));
+    }
+    CHECK(static_cast<int>(seen.size()) <= kNameStyleSteps);
+    CHECK(seen.size() > 1);
+    // A flat style is its one colour everywhere, always.
+    const NameStyle& flat = kNameStyles[indexOf("first_blood")];
+    CHECK(nameStyleUniform(flat));
+    CHECK_EQ(nameStyleColor(flat, 0.9, 12.3), flat.a);
+    // Two colours run from one end of the name to the other.
+    const NameStyle& duo = kNameStyles[indexOf("level_30")];
+    CHECK_EQ(nameStyleColor(duo, 0.0, 0.0), duo.a);
+    CHECK_EQ(nameStyleColor(duo, 1.0, 0.0), duo.b);
+}
+
+TEST(only_a_claimed_style_is_worn) {
+    PlayerRecord record;
+    CHECK_EQ(wornNameStyle(record), kNoNameStyle);
+    record.extra[kNameStyleKey] = std::string("first_blood");
+    // Named, but never claimed: an edited row.
+    CHECK_EQ(wornNameStyle(record), kNoNameStyle);
+    record.extra[kAchievementsKey]["first_blood"] = 1.0;
+    CHECK_EQ(wornNameStyle(record), nameStyleByte(indexOf("first_blood")));
+    record.extra[kNameStyleKey] = std::string("retired_one");
+    CHECK_EQ(wornNameStyle(record), kNoNameStyle);
+}
+
+TEST(a_complete_achievement_is_claimed_once_and_unlocks_its_name_style) {
     Harness h("achievement-claim", [](const std::string& path) {
         seedUser(path, "hunter", "password7");
         Database db;
@@ -145,7 +185,9 @@ TEST(a_complete_achievement_is_claimed_once_and_pays_its_stars) {
         db.load(path, error);
         const Account* account = db.findUser("hunter");
         if (account == nullptr) return;
-        db.progress(account->id).recordKill("ladybug", Rarity::Common);
+        PlayerRecord& row = db.progress(account->id);
+        row.recordKill("ladybug", Rarity::Common);
+        row.totalXp = 1e7;  // well past level 10
         db.markDirty();
         db.save();
     }, dataDir(), 0);
@@ -158,10 +200,12 @@ TEST(a_complete_achievement_is_claimed_once_and_pays_its_stars) {
         return client.achievements().size() == static_cast<std::size_t>(kAchievementCount);
     }));
     const int firstBlood = indexOf("first_blood");
+    const int second = indexOf("level_10");
     const int bees = indexOf("bee_100");
-    CHECK(client.claimableAchievements() >= 1);
-    CHECK_EQ(client.achievements()[static_cast<std::size_t>(firstBlood)].progress, 1.0);
-    CHECK(!client.achievements()[static_cast<std::size_t>(firstBlood)].claimed);
+    const auto row = [&](int i) { return client.achievements()[static_cast<std::size_t>(i)]; };
+    CHECK(client.claimableAchievements() >= 2);
+    CHECK_EQ(row(firstBlood).progress, 1.0);
+    CHECK(!row(firstBlood).claimed);
 
     Session* session = GameServerPeer::sessionOf(h.server, "hunter");
     if (session == nullptr) { CHECK(false); return; }
@@ -175,31 +219,51 @@ TEST(a_complete_achievement_is_claimed_once_and_pays_its_stars) {
     h.step(5, {&client});
     CHECK_EQ(h.server.database().progressVersion(session->userId), version);
 
+    // The first claim pays no stars, and its style goes straight on.
     client.claimAchievement(firstBlood);
-    CHECK(h.stepUntil({&client}, [&] {
-        return client.achievements()[static_cast<std::size_t>(firstBlood)].claimed;
-    }));
+    CHECK(h.stepUntil({&client}, [&] { return row(firstBlood).claimed; }));
     const PlayerRecord* after = h.server.database().findProgress(session->userId);
     if (after == nullptr) { CHECK(false); return; }
-    const double paid = achievementRewardStars(kAchievements[firstBlood]);
-    CHECK_NEAR(after->stars, starsBefore + paid, 1e-6);
+    CHECK_NEAR(after->stars, starsBefore, 1e-6);
     CHECK(achievementClaimed(*after, kAchievements[firstBlood]));
+    CHECK_EQ(wornNameStyle(*after), nameStyleByte(firstBlood));
+    CHECK(row(firstBlood).styleWorn);
 
-    // A second claim, and a claim of one not yet done, pay nothing.
+    // A second claim unlocks its style but leaves the worn one on.
+    client.claimAchievement(second);
+    CHECK(h.stepUntil({&client}, [&] { return row(second).claimed; }));
+    CHECK(row(firstBlood).styleWorn);
+    CHECK(!row(second).styleWorn);
+
+    // Claiming again, or claiming one not yet done, does nothing.
     client.claimAchievement(firstBlood);
     client.claimAchievement(bees);
     h.step(10, {&client});
     const PlayerRecord* last = h.server.database().findProgress(session->userId);
     if (last == nullptr) { CHECK(false); return; }
-    CHECK_NEAR(last->stars, starsBefore + paid, 1e-6);
+    CHECK_NEAR(last->stars, starsBefore, 1e-6);
     CHECK(!achievementClaimed(*last, kAchievements[bees]));
-    CHECK(!client.achievements()[static_cast<std::size_t>(bees)].claimed);
+    CHECK(!row(bees).claimed);
+
+    // A style not unlocked cannot be worn...
+    client.setNameStyle(bees);
+    h.step(10, {&client});
+    CHECK(row(firstBlood).styleWorn);
+    CHECK(!row(bees).styleWorn);
+    // ...one that is can, and can come off again.
+    client.setNameStyle(second);
+    CHECK(h.stepUntil({&client}, [&] { return row(second).styleWorn; }));
+    CHECK(!row(firstBlood).styleWorn);
+    client.setNameStyle(-1);
+    CHECK(h.stepUntil({&client}, [&] { return !row(second).styleWorn; }));
+    const PlayerRecord* bare = h.server.database().findProgress(session->userId);
+    if (bare == nullptr) { CHECK(false); return; }
+    CHECK_EQ(wornNameStyle(*bare), kNoNameStyle);
+    CHECK(!bare->extra.contains(kNameStyleKey));
 }
 
-TEST(an_achievement_claimed_in_the_world_is_still_paid_after_the_next_tick) {
-    // The flower holds the live stars and its record follows it every tick:
-    // a reward paid only onto the record would be wiped by the next sync.
-    Harness h("achievement-claim-in-world", [](const std::string& path) {
+TEST(a_worn_name_style_shows_on_the_flower_and_survives_a_respawn) {
+    Harness h("achievement-style-in-world", [](const std::string& path) {
         seedUser(path, "walker", "password7");
         Database db;
         std::string error;
@@ -221,17 +285,34 @@ TEST(an_achievement_claimed_in_the_world_is_still_paid_after_the_next_tick) {
 
     Session* session = GameServerPeer::sessionOf(h.server, "walker");
     if (session == nullptr) { CHECK(false); return; }
-    const PlayerRecord* before = h.server.database().findProgress(session->userId);
-    if (before == nullptr) { CHECK(false); return; }
-    const double starsBefore = before->stars;
+    const auto drawn = [&]() -> std::uint8_t {
+        const auto& entities = client.view().entities();
+        const auto self = entities.find(client.view().self().netId);
+        return self == entities.end() ? std::uint8_t{0xFF} : self->second.nameStyle;
+    };
+    CHECK_EQ(drawn(), kNoNameStyle);
 
+    // Claimed in the world, the style is on the flower at once: on the body
+    // the server holds and on the plate the client draws.
     const int level10 = indexOf("level_10");
     client.claimAchievement(level10);
-    CHECK(h.stepUntil({&client}, [&] {
-        return client.achievements()[static_cast<std::size_t>(level10)].claimed;
-    }));
-    h.step(10, {&client});
-    const PlayerRecord* record = h.server.database().findProgress(session->userId);
-    if (record == nullptr) { CHECK(false); return; }
-    CHECK_NEAR(record->stars, starsBefore + achievementRewardStars(kAchievements[level10]), 1e-6);
+    CHECK(h.stepUntil({&client}, [&] { return drawn() == nameStyleByte(level10); }));
+    const PlayerVisuals* visuals = h.server.world().tryGet<PlayerVisuals>(session->entity);
+    CHECK(visuals != nullptr && visuals->nameStyle == nameStyleByte(level10));
+
+    // A new body -- here a split's second flower -- is built wearing it.
+    CHECK(GameServerPeer::split(h.server, "walker"));
+    CHECK(session->splitOther != NULL_ENTITY);
+    if (session->splitOther != NULL_ENTITY) {
+        const PlayerVisuals* twin = h.server.world().tryGet<PlayerVisuals>(session->splitOther);
+        CHECK(twin != nullptr && twin->nameStyle == nameStyleByte(level10));
+    }
+
+    // Taken off, the plate goes plain again -- on both flowers.
+    client.setNameStyle(-1);
+    CHECK(h.stepUntil({&client}, [&] { return drawn() == kNoNameStyle; }));
+    if (session->splitOther != NULL_ENTITY) {
+        const PlayerVisuals* twin = h.server.world().tryGet<PlayerVisuals>(session->splitOther);
+        CHECK(twin != nullptr && twin->nameStyle == kNoNameStyle);
+    }
 }
