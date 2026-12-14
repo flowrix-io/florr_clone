@@ -1,0 +1,63 @@
+#pragma once
+// How far an account is along each achievement (shared/game/achievements.h).
+//
+// Pure reads of a PlayerRecord, kept out of GameServer so the arithmetic can be
+// tested without a server. The handlers that answer the client and pay a claim
+// are GameServer's, in achievements.cpp.
+
+#include <array>
+#include <string>
+#include <unordered_map>
+
+#include "server/db.h"
+#include "shared/game/achievements.h"
+#include "shared/game/rarity.h"
+
+namespace flix {
+
+/// The record key claims are kept under: an object of achievement id -> the
+/// Database::nowMillis() it was claimed at. Unknown to db.cpp, so it rides in
+/// PlayerRecord::extra and round-trips like any other extra key.
+inline constexpr const char* kAchievementsKey = "achievements";
+
+/// Every figure an achievement goal reads, gathered in one pass over the
+/// record.
+struct AchievementStats {
+    int level = 1;
+    int mazeLevel = 1;
+    double totalKills = 0;
+    /// Kills at exactly each tier; KillsAtRarity sums from its tier up.
+    std::array<double, kRarityCount> killsByRarity{};
+    /// mob id -> kills at every tier.
+    std::unordered_map<std::string, double> killsByMob;
+    int speciesKilled = 0;
+    /// Petal copies held at exactly each tier, the worn loadout included.
+    std::array<double, kRarityCount> petalsByRarity{};
+    int petalSpecies = 0;
+    double stars = 0;
+    int dailyStreak = 0;
+    int talentPointsSpent = 0;
+    int trialFloorsCleared = 0;
+    bool skinEquipped = false;
+    int claimed = 0;
+};
+
+AchievementStats achievementStats(const PlayerRecord& record);
+
+/// The goal's figure for `def`, capped at its target: what the panel's bar
+/// shows. Complete exactly when it equals `def.target`.
+double achievementProgress(const AchievementDef& def, const AchievementStats& stats);
+
+inline bool achievementComplete(const AchievementDef& def, const AchievementStats& stats) {
+    return achievementProgress(def, stats) >= def.target;
+}
+
+/// Whether the record already holds a claim of `def`. Read only.
+bool achievementClaimed(const PlayerRecord& record, const AchievementDef& def);
+
+/// The name style the record wears, as the wire carries it
+/// (PlayerVisuals::nameStyle): kNoNameStyle unless the record names a style
+/// whose achievement it has claimed. Read only.
+std::uint8_t wornNameStyle(const PlayerRecord& record);
+
+} // namespace flix

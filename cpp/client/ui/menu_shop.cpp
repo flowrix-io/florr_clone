@@ -34,6 +34,7 @@
 #include "client/ui/menu_theme.h"
 #include "client/ui/menus.h"
 #include "client/ui/petal_hover.h"
+#include "client/ui/star_shower.h"
 #include "client/ui/market_ui.h"
 #include "client/ui/text.h"
 #include "client/ui/text_input.h"
@@ -227,24 +228,6 @@ const std::array<StarChallenge, 5> kChallenges = {{
     {Rarity::Apex, starsForKill(Rarity::Apex)},
 }};
 
-/// One of the stars that rain down the screen when a code is redeemed.
-///
-/// The reference drops these on the GAME canvas, underneath the shop's own, so
-/// they pass behind the card. Drawn here before anything else in the panel for
-/// the same reason.
-struct FallingStar {
-    Vec2 at;
-    double vy = 0;          ///< pixels per frame at 60fps, as the reference stores it
-    double rotation = 0;
-    double spin = 0;
-    double size = 0;
-    double alpha = 0;
-    double life = 0;        ///< seconds left
-    double maxLife = 0;
-};
-
-constexpr std::size_t kFallingStars = 20;
-
 // ---------------------------------------------------------------------------
 // State the panel cannot hold
 // ---------------------------------------------------------------------------
@@ -307,8 +290,8 @@ struct ShopState {
     /// The last reply whose refusal has been shown, so one is shown once.
     double lockRevisionSeen = -1;
 
-    std::vector<FallingStar> stars;
-    Rng rng;
+    /// The shower a redeemed code sets off (client/ui/star_shower.h).
+    StarShower stars;
 };
 
 ShopState& stateFor(const ShopPanel* panel) {
@@ -367,68 +350,6 @@ const SvgDocument* starDocument(bool gold) {
     static const SvgDocument paperDoc = compile(false);
     const SvgDocument& doc = gold ? goldDoc : paperDoc;
     return doc.empty() ? nullptr : &doc;
-}
-
-/// Fills the sky with the reward shower a redeemed code sets off: twenty
-/// stars, dropped in above the top edge, spinning as they fall.
-void spawnFallingStars(ShopState& state, double viewWidth) {
-    if (state.stars.size() >= kFallingStars) return;
-    const std::size_t room = kFallingStars - state.stars.size();
-    for (std::size_t i = 0; i < room; ++i) {
-        FallingStar star;
-        star.at = {state.rng.unit() * viewWidth, -20.0 - state.rng.unit() * 50.0};
-        star.vy = state.rng.range(2.0, 5.0);
-        star.rotation = state.rng.angle();
-        star.spin = (state.rng.unit() - 0.5) * 0.1;
-        star.size = state.rng.range(8.0, 20.0);
-        star.alpha = state.rng.range(0.8, 1.0);
-        // Two independent rolls in the reference, so a star can begin part-way
-        // through its own fade.
-        star.life = state.rng.range(2.0, 3.0);
-        star.maxLife = state.rng.range(2.0, 3.0);
-        state.stars.push_back(star);
-    }
-}
-
-/// Steps and draws the shower, dropping stars that ran out of screen or life.
-void drawFallingStars(Canvas& canvas, ShopState& state, double dt, double viewHeight) {
-    // The reference integrates per FRAME at 60fps -- `y += vy`, `lifetime -=
-    // 16` -- so its speeds are converted here rather than reused raw, or the
-    // shower runs at whatever rate this client happens to hit.
-    const double frames = dt * 60.0;
-    std::vector<FallingStar> alive;
-    alive.reserve(state.stars.size());
-    for (FallingStar star : state.stars) {
-        star.at.y += star.vy * frames;
-        star.rotation += star.spin * frames;
-        star.life -= dt;
-        const double progress = star.maxLife > 0 ? star.life / star.maxLife : 0.0;
-        if (star.at.y > viewHeight + 50.0 || progress <= 0.0) continue;
-
-        canvas.save();
-        canvas.setGlobalAlpha(static_cast<float>(star.alpha * progress));
-        canvas.translate(static_cast<float>(star.at.x), static_cast<float>(star.at.y));
-        canvas.rotate(static_cast<float>(star.rotation));
-        setFill(canvas, kGold);
-        setStroke(canvas, kPaper);
-        canvas.setLineWidth(1.0f);
-        canvas.beginPath();
-        const double outer = star.size * 0.5;
-        for (int i = 0; i < 10; ++i) {
-            const double angle = i * kPi / 5.0 - kPi * 0.5;
-            const double radius = (i % 2 == 0) ? outer : outer * 0.4;
-            const auto px = static_cast<float>(std::cos(angle) * radius);
-            const auto py = static_cast<float>(std::sin(angle) * radius);
-            if (i == 0) canvas.moveTo(px, py);
-            else canvas.lineTo(px, py);
-        }
-        canvas.closePath();
-        canvas.fill();
-        canvas.stroke();
-        canvas.restore();
-        alive.push_back(star);
-    }
-    state.stars = std::move(alive);
 }
 
 /// The star icon in a `size` square whose top-left corner is (x, y). White by
@@ -642,14 +563,14 @@ bool ShopPanel::render(MenuContext& ctx) {
         } else if (answer.redeem) {
             // The field was already cleared when the code was sent; the stars
             // are the whole confirmation.
-            spawnFallingStars(state, ctx.window.width());
+            state.stars.spawn(ctx.window.width());
         }
     }
 
     // Behind everything, including the window: the reference drops these on
     // the game canvas and the shop's own canvas sits over it.
     if (!state.stars.empty()) {
-        drawFallingStars(canvas, state, ctx.dt, ctx.window.height());
+        state.stars.draw(canvas, ctx.dt, ctx.window.height());
     }
 
     stepDialog(state, ctx.dt);

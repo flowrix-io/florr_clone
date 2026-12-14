@@ -922,9 +922,45 @@ constexpr ChangelogEntry kChangelog[] = {
     },
     {"December 12, 2026",
       {
+        "Changes:",
+        "  Sawblade recipe: 5 Fragment, 10 Triangle and 1 RAM (was 10, 10 and 5)",
+        "  Petals trade hits with mobs 2x as fast",
+        "  Apex mobs don't one-shot petals and pets anymore (they still hit you 50x harder)",
+        "  Projectile petals now wait in your orbit for 0.5s before they shoot (reload shows as \"2s + 0.5s\"). They can still hit mobs while they wait. Spaceship still fires right away",
+        "  Heaviest can't be pushed by mobs anymore, it pushes them out of the way instead",
+        "  Moon doesn't collide with you anymore",
+        "  Pets attack target dummies and bump into them",
+        "  Mobs get pushed by pets instead of walking through them",
+        "  Infinite minimap keeps you in the middle, scrolls smoothly, and no longer freezes the game for a moment when you walk into a new area",
+        "  Your dot on the minimap is yellow now",
+        "  Hide Other Players' Pets also hides their pets' Dandelion seeds",
+        "  Hide Other Players' Petals also hides their bomb explosions",
+        "  Antennae zoom should lag a lot less the first time",
+        "  Stats overlay (Settings > Graphics > Show Performance Stats) has new Ground and Worst frame lines, send us a screenshot if something lags",
+        "Fixes:",
+        "  Disconnecting could leave ghost petals on the ground that never died and killed mobs (and bosses with no name)",
+        "  Two people using elemental sticks on one mob: now both get their own burn, chill or venom",
+        "  Poison (Iris, Blue Iris...) got cut off when a few people poisoned the same mob or dummy, so the dummy showed less DPS than you really did",
+        "  Magic Eye's lightning works again",
+        "  Split servers: the Infinite's explored map is saved again, a server crash can't pay a sale or banked drops twice, a dropped shop request can't freeze your flower, and walking to another server keeps your Disguise and Corruption",
+        "Admins: new /admin take, and /admin apex and /admin trials work on split servers",
         "Changed some UI colors",
         "Daily streak now gives petals",
         "Waves can now spawn in all biomes"
+      }
+    },
+    {"December 13, 2026",
+      {
+        "DPS of builds are now similar to florr.io, instead of wildly inflated",
+        "Added 43 achievements in the Achievements menu",
+        "Achievements now unlock name styles for your nameplate instead of paying stars: colours, pulses, shimmers and rainbows, worn from the Achievements menu",
+        "Pressing ALT in inventory now shows the amount of petals for each rarity",
+        "Increased Ant Hell biome density in Infinite",
+        "You can now create mobs and petals in skin editor",
+        "New profile menu",
+        "Clicking on a loadout slot now swaps the petal below it",
+        "While holding K or L, click a saved loadout to load it (Shift + click saves)",
+        "Added mobile loadouts, hold the yellow swap button for 1 second and tap the loadout"
       }
     }
 };

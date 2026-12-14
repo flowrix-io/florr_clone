@@ -86,6 +86,7 @@ const std::array<MenuMeta, kMenuCount> kMenus = {{
     {"Account", Key::Unknown},
     {"Create Poll", Key::Unknown},
     {"Profile", Key::Unknown},
+    {"Achievements", Key::Unknown},
 }};
 
 /// Every rebindable action, indexed by ControlAction, in the browser's
@@ -143,6 +144,8 @@ constexpr double kBadgeTextSize = 12.0;
 /// browser's `top: -5px; right: -5px` says.
 constexpr double kBadgeOverhang = 5.0;
 constexpr std::uint32_t kBadgeRed = 0xFF4444u;
+/// How often the achievements badge is refreshed while the panel is shut.
+constexpr double kAchievementsPollSeconds = 20.0;
 
 constexpr IconStyle kTopIcon{48.0, 6.0, 9.0, 3.0, 6.0, 32.0};
 constexpr IconStyle kColumnIcon{64.0, 11.0, 9.0, 4.0, 8.0, 43.0};
@@ -852,6 +855,7 @@ void MenuSystem::toggle(MenuId id) {
         case MenuId::Account:     account_.reset(); break;
         case MenuId::PollCreator: pollCreator_.reset(); break;
         case MenuId::PlayerProfile: playerProfile_.reset(); break;
+        case MenuId::Achievements: achievements_.reset(); break;
         default: break;
     }
 }
@@ -1057,6 +1061,11 @@ Rect SkinsPanel::bounds(int w, int h) {
 Rect LeaderboardPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), 500.0, kMenuCornerY, w, h);
 }
+/// Achievements is a corner overlay too, beside the leaderboard and the
+/// notifications it is drawn like.
+Rect AchievementsPanel::bounds(int w, int h) {
+    return cornerPanel(preferredWidth(), AchievementsPanel::preferredHeight(h), kMenuCornerY, w, h);
+}
 // Settings and debug sit two pixels higher than the other overlays, which is
 // what the browser does; not worth "correcting" into disagreement with it.
 Rect SettingsPanel::bounds(int w, int h) {
@@ -1106,6 +1115,7 @@ Rect MenuSystem::panelBounds(MenuId id, int viewWidth, int viewHeight) {
         case MenuId::Account:       return AccountPanel::bounds(viewWidth, viewHeight);
         case MenuId::PollCreator:   return PollCreatorPanel::bounds(viewWidth, viewHeight);
         case MenuId::PlayerProfile: return PlayerProfilePanel::bounds(viewWidth, viewHeight);
+        case MenuId::Achievements:  return AchievementsPanel::bounds(viewWidth, viewHeight);
         default:                    return listPanel(380.0, viewWidth, viewHeight);
     }
 }
@@ -1135,6 +1145,7 @@ const std::array<MenuSystem::StripSlot, kStripSlotCount>& MenuSystem::strip() {
         {MenuId::Changelog,     A::OpenMenu, "changelog",     true,  0x00DB3Eu},
         {MenuId::Notifications, A::OpenMenu, "notifications", true,  0x4A90E2u},
         {MenuId::Leaderboard,   A::OpenMenu, "leaderboard",   true,  0xE8A023u},
+        {MenuId::Achievements,  A::OpenMenu, "achievements",  true,  kAchievementsSkin.fill},
         {MenuId::Guild,         A::OpenMenu, "guild",         true,  0x27DADEu},
         {MenuId::Skins,         A::OpenMenu, "skins",         true,  0xC45CFFu},
         // The gallery card's own yellow (kGallerySkin).
@@ -1192,6 +1203,9 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
             visible[static_cast<std::size_t>(i)] = adminSlotShown_;
         else if (slot.menu == MenuId::Account)
             visible[static_cast<std::size_t>(i)] = accountSlotShown_ && !inGame_;
+        // Progress is an account's, so there is nothing to show without one.
+        else if (slot.menu == MenuId::Achievements)
+            visible[static_cast<std::size_t>(i)] = accountSlotShown_;
         else visible[static_cast<std::size_t>(i)] = true;
     }
 
@@ -1368,7 +1382,10 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
         // its centre inside the button by the rest of its diameter -- and the
         // strip's own inset from the screen edge is wider than the overhang,
         // so nothing of it falls off the top.
-        if (slot.menu == MenuId::Notifications && notificationsUnread_ > 0) {
+        const int badge = slot.menu == MenuId::Notifications  ? notificationsUnread_
+                          : slot.menu == MenuId::Achievements ? achievementsClaimable_
+                                                              : 0;
+        if (badge > 0) {
             const Vec2 at{r.right() + kBadgeOverhang - kBadgeRadius,
                           r.y - kBadgeOverhang + kBadgeRadius};
             setFill(canvas, kPaper);
@@ -1391,7 +1408,7 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
             count.fill = kPaper;
             count.strokeWidth = 0;
             count.align = Align::Centre;
-            text(canvas, notificationsUnread_ > 99 ? "99+" : std::to_string(notificationsUnread_),
+            text(canvas, badge > 99 ? "99+" : std::to_string(badge),
                  at.x, at.y, count);
         }
         canvas.restore();
@@ -1543,6 +1560,8 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         // no selection or queued keystroke to carry into the next screen.
         loadoutHovered_ = -1;
         loadoutGrabbable_.fill(false);
+        barPresetBank_ = -1;
+        presetHovered_ = -1;
         selectedSecondary_ = -1;
         pendingCycle_ = 0;
         pendingSwapSlot_ = -1;
@@ -1685,6 +1704,14 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         hovered = kLoadoutTrashSlot;
     }
     loadoutHovered_ = hovered;
+    barPresetBank_ = presetBank;
+    presetHovered_ = -1;
+    for (int i = 0; secondaryHidden && i < kLoadoutPresetsPerBank; ++i) {
+        const auto at = static_cast<std::size_t>(kLoadoutBarPrimary + i);
+        if (insideInclusive(layout.slots[at], mouse)) {
+            presetHovered_ = presetBank * kLoadoutPresetsPerBank + i;
+        }
+    }
     // The browser intercepts a press on the bar only to begin a drag, so this
     // is exactly the condition under which the click is the bar's at all.
     for (int i = 0; i < kLoadoutBarSlots; ++i) {
@@ -1927,6 +1954,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         LayerKey key;
         key.add(presetBank);
         key.add(hovered);
+        key.add(presetHovered_);
         key.add(selectedSecondary_);
         key.add(metrics.secondaryPicker);
         key.add(metrics.capsBelow);
@@ -2007,13 +2035,13 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         const Rect slot = layout.slots[static_cast<std::size_t>(i)];
         if (secondaryHidden && i >= kLoadoutBarPrimary) {
             // The preset the number under this tile loads with the held key.
-            // The one the flower is wearing right now is lit, as a slot under
-            // the cursor is.
+            // The one the flower is wearing right now is lit, as is the one
+            // under the cursor.
             const int preset = presetBank * kLoadoutPresetsPerBank + (i - kLoadoutBarPrimary);
             const std::vector<Profile::Slot>& saved =
                 profile.presets[static_cast<std::size_t>(preset)];
             drawPresetSlot(bar, sprites, slot, loadoutPresetName(preset), saved,
-                           sameLoadout(saved, shown), timeSeconds);
+                           preset == presetHovered_ || sameLoadout(saved, shown), timeSeconds);
         } else {
             const bool selected = i >= kLoadoutBarPrimary &&
                                   i - kLoadoutBarPrimary == selectedSecondary_;
@@ -2068,6 +2096,10 @@ void MenuSystem::swapLoadoutSlots(NetClient& net, double timeSeconds, int a, int
     expectLoadout(net, timeSeconds);
     std::swap(expectedLoadout_[static_cast<std::size_t>(a)],
               expectedLoadout_[static_cast<std::size_t>(b)]);
+    // The tiles change slots with their petals, so each slides across. The
+    // bar cannot tell that two identical petals moved by looking at them.
+    std::swap(loadoutTiles_[static_cast<std::size_t>(a)],
+              loadoutTiles_[static_cast<std::size_t>(b)]);
     net.swapLoadoutSlots(a, b);
 }
 
@@ -2096,23 +2128,30 @@ void MenuSystem::clearLoadoutSlot(NetClient& net, double timeSeconds, int slot) 
     setLoadoutSlot(net, timeSeconds, slot, kNoPetal, Rarity::Common);
 }
 
-void MenuSystem::useLoadoutSlot(NetClient& net, int slot) {
-    // Only in game. On the title screen the bar is a dressing room: the
-    // flower the petal would act on does not exist yet.
-    if (!inGame_ || slot < 0 || slot >= kLoadoutActiveSlots) return;
+void MenuSystem::clickLoadoutSlot(NetClient& net, double timeSeconds, int slot) {
     const std::vector<Profile::Slot>& shown =
         expectedLoadout_.empty() ? net.profile().loadout : expectedLoadout_;
     const auto at = static_cast<std::size_t>(slot);
     if (at >= shown.size() || shown[at].empty()) return;
-    if (!petalIsClickToUse(content().petal(shown[at].petalIndex))) return;
-    // A petal still reloading is not there to be clicked. The server refuses
-    // one anyway -- it owns the cooldown -- but a click that flew off and did
-    // nothing is a click the player would try again harder.
-    if (slotReloadProgress(net, slot) < 1.0) return;
-    // Nor is one that is switched off (a splitter while the flower is
-    // Undead): it is drawn as not loaded, and the server would not act on it.
-    if (slotOutranked(net, slot)) return;
-    net.usePetal(slot);
+    // Only in game. On the title screen the bar is a dressing room: the
+    // flower the petal would act on does not exist yet.
+    if (inGame_ && slot < kLoadoutActiveSlots &&
+        petalIsClickToUse(content().petal(shown[at].petalIndex))) {
+        // A petal still reloading is not there to be clicked. The server
+        // refuses one anyway -- it owns the cooldown. Nor is one that is
+        // switched off (a splitter while the flower is Undead): it is drawn
+        // as not loaded, and the server would not act on it. Neither swaps:
+        // a click tried again harder must not take the petal out of orbit.
+        if (slotReloadProgress(net, slot) < 1.0 || slotOutranked(net, slot)) return;
+        net.usePetal(slot);
+        return;
+    }
+    // The same column of the other row. An empty slot is never swapped with.
+    const int partner = slot < kLoadoutBarPrimary ? slot + kLoadoutBarPrimary
+                                                  : slot - kLoadoutBarPrimary;
+    const auto other = static_cast<std::size_t>(partner);
+    if (other >= shown.size() || shown[other].empty()) return;
+    swapLoadoutSlots(net, timeSeconds, slot, partner);
 }
 
 void MenuSystem::updateLoadoutInput(Window& window, NetClient& net, double timeSeconds) {
@@ -2126,8 +2165,21 @@ void MenuSystem::updateLoadoutInput(Window& window, NetClient& net, double timeS
 
     // Picking a petal up off the bar. Nothing is sent yet: a drag that ends
     // back where it started must not have unequipped anything on the way.
+    // A press the open card or the poll is standing on is theirs.
+    const Vec2 pointer{window.mouseX(), window.mouseY()};
+
+    // A click on a preset tile is its K/L + number chord, Shift and all.
+    if (window.mousePressed(MouseButton::Left) && presetHovered_ >= 0 && !drag_.active() &&
+        !panelRect_.contains(pointer) && !pollRect_.contains(pointer)) {
+        pendingPreset_ = presetHovered_;
+        pendingPresetSave_ = window.shiftHeld();
+        // The held key has been used: letting it go is not a tap.
+        presetTapArmed_.fill(false);
+        return;
+    }
+
     if (window.mousePressed(MouseButton::Left) && hovered >= 0 && hovered < kLoadoutBarSlots &&
-        !drag_.active()) {
+        !drag_.active() && !panelRect_.contains(pointer) && !pollRect_.contains(pointer)) {
         const auto at = static_cast<std::size_t>(hovered);
         if (hovered < owned && !shown[at].empty()) {
             drag_.source = DragState::Source::LoadoutSlot;
@@ -2147,7 +2199,7 @@ void MenuSystem::updateLoadoutInput(Window& window, NetClient& net, double timeS
     // next slot swapped the two.
     if (drag_.source == DragState::Source::LoadoutSlot && drag_.slot < owned &&
         (Vec2{window.mouseX(), window.mouseY()} - loadoutGrabAt_).length() <= kLoadoutClickSlop) {
-        useLoadoutSlot(net, drag_.slot);
+        clickLoadoutSlot(net, timeSeconds, drag_.slot);
         drag_.clear();
         return;
     }
@@ -2158,15 +2210,8 @@ void MenuSystem::updateLoadoutInput(Window& window, NetClient& net, double timeS
                 setLoadoutSlot(net, timeSeconds, hovered, drag_.petalIndex, drag_.rarity);
             } else if (drag_.slot != hovered) {
                 swapLoadoutSlots(net, timeSeconds, drag_.slot, hovered);
-            } else {
-                // Picked up and put straight back down: a CLICK, not a drag.
-                // The petals that do something when they are used are used
-                // here -- the splitter swaps which of its two flowers you are
-                // steering -- which is this client's answer to the browser
-                // build's U + slot-number chord. Everything else is the same
-                // no-op it always was.
-                useLoadoutSlot(net, hovered);
             }
+            // Dragged away and brought back: nothing changes.
         }
         drag_.clear();
         return;
@@ -2899,6 +2944,7 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
     ctx.pointerBlocked =
         externalPointerBlock_ || pollRect_.contains({window.mouseX(), window.mouseY()});
     ctx.adminGrantOffered = adminGrantOffered_;
+    ctx.creationInstallOffered = creationInstallOffered_;
     ctx.profiling = profiling_;
     // As the strip last laid it out, which on the title screen is the frame
     // before -- settings is painted under the strip there -- and the gear
@@ -2961,6 +3007,7 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
         case MenuId::Account:     keepOpen = account_.render(ctx); break;
         case MenuId::PollCreator: keepOpen = pollCreator_.render(ctx); break;
         case MenuId::PlayerProfile: keepOpen = playerProfile_.render(ctx); break;
+        case MenuId::Achievements: keepOpen = achievements_.render(ctx); break;
         default: break;
     }
     // Latched before the closing-card check below: the Log Out button closes
@@ -2968,6 +3015,7 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
     // be read if it were picked up after that early return.
     if (ctx.logoutRequested) logoutRequested_ = true;
     if (ctx.adminGrantRequested) adminGrantRequested_ = true;
+    if (ctx.creationRequest) creationRequest_ = std::move(ctx.creationRequest);
 
     // A card on its way out still paints, but it has no say any more: it is
     // already closed, and a search field it happened to hold would go on
@@ -3049,6 +3097,20 @@ void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const Sp
         net.requestNotifications(kNotificationPage, 0);
     }
     notificationsUnread_ = notificationsUnread(net, settings_);
+
+    // Kills, levels and drops move achievement progress while the panel is
+    // shut, so the badge is refreshed on a slow clock of its own; the panel
+    // asks faster while it is open. Sign-in sends the first answer unasked.
+    if (!net.haveSession()) {
+        achievementsPolledAt_ = -1e9;
+        achievementsClaimable_ = 0;
+    } else {
+        if (open_ != MenuId::Achievements && timeSeconds - achievementsPolledAt_ >= kAchievementsPollSeconds) {
+            if (achievementsPolledAt_ > -1e9) net.requestAchievements();
+            achievementsPolledAt_ = timeSeconds;
+        }
+        achievementsClaimable_ = net.claimableAchievements();
+    }
 
     // What is painted is `drawn_`, which outlives `open_` for as long as the
     // card takes to slide back down.
@@ -3233,6 +3295,7 @@ void MenuSystem::renderStripOnly(Canvas& canvas, Window& window, double timeSeco
     // No account, so no admin or account button and nothing being steered.
     adminSlotShown_ = false;
     accountSlotShown_ = false;
+    achievementsClaimable_ = 0;
     releaseRect_ = Rect{};
     drawIconStrip(canvas, window, timeSeconds);
 }
@@ -3265,6 +3328,10 @@ bool MenuSystem::capturesMouse(Vec2 mouse) const {
     for (int i = 0; i < kLoadoutBarSlots; ++i) {
         const auto at = static_cast<std::size_t>(i);
         if (loadoutGrabbable_[at] && insideInclusive(loadoutRects_[at], mouse)) return true;
+    }
+    // Nor does a click on a preset tile, saved or not.
+    for (int i = kLoadoutBarPrimary; barPresetBank_ >= 0 && i < kLoadoutBarSlots; ++i) {
+        if (insideInclusive(loadoutRects_[static_cast<std::size_t>(i)], mouse)) return true;
     }
     for (const Rect& button : stripRects_) {
         if (insideInclusive(button, mouse)) return true;
@@ -3314,6 +3381,17 @@ double swappedRowCameraZoom(const Profile& profile, const ContentRegistry& regis
         zoom = std::min(zoom, petalCameraZoom(registry, slot.configIndex, slot.rarity));
     }
     return zoom;
+}
+
+double bestOwnedCameraZoom(const Profile& profile, const ContentRegistry& registry) {
+    // The widest view any one petal in the bag would give if it were worn --
+    // what the first equip of an antennae is going to ask the ground for.
+    double zoom = 1.0;
+    for (const Profile::Stack& stack : profile.inventory) {
+        if (stack.count == 0 || stack.petalIndex >= registry.petalCount()) continue;
+        zoom = std::min(zoom, petalCameraZoom(registry, stack.petalIndex, stack.rarity));
+    }
+    return std::min(zoom, loadoutCameraZoom(profile, registry));
 }
 
 } // namespace flix

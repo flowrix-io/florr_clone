@@ -117,15 +117,36 @@ bool skinNameAllowed(const Session& session, net::Connection& connection,
 }
 
 /// A skin as a publish or an edit posts it, sanitised (sanitizeSkin) and its
-/// name allowed -- or false, with the author told why not.
+/// name allowed -- or false, with the author told why not. A Petal or a Mob's
+/// description is read by every player too, so it is held to the name's rule.
 bool postableSkin(const Session& session, net::Connection& connection, const std::string& name,
-                  const std::vector<SkinShape>& shapes, const ChatTerms& terms, SkinCheck& out) {
-    out = sanitizeSkin(name, shapes);
+                  const std::vector<SkinShape>& shapes, SkinKind kind, const CreationStats& stats,
+                  const ChatTerms& terms, SkinCheck& out) {
+    out = sanitizeSkin(name, shapes, kind);
     if (!out.ok()) {
         sendSkinChat(connection, out.error);
         return false;
     }
-    return skinNameAllowed(session, connection, out.name, terms);
+    if (!skinNameAllowed(session, connection, out.name, terms)) return false;
+    if (kind == SkinKind::Skin || stats.description.empty()) return true;
+    const std::string word = blockedWordInName(stats.description, terms);
+    if (word.empty()) return true;
+    std::printf("[names] refused a %s description from %s (\"%s\")\n", skinKindName(kind),
+                session.username.c_str(), word.c_str());
+    sendSkinChat(connection, "That description is not allowed. Write another.");
+    return false;
+}
+
+/// The kind a catalogue row holds: a Skin for a row that says nothing, as
+/// every row from before designs could be petals and mobs does. A kind this
+/// build does not know is none of the three, so no listing shows it and
+/// nobody can wear it (skinFromJson leaves such a row without shapes).
+SkinKind rowKind(const Json& row) {
+    SkinKind kind = SkinKind::Skin;
+    if (!parseSkinKind(row["kind"].asString(), kind)) {
+        return static_cast<SkinKind>(kSkinKindCount);
+    }
+    return kind;
 }
 
 /// Whether the account has starred skin `id`.
@@ -220,9 +241,12 @@ void GameServer::handleBrowseSkins(Session& session, net::Connection& connection
     const std::uint8_t sortByte = reader.u8();
     const std::string search = reader.str();
     const std::uint32_t offset = reader.u32();
+    const std::uint8_t kindByte = reader.u8();
     if (!reader.ok() || !session.authenticated()) return;
     if (sortByte > static_cast<std::uint8_t>(SkinSort::Favorites)) return;
+    if (kindByte >= kSkinKindCount) return;
     const auto sort = static_cast<SkinSort>(sortByte);
+    const auto kind = static_cast<SkinKind>(kindByte);
 
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::SkinPage));
@@ -257,6 +281,7 @@ void GameServer::handleBrowseSkins(Session& session, net::Connection& connection
         // As catalogByAge: a row without an id or shapes is never sent.
         if (!row.isObject() || row["id"].asString().empty()) continue;
         if (!row["shapes"].isArray() || row["shapes"].size() == 0) continue;
+        if (rowKind(row) != kind) continue;
         if (!skinMatchesSearch(row["name"].stringRef(), row["author"].stringRef(), needle)) {
             continue;
         }
@@ -348,7 +373,15 @@ void GameServer::handlePublishSkin(Session& session, net::Connection& connection
                                    ByteReader& reader) {
     const std::string name = reader.str();
     const std::vector<SkinShape> shapes = readSkinShapes(reader);
-    if (!reader.ok() || !session.authenticated()) return;
+    const std::uint8_t kindByte = reader.u8();
+    if (!reader.ok() || !session.authenticated() || kindByte >= kSkinKindCount) return;
+    const auto kind = static_cast<SkinKind>(kindByte);
+    CreationStats stats;
+    if (kind != SkinKind::Skin) {
+        if (!readCreationStats(reader, stats)) return;
+        stats = sanitizeCreationStats(kind, stats);
+    }
+    const std::string noun = skinKindName(kind);
 
     // Three clicks' worth of the request budget: every attempt, refused or
     // not, rasterises the skin and compares it with the whole catalogue, and
@@ -358,11 +391,14 @@ void GameServer::handlePublishSkin(Session& session, net::Connection& connection
         return;
     }
     if (isGuestName(session.username)) {
-        sendSkinChat(connection, "Create a (non-guest) account to publish skins.");
+        sendSkinChat(connection, "Create a (non-guest) account to publish " + noun + "s.");
         return;
     }
     SkinCheck check;
-    if (!postableSkin(session, connection, name, shapes, database_.chatTerms(), check)) return;
+    if (!postableSkin(session, connection, name, shapes, kind, stats, database_.chatTerms(),
+                      check)) {
+        return;
+    }
 
     // Read through storedTable, and the mutable table taken only for the
     // write at the end: rawTable drops the catalogue's cached text, and every
@@ -373,21 +409,22 @@ void GameServer::handlePublishSkin(Session& session, net::Connection& connection
     // Authors are matched case-blind, as the reference matches them: the
     // account "Rose" and the author string "rose" are one person.
     const std::string me = lowerCase(session.username);
+    // Per kind: a player's petal designs do not use up their skins.
     int mine = 0;
     for (const std::string& id : stored.keys()) {
-        if (lowerCase(stored[id]["author"].asString()) == me) ++mine;
+        if (lowerCase(stored[id]["author"].asString()) == me && rowKind(stored[id]) == kind) ++mine;
     }
     if (mine >= kMaxSkinsPerUser) {
         sendSkinChat(connection, "You've reached the limit of " +
-                                     std::to_string(kMaxSkinsPerUser) +
-                                     " published skins. Delete one first.");
+                                     std::to_string(kMaxSkinsPerUser) + " published " + noun +
+                                     "s. Delete one first.");
         return;
     }
 
     // Last, because it is the one check that costs anything: the cheap
     // refusals above never sample a thing.
     SkinLook look = sampleSkinLook(check.shapes);
-    if (const std::string refusal = skinLookRefusal(look, me, {}, "publishing");
+    if (const std::string refusal = skinLookRefusal(look, kind, me, {}, "publishing");
         !refusal.empty()) {
         sendSkinChat(connection, refusal);
         return;
@@ -401,6 +438,8 @@ void GameServer::handlePublishSkin(Session& session, net::Connection& connection
     skin.name = check.name;
     skin.author = session.username;
     skin.shapes = check.shapes;
+    skin.kind = kind;
+    if (kind != SkinKind::Skin) skin.stats = stats;
     skin.createdAt = static_cast<double>(database_.nowMillis());
     database_.rawTable("customSkins")[skin.id] = skinToJson(skin);
     database_.markDirty();
@@ -415,6 +454,8 @@ void GameServer::handleEditSkin(Session& session, net::Connection& connection,
     const std::string id = reader.str();
     const std::string name = reader.str();
     const std::vector<SkinShape> shapes = readSkinShapes(reader);
+    CreationStats sentStats;
+    if (!readCreationStats(reader, sentStats)) return;
     if (!reader.ok() || !session.authenticated()) return;
 
     // Billed as a publish is: an edit that lands is sampled, compared with
@@ -438,20 +479,29 @@ void GameServer::handleEditSkin(Session& session, net::Connection& connection,
         sendSkinChat(connection, "You can only edit your own skins.");
         return;
     }
+    // The kind is the stored one: an edit redraws a petal design, it does not
+    // turn it into a skin.
+    const CreationStats stats = skin.kind == SkinKind::Skin
+                                    ? CreationStats{}
+                                    : sanitizeCreationStats(skin.kind, sentStats);
     SkinCheck check;
-    if (!postableSkin(session, connection, name, shapes, database_.chatTerms(), check)) return;
+    if (!postableSkin(session, connection, name, shapes, skin.kind, stats, database_.chatTerms(),
+                      check)) {
+        return;
+    }
 
     // A rename keeps the picture, which is in the catalogue already, so only
     // new shapes are sampled -- and compared with every skin but this one.
     const bool reshaped = skinShapesHash(check.shapes) != skinShapesHash(skin.shapes);
-    if (!reshaped && check.name == skin.name) {
+    const bool restated = skin.kind != SkinKind::Skin && stats != skin.stats;
+    if (!reshaped && !restated && check.name == skin.name) {
         sendSkinChat(connection, "\"" + skin.name + "\" has no changes to save.");
         return;
     }
     std::optional<SkinLook> look;
     if (reshaped) {
         look = sampleSkinLook(check.shapes);
-        if (const std::string refusal = skinLookRefusal(*look, me, id, "saving");
+        if (const std::string refusal = skinLookRefusal(*look, skin.kind, me, id, "saving");
             !refusal.empty()) {
             sendSkinChat(connection, refusal);
             return;
@@ -464,6 +514,7 @@ void GameServer::handleEditSkin(Session& session, net::Connection& connection,
     // a client's baked picture of the old shapes is keyed on.
     skin.name = check.name;
     skin.shapes = check.shapes;
+    if (skin.kind != SkinKind::Skin) skin.stats = stats;
     skin.editedAt = std::max(static_cast<double>(database_.nowMillis()), skin.editedAt + 1.0);
     database_.rawTable("customSkins")[id] = skinToJson(skin);
     database_.markDirty();
@@ -490,12 +541,15 @@ void GameServer::broadcastSkin(const CustomSkin& skin) {
     broadcastToAuthenticated(w);
 }
 
-std::string GameServer::skinLookRefusal(const SkinLook& look, const std::string& me,
-                                        const std::string& exceptId, const char* verb) {
-    if (skinsLookAlikeLinedUp(look, starterLook())) {
+std::string GameServer::skinLookRefusal(const SkinLook& look, SkinKind kind,
+                                        const std::string& me, const std::string& exceptId,
+                                        const char* verb) {
+    // The starter flower is only the starter of a skin: a petal or a mob
+    // design starts from a board of its own.
+    if (kind == SkinKind::Skin && skinsLookAlikeLinedUp(look, starterLook())) {
         return std::string("That's the starter flower. Change it a bit more before ") + verb + ".";
     }
-    const std::optional<CustomSkin> original = findSimilarSkin(look, exceptId);
+    const std::optional<CustomSkin> original = findSimilarSkin(look, kind, exceptId);
     if (!original) return {};
     if (lowerCase(original->author) == me) {
         return "That looks just like your \"" + original->name +
@@ -514,6 +568,12 @@ void GameServer::handleEquipSkin(Session& session, net::Connection& connection,
     const Json& catalog = database_.storedTable("customSkins");
     if (!id.empty() && !catalog[id].isObject()) {
         sendSkinChat(connection, kSkinGone);
+        return;
+    }
+    // A petal or a mob design is a picture of one, not something a flower
+    // can wear: it would draw as that petal standing in for the flower.
+    if (!id.empty() && rowKind(catalog[id]) != SkinKind::Skin) {
+        sendSkinChat(connection, "Only skins can be worn.");
         return;
     }
 
@@ -571,7 +631,7 @@ const SkinLook& GameServer::catalogSkinLook(const CustomSkin& skin) {
     return found->second.look;
 }
 
-std::optional<CustomSkin> GameServer::findSimilarSkin(const SkinLook& look,
+std::optional<CustomSkin> GameServer::findSimilarSkin(const SkinLook& look, SkinKind kind,
                                                       const std::string& exceptId) {
     const Json& table = database_.storedTable("customSkins");
     // Forget the looks of skins that are gone, whoever took them down -- the
@@ -580,7 +640,7 @@ std::optional<CustomSkin> GameServer::findSimilarSkin(const SkinLook& look,
         it = table.isObject() && table.contains(it->first) ? std::next(it) : skinLooks_.erase(it);
     }
     for (CustomSkin& skin : catalogByAge(table)) {
-        if (skin.id == exceptId) continue;
+        if (skin.id == exceptId || skin.kind != kind) continue;
         if (skinsLookSimilar(look, catalogSkinLook(skin))) return std::move(skin);
     }
     return std::nullopt;
@@ -594,11 +654,14 @@ void GameServer::foldLookAlikeSkins() {
     for (const CustomSkin& skin : skins) {
         const SkinLook& look = catalogSkinLook(skin);
         const CustomSkin* original = nullptr;
-        const bool starter = skinsLookAlike(look, starterLook());
+        // As publishing judges them: the starter is a skin's alone, and a
+        // design is only ever a copy of another of its own kind.
+        const bool starter = skin.kind == SkinKind::Skin && skinsLookAlike(look, starterLook());
         if (!starter) {
             // Against the originals only, never a copy: A, then B like A, then
             // C like B but not like A is two skins, not one.
             for (const CustomSkin* candidate : originals) {
+                if (candidate->kind != skin.kind) continue;
                 if (skinsLookAlike(look, catalogSkinLook(*candidate))) {
                     original = candidate;
                     break;

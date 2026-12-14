@@ -139,6 +139,7 @@ PlayerVisualState computePlayerVisuals(World& world, Entity e, double nowMillis)
         // Borrowed, not copied; see PlayerVisualState::equippedSkinId.
         if (!visuals->equippedSkinId.empty()) out.equippedSkinId = &visuals->equippedSkinId;
         if (!visuals->guildTag.empty()) out.guildTag = &visuals->guildTag;
+        out.nameStyle = visuals->nameStyle;
         if (visuals->glitched) out.renderFlags |= PlayerRenderGlitch;
         // Corruption is a FACE, not a skin: the flower that cracked a Flower
         // petal open turns on everyone, and the face is the only warning the
@@ -392,6 +393,15 @@ const Replicator::SpawnFacts& Replicator::spawnFactsOf(World& world, std::uint32
             facts.owned = true;
             facts.ownerPlayer = shot->creditTo;
             if (shot->owner != shot->creditTo) facts.ownerFlags |= net::SpawnIsPet;
+        }
+    } else if (const MobRingPetal* seed = world.tryGet<MobRingPetal>(e)) {
+        // A seed on a PET's ring -- a summoned dandelion's -- is that pet's,
+        // so it hides with it under "Hide Other Players' Pets". A wild mob's
+        // seeds belong to nobody.
+        if (const Pet* pet = world.tryGet<Pet>(seed->mob)) {
+            facts.owned = true;
+            facts.ownerPlayer = pet->owner;
+            facts.ownerFlags |= net::SpawnIsPet;
         }
     }
     if (facts.owned) {
@@ -865,6 +875,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             out.u8(static_cast<std::uint8_t>(visuals.disguiseRarity));
             out.str(skinIdOf(visuals));
             out.str(guildTagOf(visuals));
+            out.u8(visuals.nameStyle);
             out.str(info.handle != nullptr ? *info.handle : std::string());
         }
         if (info.kind == net::EntityKind::Petal) {
@@ -903,6 +914,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
         tracked.disguiseRarity = static_cast<std::uint8_t>(visuals.disguiseRarity);
         tracked.skinIdHash = facts.skinHash;
         tracked.guildTagHash = facts.guildTagHash;
+        tracked.nameStyle = visuals.nameStyle;
         nextTracked_.push_back({candidate.netId, tracked});
     }
     for (; held != heldEnd; ++held) removals_.push_back(held->netId);
@@ -978,7 +990,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
              visuals.disguiseMob != tracked.disguiseMob ||
              static_cast<std::uint8_t>(visuals.disguiseRarity) != tracked.disguiseRarity ||
              facts.skinHash != tracked.skinIdHash ||
-             facts.guildTagHash != tracked.guildTagHash)) {
+             facts.guildTagHash != tracked.guildTagHash ||
+             visuals.nameStyle != tracked.nameStyle)) {
             mask |= net::FieldPlayerVisuals;
         }
         // The move as FieldPositionDelta would carry it, rounded to its step.
@@ -1034,6 +1047,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             out.u8(static_cast<std::uint8_t>(visuals.disguiseRarity));
             out.str(skinIdOf(visuals));
             out.str(guildTagOf(visuals));
+            out.u8(visuals.nameStyle);
             tracked.faceFlags = visuals.faceFlags;
             tracked.equipFlags = visuals.equipFlags;
             tracked.renderFlags = visuals.renderFlags;
@@ -1045,6 +1059,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             tracked.disguiseRarity = static_cast<std::uint8_t>(visuals.disguiseRarity);
             tracked.skinIdHash = facts.skinHash;
             tracked.guildTagHash = facts.guildTagHash;
+            tracked.nameStyle = visuals.nameStyle;
         }
         ++updateCount;
     }
@@ -1075,7 +1090,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
         // halves are one person, and the parked half's ring is still theirs.
         // A bot's connection is 0, and so matches nobody.
         const auto dealtByViewer = [&](const WireEvent& event) {
-            if (event.kind != net::EventKind::Damage || event.dealtBy == NULL_ENTITY) return false;
+            if ((event.kind != net::EventKind::Damage && event.kind != net::EventKind::Explosion) ||
+                event.dealtBy == NULL_ENTITY) {
+                return false;
+            }
             return event.dealtBy == viewer ||
                    (event.dealtByConnection != 0 && event.dealtByConnection == viewerOwner);
         };
@@ -1115,6 +1133,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             if (event.kind == net::EventKind::Damage) {
                 if (dealtByViewer(event)) flag |= net::DamageByViewer;
                 if (offView) flag |= net::DamageOffView;
+            }
+            if (event.kind == net::EventKind::Explosion && event.dealtBy != NULL_ENTITY &&
+                !dealtByViewer(event)) {
+                flag |= net::ExplosionForeign;
             }
             out.u8(static_cast<std::uint8_t>(event.kind));
             out.u32(event.netId);

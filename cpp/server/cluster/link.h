@@ -33,7 +33,7 @@ namespace flix::cluster {
 /// Bump whenever anything below changes shape. Checked with the client
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
-inline constexpr std::uint32_t kLinkVersion = 8; // Gambling rolls travel with their ring slots.
+inline constexpr std::uint32_t kLinkVersion = 9; // A walking flower keeps its disguise and corruption.
 
 /// A frame between servers carries a whole guild table or a whole account.
 inline constexpr std::uint32_t kLinkMaxFrame = 64u << 20;
@@ -243,6 +243,15 @@ struct FlowerState {
     double splitLeft = 0;
     std::uint32_t inputSequence = 0;
     std::vector<RingSlot> ring;
+    // The look and the PvP state of this life (PlayerVisuals): a Disguise
+    // already rolled is kept where it walks, and a corruption -- the Flower
+    // petal's, or a worn one's with its harmless opening -- does not start
+    // over on the next server.
+    std::uint16_t disguiseMob = 0xFFFF;
+    std::uint8_t disguiseRarity = 0;
+    bool corrupted = false;
+    std::uint8_t equippedCorruption = 0;
+    double corruptionHarmlessLeft = -1;   ///< negative: not in its harmless opening
 
     void write(ByteWriter& w) const;
     static FlowerState read(ByteReader& r);

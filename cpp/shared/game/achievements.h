@@ -1,0 +1,243 @@
+#pragma once
+// Achievements: tasks a player completes once, for good, and claims from the
+// Achievements panel. A claim pays a name style (shared/game/name_styles.h),
+// one per achievement, which the player can then wear on their nameplate.
+//
+// The table is CODE on both sides rather than data shipped over the wire: the
+// client draws every name, description, rarity and difficulty from this same
+// list, so the server only has to say how far along each one is and whether it
+// was already claimed (net::ServerMessage::Achievements). That makes the
+// table's ORDER part of the protocol -- the message is one entry per row, in
+// this order -- so a row added, removed or moved is a kProtocolVersion bump.
+// The `id` is what an account's record keeps (`achievements` in the player
+// row's extra keys, id -> claim time), so an id is never reused or renamed:
+// a renamed row would read as unclaimed and be paid a second time.
+//
+// Two separate axes:
+//   - RARITY is how prestigious the achievement is, Common through Apex, drawn
+//     in the same tier colours as petals and mobs so a player reads it the
+//     same way.
+//   - DIFFICULTY is how much effort it takes, and is what sets how showy the
+//     name style it pays is.
+// They usually move together, but not always: a lucky early drop can make a
+// rare achievement an easy one.
+//
+// Every goal is read from what the account's record already keeps (its XP,
+// kill counts, bag, streak, talents...), so progress is never a second ledger
+// that could drift from the first, and an account that did the work before
+// this panel existed can claim it straight away.
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <vector>
+
+#include "shared/game/rarity.h"
+
+namespace flix {
+
+enum class AchievementDifficulty : std::uint8_t {
+    Easy = 0,
+    Normal,
+    Hard,
+    Expert,
+    Insane,
+    Count
+};
+
+inline constexpr int kAchievementDifficultyCount = static_cast<int>(AchievementDifficulty::Count);
+
+inline constexpr std::array<const char*, kAchievementDifficultyCount> kAchievementDifficultyLabels = {
+    "Easy", "Normal", "Hard", "Expert", "Insane",
+};
+
+/// A traffic-light ramp, green to red, then the apex magenta for Insane.
+inline constexpr std::array<std::uint32_t, kAchievementDifficultyCount> kAchievementDifficultyColors = {
+    0x5FD35Fu,  // easy    green
+    0x4FA8F0u,  // normal  blue
+    0xF0B43Cu,  // hard    amber
+    0xF0643Cu,  // expert  red-orange
+    0xD03CF0u,  // insane  magenta
+};
+
+inline constexpr const char* achievementDifficultyLabel(AchievementDifficulty d) {
+    const int i = static_cast<int>(d);
+    return i >= 0 && i < kAchievementDifficultyCount ? kAchievementDifficultyLabels[i] : "Easy";
+}
+inline constexpr std::uint32_t achievementDifficultyColor(AchievementDifficulty d) {
+    const int i = static_cast<int>(d);
+    return i >= 0 && i < kAchievementDifficultyCount ? kAchievementDifficultyColors[i] : 0xFFFFFFu;
+}
+
+/// What an achievement counts. Each reads one figure off the account (see
+/// AchievementStats in server/achievements.h).
+enum class AchievementGoal : std::uint8_t {
+    Level,            ///< the outside level
+    TotalKills,       ///< every mob killed, any kind, any tier
+    KillsAtRarity,    ///< mobs killed at `rarity` or above
+    MobKills,         ///< `mob` killed, any tier
+    SpeciesKilled,    ///< distinct kinds of mob killed
+    PetalAtRarity,    ///< petals held (bag + loadout) at `rarity` or above
+    PetalSpecies,     ///< distinct kinds of petal held
+    StarsHeld,        ///< stars in hand right now
+    DailyStreak,      ///< the daily login streak
+    TalentPoints,     ///< talent points spent on the outside tree
+    TrialFloors,      ///< Trial Grounds floors cleared
+    MazeLevel,        ///< the maze track's level
+    SkinEquipped,     ///< 1 once a skin is worn
+    AchievementsClaimed, ///< other achievements already claimed
+};
+
+struct AchievementDef {
+    const char* id;
+    const char* name;
+    const char* description;
+    Rarity rarity;
+    AchievementDifficulty difficulty;
+    AchievementGoal goal;
+    double target;
+    /// KillsAtRarity / PetalAtRarity: the lowest tier that counts.
+    Rarity param = Rarity::Common;
+    /// MobKills: the mob's id in mobs.json.
+    const char* mob = "";
+};
+
+/// Every achievement, in the order the wire carries them (the panel sorts its
+/// own: achievementDisplayOrder). APPEND ONLY between releases, and see the
+/// header on ids.
+inline constexpr AchievementDef kAchievements[] = {
+    // --- First steps --------------------------------------------------------
+    {"first_blood", "Need to Start Somewhere", "Kill your first mob.",
+     Rarity::Common, AchievementDifficulty::Easy, AchievementGoal::TotalKills, 1},
+    {"level_10", "Sprouting", "Reach level 10.",
+     Rarity::Common, AchievementDifficulty::Easy, AchievementGoal::Level, 10},
+    {"ladybug_100", "Ladybug Squisher", "Kill 100 Ladybugs.",
+     Rarity::Common, AchievementDifficulty::Easy, AchievementGoal::MobKills, 100, Rarity::Common, "ladybug"},
+    {"bee_100", "Beekeeper", "Kill 100 Bees.",
+     Rarity::Common, AchievementDifficulty::Easy, AchievementGoal::MobKills, 100, Rarity::Common, "bee"},
+    {"petal_rare", "Rare Find", "Hold a Rare petal or better.",
+     Rarity::Uncommon, AchievementDifficulty::Easy, AchievementGoal::PetalAtRarity, 1, Rarity::Rare},
+    {"streak_3", "Regular", "Reach a 3 day login streak.",
+     Rarity::Common, AchievementDifficulty::Easy, AchievementGoal::DailyStreak, 3},
+    {"dress_up", "Dress Up", "Equip a skin.",
+     Rarity::Common, AchievementDifficulty::Easy, AchievementGoal::SkinEquipped, 1},
+
+    // --- Getting stronger ---------------------------------------------------
+    {"level_30", "Getting There", "Reach level 30.",
+     Rarity::Uncommon, AchievementDifficulty::Normal, AchievementGoal::Level, 30},
+    {"kills_1000", "Bug Squisher", "Kill 1,000 mobs.",
+     Rarity::Uncommon, AchievementDifficulty::Normal, AchievementGoal::TotalKills, 1000},
+    {"kill_legendary", "Giant Slayer", "Kill a Legendary mob or better.",
+     Rarity::Rare, AchievementDifficulty::Normal, AchievementGoal::KillsAtRarity, 1, Rarity::Legendary},
+    {"petal_epic", "Epic Loot", "Hold an Epic petal or better.",
+     Rarity::Rare, AchievementDifficulty::Normal, AchievementGoal::PetalAtRarity, 1, Rarity::Epic},
+    {"species_15", "Biodiversity", "Kill 15 different kinds of mob.",
+     Rarity::Uncommon, AchievementDifficulty::Normal, AchievementGoal::SpeciesKilled, 15},
+    {"petals_10", "Petal Collector", "Hold 10 different kinds of petal.",
+     Rarity::Uncommon, AchievementDifficulty::Normal, AchievementGoal::PetalSpecies, 10},
+    {"talents_10", "Talented", "Spend 10 talent points.",
+     Rarity::Uncommon, AchievementDifficulty::Normal, AchievementGoal::TalentPoints, 10},
+    {"streak_7", "Weekly Ritual", "Reach a 7 day login streak.",
+     Rarity::Rare, AchievementDifficulty::Normal, AchievementGoal::DailyStreak, 7},
+    {"trial_1", "Trial Run", "Clear a Trial Grounds floor.",
+     Rarity::Rare, AchievementDifficulty::Normal, AchievementGoal::TrialFloors, 1},
+    {"hornet_250", "Hornet Warrior", "Kill 250 Hornets.",
+     Rarity::Uncommon, AchievementDifficulty::Normal, AchievementGoal::MobKills, 250, Rarity::Common, "hornet"},
+
+    // --- Seasoned -----------------------------------------------------------
+    {"level_60", "Old Growth", "Reach level 60.",
+     Rarity::Epic, AchievementDifficulty::Hard, AchievementGoal::Level, 60},
+    {"kills_10000", "Bug Destroyer", "Kill 10,000 mobs.",
+     Rarity::Epic, AchievementDifficulty::Hard, AchievementGoal::TotalKills, 10000},
+    {"kill_mythic", "Myth Buster", "Kill a Mythic mob or better.",
+     Rarity::Epic, AchievementDifficulty::Hard, AchievementGoal::KillsAtRarity, 1, Rarity::Mythic},
+    {"petal_legendary", "Legendary Secret", "Hold a Legendary petal or better.",
+     Rarity::Epic, AchievementDifficulty::Hard, AchievementGoal::PetalAtRarity, 1, Rarity::Legendary},
+    {"queen_ant_50", "Regicide", "Kill 50 Queen Ants.",
+     Rarity::Rare, AchievementDifficulty::Hard, AchievementGoal::MobKills, 50, Rarity::Common, "queen_ant"},
+    {"species_30", "Naturalist", "Kill 30 different kinds of mob.",
+     Rarity::Epic, AchievementDifficulty::Hard, AchievementGoal::SpeciesKilled, 30},
+    {"petals_25", "Hoarder", "Hold 25 different kinds of petal.",
+     Rarity::Epic, AchievementDifficulty::Hard, AchievementGoal::PetalSpecies, 25},
+    {"stars_1000", "Middle Class", "Hold 1,000 stars at once.",
+     Rarity::Rare, AchievementDifficulty::Hard, AchievementGoal::StarsHeld, 1000},
+    {"streak_30", "Devoted", "Reach a 30 day login streak.",
+     Rarity::Legendary, AchievementDifficulty::Hard, AchievementGoal::DailyStreak, 30},
+    {"trial_6", "Trial Master", "Clear 6 Trial Grounds floors.",
+     Rarity::Epic, AchievementDifficulty::Hard, AchievementGoal::TrialFloors, 6},
+    {"maze_10", "Lost and Found", "Reach maze level 10.",
+     Rarity::Rare, AchievementDifficulty::Hard, AchievementGoal::MazeLevel, 10},
+
+    // --- Veteran ------------------------------------------------------------
+    {"level_100", "Veteran", "Reach level 100.",
+     Rarity::Legendary, AchievementDifficulty::Expert, AchievementGoal::Level, 100},
+    {"kills_100000", "Extinction Event", "Kill 100,000 mobs.",
+     Rarity::Legendary, AchievementDifficulty::Expert, AchievementGoal::TotalKills, 100000},
+    {"kill_ultra", "Ultra Conqueror", "Kill an Ultra mob or better.",
+     Rarity::Legendary, AchievementDifficulty::Expert, AchievementGoal::KillsAtRarity, 1, Rarity::Ultra},
+    {"petal_mythic", "Mythical", "Hold a Mythic petal or better.",
+     Rarity::Legendary, AchievementDifficulty::Expert, AchievementGoal::PetalAtRarity, 1, Rarity::Mythic},
+    {"overmind_25", "Fat Slayer", "Kill 25 Termite Overminds.",
+     Rarity::Legendary, AchievementDifficulty::Expert, AchievementGoal::MobKills, 25, Rarity::Common, "termite_overmind"},
+    {"stars_25000", "A Bit Rich", "Hold 25,000 stars at once.",
+     Rarity::Legendary, AchievementDifficulty::Expert, AchievementGoal::StarsHeld, 25000},
+    {"trial_12", "Trial Master", "Clear 12 Trial Grounds floors.",
+     Rarity::Mythic, AchievementDifficulty::Expert, AchievementGoal::TrialFloors, 12},
+    {"half_done", "Halfway There", "Claim 20 other achievements.",
+     Rarity::Mythic, AchievementDifficulty::Expert, AchievementGoal::AchievementsClaimed, 20},
+
+    // --- Legend -------------------------------------------------------------
+    {"kill_super", "Super Nova", "Kill a Super mob or better.",
+     Rarity::Ultra, AchievementDifficulty::Insane, AchievementGoal::KillsAtRarity, 1, Rarity::Super},
+    {"petal_super", "A Super Achievement", "Hold a Super petal or better.",
+     Rarity::Super, AchievementDifficulty::Insane, AchievementGoal::PetalAtRarity, 1, Rarity::Super},
+    {"kills_1000000", "Mob Exterminator", "Kill 1,000,000 mobs.",
+     Rarity::Super, AchievementDifficulty::Insane, AchievementGoal::TotalKills, 1000000},
+    {"kill_eternal", "Forever Fallen", "Kill an Eternal mob or better.",
+     Rarity::Eternal, AchievementDifficulty::Insane, AchievementGoal::KillsAtRarity, 1, Rarity::Eternal},
+    {"petal_eternal", "Eternal Secret", "Hold an Eternal petal or better.",
+     Rarity::Eternal, AchievementDifficulty::Insane, AchievementGoal::PetalAtRarity, 1, Rarity::Eternal},
+    {"kill_apex", "Apex Predator", "Kill an Apex mob.",
+     Rarity::Apex, AchievementDifficulty::Insane, AchievementGoal::KillsAtRarity, 1, Rarity::Apex},
+    {"completionist", "Completionist", "Claim every other achievement.",
+     Rarity::Apex, AchievementDifficulty::Insane, AchievementGoal::AchievementsClaimed, 42},
+};
+
+inline constexpr int kAchievementCount =
+    static_cast<int>(sizeof(kAchievements) / sizeof(kAchievements[0]));
+
+/// The completionist's target is every OTHER row: kept honest at compile time,
+/// so a row appended without bumping it fails the build rather than making the
+/// achievement impossible or free.
+static_assert(kAchievements[kAchievementCount - 1].target == kAchievementCount - 1,
+              "completionist must count every other achievement");
+
+/// Every row's index, in the order the panel lists them: by rarity, Common
+/// first, then by difficulty, then in table order.
+inline const std::vector<int>& achievementDisplayOrder() {
+    static const std::vector<int> order = [] {
+        std::vector<int> out(static_cast<std::size_t>(kAchievementCount));
+        for (int i = 0; i < kAchievementCount; ++i) out[static_cast<std::size_t>(i)] = i;
+        std::stable_sort(out.begin(), out.end(), [](int a, int b) {
+            const AchievementDef& x = kAchievements[a];
+            const AchievementDef& y = kAchievements[b];
+            if (x.rarity != y.rarity) return rarityIndex(x.rarity) < rarityIndex(y.rarity);
+            return static_cast<int>(x.difficulty) < static_cast<int>(y.difficulty);
+        });
+        return out;
+    }();
+    return order;
+}
+
+/// The row of `id`, or -1.
+inline int achievementIndex(const char* id) {
+    for (int i = 0; i < kAchievementCount; ++i) {
+        const char* a = kAchievements[i].id;
+        const char* b = id;
+        while (*a != '\0' && *a == *b) { ++a; ++b; }
+        if (*a == *b) return i;
+    }
+    return -1;
+}
+
+} // namespace flix

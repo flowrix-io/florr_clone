@@ -28,6 +28,9 @@ constexpr unsigned markBit(Element element) { return 1u << markIndex(element); }
 constexpr double kElementMarkMillis = 4000.0;
 constexpr double kReactionMillis = 5000.0;
 constexpr double kReactionTickMillis = 750.0;
+/// Players whose own damage-over-time pulse one mob carries at once
+/// (ElementalStatus::dots); past it the weakest gives way.
+constexpr std::size_t kMaxReactionDots = 8;
 
 struct ReactionRule {
     Element damage;
@@ -97,27 +100,77 @@ Element reactToHit(World& world, Entity target, Entity player, Entity source, El
         }
     }
 
+    // Whether a reaction's owner is still here to be credited with it: alive
+    // and on this map. One who left, died or crossed over leaves a reaction
+    // that anybody's next qualifying hit may take over.
+    const Transform* targetAt = world.tryGet<Transform>(target);
+    const auto present = [&](Entity owner) {
+        if (!world.isAlive(owner) || world.has<Dead>(owner)) return false;
+        const Transform* ownerAt = world.tryGet<Transform>(owner);
+        return ownerAt != nullptr && (targetAt == nullptr || ownerAt->realm == targetAt->realm);
+    };
+
     Element converted = element;
     double scale = 1.0;
     for (std::size_t i = 0; i < kReactionRules.size(); ++i) {
         const auto& rule = kReactionRules[i];
         if ((rule.elements & hit) == 0) continue;
         auto& active = status.reactions[i];
+        bool ready;
+        if (rule.damage == Element::Overload) {
+            ready = distinct >= 4;
+        } else if (rule.elements == hit) {
+            ready = application && priorApplication;
+        } else {
+            ready = (mix & rule.elements) == rule.elements;
+        }
         if (active.until <= now) {
-            bool ready;
-            if (rule.damage == Element::Overload) {
-                ready = distinct >= 4;
-            } else if (rule.elements == hit) {
-                ready = application && priorApplication;
-            } else {
-                ready = (mix & rule.elements) == rule.elements;
-            }
             if (!ready) continue;
             active = {rule.damage, now + kReactionMillis, amount * rule.tickShare,
                       now + kReactionTickMillis, player};
             if (rule.damage == Element::Overload) {
                 status.marksUntil.fill(0);
             }
+        } else if (ready && rule.tickShare <= 0.0 && !present(active.source)) {
+            active.source = player;
+        }
+        // This player's own pulse of a damage-over-time reaction: started or
+        // fed by every qualifying hit of theirs, whoever else is burning the
+        // mob, and the shared state kept up for as long as any pulse runs.
+        if (ready && rule.tickShare > 0.0) {
+            const double tick = amount * rule.tickShare;
+            auto mine = std::find_if(status.dots.begin(), status.dots.end(),
+                                     [&](const ElementalStatus::Dot& dot) {
+                                         return dot.rule == i && dot.source == player;
+                                     });
+            if (mine == status.dots.end()) {
+                status.dots.erase(std::remove_if(status.dots.begin(), status.dots.end(),
+                                                 [&](const ElementalStatus::Dot& dot) {
+                                                     return dot.until <= now;
+                                                 }),
+                                  status.dots.end());
+                ElementalStatus::Dot dot;
+                dot.rule = static_cast<std::uint8_t>(i);
+                dot.damage = rule.damage;
+                dot.source = player;
+                dot.tickDamage = tick;
+                dot.nextTick = now + kReactionTickMillis;
+                dot.until = now + kReactionMillis;
+                if (status.dots.size() < kMaxReactionDots) {
+                    status.dots.push_back(dot);
+                } else {
+                    auto weakest = std::min_element(
+                        status.dots.begin(), status.dots.end(),
+                        [](const ElementalStatus::Dot& a, const ElementalStatus::Dot& b) {
+                            return a.tickDamage < b.tickDamage;
+                        });
+                    if (weakest->tickDamage < tick) *weakest = dot;
+                }
+            } else {
+                mine->tickDamage = tick;
+                mine->until = now + kReactionMillis;
+            }
+            active.until = std::max(active.until, now + kReactionMillis);
         }
         const double candidate = active.damage == rule.upgrade ? rule.upgradeScale : rule.scale;
         if (candidate > scale) {
@@ -406,6 +459,20 @@ double fieldTargetRadius(const World& world, const ContentRegistry& content, Ent
 double contactDamageOf(const World& world, Entity mob) {
     const ContactDamage* contact = world.tryGet<ContactDamage>(mob);
     return contact != nullptr ? contact->amount : 1.0;
+}
+
+/// What a wild mob's hit is worth against a PETAL or a PET, over what it is
+/// worth against a flower: the plain 3x petal ladder over the mob damage
+/// ladder. 1 at every tier but apex (and universal, which reads apex), where
+/// mob damage jumps fifty-fold over eternal for the flowers' sake. Petals and
+/// pets climb 3x a tier, and an apex bite at the full jump broke every one of
+/// them on contact -- so at apex the order of petals stopped being the order
+/// of how good they are (user's rarity-ladder rule, 2026-12-09).
+double petalSideMobScale(const World& world, Entity mob) {
+    const MobType* type = world.tryGet<MobType>(mob);
+    if (type == nullptr || world.has<Pet>(mob)) return 1.0;
+    const Rarity tier = ladderRarity(clampRarity(rarityIndex(type->rarity)));
+    return petalStatScale(tier) / mobDamageScale(tier);
 }
 
 /// The hit a mob's body currently deals, before the victim's defences. The
@@ -845,6 +912,15 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
                 blessing->projectileCritReadyAtMillis = nowMillis + 4000.0;
             }
         }
+    }
+
+    // An apex mob bites a petal or a pet on the petal ladder (see
+    // petalSideMobScale); flowers still take the full apex jump.
+    // Once per blow: a colony's or a relic's shares come back through here
+    // already scaled.
+    if (amount > 0.0 && !sharingColonyHit_ && !sharingRelicHit_ &&
+        (world.has<PetalInstance>(victim) || world.has<Pet>(victim))) {
+        amount *= petalSideMobScale(world, source);
     }
 
     Element element = elemental.damage;
@@ -1622,7 +1698,7 @@ bool CombatSystem::trySecondChance(World& world, Entity victim, double nowMillis
     Health& health = world.get<Health>(victim);
     health.current = 1.0;
     // The talent's window is real invulnerability -- the bar shows it -- and
-    // runs alongside the 50 ms post-hit one (hitCooldownUntilMillis) rather
+    // runs alongside the short post-hit one (hitCooldownUntilMillis) rather
     // than adding to it; every tier is longer, so the talent's is what holds.
     health.invulnerableUntilMillis = std::max(health.invulnerableUntilMillis,
                                               nowMillis + effect[0]);
@@ -1934,20 +2010,31 @@ void CombatSystem::applyPoison(World& world, Entity victim, Entity source, doubl
     }
 
     // Every bite is its own stack (Afflictions::poisonStacks): poison on a mob
-    // adds up rather than refreshing. Past the cap the bite with the least
-    // damage left in it -- the new one included -- is the one that goes.
+    // adds up rather than refreshing. The cap is PER POISONER: one player's
+    // bites never crowd out another's, which on a busy target dummy -- three
+    // rings of irises on the one apex dummy everyone tests on -- used to evict
+    // each player's stacks for the others' and read as poison doing less than
+    // it does. Past a player's own cap the bite of theirs with the least
+    // damage left in it -- the new one included -- is the one that goes; past
+    // the whole list's bound, the weakest of anyone's.
     afflictions.pruneStacks(nowMillis);
     const PoisonStack bite{attribution, perSecond, untilMillis, periodic};
-    if (afflictions.poisonStacks.size() < kMaxPoisonStacks) {
+    const std::size_t mine = static_cast<std::size_t>(
+        std::count_if(afflictions.poisonStacks.begin(), afflictions.poisonStacks.end(),
+                      [&](const PoisonStack& stack) { return stack.source == attribution; }));
+    if (mine < kMaxPoisonStacks && afflictions.poisonStacks.size() < kMaxPoisonStacksTotal) {
         afflictions.poisonStacks.push_back(bite);
     } else {
         const auto left = [nowMillis](const PoisonStack& stack) {
             return stack.perSecond * (stack.untilMillis - nowMillis);
         };
-        auto weakest = std::min_element(
-            afflictions.poisonStacks.begin(), afflictions.poisonStacks.end(),
-            [&](const PoisonStack& a, const PoisonStack& b) { return left(a) < left(b); });
-        if (left(*weakest) < left(bite)) *weakest = bite;
+        const bool ownCap = mine >= kMaxPoisonStacks;
+        auto weakest = afflictions.poisonStacks.end();
+        for (auto it = afflictions.poisonStacks.begin(); it != afflictions.poisonStacks.end(); ++it) {
+            if (ownCap && it->source != attribution) continue;
+            if (weakest == afflictions.poisonStacks.end() || left(*it) < left(*weakest)) weakest = it;
+        }
+        if (weakest != afflictions.poisonStacks.end() && left(*weakest) < left(bite)) *weakest = bite;
     }
     summarisePoison(afflictions, nowMillis);
 }
@@ -2254,6 +2341,7 @@ void CombatSystem::beginTick(World& world, double nowMillis, double dt, EventQue
     conversions_.clear();
     divisions_.clear();
     ++tick_;
+    contactClock_.advance();
 
     // Standing damage first, so a mob that was already dying from poison is
     // dead before the petals that poisoned it swing again -- and its bounty is
@@ -2328,7 +2416,13 @@ void CombatSystem::runWorldPhase(World& world, const SpatialGrid& grid,
     phase("combat: bubbles");
 
     if (tick_ % kCooldownPruneTicks == 0) {
-        queries_->cooldowns.each([&](Entity, HitCooldowns& cooldowns) { cooldowns.prune(nowMillis); });
+        // Kept two contact bites past ready, not dropped the moment they
+        // are: a shot with no interval of its own tells a body it is passing
+        // through from a fresh one by its entry (HitCooldowns::knows), and
+        // that entry is ready from the tick it was written.
+        queries_->cooldowns.each([&](Entity, HitCooldowns& cooldowns) {
+            cooldowns.prune(nowMillis - 2.0 * kContactBiteMillis);
+        });
         // The reference drops a mob's aura timestamps the moment it leaves the
         // world (forgetEnemyFromRaindropAura) because the map is keyed by mob
         // id and would otherwise grow by one entry per mob ever seen in range.
@@ -2437,14 +2531,21 @@ void CombatSystem::tickElementalReactions(World& world, double nowMillis) {
     Query<ElementalStatus, Transform> targets{world};
     targets.without<Dead>();
     targets.each([&](Entity target, ElementalStatus& state, Transform& at) {
-        for (auto& reaction : state.reactions) {
+        // Each player's pulse on its own (ElementalStatus::dots). A pulse
+        // whose flower is gone or on another map ends rather than idling out
+        // its window unpaid.
+        state.dots.erase(std::remove_if(state.dots.begin(), state.dots.end(),
+                                        [&](const ElementalStatus::Dot& dot) {
+                                            if (dot.until <= nowMillis) return true;
+                                            const auto* source = world.tryGet<Transform>(dot.source);
+                                            return source == nullptr || source->realm != at.realm;
+                                        }),
+                         state.dots.end());
+        for (auto& reaction : state.dots) {
             if (reaction.tickDamage <= 0.0 || reaction.nextTick > nowMillis ||
                 reaction.nextTick > reaction.until) continue;
-            const auto* source = world.tryGet<Transform>(reaction.source);
-            if (source != nullptr && source->realm == at.realm) {
-                reactionTicks_.push_back({target, reaction.source, reaction.tickDamage,
-                                          reaction.damage});
-            }
+            reactionTicks_.push_back({target, reaction.source, reaction.tickDamage,
+                                      reaction.damage});
             // Align the next pulse to the reaction's cadence without
             // delivering a burst if the simulation skipped a pulse.
             const double periods = 1.0 + std::floor((nowMillis - reaction.nextTick) /
@@ -2965,9 +3066,15 @@ bool CombatSystem::standsAlone(World& world, Entity flower) {
 void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, double nowMillis) {
     standsAlone_.clear();
     queries_->petals.each([&](Entity e, PetalInstance& petal, Transform& transform, Body& body) {
+        // A petal swings for a flower. One whose flower is gone is debris
+        // (see GameServer::destroyBody), and one at zero health has been
+        // spent -- fired, or broken this tick -- and is waiting to be cleared:
+        // neither touches anything. An unbreakable petal has no Health at all.
+        if (!world.isAlive(petal.owner)) return;
+        if (const Health* health = world.tryGet<Health>(e); health && health->current <= 0.0) return;
         const PetalConfig& config = content.petal(petal.configIndex);
         if (config.noPhysics) return;   // a pure modifier has no body to hit with
-        const PetalStats stats = content.petalStats(petal.configIndex, petal.rarity);
+        const PetalStats& stats = content.petalStats(petal.configIndex, petal.rarity);
         // A glitch from eternal up has turned its heal on its own side
         // (PetalSystem heals its wearer's pets with it): it no longer swings at
         // the enemy at all, so it cannot top a wild mob up either.
@@ -3013,6 +3120,8 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         source.reflectionSpeedMultiplier = stats.reflectionSpeedMultiplier;
         source.reflectionDamageMultiplier = config.projectileReflection.present
                                                 ? stats.reflectionDamageMultiplier : 1.0;
+        source.reflectionBodyMultiplier = config.projectileReflection.present
+                                              ? stats.reflectionBodyMultiplier : 1.0;
         source.reflectionDamageCap = config.projectileReflection.present
                                          ? stats.reflectionDamageCap : 0.0;
         source.isLoose = loose;
@@ -3218,10 +3327,15 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
             // window instead of every tick, and the dummy read a fifteenth of
             // what the same pet deals to a mob. canHit still turns away the
             // friendly NPCs.
-            const bool petPair = source.isMobBody &&
-                                 ((world.has<MobTag>(victim) &&
-                                   source.isPet != world.has<Pet>(victim)) ||
-                                  (source.isPet && world.has<NpcTag>(victim)));
+            // And a hostile NPC biting a pet: the movement pass holds a pet
+            // off an NPC at the radii plus half the buffer, so the NPC needs
+            // the same reach the pet has the other way round or a pet would
+            // bite a target dummy forever and never be bitten back.
+            const bool petPair = (source.isMobBody &&
+                                  ((world.has<MobTag>(victim) &&
+                                    source.isPet != world.has<Pet>(victim)) ||
+                                   (source.isPet && world.has<NpcTag>(victim)))) ||
+                                 (source.isNpcBody && world.has<Pet>(victim));
 
             // A flower and an NPC meet flush, never overlapping: the flower
             // was put back out against the NPC's skin before this pass ran,
@@ -3279,7 +3393,12 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                 // Every mob touching the flower recoils, the one-bump rule
                 // notwithstanding: that rule stops a pile stacking shoves on
                 // the FLOWER, and each mob in the pile still hit it.
-                if (source.gardnRecoil) recoilOffFlower(world, source.attacker, victim, offset);
+                // On the contact clock, as the bite is: it is gardn's kick per
+                // 20 Hz tick of contact, and a mob still overlapping on the
+                // next tick of a faster server would otherwise take it again.
+                if (source.gardnRecoil && contactClock_.bites()) {
+                    recoilOffFlower(world, source.attacker, victim, offset);
+                }
                 if (source.yieldsToFlower) {
                     markMoved(source.attacker);
                     yieldToFlower(world, terrain, source.attacker, victim, offset,
@@ -3292,7 +3411,7 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                 //
                 // Here, ABOVE the body's own hit, on purpose. Both land on the
                 // same flower on the same tick and the first of them opens the
-                // 50 ms post-hit window that refuses the second, so whichever
+                // post-hit window that refuses the second, so whichever
                 // goes first is the one the player feels -- and a firefly whose
                 // shock is silently eaten by its own bump is a firefly that
                 // never shocks anybody.
@@ -3324,7 +3443,7 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
             // Almost nothing is throttled in the reference, and the throttle
             // that survives is not keyed the way a hit ledger usually is.
             //
-            // Mob body contact is paced by the victim's own 50 ms post-hit
+            // Mob body contact is paced by the victim's own post-hit
             // window and by nothing else; pet/wild contact by nothing at all;
             // a flower's body by nothing. Only a petal whose config names a
             // `damageCooldown` waits, and that wait is keyed on the petal
@@ -3335,6 +3454,11 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
             const double interval = (mobTouchesPlayer || petPair)
                                         ? 0.0
                                         : std::max(0.0, source.hitIntervalMillis);
+            // Unthrottled contact bites on the contact clock, not on every
+            // tick (kContactBitesPerSecond), so neither the damage a second
+            // nor what a petal pays back for it moves with the tick rate. A
+            // throttled source is paced in milliseconds already.
+            if (interval <= 0.0 && !contactClock_.bites()) continue;
             const bool perVictim = !source.isPetal || source.hitIntervalPerVictim;
             // Read, do not create: an attacker that has never landed a hit
             // should not pay an archetype move just for being near something.
@@ -3389,6 +3513,9 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                     }
                 }
             }
+            // Before the dice and the glitch roll, which a second exchange
+            // (kPetalContactExchanges, below) rolls afresh.
+            const double steadySwing = swing;
             swing = rollDiceDamage(swing, source.diceChance);
             if (source.hitKind == DamageKind::Glitch) swing = rollGlitchDamage(swing);
             DamageResult hit =
@@ -3532,6 +3659,43 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                     }
                 }
                 applyDamage(world, source.attacker, victim, recoil, nowMillis, DamageKind::Recoil);
+
+                // Contact runs at kPetalContactExchanges times the contact
+                // clock (kContactBitesPerSecond), not the tick: a
+                // petal that came through the exchange above trades again,
+                // straight away -- its damage for the mob's bite. One that
+                // broke on the first is untouched; one with the health for
+                // many hits lands them, and breaks, that much sooner. Damage
+                // only: the riders above (poison, slow, knockback) are
+                // refreshed by the first exchange and would only stack here.
+                // Not for a ricochet, whose bounce counts hits; a yin yang or
+                // divider, whose queued change wants the victim as it is; a
+                // claw, whose crit was decided off the health before the
+                // first; or a zero swing, which would only break sooner.
+                const bool exchangesAgain =
+                    !hit.killed && !zeroSwing && !source.spentOnHit && !copiesBody &&
+                    source.critDamage <= 0.0 && source.convertsFrom == kInvalidIndex &&
+                    source.dividesInto <= 0;
+                const auto* ricochet = world.tryGet<PetalInstance>(source.attacker);
+                for (int exchange = 1; exchangesAgain && exchange < kPetalContactExchanges &&
+                                       !(ricochet != nullptr && ricochet->ricochet.enabled);
+                     ++exchange) {
+                    if (!world.isAlive(source.attacker) || world.has<Dead>(source.attacker)) break;
+                    if (!world.isAlive(victim) || world.has<Dead>(victim)) break;
+                    if (!canHit(world, victim, source.attacker, nowMillis)) break;
+                    double again = rollDiceDamage(steadySwing, source.diceChance);
+                    if (source.hitKind == DamageKind::Glitch) again = rollGlitchDamage(again);
+                    const DamageResult next = applyDamage(world, victim, source.attacker, again,
+                                                          nowMillis, source.hitKind,
+                                                          source.elemental);
+                    if (next.dodged || next.refused) break;
+                    if (source.lifesteal > 0.0 && next.applied > 0.0) {
+                        stealLife(world, source.owner, next.applied * source.lifesteal, nowMillis);
+                    }
+                    if (next.killed) break;
+                    applyDamage(world, source.attacker, victim, contactDamageOf(world, victim),
+                                nowMillis, DamageKind::Recoil);
+                }
             }
 
             // Re-fetched, never cached across the calls above: adding Dead or
@@ -4073,6 +4237,15 @@ void CombatSystem::tickProjectiles(World& world, const SpatialGrid& grid,
             // shot out from under this loop.
             if (const HitCooldowns* ledger = world.tryGet<HitCooldowns>(shot.entity)) {
                 if (!ledger->ready(impact.victim, nowMillis)) continue;
+                // A shot with no interval of its own hits a body it is still
+                // passing through on the contact clock, as a petal resting on
+                // it does, and not on every tick: the damage, push and poison
+                // it lands a second would otherwise move with the tick rate.
+                // A body it has only just reached it hits at once.
+                if (reloadInterval <= 0.0 && !contactClock_.bites() &&
+                    ledger->knows(impact.victim)) {
+                    continue;
+                }
             }
 
             // Charged BEFORE the hit lands, because a victim marked Dead by it

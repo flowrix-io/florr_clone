@@ -386,6 +386,20 @@ ProjectileReflectionSpec parseProjectileReflection(Ctx& ctx, const Json& owner) 
             }
         }
     }
+    if (node.contains("bodyDamageMultiplierByRarity")) {
+        const Json& shares = node["bodyDamageMultiplierByRarity"];
+        if (!shares.isObject()) {
+            ctx.warn(std::string("bodyDamageMultiplierByRarity is ") + typeName(shares) +
+                     ", not an object; ignored");
+        } else {
+            for (int tier = 0; tier < kLadderRarityCount; ++tier) {
+                const char* name = kRarityNames[static_cast<std::size_t>(tier)];
+                if (!shares.contains(name)) continue;
+                spec.bodyDamageMultiplierByRarity[static_cast<std::size_t>(tier)] =
+                    ctx.range(shares, name, 1.0, 0.0, kMaxReflectionDamageMultiplier);
+            }
+        }
+    }
     spec.reloadDivisorPerRarity =
         ctx.range(node, "reloadDivisorPerRarity", 1.35, 1.0, 2.0);
     if (node.contains("reloadReductionMillisByRarity")) {
@@ -438,6 +452,7 @@ ProjectileSpec parseProjectile(Ctx& ctx, const Json& owner,
     // only read when there is a burst to space out, and an omitted one is the
     // default rather than zero: a burst fired on consecutive ticks is a single
     // fat shot as far as the player can see.
+    spec.armMillis = ctx.range(node, "armDelay", kDefaultProjectileArmMillis, 0.0, 60000.0);
     spec.burstCount = ctx.integer(node, "burstCount", 1, 1, 16);
     spec.burstIntervalMillis =
         spec.burstCount > 1
@@ -1238,9 +1253,13 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
     // despawn sweep has to repeat a string compare per tick.
     m.neverAmbient = id == "target_dummy";
     m.glitchInfecting = id == "glitch" || id == "glitch_flower";
+    // A summoned copy's health and damage over the wild animal's, from the
+    // JSON (default 1), so an egg can be tuned without touching the mob.
+    m.petHealthScale = ctx.range(src, "petHealthScale", 1.0, 0.0, 1000.0);
+    m.petDamageScale = ctx.range(src, "petDamageScale", 1.0, 0.0, 1000.0);
     if (id == "digger") {
-        m.petHealthScale = 0.5;
-        m.petDamageScale = 0.5;
+        m.petHealthScale *= 0.5;
+        m.petDamageScale *= 0.5;
     }
     if (id == "centipede" || id == "desert_centipede" || id == "evil_centipede" || id == "hel_centipede" ||
         id == "leech") {
@@ -1527,6 +1546,8 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.armorReduction = ctx.range(src, "armorReduction", 0.0, 0.0, kMaxBaseStat);
     p.armorPerStack = ctx.range(src, "armorPerStack", 0.0, 0.0, kMaxBaseStat);
     p.petalArmor = ctx.range(src, "petalArmor", 0.0, 0.0, kMaxBaseStat);
+    p.petDamageScale = ctx.range(src, "petDamageScale", 1.0, 0.0, 1000.0);
+    p.flatHealth = ctx.boolean(src, "flatHealth");
     p.clawCritDamage = ctx.range(src, "clawCritDamage", 0.0, 0.0, kMaxBaseStat);
     p.bonusMobGroup = ctx.text(src, "bonusMobGroup");
     p.bonusMobGroupDamage = ctx.range(src, "bonusMobGroupDamage", 1.0, 0.0, kMaxBaseStat);
@@ -2054,14 +2075,8 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
             source[i] = found->second;
         }
     };
+    // Third Eye's magic form is magic_third_eye, found like any other.
     buildForms("magic_", magicForm_, magicSource_);
-    // The eye is named for its appearance, rather than magic_third_eye.
-    const auto eye = petalIds_.find("magic_eye");
-    const auto thirdEye = petalIds_.find("third_eye");
-    if (eye != petalIds_.end() && thirdEye != petalIds_.end()) {
-        magicForm_[thirdEye->second] = eye->second;
-        magicSource_[eye->second] = thirdEye->second;
-    }
     buildForms("glitch_", glitchForm_, glitchSource_);
     // Likewise every petal's stats at every tier: see petalStats().
     petalStats_.resize(petals_.size());
@@ -2124,6 +2139,7 @@ std::uint16_t ContentRegistry::mobIndex(const std::string& id) const {
 
 std::uint16_t ContentRegistry::petalIndex(const std::string& id) const {
     auto it = petalIds_.find(id);
+    if (it == petalIds_.end() && id == kLegacyMagicEyePetalId) it = petalIds_.find(kMagicEyePetalId);
     return it == petalIds_.end() ? kInvalidIndex : it->second;
 }
 
@@ -2262,6 +2278,9 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
         const auto& exactShare = c.projectileReflection.damageMultiplierByRarity[
             static_cast<std::size_t>(ladderIndex(graded))];
         if (exactShare) s.reflectionDamageMultiplier = *exactShare;
+        const auto& bodyShare = c.projectileReflection.bodyDamageMultiplierByRarity[
+            static_cast<std::size_t>(ladderIndex(graded))];
+        s.reflectionBodyMultiplier = bodyShare ? *bodyShare : s.reflectionDamageMultiplier;
         s.reflectionDamageCap = c.projectileReflection.damageCap * strength;
         s.reloadMillis /= std::pow(c.projectileReflection.reloadDivisorPerRarity,
                                    reflectionTier);
@@ -2277,8 +2296,9 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
         s.damage = 1.0;
         s.health = 1.0;
         s.reloadMillis = 512000.0 / std::pow(2.0, rarityIndex(tier));
-    } else if (c.id == "lightning" || c.id == "glitch_lightning") {
-        // The glitch form keeps the flat pool of the petal it copies.
+    } else if (c.id == "glitch_lightning") {
+        // A flat pool; the lightning it copies climbs the ladder (florr's
+        // lightning is 20 health at common, tripling a tier).
         s.health = 10.0;
     } else if (c.id == "bubble" || c.id == "magic_bubble") {
         // The magic bubble is a bubble with a mana price, and it pays the same
@@ -2405,8 +2425,9 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
         static constexpr std::array<int, kLadderRarityCount> kLightCount = {
             1, 2, 2, 3, 3, 5, 5, 5, 5, 5,
         };
+        // florr's pollen: one to rare, two at epic, three from legendary.
         static constexpr std::array<int, kLadderRarityCount> kPollenCount = {
-            1, 2, 2, 2, 3, 3, 5, 5, 5, 7,
+            1, 1, 1, 2, 3, 3, 3, 3, 3, 3,
         };
         static constexpr std::array<int, kLadderRarityCount> kStingerCount = {
             1, 1, 1, 1, 1, 3, 5, 5, 5, 7,
@@ -2426,11 +2447,20 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     // going legendary -> mythic, one to three, holds each at 8100, and mythic
     // -> ultra, three to five, takes each from 8100 to 14580. Duplicator's
     // extra pieces (SkillSet::petalCopies) each hit for this same share, so
-    // they still add to the slot. Heals, health and the rest stay per piece.
+    // they still add to the slot. Heals and the rest stay per piece.
+    //
+    // Health is per piece, as authored, but the pieces a tier ADDS share it,
+    // as florr's do: a light is 5 at common and 7.5 a piece at uncommon (15
+    // split two ways), where sand's four grains are four at every tier and
+    // keep their 1.25 each.
     if (s.count > 1) {
         s.damage /= s.count;
         s.poisonPerSecond /= s.count;
     }
+    const int authoredCount = std::max(1, c.count);
+    if (s.count > authoredCount) s.health *= static_cast<double>(authoredCount) / s.count;
+    // florr's Stinger, Fang, Coral and Bubble hold one health at every tier.
+    if (c.flatHealth) s.health = c.health;
     s.breakable = c.breakable;
     // Geometric, not the passive-modifier curve the rest of this block takes:
     // see petalZoomScale.

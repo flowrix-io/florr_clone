@@ -1965,9 +1965,16 @@ Entity MobAiSystem::acquirePetPrey(World& world, const Terrain& terrain, const S
     candidates_.clear();
     for (const Entity candidate : gridScratch_) {
         if (candidate == self) continue;
-        // Wild mobs only: pets do not fight each other, and a pet chasing its
+        // Wild mobs, and the hostiles' NPCs -- a target dummy, which is there
+        // to be hit and whose DPS line counts a pet's bites like any other.
+        // Not other pets: pets do not fight each other, and a pet chasing its
         // owner's other summon is a squad that never reaches anything.
-        if (!world.has<MobTag>(candidate) || world.has<Pet>(candidate)) continue;
+        const bool hostileNpc = [&] {
+            if (!world.has<NpcTag>(candidate)) return false;
+            const Faction* faction = world.tryGet<Faction>(candidate);
+            return faction != nullptr && faction->team == Team::Hostiles;
+        }();
+        if (!hostileNpc && (!world.has<MobTag>(candidate) || world.has<Pet>(candidate))) continue;
         if (!isStanding(world, candidate)) continue;
         const Transform* at = world.tryGet<Transform>(candidate);
         if (at == nullptr) continue;
@@ -2558,6 +2565,9 @@ void MobAiSystem::fireRingPetal(World& world, Entity self, const PetalRingSpec& 
 }
 
 void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double nowMillis) {
+    // Once a tick: the seeds a ring owes are paid one a contact bite.
+    shedClock_.advance();
+
     // Orphans first, and from the SEED's side.
     //
     // A seed is a piece of an animal and goes when the animal does -- but the
@@ -2642,11 +2652,14 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
 
         if (ring->pending <= 0) continue;
 
-        // ONE seed per tick however many hits landed. A ring meeting a flower
-        // is thirty contacts a second, and paying every one of them off in the
-        // tick it arrived would empty a ten-petal dandelion in a third of a
-        // second and put ten shots on the same pixel.
-        //
+        // ONE seed per contact bite (kContactBitesPerSecond) however many hits
+        // landed. A ring meeting a flower is twenty contacts a second, and
+        // paying every one of them off in the tick it arrived would empty a
+        // ten-petal dandelion in a moment and put ten shots on the same pixel.
+        // On the contact clock rather than every tick, so a faster server
+        // does not shed faster.
+        if (!shedClock_.bites()) continue;
+
         // The outermost live seat goes first, so a ring empties in a readable
         // order instead of at random.
         std::size_t seat = ring->seats.size();

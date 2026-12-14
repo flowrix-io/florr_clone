@@ -2221,6 +2221,12 @@ double openGroundArea(const Terrain& terrain, Realm realm, const Rect& bounds,
     return static_cast<double>(open) * kTileSize * kTileSize;
 }
 
+double endlessBiomeCrowding(const std::string& sectionBiome) {
+    // A fifth more: thicker, not a wall of ants.
+    if (sectionBiome == "ant_hell" || sectionBiome == "fire_ant_hell") return 1.2;
+    return 1.0;
+}
+
 int endlessBandTarget(const Terrain& terrain, Realm realm, const Rect& bounds,
                       const std::vector<Vec2>& polygon, double density) {
     return static_cast<int>(
@@ -2298,7 +2304,9 @@ void SpawnSystem::refreshEndlessZones(const ContentRegistry& content, const Terr
             zone.apexMob = endlessApexMob(content, zone.sectionBiome);
             zone.biome = realmBiome_[realmIndex(realm)];
             resolveZoneRows(zone, parseMobDistribution(section->mobs, nullptr), map.id(), content);
-            zone.targetMobs = endlessBandTarget(terrain, realm, zone.bounds, zone.polygon, section->density);
+            zone.targetMobs = endlessBandTarget(terrain, realm, zone.bounds, zone.polygon,
+                                                section->density *
+                                                    endlessBiomeCrowding(zone.sectionBiome));
             endlessSlots_[key] = slot;
         }
     }

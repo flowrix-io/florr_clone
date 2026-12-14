@@ -111,7 +111,9 @@
     onAbort: (what) => {
       canvas.style.display = 'none';
       status.hidden = false;
-      status.innerHTML = '<b style="color: red;">game crashed: ' + what + '</b>';
+      // Text, not markup: the DOM guard removes an element added from here.
+      status.style.color = 'red';
+      status.textContent = 'game crashed: ' + what;
     },
   };
   window.Module = Module;

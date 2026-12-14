@@ -190,6 +190,32 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
         w.u8(static_cast<std::uint8_t>(stack.rarity));
         w.u32(stack.count);
     }
+
+    // The account's mob gallery: every (mob, tier) it has killed, and how
+    // many. One cell to a pair; a legacy row filing one under two names
+    // adds up. Mobs this build has no entry for are left out.
+    std::map<std::uint32_t, std::uint64_t> kills;
+    for (const std::string& mobId : record.mobKills.keys()) {
+        const std::uint16_t index = content().mobIndex(mobId);
+        if (index == kInvalidIndex) continue;
+        const Json& byTier = record.mobKills[mobId];
+        if (!byTier.isObject()) continue;
+        for (const std::string& tier : byTier.keys()) {
+            const int count = byTier[tier].asInt();
+            if (count <= 0) continue;
+            kills[static_cast<std::uint32_t>(index) << 8 |
+                  static_cast<std::uint8_t>(parseRarity(tier))] += static_cast<std::uint64_t>(count);
+        }
+    }
+    const std::size_t killCells = std::min<std::size_t>(kills.size(), 0xFFFF);
+    w.u16(static_cast<std::uint16_t>(killCells));
+    std::size_t written = 0;
+    for (const auto& [key, count] : kills) {
+        if (written++ == killCells) break;
+        w.u16(static_cast<std::uint16_t>(key >> 8));
+        w.u8(static_cast<std::uint8_t>(key & 0xFF));
+        w.u32(static_cast<std::uint32_t>(std::min<std::uint64_t>(count, 0xFFFFFFFFu)));
+    }
     connection.send(w);
 }
 

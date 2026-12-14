@@ -13,6 +13,7 @@
 #endif
 #include "client/web/reload.h"
 #include "shared/game/absorb.h"
+#include "shared/game/achievements.h"
 #include "shared/core/text.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/tiled_map.h"
@@ -98,6 +99,9 @@ const char* clientMessageName(std::uint8_t id) {
         case net::ClientMessage::Checkpoint:          return "checkpoint";
         case net::ClientMessage::RequestDiscoveredAreas: return "requestDiscoveredAreas";
         case net::ClientMessage::SetExploring:        return "setExploring";
+        case net::ClientMessage::RequestAchievements: return "requestAchievements";
+        case net::ClientMessage::ClaimAchievement:    return "claimAchievement";
+        case net::ClientMessage::SetNameStyle:        return "setNameStyle";
     }
     return "unknown";
 }
@@ -164,6 +168,7 @@ const char* serverMessageName(std::uint8_t id) {
         case net::ServerMessage::Checkpoints:         return "checkpoints";
         case net::ServerMessage::DiscoveredAreas:     return "discoveredAreas";
         case net::ServerMessage::AreaDiscovered:      return "areaDiscovered";
+        case net::ServerMessage::Achievements:        return "achievements";
     }
     return "unknown";
 }
@@ -424,6 +429,7 @@ void NetClient::forgetAccount() {
     favoriteSkins_.clear();
     playerProfileView_ = PlayerProfileView{};
     playerProfileRequested_ = false;
+    achievements_.clear();
     leaderboard_.clear();
     leaderboardPending_ = false;
     notifications_.clear();
@@ -698,18 +704,21 @@ void NetClient::requestRedeemCode(const std::string& code) {
     send(w);
 }
 
-void NetClient::publishSkin(const std::string& name, const std::vector<SkinShape>& shapes) {
+void NetClient::publishSkin(const std::string& name, const std::vector<SkinShape>& shapes,
+                            SkinKind kind, const CreationStats& stats) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::PublishSkin);
     w.str(name);
     const std::size_t count = std::min(shapes.size(), static_cast<std::size_t>(kMaxSkinShapes));
     w.u8(static_cast<std::uint8_t>(count));
     for (std::size_t i = 0; i < count; ++i) writeSkinShape(w, shapes[i]);
+    w.u8(static_cast<std::uint8_t>(kind));
+    if (kind != SkinKind::Skin) writeCreationStats(w, stats);
     send(w);
 }
 
 void NetClient::editSkin(const std::string& id, const std::string& name,
-                         const std::vector<SkinShape>& shapes) {
+                         const std::vector<SkinShape>& shapes, const CreationStats& stats) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::EditSkin);
     w.str(id);
@@ -717,6 +726,9 @@ void NetClient::editSkin(const std::string& id, const std::string& name,
     const std::size_t count = std::min(shapes.size(), static_cast<std::size_t>(kMaxSkinShapes));
     w.u8(static_cast<std::uint8_t>(count));
     for (std::size_t i = 0; i < count; ++i) writeSkinShape(w, shapes[i]);
+    // Always sent, a skin's included: the server knows the kind, and keeps
+    // these only for a design that has stats.
+    writeCreationStats(w, stats);
     send(w);
 }
 
@@ -1365,6 +1377,7 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ServerMessage::Checkpoints: handleCheckpoints(reader); break;
         case net::ServerMessage::DiscoveredAreas: handleDiscoveredAreas(reader); break;
         case net::ServerMessage::AreaDiscovered: handleAreaDiscovered(reader); break;
+        case net::ServerMessage::Achievements: handleAchievements(reader); break;
         // Timed from when the bytes arrived, not from this read of them. The
         // client reads once a frame, so a reply that came straight back still
         // sat in the page until the next one, and the readout said the frame
@@ -2153,6 +2166,19 @@ void NetClient::handlePlayerProfileView(ByteReader& reader) {
         if (stack.petalIndex < petals && stack.count > 0) next.inventory.push_back(stack);
     }
 
+    const std::size_t mobs = content().mobCount();
+    next.mobKills.assign(mobs * kRarityCount, 0);
+    const std::uint16_t killCells = reader.u16();
+    for (std::uint16_t i = 0; i < killCells; ++i) {
+        const std::uint16_t mobIndex = reader.u16();
+        const int tier = reader.u8();
+        const std::uint32_t count = reader.u32();
+        // A mob or tier this build has no entry for is skipped, not a crash.
+        if (mobIndex >= mobs || tier >= kRarityCount) continue;
+        next.mobKills[static_cast<std::size_t>(mobIndex) * kRarityCount +
+                      static_cast<std::size_t>(tier)] = count;
+    }
+
     // Replace only once the whole message decoded.
     if (!reader.ok()) return;
     playerProfileView_ = std::move(next);
@@ -2229,6 +2255,56 @@ void NetClient::handleAreaDiscovered(ByteReader& reader) {
     ++discoveredAreas_.revision;
     // Kept for the minimap and the map to celebrate; a handful at most.
     if (freshDiscoveries_.size() < 16) freshDiscoveries_.push_back(key);
+}
+
+void NetClient::handleAchievements(ByteReader& reader) {
+    const std::uint16_t count = reader.u16();
+    std::vector<AchievementState> next(static_cast<std::size_t>(kAchievementCount));
+    for (std::uint16_t i = 0; i < count; ++i) {
+        const std::uint8_t flags = reader.u8();
+        const double progress = reader.f64();
+        if (!reader.ok()) return;
+        // Rows past this build's table are a newer server's; the handshake
+        // keeps that from happening, and they are skipped if it ever does.
+        if (i >= kAchievementCount) continue;
+        AchievementState& state = next[i];
+        state.claimed = (flags & net::kAchievementClaimed) != 0;
+        state.styleWorn = (flags & net::kAchievementStyleWorn) != 0;
+        state.progress = std::isfinite(progress) && progress > 0 ? progress : 0.0;
+    }
+    if (!reader.ok()) return;
+    achievements_ = std::move(next);
+}
+
+int NetClient::claimableAchievements() const {
+    int count = 0;
+    const std::size_t rows = std::min(achievements_.size(), static_cast<std::size_t>(kAchievementCount));
+    for (std::size_t i = 0; i < rows; ++i) {
+        if (!achievements_[i].claimed && achievements_[i].progress >= kAchievements[i].target) ++count;
+    }
+    return count;
+}
+
+void NetClient::requestAchievements() {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::RequestAchievements);
+    send(w);
+}
+
+void NetClient::claimAchievement(int index) {
+    if (index < 0 || index >= kAchievementCount) return;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::ClaimAchievement);
+    w.u16(static_cast<std::uint16_t>(index));
+    send(w);
+}
+
+void NetClient::setNameStyle(int index) {
+    if (index >= kAchievementCount) return;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::SetNameStyle);
+    w.u16(index < 0 ? std::uint16_t{0xFFFF} : static_cast<std::uint16_t>(index));
+    send(w);
 }
 
 void NetClient::handleNotifications(ByteReader& reader) {
@@ -2763,11 +2839,13 @@ void NetClient::rememberSkins(std::vector<CustomSkin> skins) {
     }
 }
 
-void NetClient::browseSkins(SkinSort sort, const std::string& search, bool more) {
+void NetClient::browseSkins(SkinSort sort, const std::string& search, bool more, SkinKind kind) {
     if (!haveSession()) return;
     const std::string needle = skinSearchNeedle(search);
-    if (!browseStarted_ || sort != skinBrowse_.sort || needle != skinBrowse_.needle) {
+    if (!browseStarted_ || kind != skinBrowse_.kind || sort != skinBrowse_.sort ||
+        needle != skinBrowse_.needle) {
         skinBrowse_ = SkinBrowse{};
+        skinBrowse_.kind = kind;
         skinBrowse_.sort = sort;
         skinBrowse_.needle = needle;
         browseStarted_ = true;
@@ -2787,6 +2865,7 @@ void NetClient::browseSkins(SkinSort sort, const std::string& search, bool more)
     w.u8(static_cast<std::uint8_t>(sort));
     w.str(needle);
     w.u32(static_cast<std::uint32_t>(skinBrowse_.skins.size()));
+    w.u8(static_cast<std::uint8_t>(kind));
     send(w);
 }
 
@@ -2891,7 +2970,7 @@ void NetClient::handleSkinPublished(ByteReader& reader) {
         break;
     }
     if (!listed && skin.editedAt == 0 && skinBrowse_.loaded &&
-        skinBrowse_.sort == SkinSort::Newest &&
+        skinBrowse_.kind == skin.kind && skinBrowse_.sort == SkinSort::Newest &&
         skinMatchesSearch(skin.name, skin.author, skinBrowse_.needle)) {
         skinBrowse_.skins.insert(skinBrowse_.skins.begin(), skin);
         ++skinBrowse_.total;

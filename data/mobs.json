@@ -2237,7 +2237,7 @@
                     "from": [
                         {
                             "petal": "fragment",
-                            "count": 10
+                            "count": 5
                         },
                         {
                             "petal": "triangle",
@@ -2245,7 +2245,7 @@
                         },
                         {
                             "petal": "ram",
-                            "count": 5
+                            "count": 1
                         }
                     ],
                     "to": "sawblade"

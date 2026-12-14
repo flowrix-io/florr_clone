@@ -457,6 +457,9 @@ private:
     ///
     /// `home` is where a homing petal dives: the flower, even while the ring
     /// is laid out around a moon.
+    /// Moves every mob overlapping a Heaviest out to its edge (petalShovesMobs).
+    void shoveMobsOffPetal(World& world, const Terrain& terrain, const ContentRegistry& registry,
+                           const PetalInstance& instance, const Transform& transform);
     void stepPetalPhysics(World& world, const ContentRegistry& registry, PetalInstance& instance,
                           Transform& transform, Vec2 home, Vec2 orbit, double attractionRadius,
                           double spinSpeed, double nowMillis, double dt);
@@ -815,6 +818,10 @@ private:
     /// kMaxDrawnExplosionsPerTick in all -- is drawn and shoves.
     std::vector<Entity> explodedThisTick_;
     double explodedTickMillis_ = -1.0;
+
+    /// Advanced once a tick by run(): what paces a glitch healing its pets
+    /// when it names no interval (kContactBitesPerSecond).
+    ContactClock contactClock_;
 
     /// Pet spawn jitter and the flower petal's corruption roll. Neither has to
     /// agree with the client, and a fixed seed makes a failing test

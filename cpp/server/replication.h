@@ -71,6 +71,9 @@ public:
         std::uint32_t renderFlags = 0xFFFFFFFFu;
         std::uint16_t level = 0;      ///< 0 is not a valid level, forcing a first send
         std::uint8_t bestRarity = 0xFF;
+        /// The worn name style. Sits in the padding after bestRarity, so it
+        /// costs the per-entity record nothing.
+        std::uint8_t nameStyle = 0;
         std::uint32_t arenaScore = 0;
         std::uint8_t shield = 0;
         std::uint8_t disguiseRarity = 0;
@@ -256,12 +259,16 @@ public:
 
     /// A petal's blast: `radius` is its reach, which is what the client
     /// throws the smoke and sparks out to. See net::EventKind::Explosion.
-    void explosion(Vec2 at, double radius, Realm realm) {
+    /// `by` and `byConnection` name the flower whose bomb it was, if any.
+    void explosion(Vec2 at, double radius, Realm realm, Entity by = NULL_ENTITY,
+                   net::ConnectionId byConnection = 0) {
         WireEvent e;
         e.kind = net::EventKind::Explosion;
         e.position = at;
         e.radius = radius;
         e.realm = realm;
+        e.dealtBy = by;
+        e.dealtByConnection = byConnection;
         e.positional = true;
         events_.push_back(e);
     }
@@ -321,6 +328,8 @@ struct PlayerVisualState {
     /// tier. PlayerVisuals::kNoDisguise for an ordinary flower.
     std::uint16_t disguiseMob = PlayerVisuals::kNoDisguise;
     Rarity disguiseRarity = Rarity::Common;
+    /// The worn name style (PlayerVisuals::nameStyle); 0 for the plain name.
+    std::uint8_t nameStyle = 0;
     /// The live shield, as 255ths of this flower's MAX health -- which is the
     /// scale the bar it is drawn on is measured in. Zero when none is up, so
     /// a flower with no Shell in its loadout sends nothing but zeroes here.

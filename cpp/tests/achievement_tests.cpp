@@ -1,0 +1,318 @@
+// Achievements (shared/game/achievements.h): the table, the progress read off
+// a record, and the claim end to end over loopback -- which pays a name style
+// (shared/game/name_styles.h), worn on the nameplate.
+
+#include "test.h"
+
+#include <set>
+#include <string>
+
+#include "server/achievements.h"
+#include "server_harness.h"
+#include "shared/game/config.h"
+#include "shared/game/name_styles.h"
+#include "shared/game/trials.h"
+#include "test_data.h"
+
+using namespace flix;
+using namespace flix::testsupport;
+
+namespace {
+
+int indexOf(const char* id) {
+    const int index = achievementIndex(id);
+    CHECK(index >= 0);
+    return index;
+}
+
+const AchievementDef& def(const char* id) { return kAchievements[indexOf(id)]; }
+
+} // namespace
+
+TEST(every_achievement_has_a_unique_id_a_target_and_a_real_mob) {
+    std::set<std::string> ids;
+    for (const AchievementDef& a : kAchievements) {
+        CHECK(ids.insert(a.id).second);
+        CHECK(a.target > 0);
+        CHECK(std::string(a.name).size() > 0);
+        CHECK(std::string(a.description).size() > 0);
+        CHECK(static_cast<int>(a.difficulty) < kAchievementDifficultyCount);
+        CHECK(rarityIndex(a.rarity) < kRarityCount);
+        if (a.goal == AchievementGoal::MobKills) {
+            CHECK(shippedContent().mobIndex(a.mob) != kInvalidIndex);
+        }
+        if (a.goal == AchievementGoal::TrialFloors) CHECK(a.target <= kTrialFloorCount);
+    }
+    // Every difficulty and more than one rarity is in use.
+    std::set<int> difficulties;
+    std::set<int> rarities;
+    for (const AchievementDef& a : kAchievements) {
+        difficulties.insert(static_cast<int>(a.difficulty));
+        rarities.insert(rarityIndex(a.rarity));
+    }
+    CHECK_EQ(static_cast<int>(difficulties.size()), kAchievementDifficultyCount);
+    // The ladder runs Common through Apex, every rung of it.
+    for (int r = rarityIndex(Rarity::Common); r <= rarityIndex(Rarity::Apex); ++r) {
+        CHECK(rarities.count(r) == 1);
+    }
+    CHECK(rarities.count(rarityIndex(Rarity::Universal)) == 0);
+    CHECK(rarities.count(rarityIndex(Rarity::Admin)) == 0);
+    CHECK_EQ(achievementIndex("no_such_achievement"), -1);
+}
+
+TEST(the_panel_lists_achievements_by_rarity_then_difficulty) {
+    const std::vector<int>& order = achievementDisplayOrder();
+    CHECK_EQ(static_cast<int>(order.size()), kAchievementCount);
+    CHECK_EQ(static_cast<int>(std::set<int>(order.begin(), order.end()).size()), kAchievementCount);
+    for (std::size_t n = 1; n < order.size(); ++n) {
+        const AchievementDef& before = kAchievements[order[n - 1]];
+        const AchievementDef& after = kAchievements[order[n]];
+        CHECK(rarityIndex(before.rarity) <= rarityIndex(after.rarity));
+        if (before.rarity == after.rarity) CHECK(before.difficulty <= after.difficulty);
+    }
+    CHECK(kAchievements[order.front()].rarity == Rarity::Common);
+    CHECK(kAchievements[order.back()].rarity == Rarity::Apex);
+}
+
+TEST(achievement_progress_is_read_off_the_record) {
+    PlayerRecord record;
+    CHECK_EQ(achievementProgress(def("first_blood"), achievementStats(record)), 0.0);
+
+    record.recordKill("ladybug", Rarity::Common);
+    record.recordKill("ladybug", Rarity::Legendary);
+    record.recordKill("bee", Rarity::Mythic);
+    record.totalXp = 0;
+    record.addItem(Rarity::Epic, "petal_rose", 2);
+    record.addItem(Rarity::Common, "petal_basic", 5);
+    StoredItem worn;
+    worn.petalType = "light";
+    worn.rarity = Rarity::Legendary;
+    record.loadout.push_back(worn);
+    record.dailyStreak = 4;
+    record.stars = 1500;
+    record.equippedSkinId = "skin1";
+    record.extra["trialGrounds"]["cleared"] = 0b1011;
+
+    const AchievementStats stats = achievementStats(record);
+    CHECK_EQ(stats.totalKills, 3.0);
+    CHECK_EQ(stats.speciesKilled, 2);
+    CHECK_EQ(stats.petalSpecies, 3);
+    CHECK_EQ(stats.trialFloorsCleared, 3);
+
+    CHECK_EQ(achievementProgress(def("first_blood"), stats), 1.0);
+    CHECK(achievementComplete(def("first_blood"), stats));
+    CHECK_EQ(achievementProgress(def("ladybug_100"), stats), 2.0);
+    CHECK(!achievementComplete(def("ladybug_100"), stats));
+    // Legendary and up: the legendary ladybug and the mythic bee.
+    CHECK(achievementComplete(def("kill_legendary"), stats));
+    CHECK(achievementComplete(def("kill_mythic"), stats));
+    CHECK(!achievementComplete(def("kill_ultra"), stats));
+    // The worn legendary counts, and so does the bag's epic.
+    CHECK(achievementComplete(def("petal_epic"), stats));
+    CHECK(achievementComplete(def("petal_legendary"), stats));
+    CHECK(!achievementComplete(def("petal_mythic"), stats));
+    CHECK(achievementComplete(def("streak_3"), stats));
+    CHECK_EQ(achievementProgress(def("streak_7"), stats), 4.0);
+    CHECK(achievementComplete(def("stars_1000"), stats));
+    CHECK(achievementComplete(def("dress_up"), stats));
+    CHECK(achievementComplete(def("trial_1"), stats));
+    CHECK(!achievementComplete(def("trial_6"), stats));
+    // Capped at the target, so a bar never runs past its end.
+    CHECK_EQ(achievementProgress(def("stars_1000"), stats), 1000.0);
+}
+
+TEST(only_known_claims_count_toward_the_meta_achievements) {
+    PlayerRecord record;
+    record.extra[kAchievementsKey]["first_blood"] = 1.0;
+    record.extra[kAchievementsKey]["level_10"] = 1.0;
+    record.extra[kAchievementsKey]["retired_one"] = 1.0;
+    const AchievementStats stats = achievementStats(record);
+    CHECK_EQ(stats.claimed, 2);
+    CHECK(achievementClaimed(record, def("first_blood")));
+    CHECK(!achievementClaimed(record, def("bee_100")));
+    CHECK_EQ(achievementProgress(def("half_done"), stats), 2.0);
+}
+
+TEST(every_achievement_pays_its_own_name_style) {
+    // The table's shape is checked at compile time; this is what it says.
+    for (int i = 0; i < kAchievementCount; ++i) {
+        CHECK_EQ(std::string(kNameStyles[i].achievement), std::string(kAchievements[i].id));
+        CHECK(nameStyleOf(nameStyleByte(i)) == &kNameStyles[i]);
+    }
+    CHECK(nameStyleOf(kNoNameStyle) == nullptr);
+    CHECK(nameStyleOf(static_cast<std::uint8_t>(kAchievementCount + 1)) == nullptr);
+    CHECK_EQ(nameStyleByte(-1), kNoNameStyle);
+    CHECK_EQ(nameStyleByte(kAchievementCount), kNoNameStyle);
+}
+
+TEST(a_name_style_steps_rather_than_eases) {
+    // Animated colours land on a few steps a cycle, so the text atlas sees
+    // the same coloured glyph again and bakes it.
+    std::set<std::uint32_t> seen;
+    const NameStyle& rainbow = kNameStyles[indexOf("kill_apex")];
+    for (int frame = 0; frame < 600; ++frame) {
+        seen.insert(nameStyleColor(rainbow, 0.0, frame / 60.0));
+    }
+    CHECK(static_cast<int>(seen.size()) <= kNameStyleSteps);
+    CHECK(seen.size() > 1);
+    // A flat style is its one colour everywhere, always.
+    const NameStyle& flat = kNameStyles[indexOf("first_blood")];
+    CHECK(nameStyleUniform(flat));
+    CHECK_EQ(nameStyleColor(flat, 0.9, 12.3), flat.a);
+    // Two colours run from one end of the name to the other.
+    const NameStyle& duo = kNameStyles[indexOf("level_30")];
+    CHECK_EQ(nameStyleColor(duo, 0.0, 0.0), duo.a);
+    CHECK_EQ(nameStyleColor(duo, 1.0, 0.0), duo.b);
+}
+
+TEST(only_a_claimed_style_is_worn) {
+    PlayerRecord record;
+    CHECK_EQ(wornNameStyle(record), kNoNameStyle);
+    record.extra[kNameStyleKey] = std::string("first_blood");
+    // Named, but never claimed: an edited row.
+    CHECK_EQ(wornNameStyle(record), kNoNameStyle);
+    record.extra[kAchievementsKey]["first_blood"] = 1.0;
+    CHECK_EQ(wornNameStyle(record), nameStyleByte(indexOf("first_blood")));
+    record.extra[kNameStyleKey] = std::string("retired_one");
+    CHECK_EQ(wornNameStyle(record), kNoNameStyle);
+}
+
+TEST(a_complete_achievement_is_claimed_once_and_unlocks_its_name_style) {
+    Harness h("achievement-claim", [](const std::string& path) {
+        seedUser(path, "hunter", "password7");
+        Database db;
+        std::string error;
+        db.load(path, error);
+        const Account* account = db.findUser("hunter");
+        if (account == nullptr) return;
+        PlayerRecord& row = db.progress(account->id);
+        row.recordKill("ladybug", Rarity::Common);
+        row.totalXp = 1e7;  // well past level 10
+        db.markDirty();
+        db.save();
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient client;
+    CHECK(loginAs(h, client, "hunter", "password7"));
+
+    // Sign-in sends the progress unasked.
+    CHECK(h.stepUntil({&client}, [&] {
+        return client.achievements().size() == static_cast<std::size_t>(kAchievementCount);
+    }));
+    const int firstBlood = indexOf("first_blood");
+    const int second = indexOf("level_10");
+    const int bees = indexOf("bee_100");
+    const auto row = [&](int i) { return client.achievements()[static_cast<std::size_t>(i)]; };
+    CHECK(client.claimableAchievements() >= 2);
+    CHECK_EQ(row(firstBlood).progress, 1.0);
+    CHECK(!row(firstBlood).claimed);
+
+    Session* session = GameServerPeer::sessionOf(h.server, "hunter");
+    if (session == nullptr) { CHECK(false); return; }
+    const PlayerRecord* before = h.server.database().findProgress(session->userId);
+    if (before == nullptr) { CHECK(false); return; }
+    const double starsBefore = before->stars;
+
+    // Looking writes nothing to the row.
+    const std::uint64_t version = h.server.database().progressVersion(session->userId);
+    client.requestAchievements();
+    h.step(5, {&client});
+    CHECK_EQ(h.server.database().progressVersion(session->userId), version);
+
+    // The first claim pays no stars, and its style goes straight on.
+    client.claimAchievement(firstBlood);
+    CHECK(h.stepUntil({&client}, [&] { return row(firstBlood).claimed; }));
+    const PlayerRecord* after = h.server.database().findProgress(session->userId);
+    if (after == nullptr) { CHECK(false); return; }
+    CHECK_NEAR(after->stars, starsBefore, 1e-6);
+    CHECK(achievementClaimed(*after, kAchievements[firstBlood]));
+    CHECK_EQ(wornNameStyle(*after), nameStyleByte(firstBlood));
+    CHECK(row(firstBlood).styleWorn);
+
+    // A second claim unlocks its style but leaves the worn one on.
+    client.claimAchievement(second);
+    CHECK(h.stepUntil({&client}, [&] { return row(second).claimed; }));
+    CHECK(row(firstBlood).styleWorn);
+    CHECK(!row(second).styleWorn);
+
+    // Claiming again, or claiming one not yet done, does nothing.
+    client.claimAchievement(firstBlood);
+    client.claimAchievement(bees);
+    h.step(10, {&client});
+    const PlayerRecord* last = h.server.database().findProgress(session->userId);
+    if (last == nullptr) { CHECK(false); return; }
+    CHECK_NEAR(last->stars, starsBefore, 1e-6);
+    CHECK(!achievementClaimed(*last, kAchievements[bees]));
+    CHECK(!row(bees).claimed);
+
+    // A style not unlocked cannot be worn...
+    client.setNameStyle(bees);
+    h.step(10, {&client});
+    CHECK(row(firstBlood).styleWorn);
+    CHECK(!row(bees).styleWorn);
+    // ...one that is can, and can come off again.
+    client.setNameStyle(second);
+    CHECK(h.stepUntil({&client}, [&] { return row(second).styleWorn; }));
+    CHECK(!row(firstBlood).styleWorn);
+    client.setNameStyle(-1);
+    CHECK(h.stepUntil({&client}, [&] { return !row(second).styleWorn; }));
+    const PlayerRecord* bare = h.server.database().findProgress(session->userId);
+    if (bare == nullptr) { CHECK(false); return; }
+    CHECK_EQ(wornNameStyle(*bare), kNoNameStyle);
+    CHECK(!bare->extra.contains(kNameStyleKey));
+}
+
+TEST(a_worn_name_style_shows_on_the_flower_and_survives_a_respawn) {
+    Harness h("achievement-style-in-world", [](const std::string& path) {
+        seedUser(path, "walker", "password7");
+        Database db;
+        std::string error;
+        db.load(path, error);
+        const Account* account = db.findUser("walker");
+        if (account == nullptr) return;
+        db.progress(account->id).totalXp = 1e7;  // well past level 10
+        db.markDirty();
+        db.save();
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient client;
+    CHECK(loginAs(h, client, "walker", "password7"));
+    client.joinGame(1920, 1080);
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
+    CHECK(h.stepUntil({&client}, [&] {
+        return client.achievements().size() == static_cast<std::size_t>(kAchievementCount);
+    }));
+
+    Session* session = GameServerPeer::sessionOf(h.server, "walker");
+    if (session == nullptr) { CHECK(false); return; }
+    const auto drawn = [&]() -> std::uint8_t {
+        const auto& entities = client.view().entities();
+        const auto self = entities.find(client.view().self().netId);
+        return self == entities.end() ? std::uint8_t{0xFF} : self->second.nameStyle;
+    };
+    CHECK_EQ(drawn(), kNoNameStyle);
+
+    // Claimed in the world, the style is on the flower at once: on the body
+    // the server holds and on the plate the client draws.
+    const int level10 = indexOf("level_10");
+    client.claimAchievement(level10);
+    CHECK(h.stepUntil({&client}, [&] { return drawn() == nameStyleByte(level10); }));
+    const PlayerVisuals* visuals = h.server.world().tryGet<PlayerVisuals>(session->entity);
+    CHECK(visuals != nullptr && visuals->nameStyle == nameStyleByte(level10));
+
+    // A new body -- here a split's second flower -- is built wearing it.
+    CHECK(GameServerPeer::split(h.server, "walker"));
+    CHECK(session->splitOther != NULL_ENTITY);
+    if (session->splitOther != NULL_ENTITY) {
+        const PlayerVisuals* twin = h.server.world().tryGet<PlayerVisuals>(session->splitOther);
+        CHECK(twin != nullptr && twin->nameStyle == nameStyleByte(level10));
+    }
+
+    // Taken off, the plate goes plain again -- on both flowers.
+    client.setNameStyle(-1);
+    CHECK(h.stepUntil({&client}, [&] { return drawn() == kNoNameStyle; }));
+    if (session->splitOther != NULL_ENTITY) {
+        const PlayerVisuals* twin = h.server.world().tryGet<PlayerVisuals>(session->splitOther);
+        CHECK(twin != nullptr && twin->nameStyle == kNoNameStyle);
+    }
+}

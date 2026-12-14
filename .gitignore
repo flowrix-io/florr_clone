@@ -28,6 +28,14 @@ dist/replica-*.json*
 /inventory.json.cluster*
 /inventory.json.replica*
 /database_independent*.json*
+# A simulation server's lease journal (cpp/server/cluster/lease_journal.h):
+# every account row lent to it, whole. `<db>.leases` for a linked server,
+# `<db>.simulation.leases` for the gateway's own simulation, and the `.next`
+# its compaction writes first.
+dist/inventory.json.leases*
+dist/inventory.json.simulation.leases*
+/inventory.json.leases*
+/inventory.json.simulation.leases*
 # The database editor's key, which the server keeps beside the database.
 dist/admin_db_key.txt
 /admin_db_key.txt

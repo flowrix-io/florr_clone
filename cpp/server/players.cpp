@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstdio>
+#include <utility>
 
+#include "server/achievements.h"
 #include "server/chat_moderation.h"
 #include "server/game_server_internal.h"
 #include "server/routine_log_policy.h"
@@ -554,6 +556,12 @@ Entity GameServer::createPlayerBody(Session& session, Realm realm, Vec2 spawn) {
 
     const PlayerRecord& record = liveRecord(session);
     applyAccountToEntity(record, entity);
+    // The worn name style is the ACCOUNT's, whatever record the body plays
+    // from: a flower in the arena or on an event kit wears it too. Read
+    // through the const accessor, so a spawn marks nothing for the journal.
+    if (const PlayerRecord* account = std::as_const(database_).findProgress(session.userId)) {
+        world_.ensure<PlayerVisuals>(entity).nameStyle = wornNameStyle(*account);
+    }
 
     world_.add<NetId>(entity, NetId{netIds_.next()});
     Replicated replicated;
@@ -757,6 +765,35 @@ void GameServer::destroyBody(Entity body) {
         for (const PetalSlotState::Slot& slot : state->slots) {
             for (const Entity pet : slot.pets) commands_.destroy(pet);
         }
+    }
+    // And whatever it owns by the time the queue is flushed. The body is only
+    // reaped at the end of the tick, and until then it is simulated like any
+    // other: a slot whose reload lands this tick puts a NEW petal on its ring
+    // -- which the list above never saw -- and with attack still held a
+    // missile or a pea fires on that same tick, leaving it at zero health.
+    // That petal outlived its flower: ownerless, unhittable (a body at zero
+    // is never hit), never placed or reloaded again, and still swinging at
+    // every mob that walked over it -- the "ghost petals" a disconnect left
+    // on the ground, whose kills named nobody. Deferred commands run before
+    // the destroys, so this sees everything the tick made.
+    // Only a body that can own anything: a flower (or an NPC wearing a ring).
+    // destroyBody is also how a realm is cleared of its mobs, drops and shots,
+    // one call each, and a world scan for every one of those was a spike.
+    if (world_.has<Loadout>(body) || world_.has<PetalSlotState>(body)) {
+        commands_.defer([body](World& world) {
+            std::vector<Entity> owned;
+            Query<PetalInstance> petals{world};
+            petals.each([&](Entity e, PetalInstance& petal) {
+                if (petal.owner == body) owned.push_back(e);
+            });
+            Query<Pet> pets{world};
+            pets.each([&](Entity e, Pet& pet) {
+                if (pet.owner == body) owned.push_back(e);
+            });
+            for (const Entity e : owned) {
+                if (world.isAlive(e)) world.destroy(e);
+            }
+        });
     }
     commands_.destroy(body);
 }

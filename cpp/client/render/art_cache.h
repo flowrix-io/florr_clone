@@ -89,6 +89,12 @@ bool drawCachedPicture(Canvas& canvas, const void* owner, std::uint64_t variant,
 /// for and age out through the byte budget.
 void artCacheStats(std::size_t& entries, std::size_t& bytes);
 
+/// Pictures rasterised into the cache since the program started (each one a
+/// cache miss: an SVG drawn into a new bitmap). The stats overlay reads the
+/// difference frame to frame -- a zoom that re-rasterises the ground every
+/// frame shows up here as hundreds a frame.
+std::size_t artCacheBakeCount();
+
 /// Forgets every bitmap, for when the page has lost their pixels
 /// (canvasCheckContexts). The one thing that does need the cache emptied: what
 /// is lost looks the same as what is there, under the same key.

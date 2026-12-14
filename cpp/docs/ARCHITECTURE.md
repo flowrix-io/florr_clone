@@ -84,7 +84,8 @@ cpp/
                   flowers); spatial -- the broadphase (an endless realm's
                   layer wraps); skin_format
                   skin_likeness -- player skins, and when two are the same
-                  picture (publish refusal, the start-up fold); chat_images ...
+                  picture (publish refusal, the start-up fold); creation --
+                  a petal or mob design as a content entry; chat_images ...
   server/         headless authoritative simulation: game_server (the tick;
                   the class is split by area into the files listed at the
                   top of game_server.cpp), session, replication, db,
@@ -581,7 +582,10 @@ row in its own journal (`ToServer::RowsTaken`, a sequence number the gateway
 keeps in table `leaseJournals`). A server that crashed, or lost the gateway,
 sends what was never taken when it is linked again (`ToGateway::Recovered`), as
 a difference from the row the gateway last took, which lands on whatever the
-gateway holds now. A server whose disk is lost with it loses what its players
+gateway holds now. An edit of the gateway's that reached the row on loan
+(`RowPatch`: a sale, loot banked at a crossing) is journalled too, and laid on
+that base first, so the difference is only what the server did and the gateway
+never pays its own edit twice. A server whose disk is lost with it loses what its players
 saw since the last row the gateway took: well under a second.
 
 **Rows are lent.** While a flower is in the world its `PlayerRecord` is the
@@ -606,7 +610,8 @@ pings never wait.
 
 **Moving between biomes** (`crossToServer`) is a lease home and a lease out with
 a `FlowerState` between: position, health, shield, mana, the ring with its
-reloads, the way back out of a hosted game. The client is redirected to the
+reloads, the way back out of a hosted game, a Disguise already rolled and a
+corruption with what is left of its harmless opening. The client is redirected to the
 other server's port, and there sent the same `RealmChange` any pad sends. Pets hatch again; a split ends. A pad
 into a biome no server has says so and does nothing. **Loot is not left behind**
 (`shBankAbsentLoot`): every drop still reserved for a player who no longer plays
@@ -624,7 +629,8 @@ first to the quietest server. Every fifteen seconds one move may be made: an
 empty biome whenever that closes a real gap, one with people in it only off a
 server past two thirds of its tick, and never one with an eternal or an apex
 standing. A handed-over biome takes its players, the drops on its ground and
-its boss clocks along, and is stocked with mobs afresh. `/admin shards` shows
+its boss clocks along (and the Infinite its discovered areas, joined on the
+gateway rather than overwritten), and is stocked with mobs afresh. `/admin shards` shows
 the deal; `/admin shards move <biome> <server>` makes one by hand.
 
 **When something dies.** A server: its biomes are dealt to the others, and its
@@ -1394,6 +1400,26 @@ page's database editor key is fixed (`ServerConfig::fixedAdminDbKey`, set by
 since this page has no file anybody opens, the server says it when admin is
 enabled and in `/admin db`'s usage line and wrong-key refusal. The key in a
 server's file (`admin_db_key.txt`, every other server) is never said at all.
+
+And one more: **Add to game**, on the skin studio's petal and mob designs. The
+studio's Skin / Petal / Mob chips make a petal or a mob with the skin editor's
+shapes, plus a few numbers (`CreationStats`); `shared/game/creation.h` turns
+the two into the entry `data/petals.json` or `data/mobs.json` would hold (the
+shapes as an inline SVG `image`, the price and the `xp` table derived), which
+every build can copy with Export JSON. Online, a design is published to the
+skin catalogue under its own kind: listed and voted on apart from skins,
+compared for look-alikes only with its own kind, and never worn. Here, the
+studio's request goes to `AppConfig::addCreation` (again set only by
+`offline/main.cpp`, again with the session token): the entry is test-loaded
+with the rest of the content, kept in storage (`session-creations`), a common
+one -- a mob's egg -- is put in the account's bag
+(`GameServer::grantLocalPetal`), and the page reloads. At every start, before
+either half loads content, the kept entries are written into the in-memory
+`petals.json` and `mobs.json` (`mergeCreations`), so both load them as they
+load everything else -- every table sized for them, a mob's egg generated, its
+`groups` spawning it, and the two content hashes equal. A kept entry never
+replaces one the shipped files have, and a set that would not load is dropped
+for that start rather than stopping the page.
 
 ### Without WebAssembly
 

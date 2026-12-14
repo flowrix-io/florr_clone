@@ -11,6 +11,7 @@
 
 #include "client/ui/draw.h"
 #include "client/ui/menu_widgets.h"
+#include "client/ui/name_style.h"
 #include "shared/game/config.h"
 
 namespace flix {
@@ -274,8 +275,9 @@ void WorldRenderer::drawPlayerPlate(Canvas& canvas, const RemoteEntity& entity,
         // The browser build never sets a baseline in the world pass, so the
         // pen sits on the alphabetic baseline.
         style.baseline = ui::Baseline::Alphabetic;
-        ui::text(canvas, entity.name.empty() ? "Unnamed" : entity.name, left,
-                 barY - 4.0 * zoom, style);
+        // In the name style the player wears, if any (an achievement's).
+        ui::styledName(canvas, entity.name.empty() ? "Unnamed" : entity.name, left,
+                       barY - 4.0 * zoom, style, entity.nameStyle, timeSeconds);
     }
 
     if (options.healthBars) {

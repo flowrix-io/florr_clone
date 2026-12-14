@@ -389,6 +389,60 @@ inline constexpr double kDefaultPetalReloadMillis = 10000.0;
 /// `damageCooldownPerMob` (glass), which keeps the window per victim.
 inline constexpr double kPetalHitIntervalMillis = 0.0;
 
+/// How many times a second unthrottled contact bites: a petal resting on a
+/// mob, a mob resting on a flower, a flower's body, a pet and a wild mob, a
+/// shot still passing through a body, and the few things that repeat at the
+/// pace of those (a dandelion shedding seeds, a glitch healing pets).
+///
+/// None of those has an interval of its own -- each lands once per chance it
+/// gets, and the petal pays the mob's damage back on the same one -- so if the
+/// chances came once a tick, every DPS in the game, and every petal's life
+/// against a mob, would move with net::kTicksPerSecond. They come on this
+/// clock instead (ContactClock), which counts ticks, not wall time: at 20 Hz
+/// it is every tick, as it always was; at 60 it is every third, and each bite
+/// is still whole, so a petal that breaks on its first touch still lands that
+/// touch in full. The bumps and shoves of the same contact are physics and
+/// still run every tick (restated by tickrate::).
+///
+/// The game was balanced at 20 Hz; this is that rate, not the tick rate.
+inline constexpr int kContactBitesPerSecond = 20;
+inline constexpr double kContactBiteMillis = 1000.0 / kContactBitesPerSecond;
+// A tick can give contact one chance to bite, not two: below this the clock
+// would owe some ticks a second bite, and a double bite would stack past
+// every window stated in bites (kPostHitInvulnerabilityMillis). Lower the
+// clock with the rate if the rate ever has to go under it.
+static_assert(net::kTicksPerSecond >= kContactBitesPerSecond,
+              "the tick rate must be at least the contact clock's (kContactBitesPerSecond)");
+
+/// The contact clock: advance() once a tick, then bites() says whether
+/// unthrottled contact lands on this one. Counts ticks rather than reading the
+/// wall clock, so at 20 Hz it bites on every tick with no jitter to skip one,
+/// and at a rate that is not a multiple of 20 it still bites 20 times in every
+/// second -- 30 Hz bites on two ticks in three. The credit starts a whole bite
+/// in, so the first tick bites at any rate.
+struct ContactClock {
+    int credit = net::kTicksPerSecond - kContactBitesPerSecond;
+    bool biting = true;
+
+    void advance() {
+        credit += kContactBitesPerSecond;
+        biting = credit >= net::kTicksPerSecond;
+        if (biting) credit -= net::kTicksPerSecond;
+    }
+    bool bites() const { return biting; }
+};
+
+/// How many times a ring petal trades hits with a mob it is touching, per
+/// contact bite (kContactBitesPerSecond, above) -- not per tick, so the trades
+/// a second do not move with the tick rate: its damage into the mob, then the
+/// mob's bite back out of its health.
+/// The trade after the first happens only if the petal and the mob both came
+/// through the one before (CombatSystem::resolveMelee). A petal that breaks
+/// on its first hit is unchanged; one with the health for many hits deals
+/// them -- and breaks -- this many times as fast (the user's call,
+/// 2026-12-08: it doubles what the health-heavy petals are worth).
+inline constexpr int kPetalContactExchanges = 2;
+
 // -- ring physics ------------------------------------------------------------
 //
 // gardn's original petal movement, and nothing else (the user's call; its later
@@ -587,16 +641,23 @@ inline constexpr double kMobCollisionBuffer = 5.0;
 /// each pair contributes at most kMobSeparationMaxPushPerPair, and a single
 /// mob's accumulated push is capped at the headroom multiple of that. Without
 /// the cap a mob deep in a pile is fired across the map in one tick.
-inline constexpr double kMobSeparationMaxPushPerPair = 10.0;
+///
+/// Each pair is pushed apart by kSeparationShare of its overlap a tick: half
+/// per 20 Hz tick, restated (shared/game/tick_rate.h) so an overlap closes as
+/// fast in a second whatever the rate. The cap is a distance per tick, so it
+/// is restated with it: 10 units per 20 Hz tick, 200 a second.
+inline constexpr double kSeparationShare = tickrate::frictionPerTick(0.5, 20);
+inline constexpr double kMobSeparationMaxPushPerPair = tickrate::everyTickPerTick(10.0, 20);
 inline constexpr double kMobSeparationPushHeadroom = 3.0;
 
 /// A loose petal is SOFT, the way two mobs leaning on each other are: a body
 /// pressed into one is eased back out by this fraction of the overlap per
-/// tick rather than snapped flush against it -- the half the separation pass
+/// tick rather than snapped flush against it -- the share the separation pass
 /// above takes -- and never by more in a tick than a pair of mobs is ever
 /// separated by. So a flower pushing one at full speed sinks in about 10
-/// units and settles there, and once it lets go the overlap halves every tick.
-inline constexpr double kLoosePetalContactStiffness = 0.5;
+/// units and settles there, and once it lets go the overlap halves every
+/// 20th of a second.
+inline constexpr double kLoosePetalContactStiffness = kSeparationShare;
 inline constexpr double kLoosePetalMaxPushPerTick = 2.0 * kMobSeparationMaxPushPerPair;
 
 /// How much of an `overlap` one tick of soft contact takes back.

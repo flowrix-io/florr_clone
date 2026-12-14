@@ -73,6 +73,9 @@ inline constexpr PanelSkin kAccountSkin{0x9D4EDDu};
 inline constexpr PanelSkin kShopSkin{0x65c359u, 0x7DC065u};
 inline constexpr PanelSkin kSkinsSkin{0x8737B6u};
 inline constexpr PanelSkin kLeaderboardSkin{0xE8A023u};
+/// florr's Achievements window: the same red as its talents, under the same
+/// border shade.
+inline constexpr PanelSkin kAchievementsSkin{0xDB5A5Au};
 /// Settings and the debug panel share one grey card.
 inline constexpr PanelSkin kSettingsSkin{0xAAAAAAu};
 inline constexpr PanelSkin kDebugSkin = kSettingsSkin;

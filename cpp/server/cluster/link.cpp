@@ -129,6 +129,12 @@ Where whereHandled(net::ClientMessage id) {
         case net::ClientMessage::RequestDiscoveredAreas:
         // ...and so is who is exploring it.
         case net::ClientMessage::SetExploring:
+        // Read from, and paid onto, the row the body's server holds: the
+        // gateway's copy lags the flower's XP, kills and stars. Wearing a
+        // style reads those claims and changes the body there.
+        case net::ClientMessage::RequestAchievements:
+        case net::ClientMessage::ClaimAchievement:
+        case net::ClientMessage::SetNameStyle:
             return Where::There;
         // The handlers on the gateway that spend from the account, or change
         // what the body wears: run on the gateway's copy of the row, once
@@ -268,6 +274,11 @@ void FlowerState::write(ByteWriter& w) const {
         for (std::size_t i = 0; i < slot.grainsLeft.size() && i < 64; ++i) w.f32(slot.grainsLeft[i]);
         w.u8(slot.gamblingRoll);
     }
+    w.u16(disguiseMob);
+    w.u8(disguiseRarity);
+    w.boolean(corrupted);
+    w.u8(equippedCorruption);
+    w.f64(corruptionHarmlessLeft);
 }
 
 FlowerState FlowerState::read(ByteReader& r) {
@@ -309,6 +320,11 @@ FlowerState FlowerState::read(ByteReader& r) {
         slot.gamblingRoll = r.u8();
         s.ring.push_back(std::move(slot));
     }
+    s.disguiseMob = r.u16();
+    s.disguiseRarity = r.u8();
+    s.corrupted = r.boolean();
+    s.equippedCorruption = r.u8();
+    s.corruptionHarmlessLeft = r.f64();
     return s;
 }
 

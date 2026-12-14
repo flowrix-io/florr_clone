@@ -50,15 +50,17 @@
 #include "shared/game/map_elements.h"
 #include "shared/game/realm.h"
 #include "shared/game/terrain.h"
+#include "shared/game/tick_rate.h"
 
 namespace flix {
 
 /// How far from its home a cruising NPC may drift before it turns back, from
 /// its centre, and how much of the way to home its heading turns each tick
 /// once it is out there -- a curve back, with the weave still on it, rather
-/// than an about-face.
+/// than an about-face. The turn is 0.08 of the way per 20 Hz tick, restated
+/// for this server's rate so it swings back as fast in a second.
 inline constexpr double kNpcLeashRadius = 260.0;
-inline constexpr double kNpcLeashTurn = 0.08;
+inline constexpr double kNpcLeashTurn = tickrate::frictionPerTick(0.08, 20);
 
 class NpcSystem {
 public:

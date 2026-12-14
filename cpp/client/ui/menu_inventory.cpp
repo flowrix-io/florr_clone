@@ -111,6 +111,10 @@ struct Cell {
 struct Section {
     Rarity rarity = Rarity::Common;
     double labelY = 0;
+    /// How many petals this tier holds among those the search lets through
+    /// (every one, with the field empty: the figure /profile prints), shown
+    /// beside the heading while ALT is held.
+    double total = 0;
 };
 
 struct Grid {
@@ -212,17 +216,19 @@ Grid buildGrid(const Profile& profile, const ClientSettings& settings, double in
     for (int tier = kRarityCount - 1; tier >= 0; --tier) {
         const Rarity rarity = clampRarity(tier);
         std::vector<Cell> entries;
+        double total = 0;
         // Favourites first, then alphabetical by display name, within each tier.
         for (const Profile::Stack& stack : profile.inventory) {
             if (stack.rarity != rarity || stack.count == 0) continue;
             if (!matchesSearch(stack.petalIndex, needle)) continue;
+            total += static_cast<double>(stack.count);
             entries.push_back({Rect{}, stack.petalIndex, stack.rarity, stack.count});
         }
         if (entries.empty()) continue;
         sortCells(entries, settings);
 
         y += kLabelHeight;
-        grid.sections.push_back({rarity, y - kLabelToGrid});
+        grid.sections.push_back({rarity, y - kLabelToGrid, total});
         layoutRun(grid, entries, kGridPadding, innerWidth, y);
         y += kSectionGap;
     }
@@ -366,12 +372,13 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         // An egg or a stick waits out a SECOND timer once it is on the ring
         // before the pet comes out (PetalSystem's actionIntervalMillis: the
         // petal's own unscaled reload times petSummonIntervalScale), so an
-        // egg reads "5s + 0.5s".
+        // egg reads "5s + 0.5s". A shooter's is its arm delay: "2s + 0.5s".
         const double charge =
             config.id == "dark_mark"                 ? darkMarkActivationMillis(rarity)
             : stats.mana > 0.0                       ? stats.manaChargeMillis
             : (stats.heal > 0.0 || stats.shield > 0.0) ? stats.healChargeMillis
             : config.hatchesPets() ? stats.reloadMillis * config.petSummonIntervalScale
+            : config.projectile.present ? config.projectile.armMillis
                                    : 0.0;
         if (charge > 0.0) reload += " + " + reloadSeconds(charge);
         title.badges.push_back({reload, kPaper, TooltipIcon::Reload});
@@ -498,7 +505,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     }
     if (config.damageFromMobBody) {
         const double share = config.projectileReflection.present
-                                 ? stats.reflectionDamageMultiplier : 1.0;
+                                 ? stats.reflectionBodyMultiplier : 1.0;
         hit.text = damageLabel + percentNumber(share) + "% of target mob's body damage";
         hit.altText = hit.text;
         hit.labelColor = kStatDamage;
@@ -907,7 +914,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         lines.push_back(regen);
     }
 
-    if (config.id == "magic_eye") {
+    if (config.id == kMagicEyePetalId) {
         const double coefficient = magicEyeDamagePerMana(rarity) * skills.effectScale(SkillId::Damage);
         TooltipLine power{"Damage / mana: " + oneDecimal(coefficient), 12.0};
         power.alpha = 0.56;
@@ -1167,7 +1174,8 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             const double ladder = petalStatScale(petTier) * strengthBoost(rarity);
             const double hp = mob.health * ladder * mob.petHealthScale *
                               skills.healthScale(SkillId::PetHealth);
-            const double bite = mob.damage * ladder * mob.petDamageScale;
+            // The summoning petal's own scale on top (PetalConfig::petDamageScale).
+            const double bite = mob.damage * ladder * mob.petDamageScale * config.petDamageScale;
             effectLine("Pet HP: " + abbreviate(hp), kStatHealth, "Pet HP: " + exactNumber(hp));
             effectLine("Pet Damage: " + abbreviate(bite), kStatDamage,
                        "Pet Damage: " + exactNumber(bite));
@@ -1226,6 +1234,7 @@ bool InventoryPanel::render(MenuContext& ctx) {
     const Profile& profile = ctx.net.profile();
     const Rect panel = ctx.bounds;
     const Vec2 mouse = ctx.mouse();
+    const bool altHeld = ctx.window.keyDown(Key::LeftAlt) || ctx.window.keyDown(Key::RightAlt);
     // The grid's own span, and its centre. Not the panel's: the scroll thumb
     // takes a strip off the right, so the cells -- and the tier headings and
     // rules that introduce them -- sit slightly left of the card's middle.
@@ -1329,7 +1338,10 @@ bool InventoryPanel::render(MenuContext& ctx) {
         label.align = Align::Centre;
         label.baseline = Baseline::Bottom;
         label.fill = rarityColor(section.rarity);
-        const std::string caption = rarityLabel(section.rarity);
+        // "Eternal (376)" while ALT is held: how many the tier holds among
+        // the petals the search shows. Otherwise just the tier's name.
+        std::string caption = rarityLabel(section.rarity);
+        if (altHeld) caption += " (" + withSeparators(section.total) + ")";
 
         // The heading's outline is 60% black, not solid -- solid reads a whole
         // weight heavier. TextStyle carries no stroke alpha, so the outlined

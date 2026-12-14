@@ -63,7 +63,7 @@ struct EyeRig {
         query.each([&](Entity e, LightningBurst&) { found.push_back(e); });
         return found;
     }
-    void ready() { equip(0, "magic_eye"); equip(1, "magic_orb"); tick(100); }
+    void ready() { equip(0, "magic_third_eye"); equip(1, "magic_orb"); tick(100); }
 };
 }
 
@@ -96,10 +96,10 @@ TEST(hel_magic_eye_spends_half_mana_on_attack_and_hits_only_seven_targets) {
 
 TEST(hel_magic_eye_uses_the_best_copy_and_cannot_bypass_its_reload_with_spares) {
     EyeRig rig;
-    rig.equip(0, "magic_eye", Rarity::Mythic);
+    rig.equip(0, "magic_third_eye", Rarity::Mythic);
     rig.equip(1, "magic_orb", Rarity::Mythic);
-    rig.equip(2, "magic_eye", Rarity::Super);
-    rig.equip(3, "magic_eye", Rarity::Super);
+    rig.equip(2, "magic_third_eye", Rarity::Super);
+    rig.equip(3, "magic_third_eye", Rarity::Super);
     rig.tick(100); rig.mob();
     const double mana = rig.world.get<ManaPool>(rig.player).current;
     rig.world.get<PlayerInput>(rig.player).current.flags = net::InputAttack;
@@ -119,7 +119,7 @@ TEST(hel_magic_eye_uses_the_best_copy_and_cannot_bypass_its_reload_with_spares) 
 }
 
 TEST(hel_magic_eye_needs_mana_and_a_nearby_enemy_but_grants_no_third_eye_range) {
-    EyeRig rig; rig.equip(0, "magic_eye"); rig.tick(100);
+    EyeRig rig; rig.equip(0, "magic_third_eye"); rig.tick(100);
     rig.world.get<PlayerInput>(rig.player).current.flags = net::InputAttack;
     rig.mob(); rig.tick();
     CHECK(rig.bursts().empty());
@@ -136,7 +136,7 @@ TEST(hel_magic_eye_needs_mana_and_a_nearby_enemy_but_grants_no_third_eye_range) 
 
 TEST(hel_magic_eye_has_a_mythic_floor_an_orb_conversion_and_clear_mana_tooltip) {
     EyeRig rig;
-    const auto eye = content().petalIndex("magic_eye");
+    const auto eye = content().petalIndex("magic_third_eye");
     CHECK_EQ(content().magicFormOf(content().petalIndex("third_eye")), eye);
     CHECK(!petalComesAt(content().petal(eye), Rarity::Legendary));
     CHECK(petalComesAt(content().petal(eye), Rarity::Mythic));

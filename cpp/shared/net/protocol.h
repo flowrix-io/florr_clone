@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 117; // DailyStreak carries the day's petal.
+inline constexpr std::uint16_t kProtocolVersion = 120; // Achievements pay name styles: SetNameStyle, the worn style on the player record.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -110,7 +110,9 @@ enum class ClientMessage : std::uint8_t {
                         ///< `?includeAdmins=true`, and sent as that was, from
                         ///< the "Show Admins on Leaderboard" switch, for anyone.
     RedeemCode,         ///< str code -- a star code, checked server-side
-    PublishSkin,        ///< str name, u8 shapeCount, { SkinShape }*  (skin_format.h)
+    PublishSkin,        ///< str name, u8 shapeCount, { SkinShape }*, u8 kind(SkinKind),
+                        ///< then for a Petal or a Mob its CreationStats
+                        ///< (skin_format.h). (kind and stats: version 119.)
     EquipSkin,          ///< str skinId -- empty takes the current skin off
     DeleteSkin,         ///< str skinId -- own skin, or anyone's for an admin
     RequestNotifications, ///< u16 limit, f64 beforeMillis (0 asks for the newest
@@ -253,17 +255,21 @@ enum class ClientMessage : std::uint8_t {
     FavoriteSkin,       ///< str skinId, u8 favorite -- adds the skin to, or
                         ///< takes it off, this account's favourites. Answered
                         ///< with SkinOpinion. (Version 70.)
-    EditSkin,           ///< str skinId, str name, u8 shapeCount, { SkinShape }*
+    EditSkin,           ///< str skinId, str name, u8 shapeCount, { SkinShape }*,
+                        ///< CreationStats (read, and kept, for a Petal or a
+                        ///< Mob only -- the skin's kind never changes)
                         ///< -- replaces the name and shapes of a skin of your
                         ///< own, keeping its id, votes, stars and wearers.
                         ///< Checked as PublishSkin is; answered with a
                         ///< SkinPublished broadcast of the same id. (Version 73.)
     AdminTools, ///< str JSON: permission-checked arena/events/codes requests.
-    BrowseSkins,        ///< u32 token, u8 sort(SkinSort), str search, u32 offset
-                        ///< -- one Browse page: up to kSkinPageSize skins of the
+    BrowseSkins,        ///< u32 token, u8 sort(SkinSort), str search, u32 offset,
+                        ///< u8 kind(SkinKind) -- one Browse page: up to
+                        ///< kSkinPageSize entries of that kind of the
                         ///< catalogue in that order, those whose name or author
                         ///< holds `search`, from `offset`. Answered with a
-                        ///< SkinPage carrying the token. (Version 90.)
+                        ///< SkinPage carrying the token. (Version 90; kind:
+                        ///< version 119.)
     FetchSkins,         ///< u8 count, { str skinId }* -- up to kMaxSkinFetch
                         ///< skins by id: the ones on flowers this client sees
                         ///< and has not been sent. Answered with SkinsFetched.
@@ -309,6 +315,19 @@ enum class ClientMessage : std::uint8_t {
                         ///< areas it stands in (server/discovery.cpp). A
                         ///< session starts off; the client restates it on
                         ///< every join and on entering a realm. (Version 112.)
+    RequestAchievements, ///< (empty) -- this account's progress on every
+                        ///< achievement (shared/game/achievements.h). Answered
+                        ///< with Achievements. (Version 118.)
+    ClaimAchievement,   ///< u16 index -- claims kAchievements[index], which
+                        ///< must be complete and not yet claimed. Unlocks
+                        ///< its name style (shared/game/name_styles.h), and
+                        ///< wears it if none is worn; answered with a Notice
+                        ///< and Achievements, or with Achievements alone when
+                        ///< there was nothing to claim. (Version 120.)
+    SetNameStyle,       ///< u16 index -- wears kAchievements[index]'s name
+                        ///< style, which must be claimed; 0xFFFF takes the
+                        ///< worn style off. Answered with Achievements.
+                        ///< (Version 120.)
 };
 
 enum class ServerMessage : std::uint8_t {
@@ -379,7 +398,8 @@ enum class ServerMessage : std::uint8_t {
                         ///< whole catalogue: version 90.)
     SkinPublished,      ///< CustomSkin -- broadcast, for the same reason. An id
                         ///< the client already has is an edit, and replaces
-                        ///< its copy. (CustomSkin's editedAt: version 73.)
+                        ///< its copy. (CustomSkin's editedAt: version 73;
+                        ///< its kind and stats: version 119.)
     SkinDeleted,        ///< str skinId -- broadcast
     Notifications,      ///< u8 more, u16 count,
                         ///< { str id, u8 kind(NotificationKind), str message,
@@ -619,7 +639,9 @@ enum class ServerMessage : std::uint8_t {
                         ///< empty for none), u8 slotCount, { u16 itemType, u8
                         ///< rarity }* (the bar, kNoPetal for an empty slot), u16
                         ///< stacks, { u16 itemType, u8 rarity, u32 count }* (the
-                        ///< bag). Never sent for a name that is no account: the
+                        ///< bag), u16 killCells, { u16 mobType, u8 rarity, u32
+                        ///< kills }* (the mob gallery; version 119). Never sent
+                        ///< for a name that is no account: the
                         ///< asker is told so in chat instead. (Version 99.)
     MobDamageBoard,     ///< u8 count, then { u32 mobNetId, u16 permille, u8
                         ///< flags }*count: one entry per mob this flower has
@@ -651,6 +673,22 @@ enum class ServerMessage : std::uint8_t {
                         ///< discovered that area, the first anyone has (sent
                         ///< only with SetExploring on). The client counts it
                         ///< as discovered and celebrates it. (Version 112.)
+    Achievements,       ///< u16 count, { u8 flags (AchievementFlags), f64
+                        ///< progress }*count -- one entry per row of
+                        ///< kAchievements, in that table's order: how far the
+                        ///< account is along each, capped at its target, and
+                        ///< whether it was claimed and its name style is
+                        ///< worn. Sent at sign-in and in answer to
+                        ///< RequestAchievements, ClaimAchievement and
+                        ///< SetNameStyle. (Version 120.)
+};
+
+/// Achievements' per-entry flags.
+enum AchievementFlags : std::uint8_t {
+    /// The reward was paid; the achievement is done for good.
+    kAchievementClaimed = 1u << 0,
+    /// The account wears this achievement's name style. (Version 120.)
+    kAchievementStyleWorn = 1u << 1,
 };
 
 /// PlayerProfileView's flags.
@@ -949,8 +987,10 @@ enum class EntityKind : std::uint8_t {
 /// (zero outside the PVP ring, where nothing keeps one), u8 shield in 255ths
 /// of max health, u16 disguise mob index (0xFFFF for none) and u8 its rarity
 /// (a worn Disguise petal; version 116), the str id of the custom skin that
-/// flower is wearing, "" for none, and the str tag of its player's guild, "" for none (version 97), then the
-/// str account name of its player, "" for none (version 99); a
+/// flower is wearing, "" for none, and the str tag of its player's guild, "" for none (version 97), the
+/// u8 name style it wears (0 for none, else 1 + its kAchievements index;
+/// version 120), then the str account name of its player, "" for none
+/// (version 99); a
 /// Petal record carries the u32 net id of the flower it orbits, which is what lets the
 /// client anchor a ring to the DRAWN owner rather than to a snapshot-old one;
 /// an Npc record carries u8 recipe, the index into its mob's `npc.recipes` of
@@ -1080,7 +1120,8 @@ enum UpdateFields : std::uint8_t {
     /// health; the white pill rides the health bar, so that is the scale it
     /// has to be measured in), u16 disguise mob index (0xFFFF for none), u8
     /// disguise rarity, str equipped custom-skin id ("" for none), str guild
-    /// tag ("" for none).
+    /// tag ("" for none), u8 name style (0 for none, else 1 + its
+    /// kAchievements index; version 120).
     /// Set only for players; the payload remains self-contained for decoding.
     FieldPlayerVisuals = 1 << 5,
     /// Modifies FieldHealth: the fraction is an f32, not a u16. Meaningless
@@ -1187,6 +1228,11 @@ enum DamageEventFlags : std::uint8_t {
     /// Also set on a Lightning event, whose flag byte carries nothing else, for
     /// a glitch lightning's strike: its bolts are drawn green. Version 86.
     DamageGlitch = 1 << 6,
+    /// On an Explosion event, whose flag byte carried nothing before: the
+    /// blast was ANOTHER flower's bomb. Set per viewer by the replicator, so
+    /// "Hide Other Players' Petals" can leave other people's blasts undrawn
+    /// as it does their petals. An unowned blast never carries it.
+    ExplosionForeign = 1 << 7,
 };
 
 /// One-off things that happened this tick, for effects the client can play

@@ -22,15 +22,15 @@
         "description": "Its healing properties are amazing. Not so good at combat though.",
         "color": "#FF69B4",
         "count": 1,
-        "burstHeal": 7.5,
+        "burstHeal": 18,
         "burstHealChargeMs": 1500,
         "defendOnly": true,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n<circle cx=\"16\" cy=\"16\" r=\"14\" fill=\"#ff94f4\" stroke=\"#d17bc9\" stroke-width=\"4\"/>\n</svg>"
     },
     "stinger": {
         "name": "Stinger",
-        "damage": 150,
-        "health": 2,
+        "damage": 100,
+        "health": 1,
         "size": 1,
         "cooldown": 10000,
         "price": 20,
@@ -39,13 +39,14 @@
         "count": 1,
         "clumped": true,
         "clumpFacesInward": true,
-        "image": "<svg width=\"32\" height=\"32\" viewBox=\"-5 -7.75 13.5 15.5\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M 7 0 L -3.5 6.062 L -3.5 -6.062 Z\"\n        fill=\"#333333\"\n        stroke=\"#292929\"\n        stroke-width=\"3\"\n        stroke-linecap=\"round\"\n        stroke-linejoin=\"round\" />\n</svg>"
+        "image": "<svg width=\"32\" height=\"32\" viewBox=\"-5 -7.75 13.5 15.5\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M 7 0 L -3.5 6.062 L -3.5 -6.062 Z\"\n        fill=\"#333333\"\n        stroke=\"#292929\"\n        stroke-width=\"3\"\n        stroke-linecap=\"round\"\n        stroke-linejoin=\"round\" />\n</svg>",
+        "flatHealth": true
     },
     "blood_stinger": {
         "element": "Pyro",
         "name": "Blood Stinger",
-        "damage": 250,
-        "health": 2,
+        "damage": 100,
+        "health": 1,
         "size": 1,
         "cooldown": 7500,
         "price": 20,
@@ -54,7 +55,8 @@
         "count": 1,
         "clumped": true,
         "clumpFacesInward": true,
-        "image": "<svg width=\"32\" height=\"32\" viewBox=\"-5 -7.75 13.5 15.5\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M 7 0 L -3.5 6.062 L -3.5 -6.062 Z\"\n        fill=\"#9C1010\"\n        stroke=\"#7E0D0D\"\n        stroke-width=\"3\"\n        stroke-linecap=\"round\"\n        stroke-linejoin=\"round\" />\n</svg>"
+        "image": "<svg width=\"32\" height=\"32\" viewBox=\"-5 -7.75 13.5 15.5\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M 7 0 L -3.5 6.062 L -3.5 -6.062 Z\"\n        fill=\"#9C1010\"\n        stroke=\"#7E0D0D\"\n        stroke-width=\"3\"\n        stroke-linecap=\"round\"\n        stroke-linejoin=\"round\" />\n</svg>",
+        "flatHealth": true
     },
     "light": {
         "name": "Light",
@@ -71,10 +73,10 @@
     },
     "rock": {
         "name": "Rock",
-        "damage": 24,
-        "health": 45,
+        "damage": 22,
+        "health": 30,
         "size": 1,
-        "cooldown": 3500,
+        "cooldown": 3000,
         "price": 18,
         "description": "Extremely durable, but takes a bit longer to recharge.",
         "color": "#8B0000",
@@ -83,10 +85,10 @@
     },
     "sand": {
         "name": "Sand",
-        "damage": 22,
+        "damage": 20,
         "health": 1.25,
         "size": 1,
-        "cooldown": 800,
+        "cooldown": 1500,
         "price": 14,
         "description": "A bunch of sand particles.",
         "color": "#8B0000",
@@ -119,7 +121,11 @@
         "count": 1,
         "visual_scale": 1.95,
         "noHealDuration": 30000,
-        "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"-19.5 -11.5 39 23\"><path d=\"M0 0L-16 0\" fill=\"none\" stroke=\"#222222\" stroke-width=\"7\" stroke-linecap=\"round\"/><circle cx=\"0\" cy=\"0\" r=\"10\" fill=\"#ffffff\" stroke=\"#cfcfcf\" stroke-width=\"3\"/></svg>"
+        "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"-19.5 -11.5 39 23\"><path d=\"M0 0L-16 0\" fill=\"none\" stroke=\"#222222\" stroke-width=\"7\" stroke-linecap=\"round\"/><circle cx=\"0\" cy=\"0\" r=\"10\" fill=\"#ffffff\" stroke=\"#cfcfcf\" stroke-width=\"3\"/></svg>",
+        "rarityCounts": {
+            "mythic": 2,
+            "ultra": 3
+        }
     },
     "clover": {
         "name": "Clover",
@@ -139,11 +145,11 @@
     "bone": {
         "name": "Bone",
         "health": 10,
-        "damage": 30,
+        "damage": 14,
         "petalArmor": 10,
         "size": 1,
         "world_scale": 2,
-        "cooldown": 1500,
+        "cooldown": 2500,
         "price": 23,
         "description": "Sturdy.",
         "color": "#FFFFFF",
@@ -152,7 +158,7 @@
     },
     "cactus": {
         "name": "Cactus",
-        "damage": 15,
+        "damage": 7,
         "health": 15,
         "size": 1,
         "cooldown": 1000,
@@ -161,16 +167,16 @@
         "color": "#000000",
         "count": 1,
         "image": "<svg width=\"40\" height=\"40\" viewBox=\"-20 -20 40 40\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M 15 0 Q 11.087 4.592 10.607 10.607 Q 4.592 11.087 0 15 Q -4.592 11.087 -10.607 10.607 Q -11.087 4.592 -15 0 Q -11.087 -4.592 -10.607 -10.607 Q -4.592 -11.087 0 -15 Q 4.592 -11.087 10.607 -10.607 Q 11.087 -4.592 15 0 Z\"\n        fill=\"#38c75f\"\n        stroke=\"#2d9f4c\"\n        stroke-width=\"3\"\n        stroke-linecap=\"round\"\n        stroke-linejoin=\"round\" />\n  <circle cx=\"0\"\n          cy=\"0\"\n          r=\"8\"\n          fill=\"#74d68f\" />\n</svg>",
-        "maxHealthGrowth": 2,
+        "maxHealthGrowth": 3,
         "playerModifiers": {
-            "maxHealth": 1.02002258
+            "maxHealth": 1.0025862
         },
         "isAdminPetal": false
     },
     "poison_cactus": {
         "element": "Toxo",
         "name": "Poison Cactus",
-        "damage": 15,
+        "damage": 7,
         "health": 15,
         "size": 1,
         "cooldown": 600,
@@ -181,21 +187,21 @@
         "color": "#000000",
         "count": 1,
         "image": "<svg width=\"40\" height=\"40\" viewBox=\"-20 -20 40 40\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M 15 0 Q 11.087 4.592 10.607 10.607 Q 4.592 11.087 0 15 Q -4.592 11.087 -10.607 10.607 Q -11.087 4.592 -15 0 Q -11.087 -4.592 -10.607 -10.607 Q -4.592 -11.087 0 -15 Q 4.592 -11.087 10.607 -10.607 Q 11.087 -4.592 15 0 Z\"\n        fill=\"#ce76db\"\n        stroke=\"#a760b1\"\n        stroke-width=\"3\"\n        stroke-linecap=\"round\"\n        stroke-linejoin=\"round\" />\n  <circle cx=\"0\"\n          cy=\"0\"\n          r=\"8\"\n          fill=\"#cea0db\" />\n</svg>",
-        "maxHealthGrowth": 2,
+        "maxHealthGrowth": 3,
         "playerModifiers": {
-            "maxHealth": 1.02002258
+            "maxHealth": 1.0025862
         },
         "isAdminPetal": false
     },
     "iris": {
         "element": "Toxo",
         "name": "Iris",
-        "damage": 0.0,
-        "health": 1,
+        "damage": 5,
+        "health": 5,
         "size": 0.7,
-        "cooldown": 1000,
+        "cooldown": 4000,
         "price": 18,
-        "poison": 0.012,
+        "poison": 0.0233333,
         "poisonDuration": 3000,
         "description": "Very poisonous, but takes a little while to do its work.\n-50% damage vs other flowers.",
         "color": "#000000",
@@ -220,7 +226,7 @@
     },
     "dice": {
         "name": "Dice",
-        "damage": 24,
+        "damage": 10,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -233,7 +239,7 @@
     },
     "bean": {
         "name": "Bean",
-        "damage": 24,
+        "damage": 20,
         "health": 12,
         "size": 0.7,
         "cooldown": 2000,
@@ -263,8 +269,8 @@
     "lightning": {
         "element": "Electro",
         "name": "Lightning",
-        "damage": 24,
-        "health": 10,
+        "damage": 12,
+        "health": 20,
         "cooldown": 2500,
         "price": 25,
         "size": 1,
@@ -276,10 +282,10 @@
     },
     "missile": {
         "name": "Missile",
-        "damage": 55,
-        "health": 10,
+        "damage": 35,
+        "health": 2,
         "size": 1,
-        "cooldown": 2000,
+        "cooldown": 1500,
         "price": 21,
         "description": "You can actually shoot this one.",
         "color": "#222222",
@@ -295,10 +301,10 @@
     },
     "jelly": {
         "name": "Jelly",
-        "damage": 1,
-        "health": 100,
+        "damage": 10,
+        "health": 10,
         "size": 1,
-        "cooldown": 1000,
+        "cooldown": 10000,
         "price": 20,
         "knockback": 10,
         "description": "No one likes touching this.",
@@ -309,15 +315,15 @@
     },
     "yucca": {
         "name": "Yucca",
-        "damage": 10,
+        "damage": 5,
         "health": 10,
         "size": 1,
-        "cooldown": 1000,
+        "cooldown": 2500,
         "price": 15,
         "description": "Heals your flower but only while in the defensive position.",
         "color": "#000000",
         "count": 1,
-        "passiveHeal": 4,
+        "passiveHeal": 5.4,
         "passiveHealDefendOnly": true,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M30 16 Q16 4 2 16 Q16 28 30 16 Z\" \n        fill=\"#74b53f\" \n        stroke=\"#5e9333\" \n        stroke-width=\"3\" \n        stroke-linecap=\"round\" \n        stroke-linejoin=\"round\" />\n        \n  <path d=\"M30 16 Q16 13 2 16\" \n        fill=\"none\" \n        stroke=\"#5e9333\" \n        stroke-width=\"2\" \n        stroke-linecap=\"round\" \n        stroke-linejoin=\"round\" />\n</svg>",
         "isAdminPetal": false
@@ -327,12 +333,12 @@
         "damage": 16,
         "health": 12,
         "size": 1,
-        "cooldown": 1000,
+        "cooldown": 1800,
         "price": 14,
         "description": "Gathers energy from the sun to heal your flower passively.",
         "color": "#000000",
         "count": 1,
-        "passiveHeal": 2,
+        "passiveHeal": 2.4,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-21.5 -10.5 38 21\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path d=\"M -20 0 \n           L -15 0 \n           C -10 -12, 5 -12, 15 0 \n           C 5 12, -10 12, -15 0\" \n        fill=\"#39b54a\" \n        stroke=\"#2e933c\" \n        stroke-width=\"3\" \n        stroke-linecap=\"round\" \n        stroke-linejoin=\"round\"/>\n  <path d=\"M -9 0 \n           Q 0 -1.5, 7.5 0\" \n        fill=\"none\" \n        stroke=\"#2e933c\" \n        stroke-width=\"3\" \n        stroke-linecap=\"round\" \n        stroke-linejoin=\"round\"/>\n</svg>",
         "isAdminPetal": false
     },
@@ -375,10 +381,10 @@
     },
     "wing": {
         "name": "Wing",
-        "damage": 40,
-        "health": 20,
+        "damage": 20,
+        "health": 10,
         "size": 1,
-        "cooldown": 2500,
+        "cooldown": 3000,
         "price": 23,
         "speed": 5,
         "description": "It comes and goes.",
@@ -389,10 +395,10 @@
     },
     "square": {
         "name": "Square",
-        "damage": 32,
+        "damage": 23,
         "health": 10,
         "size": 1,
-        "cooldown": 1000,
+        "cooldown": 2000,
         "price": 178,
         "description": "This shape... it looks familiar...",
         "color": "#000000",
@@ -406,10 +412,10 @@
     },
     "pentagon": {
         "name": "Pentagon",
-        "damage": 38,
+        "damage": 27,
         "health": 20,
         "size": 1,
-        "cooldown": 1000,
+        "cooldown": 2000,
         "price": 211,
         "visual_scale": 1.3302,
         "description": "This shape... it looks even more familiar...",
@@ -424,10 +430,10 @@
     },
     "golden_leaf": {
         "name": "Golden Leaf",
-        "damage": 1,
-        "health": 100,
+        "damage": 16,
+        "health": 12,
         "size": 1.2,
-        "cooldown": 200,
+        "cooldown": 2500,
         "price": 18,
         "description": "A very special leaf, seems to allow you to use your other petals even more.",
         "color": "#000000",
@@ -494,16 +500,16 @@
     },
     "starfish": {
         "name": "Starfish",
-        "damage": 10,
-        "health": 10,
+        "damage": 5,
+        "health": 7,
         "size": 1,
-        "cooldown": 2000,
+        "cooldown": 1500,
         "price": 10,
         "description": "Increases health regen while below 75% health.",
         "color": "#000000",
         "count": 1,
         "element": "Hydro",
-        "passiveHeal": 2.25,
+        "passiveHeal": 5.4,
         "passiveHealBelow": 0.75,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\"><g transform=\"matrix(.8 0 0 .8 4 16)\"><path d=\"M0-5Q60 0 0 5Z\" fill=\"#a9403e\" stroke=\"#a9403e\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M0-5Q60 0 0 5Z\" fill=\"#d14f4d\" stroke=\"#d14f4d\" stroke-width=\"5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"25\" r=\"2\" fill=\"#d4766c\"/><circle cx=\"18\" r=\"3\" fill=\"#d4766c\"/><circle cx=\"9\" r=\"4\" fill=\"#d4766c\"/></g></svg>",
         "isAdminPetal": false
@@ -526,7 +532,7 @@
     },
     "javascript": {
         "name": "JavaScript",
-        "damage": 44,
+        "damage": 18,
         "health": 32,
         "size": 1,
         "cooldown": 4000,
@@ -540,10 +546,10 @@
     },
     "c++": {
         "name": "C++",
-        "damage": 128,
-        "health": 128,
+        "damage": 40,
+        "health": 30,
         "size": 1,
-        "cooldown": 2000,
+        "cooldown": 2500,
         "price": 316,
         "description": "Compiled",
         "color": "#000000",
@@ -574,8 +580,8 @@
     },
     "corn": {
         "name": "Corn",
-        "damage": 16,
-        "health": 400,
+        "damage": 8,
+        "health": 200,
         "size": 1,
         "cooldown": 7000,
         "price": 10,
@@ -653,10 +659,10 @@
     },
     "faster": {
         "name": "Faster",
-        "damage": 5,
+        "damage": 12,
         "health": 5,
         "size": 0.5,
-        "cooldown": 500,
+        "cooldown": 2500,
         "price": 10,
         "description": "It's so light it makes your other petals spin faster.",
         "color": "#000000",
@@ -669,10 +675,10 @@
     },
     "pollen": {
         "name": "Pollen",
-        "damage": 26,
-        "health": 10,
+        "damage": 38,
+        "health": 5,
         "size": 1,
-        "cooldown": 1000,
+        "cooldown": 2000,
         "price": 10,
         "description": "Asthmatics beware.",
         "color": "#000000",
@@ -699,7 +705,7 @@
         "damage": 10,
         "health": 10,
         "size": 1,
-        "cooldown": 1000,
+        "cooldown": 4000,
         "price": 10,
         "description": "Increases movement speed.",
         "color": "#000000",
@@ -713,10 +719,10 @@
     },
     "peas": {
         "name": "Peas",
-        "damage": 38,
-        "health": 3,
+        "damage": 30,
+        "health": 5,
         "size": 1,
-        "cooldown": 1000,
+        "cooldown": 1500,
         "price": 10,
         "description": "It goes poof.",
         "color": "#000000",
@@ -734,12 +740,12 @@
     },
     "grapes": {
         "name": "Grapes",
-        "damage": 2,
-        "health": 10,
+        "damage": 12,
+        "health": 5,
         "size": 1,
-        "cooldown": 1000,
+        "cooldown": 1500,
         "price": 15,
-        "poison": 0.065,
+        "poison": 0.0666667,
         "poisonDuration": 1500,
         "description": "It goes poof. Now with a secret ingredient: poison.",
         "color": "#000000",
@@ -759,8 +765,8 @@
     "magic_peas": {
         "element": "Electro",
         "name": "Blueberries",
-        "damage": 32,
-        "health": 10,
+        "damage": 120,
+        "health": 5,
         "size": 1,
         "cooldown": 50,
         "price": 20,
@@ -785,15 +791,15 @@
         "damage": 10,
         "health": 10,
         "size": 1,
-        "cooldown": 1000,
+        "cooldown": 2500,
         "price": 10,
         "description": "Increases health, but also increases flower size and decreases movement speed.",
         "color": "#000000",
         "count": 1,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-16 -16 64 64\" xmlns=\"http://www.w3.org/2000/svg\">\n  <polygon points=\"16,1 23.3,3.7 28.5,8.9 31,16 28.5,23.1 23.3,28.3 16,31 8.7,28.3 3.5,23.1 1,16 3.5,8.9 8.7,3.7\" \n           fill=\"#805525\" \n           stroke=\"#6b481f\" \n           stroke-width=\"1\"/>\n</svg>",
-        "maxHealthGrowth": 2,
+        "maxHealthGrowth": 3,
         "playerModifiers": {
-            "maxHealth": 1.04004517,
+            "maxHealth": 1.0043103,
             "playerRadius": 1.05,
             "speed": 0.95
         },
@@ -819,9 +825,9 @@
     "magnet": {
         "name": "Magnet",
         "damage": 1,
-        "health": 5,
+        "health": 30,
         "size": 1,
-        "cooldown": 2000,
+        "cooldown": 1500,
         "price": 10,
         "description": "Increases drop pick up range.",
         "color": "#000000",
@@ -849,10 +855,10 @@
     },
     "lentil": {
         "name": "Lentil",
-        "damage": 10,
-        "health": 10,
+        "damage": 13,
+        "health": 12,
         "size": 1,
-        "cooldown": 1000,
+        "cooldown": 2000,
         "price": 10,
         "description": "Increases petal attraction to enemies.",
         "color": "#000000",
@@ -878,7 +884,8 @@
         "count": 1,
         "defendOnly": true,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n  <circle cx=\"16\" cy=\"16\" r=\"16\" fill=\"rgba(255, 255, 255, 0.2)\"/>\n  <circle cx=\"16\" cy=\"16\" r=\"14.5\" fill=\"none\" stroke=\"rgba(255, 255, 255, 0.3)\" stroke-width=\"3\"/>\n  <circle cx=\"10\" cy=\"10\" r=\"1\" fill=\"none\" stroke=\"rgba(255, 255, 255, 0.3)\" stroke-width=\"3\"/>\n</svg>",
-        "isAdminPetal": false
+        "isAdminPetal": false,
+        "flatHealth": true
     },
     "rainbow": {
         "name": "Rainbow",
@@ -943,16 +950,16 @@
     },
     "dahlia": {
         "name": "Dahlia",
-        "damage": 3,
-        "health": 3,
+        "damage": 5,
+        "health": 1.6667,
         "size": 0.33,
-        "cooldown": 1.2,
+        "cooldown": 1500,
         "price": 10,
         "description": "A small amount of heal but fairly consistent.",
         "color": "#FF00FF",
         "count": 3,
-        "burstHeal": 2.5,
-        "burstHealChargeMs": 1000,
+        "burstHeal": 3,
+        "burstHealChargeMs": 1500,
         "clumped": true,
         "defendOnly": true,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n<circle cx=\"16\" cy=\"16\" r=\"14\" fill=\"#ff94f4\" stroke=\"#d17bc9\" stroke-width=\"4\"/>\n</svg>"
@@ -967,7 +974,7 @@
         "description": "Much more powerful than rose",
         "color": "#FF00FF",
         "count": 1,
-        "burstHeal": 18,
+        "burstHeal": 43.2,
         "burstHealChargeMs": 1000,
         "defendOnly": true,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\"\n     width=\"32\"\n     height=\"32\"\n     viewBox=\"0 0 32 32\">\n  <path\n    d=\"\n      M 24 16\n      Q 24 2.1436 12 9.0718\n      Q 0 16 12 22.9282\n      Q 24 29.8564 24 16\n      Z\"\n    fill=\"#ff94c9\"\n    stroke=\"#cf78a3\"\n    stroke-width=\"3\"\n    stroke-linejoin=\"round\"/>\n</svg>"
@@ -1122,7 +1129,7 @@
         "damage": 22,
         "health": null,
         "size": 1,
-        "cooldown": 1000,
+        "cooldown": 2500,
         "price": 10,
         "description": "Phases through enemies.\nCannot damage enemies more often than a certain interval.",
         "color": "#B0E0E6",
@@ -1165,7 +1172,7 @@
     "web": {
         "name": "Web",
         "damage": 5,
-        "health": 10,
+        "health": 5,
         "size": 1.2,
         "cooldown": 3000,
         "price": 10,
@@ -1179,10 +1186,10 @@
     },
     "guided_missile": {
         "name": "Guided Missile",
-        "damage": 85,
-        "health": 5,
+        "damage": 54,
+        "health": 1,
         "size": 1,
-        "cooldown": 2000,
+        "cooldown": 1500,
         "price": 30,
         "description": "Locks onto the nearest mob before it launches",
         "color": "#7c7c7c",
@@ -1201,12 +1208,12 @@
     "blue_iris": {
         "element": "Cryo",
         "name": "Blue Iris",
-        "damage": 0.0,
+        "damage": 5,
         "health": 10,
         "size": 0.7,
-        "cooldown": 1500,
+        "cooldown": 4000,
         "price": 10,
-        "poison": 0.03,
+        "poison": 0.0583333,
         "poisonDuration": 2000,
         "description": "Deals its effects quicker than traditional irises",
         "color": "#000000",
@@ -1232,7 +1239,7 @@
     },
     "pincer": {
         "name": "Pincer",
-        "damage": 8,
+        "damage": 5,
         "health": 5,
         "size": 1,
         "cooldown": 2500,
@@ -1250,10 +1257,10 @@
     },
     "moon": {
         "name": "Moon",
-        "damage": 1,
-        "health": 1000,
+        "damage": 3,
+        "health": 5000,
         "size": 2.6,
-        "cooldown": 10000,
+        "cooldown": 100000,
         "price": 211,
         "description": "This thing is so big your petals orbit it instead.\nWhere did you find this anyway?",
         "color": "#878787",
@@ -1294,8 +1301,8 @@
     },
     "rice": {
         "name": "Rice",
-        "damage": 5,
-        "health": 2,
+        "damage": 4,
+        "health": 1,
         "size": 1.3,
         "cooldown": 50,
         "price": 10,
@@ -1307,8 +1314,8 @@
     },
     "uranium": {
         "name": "Uranium",
-        "damage": 26,
-        "health": 10,
+        "damage": 50,
+        "health": 75,
         "size": 1,
         "cooldown": 2500,
         "price": 10,
@@ -1330,9 +1337,9 @@
     "honey": {
         "name": "Honey",
         "damage": 10,
-        "health": 10,
+        "health": 50,
         "size": 1.1,
-        "cooldown": 1700,
+        "cooldown": 2000,
         "price": 10,
         "slowFactor": 0.8,
         "slowDuration": 5000,
@@ -1353,7 +1360,7 @@
         "color": "#fcdd86",
         "count": 1,
         "element": "Hydro",
-        "burstShield": 22,
+        "burstShield": 16.8,
         "burstHealChargeMs": 1000,
         "defendOnly": true,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-14 -16 28 32\" xmlns=\"http://www.w3.org/2000/svg\">\n  <g transform=\"scale(0.5) translate(-5 0)\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M 9.27 -28.53\n             A 30 30 0 0 1 9.27 28.53\n             Q 0 20 -15 8\n             Q -20 0 -15 -8\n             Q 0 -20 9.27 -28.53 Z\"\n          fill=\"#fcdd86\"\n          stroke=\"#ccb36d\"\n          stroke-width=\"5\" />\n    <g fill=\"none\" stroke=\"#ccb36d\" stroke-width=\"4\">\n      <path d=\"M 12 15 Q 0 8 -8 5\" />\n      <path d=\"M 17.4 6 Q 0 3.2 -6.2 2\" />\n      <path d=\"M 17.4 -6 Q 0 -3.2 -6.2 -2\" />\n      <path d=\"M 12 -15 Q 0 -8 -8 -5\" />\n    </g>\n  </g>\n</svg>",
@@ -1376,7 +1383,7 @@
     },
     "bur": {
         "name": "Bur",
-        "damage": 8.6,
+        "damage": 5,
         "health": 5,
         "size": 1,
         "cooldown": 2000,
@@ -1407,9 +1414,9 @@
     "magic_orb": {
         "name": "Orb",
         "damage": 10,
-        "health": 10,
+        "health": 25,
         "size": 0.9,
-        "cooldown": 1200,
+        "cooldown": 2500,
         "price": 10,
         "description": "Creates mana.",
         "color": "#90EE90",
@@ -1439,7 +1446,7 @@
     },
     "magic_cactus": {
         "name": "Magic Cactus",
-        "damage": 15,
+        "damage": 7,
         "health": 15,
         "size": 1,
         "cooldown": 1000,
@@ -1631,16 +1638,17 @@
         "element": "Toxo",
         "name": "Magic Stinger",
         "damage": 100,
-        "health": 2,
+        "health": 1,
         "size": 1,
-        "cooldown": 2000,
+        "cooldown": 1000,
         "price": 10,
         "description": "It really hurts, but it's very fragile.",
         "color": "#222222",
         "count": 1,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-5 -7.75 13.5 15.5\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M7 0-3.5 6.062V-6.062Z\" fill=\"#42E3F5\" stroke=\"#35B8C6\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
         "isAdminPetal": false,
-        "requiredMana": 10
+        "requiredMana": 10,
+        "flatHealth": true
     },
     "magic_bubble": {
         "name": "Magic Bubble",
@@ -1657,7 +1665,8 @@
         "requiredMana": 5,
         "defendOnly": true,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\"><circle cx=\"16\" cy=\"16\" r=\"16\" fill=\"rgba(66, 227, 245, 0.349)\"/><circle cx=\"16\" cy=\"16\" r=\"14.5\" stroke=\"rgba(66, 227, 245, 0.698)\" stroke-width=\"3\"/><circle cx=\"10\" cy=\"10\" r=\"1\" stroke=\"rgba(66, 227, 245, 0.349)\" stroke-width=\"3\"/></svg>",
-        "isAdminPetal": false
+        "isAdminPetal": false,
+        "flatHealth": true
     },
     "poo": {
         "name": "Poo",
@@ -1714,9 +1723,9 @@
         "name": "Claw",
         "damage": 5,
         "health": 10,
-        "clawCritDamage": 200,
+        "clawCritDamage": 100,
         "size": 1,
-        "cooldown": 1750,
+        "cooldown": 3500,
         "price": 18,
         "visual_scale": 1.5,
         "description": "Deals extra damage if the victim is above 80% health.\n-50% damage vs other flowers.",
@@ -1726,9 +1735,9 @@
     },
     "fang": {
         "name": "Fang",
-        "damage": 50,
+        "damage": 15,
         "health": 1,
-        "lifesteal": 0.35,
+        "lifesteal": 0.84,
         "size": 1,
         "cooldown": 3500,
         "price": 18,
@@ -1736,7 +1745,8 @@
         "description": "Heals based on damage dealt by this petal.",
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\"><g transform=\"translate(16, 16) scale(1.1034)\"><path d=\"M 13 0 L 4.95 4.95 A 7 7 0 0 1 -4.95 4.95 L -13 0 L -4.95 -4.95 A 7 7 0 0 1 4.95 -4.95 Z\"   fill=\"#9C1010\"   stroke=\"#7E0D0D\"   stroke-width=\"3\"   stroke-linecap=\"round\"   stroke-linejoin=\"round\" /></g></svg>",
         "color": "#000000",
-        "count": 1
+        "count": 1,
+        "flatHealth": true
     },
     "cotton": {
         "name": "Cotton",
@@ -1768,24 +1778,25 @@
     },
     "coral": {
         "name": "Coral",
-        "damage": 70,
-        "health": 10,
+        "damage": 25,
+        "health": 1,
         "size": 1.25,
-        "cooldown": 2500,
+        "cooldown": 1500,
         "price": 53,
         "visual_scale": 1.5,
         "description": "Hits hard, but breaks easily.",
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" width=\"32\" height=\"32\"><g fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M15.61 26.927q-1.56-7.805-.78-14.049M7.806 5.073c1.56 8.586 10.146 11.707 16.39 2.342\" stroke=\"#8b75b1\" stroke-width=\"10.146\"/><path d=\"M15.61 26.927q-1.56-7.805-.78-14.049M7.806 5.073c1.56 8.586 10.146 11.707 16.39 2.342\" stroke=\"#ab91da\" stroke-width=\"5.463\"/></g></svg>",
         "color": "#000000",
         "count": 1,
-        "element": "Hydro"
+        "element": "Hydro",
+        "flatHealth": true
     },
     "orange": {
         "name": "Oranges",
-        "damage": 40,
+        "damage": 24,
         "health": 6.67,
         "size": 1.25,
-        "cooldown": 2500,
+        "cooldown": 3500,
         "price": 30,
         "visual_scale": 1.5,
         "description": "A sweet citrus fruit.",
@@ -1798,7 +1809,7 @@
     },
     "capacitor": {
         "name": "Capacitor",
-        "damage": 0,
+        "damage": 0.5,
         "health": null,
         "size": 1.25,
         "cooldown": 2498,
@@ -1838,10 +1849,10 @@
     },
     "triangle": {
         "name": "Triangle",
-        "damage": 7,
+        "damage": 5,
         "health": 10,
         "size": 1,
-        "cooldown": 1000,
+        "cooldown": 2000,
         "price": 30,
         "description": "Each other Triangle equipped adds +2.5 damage to every Triangle.",
         "color": "#FFD700",
@@ -1862,7 +1873,7 @@
     },
     "plank": {
         "name": "Plank",
-        "damage": 45,
+        "damage": 18,
         "health": 15,
         "size": 3,
         "cooldown": 2500,
@@ -1896,7 +1907,7 @@
     },
     "carrot": {
         "name": "Carrot",
-        "damage": 42,
+        "damage": 18,
         "health": 18,
         "size": 1.4,
         "cooldown": 1000,
@@ -1956,7 +1967,7 @@
     },
     "compass": {
         "name": "Compass",
-        "damage": 10,
+        "damage": 1,
         "health": 40,
         "size": 1.4,
         "cooldown": 2500,
@@ -2005,7 +2016,7 @@
     },
     "ram": {
         "name": "RAM",
-        "damage": 50,
+        "damage": 20,
         "health": 25,
         "size": 1,
         "element": "Crypto",
@@ -2048,8 +2059,8 @@
     },
     "sawblade": {
         "name": "Sawblade",
-        "damage": 96,
-        "health": 96,
+        "damage": 38,
+        "health": 25,
         "size": 1,
         "world_scale": 2,
         "cooldown": 2500,
@@ -2143,7 +2154,7 @@
     },
     "cube": {
         "name": "Cube",
-        "damage": 38,
+        "damage": 27,
         "health": 10,
         "size": 1,
         "cooldown": 1500,
@@ -2155,7 +2166,7 @@
     },
     "icosahedron": {
         "name": "Icosahedron",
-        "damage": 29,
+        "damage": 21,
         "health": 20,
         "petalArmor": 10,
         "size": 2,
@@ -2187,15 +2198,16 @@
             "seekRange": 1000,
             "seekCone": 0.7853981633974483,
             "summonMobType": "glitch_flower",
-            "summonMax": 3
+            "summonMax": 3,
+            "armDelay": 0
         }
     },
     "c--": {
         "name": "C--",
-        "damage": 128,
-        "health": 128,
+        "damage": 40,
+        "health": 30,
         "size": 1,
-        "cooldown": 2000,
+        "cooldown": 2500,
         "price": 1000,
         "description": "Compiled",
         "color": "#000000",
@@ -2214,7 +2226,7 @@
         "description": "Grants health regen for a certain duration after killing a mob.",
         "color": "#A88642",
         "count": 1,
-        "killHeal": 1,
+        "killHeal": 2.4,
         "killHealDuration": 10000,
         "defendOnly": true,
         "ignoresMobs": true,
@@ -2253,9 +2265,9 @@
     "glitch_orb": {
         "name": "Glitch Orb",
         "damage": 10,
-        "health": 10,
+        "health": 25,
         "size": 0.9,
-        "cooldown": 1200,
+        "cooldown": 2500,
         "price": 10,
         "element": "Crypto",
         "description": "Allows you to obtain glitched versions of petals.",
@@ -2266,7 +2278,7 @@
     },
     "glitch_lightning": {
         "name": "Glitch Lightning",
-        "damage": 18,
+        "damage": 9,
         "health": 10,
         "size": 0.9,
         "cooldown": 1200,
@@ -2279,10 +2291,10 @@
     },
     "glitch_missile": {
         "name": "Glitch Missile",
-        "damage": 70,
-        "health": 10,
+        "damage": 45,
+        "health": 2,
         "size": 1,
-        "cooldown": 2000,
+        "cooldown": 1500,
         "price": 21,
         "description": "You can actually shoot this one.",
         "color": "#222222",
@@ -2327,7 +2339,8 @@
             "count": 1,
             "distance": 1500,
             "speed": 1500,
-            "spreadAngle": 0
+            "spreadAngle": 0,
+            "armDelay": 0
         }
     },
     "magic_strategic_missile": {
@@ -2347,7 +2360,8 @@
             "count": 1,
             "distance": 1500,
             "speed": 1500,
-            "spreadAngle": 0
+            "spreadAngle": 0,
+            "armDelay": 0
         }
     },
     "speed_nuke_missile": {
@@ -2366,7 +2380,8 @@
             "count": 1,
             "distance": 2000,
             "speed": 5000,
-            "spreadAngle": 0
+            "spreadAngle": 0,
+            "armDelay": 0
         }
     },
     "magic_speed_nuke_missile": {
@@ -2386,7 +2401,8 @@
             "count": 1,
             "distance": 2000,
             "speed": 5000,
-            "spreadAngle": 0
+            "spreadAngle": 0,
+            "armDelay": 0
         }
     },
     "nuke": {
@@ -2405,7 +2421,8 @@
             "count": 1,
             "distance": 2000,
             "speed": 5000,
-            "spreadAngle": 0
+            "spreadAngle": 0,
+            "armDelay": 0
         }
     },
     "spray": {
@@ -2424,7 +2441,8 @@
             "count": 300,
             "distance": 2000,
             "speed": 5000,
-            "spreadAngle": 360
+            "spreadAngle": 360,
+            "armDelay": 0
         }
     },
     "concentrated_spray": {
@@ -2443,7 +2461,8 @@
             "count": 3000,
             "distance": 2000,
             "speed": 5000,
-            "fanAngle": 0.2617993877991494
+            "fanAngle": 0.2617993877991494,
+            "armDelay": 0
         }
     },
     "compressed_light": {
@@ -2462,7 +2481,7 @@
     },
     "file": {
         "name": "File",
-        "damage": 50,
+        "damage": 20,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -2538,12 +2557,13 @@
         "count": 1,
         "defendOnly": true,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\"><circle cx=\"16\" cy=\"16\" r=\"16\" fill=\"rgba(0, 255, 0, 0.2)\"/><circle cx=\"16\" cy=\"16\" r=\"14.5\" fill=\"none\" stroke=\"rgba(0, 255, 0, 0.3)\" stroke-width=\"3\"/><circle cx=\"10\" cy=\"10\" r=\"1\" fill=\"none\" stroke=\"rgba(0, 255, 0, 0.3)\" stroke-width=\"3\"/></svg>",
-        "isAdminPetal": false
+        "isAdminPetal": false,
+        "flatHealth": true
     },
     "glitch_compass": {
         "name": "Glitch Compass",
         "element": "Crypto",
-        "damage": 10,
+        "damage": 1,
         "health": 40,
         "size": 1.4,
         "cooldown": 2500,
@@ -2556,31 +2576,31 @@
     },
     "fragment": {
         "name": "Fragment",
-        "damage": 5,
-        "health": 5,
+        "damage": 1,
+        "health": 1,
         "size": 1,
         "world_scale": 1,
         "icon_scale": 0.6,
         "icon_ring": 0.95,
-        "cooldown": 2500,
+        "cooldown": 10000,
         "price": 10,
         "description": "Maybe this could be used to forge something great...",
         "color": "#A3A3A3",
         "count": 1,
         "rarityCounts": {
-            "rare": 2,
-            "eternal": 3
+            "ultra": 2,
+            "super": 3
         },
         "forgesInto": "mjolnir",
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">\n  <path d=\"M 23.139 3.726 Q 24.584 2.519 24.785 4.391 L 27.241 27.365 Q 27.442 29.237 25.800 28.573 L 5.611 20.417 Q 3.968 19.753 5.413 18.546 Z\" fill=\"#a3a3a3\" stroke=\"#686868\" stroke-width=\"4.506\"/>\n</svg>"
     },
     "mjolnir": {
         "name": "Mjölnir",
-        "damage": 254.03,
-        "health": 169.35,
+        "damage": 50,
+        "health": 50,
         "size": 2,
         "icon_scale": 0.72,
-        "cooldown": 17500,
+        "cooldown": 8000,
         "price": 1000000,
         "description": "The most powerful hammer in the world.",
         "color": "#828282",
@@ -2638,10 +2658,10 @@
     },
     "domino": {
         "name": "Domino",
-        "damage": 1.5,
-        "health": 20,
+        "damage": 1,
+        "health": 16,
         "size": 1.1,
-        "cooldown": 800,
+        "cooldown": 1000,
         "price": 35,
         "count": 1,
         "color": "#FFFFFF",
@@ -2650,10 +2670,10 @@
     },
     "card": {
         "name": "Card",
-        "damage": 7.5,
-        "health": 36,
+        "damage": 5,
+        "health": 30,
         "size": 1.1,
-        "cooldown": 2000,
+        "cooldown": 2500,
         "price": 45,
         "count": 1,
         "minRarity": "rare",
@@ -2663,10 +2683,10 @@
     },
     "chip": {
         "name": "Chip",
-        "damage": 10,
+        "damage": 7,
         "health": 1,
         "size": 1.1,
-        "cooldown": 2000,
+        "cooldown": 2500,
         "price": 35,
         "count": 1,
         "color": "#CFCFCF",

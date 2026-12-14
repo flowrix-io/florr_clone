@@ -27,7 +27,107 @@ std::string sanitizeColor(const std::string& raw) {
     return out;
 }
 
+/// Printable ASCII only, runs of spaces as one, trimmed and cut: what every
+/// player's font can draw, and nothing that could be read as markup.
+std::string sanitizeLine(const std::string& raw, std::size_t maxLen) {
+    std::string out;
+    bool space = false;
+    for (const char c : raw) {
+        const auto u = static_cast<unsigned char>(c);
+        if (u == ' ' || u == '\t' || u == '\n' || u == '\r') {
+            space = true;
+            continue;
+        }
+        if (u < 0x20 || u > 0x7E) continue;
+        if (space && !out.empty()) out += ' ';
+        space = false;
+        out += c;
+        if (out.size() >= maxLen) break;
+    }
+    if (out.size() > maxLen) out.resize(maxLen);
+    return out;
+}
+
+const char* kindNoun(SkinKind kind) {
+    switch (kind) {
+        case SkinKind::Petal: return "Petal";
+        case SkinKind::Mob: return "Mob";
+        case SkinKind::Skin: break;
+    }
+    return "Skin";
+}
+
 } // namespace
+
+const char* skinKindName(SkinKind kind) {
+    switch (kind) {
+        case SkinKind::Petal: return "petal";
+        case SkinKind::Mob: return "mob";
+        case SkinKind::Skin: break;
+    }
+    return "skin";
+}
+
+bool parseSkinKind(const std::string& word, SkinKind& out) {
+    if (word.empty() || word == "skin") { out = SkinKind::Skin; return true; }
+    if (word == "petal") { out = SkinKind::Petal; return true; }
+    if (word == "mob") { out = SkinKind::Mob; return true; }
+    return false;
+}
+
+const char* creationAiName(CreationAi ai) {
+    switch (ai) {
+        case CreationAi::Neutral: return "neutral";
+        case CreationAi::Hostile: return "hostile";
+        case CreationAi::Passive: break;
+    }
+    return "passive";
+}
+
+CreationLimits creationLimits(SkinKind kind) {
+    if (kind == SkinKind::Mob) return {0.0, 10000.0, 1.0, 1000000.0, 0.3, 10.0};
+    return {0.0, 1000.0, 1.0, 10000.0, 0.3, 3.0};
+}
+
+CreationStats defaultCreationStats(SkinKind kind) {
+    CreationStats stats;
+    if (kind == SkinKind::Mob) {
+        // A ladybug: harmless, slow, worth one XP at common.
+        stats.damage = 10;
+        stats.health = 60;
+        stats.description = "A brand new mob.";
+    } else {
+        // A basic petal.
+        stats.damage = 10;
+        stats.health = 10;
+        stats.description = "A brand new petal.";
+    }
+    return stats;
+}
+
+CreationStats sanitizeCreationStats(SkinKind kind, CreationStats s) {
+    const CreationLimits limits = creationLimits(kind);
+    const CreationStats fallback = defaultCreationStats(kind);
+    s.description = sanitizeLine(s.description, kMaxCreationDescriptionLen);
+    s.damage = clampNum(s.damage, limits.minDamage, limits.maxDamage, fallback.damage);
+    s.health = clampNum(s.health, limits.minHealth, limits.maxHealth, fallback.health);
+    s.size = clampNum(s.size, limits.minSize, limits.maxSize, fallback.size);
+    s.reloadSeconds = clampNum(s.reloadSeconds, kMinCreationReloadSeconds,
+                               kMaxCreationReloadSeconds, fallback.reloadSeconds);
+    s.count = std::clamp(s.count, 1, kMaxCreationCount);
+    s.speed = clampNum(s.speed, 0.0, kMaxCreationSpeed, fallback.speed);
+    if (s.ai != CreationAi::Passive && s.ai != CreationAi::Neutral && s.ai != CreationAi::Hostile) {
+        s.ai = CreationAi::Passive;
+    }
+    s.xp = clampNum(s.xp, 0.0, kMaxCreationXp, fallback.xp);
+    std::string group;
+    for (const char c : lowerCase(s.group)) {
+        const bool word = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+        if (word && group.size() < kMaxCreationGroupLen) group += c;
+    }
+    s.group = std::move(group);
+    return s;
+}
 
 const char* skinShapeTypeName(SkinShapeType t) {
     switch (t) {
@@ -142,15 +242,16 @@ bool sanitizeSkinShape(SkinShape s, SkinShape& out) {
     return true;
 }
 
-SkinCheck sanitizeSkin(const std::string& name, const std::vector<SkinShape>& shapes) {
+SkinCheck sanitizeSkin(const std::string& name, const std::vector<SkinShape>& shapes,
+                       SkinKind kind) {
     SkinCheck check;
     check.name = sanitizeSkinName(name);
     if (check.name.empty()) {
-        check.error = "Skin needs a name.";
+        check.error = std::string(kindNoun(kind)) + " needs a name.";
         return check;
     }
     if (shapes.empty()) {
-        check.error = "Skin needs at least one shape.";
+        check.error = std::string(kindNoun(kind)) + " needs at least one shape.";
         return check;
     }
     const std::size_t limit = std::min(shapes.size(), static_cast<std::size_t>(kMaxSkinShapes));
@@ -159,7 +260,7 @@ SkinCheck sanitizeSkin(const std::string& name, const std::vector<SkinShape>& sh
         if (sanitizeSkinShape(shapes[i], kept)) check.shapes.push_back(std::move(kept));
     }
     if (check.shapes.empty()) {
-        check.error = "No valid shapes in skin.";
+        check.error = std::string("No valid shapes in ") + skinKindName(kind) + ".";
         check.name.clear();
     }
     return check;
@@ -221,6 +322,42 @@ bool readSkinShape(ByteReader& r, SkinShape& out) {
     return true;
 }
 
+void writeCreationStats(ByteWriter& w, const CreationStats& s) {
+    w.str(s.description);
+    w.f64(s.damage);
+    w.f64(s.health);
+    // Doubles, not the shapes' floats: an edit is told apart from a resend
+    // by comparing these, and 0.1 does not survive a float.
+    w.f64(s.size);
+    w.f64(s.reloadSeconds);
+    w.u8(static_cast<std::uint8_t>(std::clamp(s.count, 0, 255)));
+    w.f64(s.speed);
+    w.u8(static_cast<std::uint8_t>(s.ai));
+    w.f64(s.xp);
+    w.str(s.group);
+}
+
+bool readCreationStats(ByteReader& r, CreationStats& out) {
+    CreationStats s;
+    s.description = r.str();
+    s.damage = r.f64();
+    s.health = r.f64();
+    s.size = r.f64();
+    s.reloadSeconds = r.f64();
+    s.count = r.u8();
+    s.speed = r.f64();
+    const std::uint8_t ai = r.u8();
+    s.xp = r.f64();
+    s.group = r.str();
+    if (!r.ok()) return false;
+    // An AI this build does not know is a passive one: the record was read
+    // whole either way, so the reader is still in step.
+    s.ai = ai <= static_cast<std::uint8_t>(CreationAi::Hostile) ? static_cast<CreationAi>(ai)
+                                                                  : CreationAi::Passive;
+    out = std::move(s);
+    return true;
+}
+
 void writeCustomSkin(ByteWriter& w, const CustomSkin& skin) {
     w.str(skin.id);
     w.str(skin.name);
@@ -232,6 +369,8 @@ void writeCustomSkin(ByteWriter& w, const CustomSkin& skin) {
     const std::size_t count = std::min(skin.shapes.size(), static_cast<std::size_t>(kMaxSkinShapes));
     w.u8(static_cast<std::uint8_t>(count));
     for (std::size_t i = 0; i < count; ++i) writeSkinShape(w, skin.shapes[i]);
+    w.u8(static_cast<std::uint8_t>(skin.kind));
+    if (skin.kind != SkinKind::Skin) writeCreationStats(w, skin.stats);
 }
 
 bool readCustomSkin(ByteReader& r, CustomSkin& out) {
@@ -250,6 +389,15 @@ bool readCustomSkin(ByteReader& r, CustomSkin& out) {
         // A shape that fails to decode is dropped, not fatal: the rest of the
         // catalog is still worth having, and the reader has stayed in step.
         if (readSkinShape(r, shape)) skin.shapes.push_back(std::move(shape));
+    }
+    const std::uint8_t kind = r.u8();
+    // A kind this build does not know has a stats record it cannot size, so
+    // nothing after it can be read: the skin is refused rather than guessed.
+    if (kind >= kSkinKindCount) return false;
+    skin.kind = static_cast<SkinKind>(kind);
+    if (skin.kind != SkinKind::Skin) {
+        if (!readCreationStats(r, skin.stats)) return false;
+        skin.stats = sanitizeCreationStats(skin.kind, skin.stats);
     }
     if (!r.ok() || skin.id.empty()) return false;
     out = std::move(skin);
@@ -306,7 +454,45 @@ Json skinToJson(const CustomSkin& skin) {
     out["shapes"] = std::move(shapes);
     out["createdAt"] = skin.createdAt;
     putIf(out, "editedAt", skin.editedAt, skin.editedAt > 0);
+    if (skin.kind != SkinKind::Skin) {
+        out["kind"] = skinKindName(skin.kind);
+        out["stats"] = creationStatsToJson(skin.stats);
+    }
     return out;
+}
+
+Json creationStatsToJson(const CreationStats& s) {
+    Json out = Json::object();
+    out["description"] = s.description;
+    out["damage"] = s.damage;
+    out["health"] = s.health;
+    out["size"] = s.size;
+    out["reload"] = s.reloadSeconds;
+    out["count"] = s.count;
+    out["speed"] = s.speed;
+    out["ai"] = creationAiName(s.ai);
+    out["xp"] = s.xp;
+    out["group"] = s.group;
+    return out;
+}
+
+CreationStats creationStatsFromJson(SkinKind kind, const Json& value) {
+    CreationStats s = defaultCreationStats(kind);
+    if (!value.isObject()) return s;
+    s.description = value["description"].asString(s.description);
+    s.damage = value["damage"].asDouble(s.damage);
+    s.health = value["health"].asDouble(s.health);
+    s.size = value["size"].asDouble(s.size);
+    s.reloadSeconds = value["reload"].asDouble(s.reloadSeconds);
+    s.count = value["count"].asInt(s.count);
+    s.speed = value["speed"].asDouble(s.speed);
+    const std::string ai = value["ai"].asString();
+    s.ai = ai == "hostile" ? CreationAi::Hostile
+         : ai == "neutral" ? CreationAi::Neutral
+                           : CreationAi::Passive;
+    s.xp = value["xp"].asDouble(s.xp);
+    s.group = value["group"].asString();
+    return sanitizeCreationStats(kind, std::move(s));
 }
 
 CustomSkin skinFromJson(const Json& value) {
@@ -317,6 +503,10 @@ CustomSkin skinFromJson(const Json& value) {
     skin.author = value["author"].asString();
     skin.createdAt = value["createdAt"].asDouble(0.0);
     skin.editedAt = value["editedAt"].asDouble(0.0);
+    // An unknown kind is not a skin anybody may wear: such a row is left
+    // without shapes below, which every reader already treats as no skin.
+    if (!parseSkinKind(value["kind"].asString(), skin.kind)) return skin;
+    if (skin.kind != SkinKind::Skin) skin.stats = creationStatsFromJson(skin.kind, value["stats"]);
 
     const Json& shapes = value["shapes"];
     if (!shapes.isArray()) return skin;

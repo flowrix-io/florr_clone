@@ -1070,6 +1070,9 @@ private:
     /// Ticks run.
     std::uint64_t tick_ = 0;
 
+    /// What paces a ring's owed seeds (tickPetalRings): one a contact bite.
+    ContactClock shedClock_;
+
     /// Whether any live player's aggro is raised this tick -- the gate on a
     /// neutral mob's scan, which can only ever find such a player.
     bool anyAggroRaised_ = false;
