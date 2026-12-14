@@ -1194,6 +1194,8 @@ private:
     /// Whether the touch controls are up this frame: the setting, resolved
     /// against the device, and a game with no panel standing over them.
     bool touchControlsVisible() const;
+    /// Whether this device plays by touch, whatever screen or panel is up.
+    bool touchControlsWanted() const;
     /// Publishes where this frame's text fields are, so a touch landing on one
     /// can raise the on-screen keyboard from inside its own gesture. See
     /// Window::setSoftKeyboardRegions.

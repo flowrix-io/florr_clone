@@ -111,6 +111,10 @@ public:
     /// needs the instant a contact arrives, and the state it would otherwise
     /// change is changed by update() on the same event a moment later.
     bool hits(double x, double y) const;
+    /// Whether any part of `area` is ground these controls answer for: what a
+    /// HUD card has to stay off, or its buttons are drawn under one of them
+    /// and a tap on them is a swing.
+    bool reaches(const Rect& area) const;
 
     /// One frame of the touch stream. Contacts that landed on a control are
     /// bound to it here and followed until they lift.

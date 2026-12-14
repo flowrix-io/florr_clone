@@ -490,3 +490,12 @@ TEST(a_finger_the_window_lost_without_an_end_lets_go_of_its_control) {
     cursor.releaseLost({});
     CHECK(!cursor.held());
 }
+
+TEST(a_card_is_reached_when_any_part_of_it_is_under_a_button) {
+    Fixture f;
+    // Every answering point is one a card there would be reached at, and a
+    // card nowhere near the controls is left alone.
+    for (const Vec2 at : hitPoints(f.controls)) CHECK(f.controls.reaches(Rect{at.x, at.y, 1.0, 1.0}));
+    CHECK(!f.controls.reaches(Rect{kPhoneWidth - 210.0, 10.0, 200.0, 200.0}));
+    CHECK(!MobileControls().reaches(Rect{0, 0, 100, 100}));
+}

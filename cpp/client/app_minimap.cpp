@@ -782,6 +782,14 @@ App::CheckpointsLayout App::checkpointsLayout() const {
                           kMaxCheckpoints * (kCheckpointsRowH + kCheckpointsRowGap) + kCheckpointsPlaceH +
                           kCheckpointsStatusH;
     layout.panel = Rect{x, layout.toggle.bottom() + kCheckpointsGap, kMinimapSize, panelH};
+    // A wide phone screen is short enough for the attack button to reach up
+    // over the card there. It stands left of the minimap instead, from the
+    // top. Asked of the setting, not of whether the controls are up this
+    // frame, so a menu opening does not move the card.
+    if (touchControlsWanted() && mobile_.reaches(layout.panel)) {
+        layout.panel.x = x - kCheckpointsGap - layout.panel.w;
+        layout.panel.y = kMinimapPadding;
+    }
     const double inner = layout.panel.x + kCheckpointsPad;
     const double innerW = layout.panel.w - kCheckpointsPad * 2.0;
     double rowY = layout.panel.y + kCheckpointsPad + kCheckpointsHereH;

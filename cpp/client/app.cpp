@@ -1278,6 +1278,10 @@ bool App::touchControlsVisible() const {
     if (worldMapOpen_) return false;
     // --mobile. A desktop window reports a mouse and would never show these,
     // which makes this the only way a scripted run can photograph them.
+    return touchControlsWanted();
+}
+
+bool App::touchControlsWanted() const {
     if (config_.forceTouchControls) return true;
     // `touchSeen` is the honest half of the test and `coarsePointer` the
     // early one: a browser that calls itself a desktop until something is

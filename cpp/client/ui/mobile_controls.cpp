@@ -158,6 +158,20 @@ bool MobileControls::hits(double x, double y) const {
            within(rowSwapCentre_, x, y, kRowSwapRadius * kButtonHitSlack * scale_);
 }
 
+bool MobileControls::reaches(const Rect& area) const {
+    if (!placed_) return false;
+    // A circle reaches a rectangle when the rectangle's nearest point to its
+    // centre is inside it.
+    const auto touches = [&area](Vec2 centre, double radius) {
+        return within(centre, clamp(centre.x, area.x, area.right()),
+                      clamp(centre.y, area.y, area.bottom()), radius);
+    };
+    return touches(stickCentre_, kStickHitRadius * scale_) ||
+           touches(attackCentre_, kAttackRadius * kButtonHitSlack * scale_) ||
+           touches(retractCentre_, kRetractRadius * kButtonHitSlack * scale_) ||
+           touches(rowSwapCentre_, kRowSwapRadius * kButtonHitSlack * scale_);
+}
+
 void MobileControls::update(const std::vector<TouchEvent>& events) {
     if (!placed_) return;
     for (const TouchEvent& event : events) {
