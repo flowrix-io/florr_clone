@@ -1061,8 +1061,11 @@ Rect SkinsPanel::bounds(int w, int h) {
 Rect LeaderboardPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), 500.0, kMenuCornerY, w, h);
 }
-// AchievementsPanel::bounds is florr's seat for its window, with the window
-// (see menu_achievements.cpp).
+/// Achievements is a corner overlay too, beside the leaderboard and the
+/// notifications it is drawn like.
+Rect AchievementsPanel::bounds(int w, int h) {
+    return cornerPanel(preferredWidth(), AchievementsPanel::preferredHeight(h), kMenuCornerY, w, h);
+}
 // Settings and debug sit two pixels higher than the other overlays, which is
 // what the browser does; not worth "correcting" into disagreement with it.
 Rect SettingsPanel::bounds(int w, int h) {
