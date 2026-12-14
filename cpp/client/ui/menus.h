@@ -2118,6 +2118,10 @@ private:
     /// the bar once drawn, so a frame handleKeys skips -- chat open, a text
     /// field focused -- shows the loadout rather than a stale preview.
     int presetBankShown_ = -1;
+    /// The bank whose preset row the bar last painted, or -1, and the preset
+    /// under the pointer in it. Its tiles are clicked as the chord is typed.
+    int barPresetBank_ = -1;
+    int presetHovered_ = -1;
 
     /// One loadout tile's animated box, in canvas units.
     ///

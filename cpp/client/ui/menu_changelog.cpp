@@ -958,7 +958,8 @@ constexpr ChangelogEntry kChangelog[] = {
         "Increased Ant Hell biome density in Infinite",
         "You can now create mobs and petals in skin editor",
         "New profile menu",
-        "Clicking on a loadout slot now swaps the petal below it"
+        "Clicking on a loadout slot now swaps the petal below it",
+        "While holding K or L, click a saved loadout to load it (Shift + click saves)"
       }
     }
 };

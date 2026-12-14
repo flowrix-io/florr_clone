@@ -1557,6 +1557,8 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         // no selection or queued keystroke to carry into the next screen.
         loadoutHovered_ = -1;
         loadoutGrabbable_.fill(false);
+        barPresetBank_ = -1;
+        presetHovered_ = -1;
         selectedSecondary_ = -1;
         pendingCycle_ = 0;
         pendingSwapSlot_ = -1;
@@ -1699,6 +1701,14 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         hovered = kLoadoutTrashSlot;
     }
     loadoutHovered_ = hovered;
+    barPresetBank_ = presetBank;
+    presetHovered_ = -1;
+    for (int i = 0; secondaryHidden && i < kLoadoutPresetsPerBank; ++i) {
+        const auto at = static_cast<std::size_t>(kLoadoutBarPrimary + i);
+        if (insideInclusive(layout.slots[at], mouse)) {
+            presetHovered_ = presetBank * kLoadoutPresetsPerBank + i;
+        }
+    }
     // The browser intercepts a press on the bar only to begin a drag, so this
     // is exactly the condition under which the click is the bar's at all.
     for (int i = 0; i < kLoadoutBarSlots; ++i) {
@@ -1941,6 +1951,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         LayerKey key;
         key.add(presetBank);
         key.add(hovered);
+        key.add(presetHovered_);
         key.add(selectedSecondary_);
         key.add(metrics.secondaryPicker);
         key.add(metrics.capsBelow);
@@ -2021,13 +2032,13 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         const Rect slot = layout.slots[static_cast<std::size_t>(i)];
         if (secondaryHidden && i >= kLoadoutBarPrimary) {
             // The preset the number under this tile loads with the held key.
-            // The one the flower is wearing right now is lit, as a slot under
-            // the cursor is.
+            // The one the flower is wearing right now is lit, as is the one
+            // under the cursor.
             const int preset = presetBank * kLoadoutPresetsPerBank + (i - kLoadoutBarPrimary);
             const std::vector<Profile::Slot>& saved =
                 profile.presets[static_cast<std::size_t>(preset)];
             drawPresetSlot(bar, sprites, slot, loadoutPresetName(preset), saved,
-                           sameLoadout(saved, shown), timeSeconds);
+                           preset == presetHovered_ || sameLoadout(saved, shown), timeSeconds);
         } else {
             const bool selected = i >= kLoadoutBarPrimary &&
                                   i - kLoadoutBarPrimary == selectedSecondary_;
@@ -2153,6 +2164,17 @@ void MenuSystem::updateLoadoutInput(Window& window, NetClient& net, double timeS
     // back where it started must not have unequipped anything on the way.
     // A press the open card or the poll is standing on is theirs.
     const Vec2 pointer{window.mouseX(), window.mouseY()};
+
+    // A click on a preset tile is its K/L + number chord, Shift and all.
+    if (window.mousePressed(MouseButton::Left) && presetHovered_ >= 0 && !drag_.active() &&
+        !panelRect_.contains(pointer) && !pollRect_.contains(pointer)) {
+        pendingPreset_ = presetHovered_;
+        pendingPresetSave_ = window.shiftHeld();
+        // The held key has been used: letting it go is not a tap.
+        presetTapArmed_.fill(false);
+        return;
+    }
+
     if (window.mousePressed(MouseButton::Left) && hovered >= 0 && hovered < kLoadoutBarSlots &&
         !drag_.active() && !panelRect_.contains(pointer) && !pollRect_.contains(pointer)) {
         const auto at = static_cast<std::size_t>(hovered);
@@ -3303,6 +3325,10 @@ bool MenuSystem::capturesMouse(Vec2 mouse) const {
     for (int i = 0; i < kLoadoutBarSlots; ++i) {
         const auto at = static_cast<std::size_t>(i);
         if (loadoutGrabbable_[at] && insideInclusive(loadoutRects_[at], mouse)) return true;
+    }
+    // Nor does a click on a preset tile, saved or not.
+    for (int i = kLoadoutBarPrimary; barPresetBank_ >= 0 && i < kLoadoutBarSlots; ++i) {
+        if (insideInclusive(loadoutRects_[static_cast<std::size_t>(i)], mouse)) return true;
     }
     for (const Rect& button : stripRects_) {
         if (insideInclusive(button, mouse)) return true;
