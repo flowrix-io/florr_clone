@@ -40,6 +40,7 @@ const char* const kPetalsJson = R"JSON({
   "uranium":  {"name":"Uranium","damage":4,"health":10,"size":1,"cooldown":2500,"count":1,"radiation":{"radius":160,"intervalMs":1000,"poisonDurationMs":2000,"selfPoisonScale":1},"color":"#63bf2e"},
   "sponge":   {"name":"Sponge","damage":0,"size":1,"cooldown":2000,"count":1,"spongeDamageDuration":3000,"color":"#FF96E0"},
   "root":     {"name":"Root","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"armorPerStack":12,"defendOnly":true,"color":"#B86C32"},
+  "lentil":   {"name":"Lentil","damage":1,"health":1,"size":1,"cooldown":1000,"count":1,"playerModifiers":{"petalAttractionRadius":20},"color":"#000000"},
   "peas":     {"name":"Peas","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":3,"spreadAngle":0.5,"speed":800,"distance":1000,"armDelay":0},"color":"#00FF00"},
   "armedpeas":{"name":"Armed Peas","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":3,"spreadAngle":0.5,"speed":800,"distance":1000},"color":"#00FF00"},
   "fan":      {"name":"Fan","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":64,"fanAngle":0.2617993877991494,"speed":800,"distance":1000},"color":"#00FF00"},
@@ -899,6 +900,42 @@ TEST(a_mob_in_reach_draws_a_petal_onto_its_edge) {
         // On the near side, where it came from.
         CHECK(angularGap((r.rest - r.mob).angle(), (r.orbit - r.mob).angle()) < 1e-6);
     }
+}
+
+/// A lentil build reaches a long way, and the ring's step would cross that in
+/// two or three ticks -- faster than the client draws it. A petal a mob has is
+/// flown there no faster than kAttractedPetalMaxSpeed, so the flight can be
+/// watched and a nearer mob is reached sooner.
+TEST(an_attracted_petal_flies_to_a_far_mob_no_faster_than_the_cap) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "basic");
+    for (int slot = 1; slot <= 4; ++slot) rig.equip(slot, "lentil", Rarity::Mythic);
+    rig.freezeRing();
+    rig.settleEquips();
+    rig.settleRing();
+    const Entity petal = rig.petals(0).front();
+    const Vec2 orbit = rig.position(petal);
+    const Vec2 away = (orbit - rig.position(rig.player)).normalized();
+    const double radius = 20.0;
+    const double clear = 200.0;   // inside four mythic lentils' 256
+    const Vec2 at = orbit + away * (clear + radius);
+    addAttractor(rig, at, radius);
+
+    double fastest = 0.0;
+    Vec2 last = rig.position(petal);
+    int ticks = 0;
+    for (; ticks < ticksFor(2.0); ++ticks) {
+        rig.tick();
+        fastest = std::max(fastest, (rig.position(petal) - last).length() / net::kTickSeconds);
+        last = rig.position(petal);
+        if ((rig.position(petal) - at).length() <= radius + 1.0) break;
+    }
+    CHECK(rig.world.get<PetalInstance>(petal).attractedTo != NULL_ENTITY);
+    CHECK(fastest <= kAttractedPetalMaxSpeed + 1e-6);
+    // And it still gets there: 200 units at 800 a second is a quarter second.
+    CHECK((rig.position(petal) - at).length() <= radius + 1.0);
+    CHECK(ticks * net::kTickSeconds >= clear / kAttractedPetalMaxSpeed - 2 * net::kTickSeconds);
 }
 
 /// A petal whose ring point is buried in a mob is put on its edge too.

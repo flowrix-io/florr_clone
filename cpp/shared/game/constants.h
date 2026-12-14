@@ -488,6 +488,16 @@ inline constexpr double kPetalHomingTimeoutMillis = 1000.0;
 // as smooth as the ring. It replaced a force toward the edge, which landed a
 // petal in a zig-zag of bounces and could only hold it, never carry it round.
 
+/// The fastest a petal flies while a mob has it, units per second (the user's
+/// call, 2026-12-13). The ring's step crosses any gap in two or three ticks,
+/// so a lentil build's petals reached a mob 400 units off before the client
+/// had drawn them halfway there. Capped, the flight is one a player can watch,
+/// and it takes time: the nearer the mob, the sooner each petal lands and the
+/// sooner its reload starts. The same top speed as a homing dive
+/// (kPetalHomingPush). Never below twice the ring's own speed, so a petal
+/// circling a mob's edge keeps up with its point.
+inline constexpr double kAttractedPetalMaxSpeed = 800.0;
+
 // -- raindrop aura -----------------------------------------------------------
 //
 // Raindrop is not an orbiting petal that happens to hurt: it projects a damage

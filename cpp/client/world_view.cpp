@@ -20,6 +20,8 @@ const double kHealthLagEaseSeconds = easeTimeConstant(0.2 / 3.0);
 constexpr double kHealthLagHoldMillis = 250.0;
 /// The most erased petals kept for a death cue between drains.
 constexpr std::size_t kMaxRemovedPetals = 1024;
+/// The longest an erased petal is kept drawn waiting for playback.
+constexpr double kMaxLingerMillis = 400.0;
 
 /// florr's plate eases: k = 0.013389/ms for the green, the white and the
 /// fade, k = 0.006322/ms for the red -- 0.2 and 0.1 of the gap per 60 Hz
@@ -99,6 +101,7 @@ void WorldView::clear() {
     entities_.clear();
     events_.clear();
     removedPetals_.clear();
+    heldEvents_.clear();
     self_ = SelfState{};
     realm_ = Realm::Overworld;
     tick_ = 0;
@@ -113,7 +116,30 @@ void WorldView::clear() {
     interpolationDelayMillis = kMobRenderDelayMillis;
 }
 
+void WorldView::releaseLingering(bool all, double releaseBeforeMillis) {
+    for (auto it = entities_.begin(); it != entities_.end();) {
+        RemoteEntity& e = it->second;
+        if (!e.lingering || (!all && e.removedAtMillis > releaseBeforeMillis)) {
+            ++it;
+            continue;
+        }
+        const std::uint32_t netId = e.netId;
+        if (removedPetals_.size() < kMaxRemovedPetals) removedPetals_.push_back(std::move(e));
+        it = entities_.erase(it);
+        for (auto held = heldEvents_.begin(); held != heldEvents_.end();) {
+            if (held->netId != netId) {
+                ++held;
+                continue;
+            }
+            events_.push_back(std::move(*held));
+            held = heldEvents_.erase(held);
+        }
+    }
+}
+
 void WorldView::snapAll() {
+    // A teleport has nothing to play a death on the way to.
+    releaseLingering(true, 0.0);
     for (auto& entry : entities_) {
         entry.second.needsSnap = true;
         entry.second.samples.clear();
@@ -435,6 +461,16 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     self_.slotHealthFraction = slotHealth;
     self_.slotCounter = slotCounter;
 
+    // A petal pops in only when its owner was on screen before this snapshot:
+    // that is a reload (or a petal put on), not a ring walking into view.
+    std::vector<std::uint32_t> spawnedNow;
+    spawnedNow.reserve(spawns.size());
+    for (const Spawn& s : spawns) spawnedNow.push_back(s.netId);
+    const auto ownerWasHere = [&](std::uint32_t owner) {
+        return owner != 0 && entities_.count(owner) != 0 &&
+               std::find(spawnedNow.begin(), spawnedNow.end(), owner) == spawnedNow.end();
+    };
+
     for (Spawn& s : spawns) {
         RemoteEntity e;
         e.netId = s.netId;
@@ -467,6 +503,9 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         e.guildName = std::move(s.guildName);
         e.handle = std::move(s.handle);
         e.ownerNetId = s.ownerNetId;
+        if (e.kind == net::EntityKind::Petal && !e.isLoosePetal() && ownerWasHere(e.ownerNetId)) {
+            e.pop = 0.0;
+        }
         e.npcRecipe = s.npcRecipe;
         if (s.flags & net::SpawnIsSelf) {
             self_.netId = s.netId;
@@ -523,8 +562,13 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         // bounded in case nothing drains it.
         const bool petal = it->second.kind == net::EntityKind::Petal ||
                            it->second.kind == net::EntityKind::Projectile;
-        if (petal && removedPetals_.size() < kMaxRemovedPetals) {
-            removedPetals_.push_back(std::move(it->second));
+        // Kept on until playback gets there: see RemoteEntity::lingering.
+        // Net ids are never reused, so the record cannot collide with a new
+        // one; one that comes back into view is simply spawned over.
+        if (petal) {
+            it->second.lingering = true;
+            it->second.removedAtMillis = sampleMillis;
+            continue;
         }
         entities_.erase(it);
     }
@@ -546,12 +590,28 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     // before any of it is seen.
     for (auto& entry : entities_) {
         RemoteEntity& e = entry.second;
+        // A lingering petal's history ends where it was last seen alive.
+        if (e.lingering) continue;
         if (e.samples.empty() || e.samples.back().timeMillis < sampleMillis) {
             pushSample(e, sampleMillis);
         }
     }
 
-    events_.insert(events_.end(), events.begin(), events.end());
+    // Bounded on the snapshot clock too, for a view nothing interpolates.
+    releaseLingering(false, sampleMillis - kMaxLingerMillis);
+
+    // A lingering petal's death waits for it: its animation replays the record
+    // as it was last drawn, which is only at the mob once playback is there.
+    for (ViewEvent& event : events) {
+        if (event.kind == net::EventKind::Killed) {
+            const auto it = entities_.find(event.netId);
+            if (it != entities_.end() && it->second.lingering) {
+                heldEvents_.push_back(std::move(event));
+                continue;
+            }
+        }
+        events_.push_back(std::move(event));
+    }
     return true;
 }
 
@@ -782,7 +842,7 @@ void WorldView::interpolate(double nowMillis, double dtSeconds) {
 
         const auto owner = entities_.find(e.ownerNetId);
         if (owner != entities_.end() && !e.isLoosePetal()) continue;   // second pass
-        if (e.isLoosePetal() && content_ != nullptr && !e.dead() &&
+        if (e.isLoosePetal() && content_ != nullptr && !e.dead() && !e.lingering &&
             petalAnchorsRing(content_->petal(e.typeIndex))) {
             ringAnchors_[e.ownerNetId] = e.netId;
         }
@@ -859,6 +919,21 @@ void WorldView::interpolate(double nowMillis, double dtSeconds) {
         }
         e.position = frame->position + e.ownerOffset;
     }
+
+    // Lingering petals go once playback has reached the snapshot that erased
+    // them and the ease has had its time constant to close in behind it. A
+    // hard limit too, so a stalled clock cannot keep one forever.
+    // florr's pop-in, stepped for every petal still growing.
+    const double popT = easeFraction(kPopEaseSeconds, dtSeconds);
+    for (auto& entry : entities_) {
+        RemoteEntity& e = entry.second;
+        if (e.pop >= 1.0) continue;
+        e.pop += (1.0 - e.pop) * popT;
+        if (e.pop > 0.999) e.pop = 1.0;
+    }
+
+    const double settledMillis = chaseMillis - chase.tauSeconds * 1000.0;
+    releaseLingering(false, std::max(settledMillis, nowMillis - kMaxLingerMillis));
 }
 
 } // namespace flix

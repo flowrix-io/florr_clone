@@ -492,6 +492,11 @@ TEST(destroyed_entities_are_removed) {
 /// A petal the server destroys is set aside as it was last drawn, beside the
 /// Killed cue that names it, so the renderer can play its death from it. A
 /// mob is not: its death replays the renderer's own shadow of it.
+///
+/// Not at once: the world is drawn a little in the past, so the petal stays
+/// drawn, and its cue waits, until playback has reached the snapshot that
+/// erased it -- or a petal that dies on a mob it flew to has its death played
+/// short of the mob.
 TEST(a_destroyed_petal_is_set_aside_beside_its_death_cue) {
     Fixture f;
     const Entity petal = f.world.create();
@@ -511,6 +516,13 @@ TEST(a_destroyed_petal_is_set_aside_beside_its_death_cue) {
     f.world.destroy(petal);
     f.world.destroy(mob);
     f.tick(client, 2, 1040);
+    // Still drawn, its cue held, until playback gets there.
+    CHECK(client.entities().count(petalId) == 1);
+    CHECK(client.removedPetals().empty());
+    for (const ViewEvent& e : client.events()) {
+        CHECK(!(e.kind == net::EventKind::Killed && e.netId == petalId));
+    }
+    client.interpolate(renderClockMillis() + 1000.0, 1.0 / 60.0);
     CHECK(client.entities().count(petalId) == 0);
     CHECK_EQ(client.removedPetals().size(), std::size_t(1));
     if (!client.removedPetals().empty()) {
@@ -1675,6 +1687,7 @@ TEST(a_mobs_ring_seed_is_replicated_as_a_petal_anchored_to_it) {
     const std::uint32_t seedId = netIdOf(f.world, seed);
     f.world.destroy(seed);
     f.tick(client, 2, 1033.0);
+    client.interpolate(renderClockMillis() + 1000.0, 1.0 / 60.0);
     CHECK(client.entities().count(seedId) == 0);
     CHECK(client.entities().count(netIdOf(f.world, mob)) == 1);
 }

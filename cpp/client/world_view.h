@@ -118,6 +118,21 @@ struct RemoteEntity {
     /// from, and after a respawn or teleport.
     bool needsSnap = true;
 
+    /// A petal or shot the server has erased, still drawn until playback
+    /// reaches the moment it went (WorldView::releaseLingering). Everything is
+    /// drawn a little in the past, and a petal that crosses to a mob in a few
+    /// ticks and dies there was erased while it was still drawn on its way --
+    /// its death played halfway, never at the mob. `removedAtMillis` is the
+    /// erasing snapshot's time on the render clock.
+    bool lingering = false;
+    double removedAtMillis = 0;
+
+    /// How far a petal that has just appeared on a ring has popped in, 0 to 1:
+    /// drawn at easeOutBack(pop) of its size and faded in by it, florr's
+    /// pop. 1 for everything that was not born on a ring already on screen --
+    /// a flower walking into view brings its petals with it, unpopped.
+    double pop = 1.0;
+
     double healthFraction = 1;
     /// What the health bar draws: `healthFraction` and `shieldFraction`,
     /// eased, and the red trail behind them. Stepped by interpolate().
@@ -463,6 +478,11 @@ private:
     std::unordered_map<std::uint32_t, std::uint32_t> ringAnchors_;
     std::vector<ViewEvent> events_;
     std::vector<RemoteEntity> removedPetals_;
+    /// Killed events for lingering petals, handed to events_ with the petal.
+    std::vector<ViewEvent> heldEvents_;
+    /// Erases every lingering petal playback has caught up with (all of them
+    /// when `all`), moving it to removedPetals_ and its held events to events_.
+    void releaseLingering(bool all, double releaseBeforeMillis);
     SelfState self_;
     Realm realm_ = Realm::Overworld;
     std::uint32_t tick_ = 0;

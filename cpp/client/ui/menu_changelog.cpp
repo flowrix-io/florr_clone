@@ -1039,6 +1039,14 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Wing: Damage 40 -> 20, Health 20 -> 10, Reload 2.5s -> 3s",
         "  Yucca: Damage 10 -> 5, Reload 1s -> 2.5s, Heal/s 4 -> 5.4"
       }
+    },
+    {"December 14, 2026",
+      {
+        "Petals now pop in when they reload, overshooting their size a little and settling, like florr.io",
+        "Petals pulled toward a mob (Lentil) now fly there smoothly at up to 800 speed instead of jumping, so being closer to the mob means faster hits",
+        "A petal that dies on a mob now plays its death at the mob, not halfway there",
+        "Bubble now waits 0.1s after reloading before it can pop"
+      }
     }
 };
 

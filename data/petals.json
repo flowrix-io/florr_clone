@@ -877,7 +877,7 @@
         "size": 1,
         "cooldown": 1000,
         "price": 10,
-        "secondaryCooldown": 700,
+        "secondaryCooldown": 100,
         "cooldownScale": "2000-250r",
         "description": "Physics are for the weak.",
         "color": "rgba(255, 255, 255, 0)",

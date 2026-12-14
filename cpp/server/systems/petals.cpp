@@ -2488,6 +2488,11 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
     const int steps =
         dt > 0.0 ? std::clamp(static_cast<int>(std::lround(elapsedTicks)), 1, 4) : 0;
     Vec2 perTick = instance.ringVelocity * net::kTickSeconds;
+    // A petal a mob has is flown there at no more than kAttractedPetalMaxSpeed.
+    const double maxPerTick =
+        mob != NULL_ENTITY
+            ? std::max(kAttractedPetalMaxSpeed, 2.0 * spinSpeed) * net::kTickSeconds
+            : 0.0;
     for (int step = 0; step < steps; ++step) {
         const Vec2 gap = target - transform.position;
         Vec2 acceleration = gap * kPetalPull;
@@ -2496,6 +2501,9 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
             acceleration = distance > 0.0 ? gap * (kPetalHomingPush / distance) : Vec2{};
         }
         perTick = perTick * kPetalFriction + acceleration;
+        if (maxPerTick > 0.0 && perTick.lengthSq() > maxPerTick * maxPerTick) {
+            perTick = perTick * (maxPerTick / perTick.length());
+        }
         transform.position += perTick;
     }
     instance.ringVelocity = perTick / net::kTickSeconds;
@@ -2789,6 +2797,11 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
         // Bubble pops as soon as the ring is pulled in and propels the flower,
         // then pays its rarity-scaled reload.
         if ((config.id == "bubble" || config.id == "magic_bubble") && defending) {
+            // Its secondary reload: a fresh plain bubble sits on the ring a
+            // beat before it may pop.
+            if (config.id == "bubble" && nowMillis - instance->spawnedAtMillis < kBubbleArmMillis) {
+                continue;
+            }
             // The body the burst throws: the flower, or the moon its ring is
             // laid out around -- the user's rule: a moon is boosted in the
             // flower's place.

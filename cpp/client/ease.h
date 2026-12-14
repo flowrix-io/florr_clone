@@ -142,6 +142,18 @@ inline double easeFraction(double tauSeconds, double stepSeconds = easeStepSecon
     return -std::expm1(-step / tauSeconds);
 }
 
+/// florr's pop: easeOutBack, the curve its client.wasm draws a thing that has
+/// just appeared with (`1 + 2.70158 (t-1)^3 + 1.70158 (t-1)^2` on a progress
+/// eased toward 1 at a fifth per 60 fps frame, faded in by the same progress).
+/// It runs a tenth past full size and settles back, which is the bounce.
+inline constexpr double kPopOvershoot = 1.70158;
+inline double easeOutBack(double t) {
+    const double u = t - 1.0;
+    return 1.0 + (kPopOvershoot + 1.0) * u * u * u + kPopOvershoot * u * u;
+}
+/// The rate florr eases that progress at: 0.2 of the gap per 60 fps frame.
+inline const double kPopEaseSeconds = easeTimeConstant(0.2);
+
 /// Eases `value` toward `target` by one step. Works on anything with `-`,
 /// `+=` and scaling by a double: doubles, Vec2.
 template <typename T>
