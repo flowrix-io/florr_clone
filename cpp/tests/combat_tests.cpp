@@ -1880,28 +1880,32 @@ TEST(two_duellists_shots_still_shoot_each_other_down) {
     CHECK(a.world.has<Dead>(fromBob));
 }
 
-TEST(a_shot_shoves_the_mob_it_hits_along_its_own_momentum) {
+/// A shot that lives through hitting a mob does not shove it: the mob pushes
+/// the shot back onto its edge, and the shot keeps only the part of its speed
+/// along that edge. A strong shot used to carry a mob off a flower that stood
+/// still, which is how people were leaving their flowers to fight alone.
+TEST(a_mob_pushes_a_shot_that_survives_hitting_it_instead_of_being_shoved) {
     Arena a;
     const Entity player = a.player({500, 1000});
     const Entity mob = a.mob({1000, 1000}, 100.0);
     const Entity shot = spawnShot(a, {980, 1000}, {300, 0}, 25.0, 500.0, player, player);
-    // The push is momentum, so the shot needs a real mass and a real speed.
     a.world.get<Body>(shot).mass = projectileMass(10.0);
     a.world.add<Health>(shot, Health{100.0, 100.0});
     a.world.add<HitCooldowns>(shot, HitCooldowns{});
-
-    // Petal stats come out of the registry, and the placeholder content the
-    // arena loads carries none -- so the riders are skipped and this measures
-    // the push alone. It still needs a petal index to reach them at all.
     a.world.get<Projectile>(shot).petalConfigIndex = 0;
 
-    const double before = a.world.get<Transform>(mob).position.x;
+    const Vec2 before = a.world.get<Transform>(mob).position;
     a.step(0.0);
-    const double after = a.world.get<Transform>(mob).position.x;
-    // Pushed AWAY from the shot, along the line between the two bodies.
-    CHECK(after > before);
-    CHECK_NEAR(after - before, projectilePush(projectileMass(10.0), 300.0,
-                                              a.world.get<Body>(mob).mass), 1e-9);
+    CHECK(!a.world.has<Dead>(shot));
+    // The mob is where it was.
+    CHECK_NEAR(a.world.get<Transform>(mob).position.x, before.x, 1e-9);
+    CHECK_NEAR(a.world.get<Transform>(mob).position.y, before.y, 1e-9);
+    // The shot is on the mob's edge, on its own side, and no longer heading in.
+    const double reach = a.world.get<Body>(mob).radius + a.world.get<Body>(shot).radius;
+    const Vec2 shotAt = a.world.get<Transform>(shot).position;
+    CHECK(shotAt.x < before.x);
+    CHECK((shotAt - before).length() >= reach - 1e-6);
+    CHECK(a.world.get<Motion>(shot).velocity.x <= 1e-9);
 }
 
 // ---------------------------------------------------------------------------

@@ -430,7 +430,7 @@
     },
     "golden_leaf": {
         "name": "Golden Leaf",
-        "damage": 16,
+        "damage": 12,
         "health": 12,
         "size": 1.2,
         "cooldown": 2500,
@@ -765,7 +765,7 @@
     "magic_peas": {
         "element": "Electro",
         "name": "Blueberries",
-        "damage": 120,
+        "damage": 75,
         "health": 5,
         "size": 1,
         "cooldown": 50,
@@ -2494,8 +2494,8 @@
     },
     "paperclip": {
         "name": "Paperclip",
-        "damage": 10,
-        "health": 10,
+        "damage": 30,
+        "health": 25,
         "size": 1,
         "cooldown": 2500,
         "price": 21,
@@ -2658,7 +2658,7 @@
     },
     "domino": {
         "name": "Domino",
-        "damage": 1,
+        "damage": 3,
         "health": 16,
         "size": 1.1,
         "cooldown": 1000,

@@ -29,11 +29,19 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
     }
 
     std::vector<SourceEntry> loaded;
+    std::vector<std::pair<std::string, double>> chances;
     for (const std::string& mobId : root.keys()) {
         const Json& table = root[mobId];
         if (!table.isObject() || !table["drops"].isArray()) {
             errorOut = path + ": table for '" + mobId + "' must contain a drops array";
             return false;
+        }
+        if (table.contains("dropChance")) {
+            if (!table["dropChance"].isNumber()) {
+                errorOut = path + ": dropChance for '" + mobId + "' must be a number";
+                return false;
+            }
+            chances.emplace_back(mobId, clamp(table["dropChance"].asDouble(), 0.0, 1.0));
         }
 
         for (const Json& entry : table["drops"].items()) {
@@ -113,6 +121,7 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
     }
 
     source_ = std::move(loaded);
+    sourceDropChance_ = std::move(chances);
     loaded_ = true;
     content_ = nullptr;
     contentHash_ = 0;
@@ -157,6 +166,11 @@ void DropTables::resolve(const ContentRegistry& content) {
     byMob_.assign(content.mobCount(), std::vector<Entry>{});
     bonusByMob_.assign(content.mobCount(), std::vector<Entry>{});
     unresolved_.clear();
+    dropChance_.assign(content.mobCount(), 1.0);
+    for (const auto& [mobId, chance] : sourceDropChance_) {
+        const std::uint16_t mobIndex = content.mobIndex(mobId);
+        if (mobIndex != kInvalidIndex && mobIndex < dropChance_.size()) dropChance_[mobIndex] = chance;
+    }
 
     for (const SourceEntry& source : source_) {
         const std::uint16_t mobIndex = content.mobIndex(source.mobId);
@@ -820,6 +834,7 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
         // the drops below relocate the row a pointer would be into.
         const DividedMob* divided = world.tryGet<DividedMob>(corpse);
         const double dropShare = divided != nullptr ? 1.0 / divided->pieces : 1.0;
+        const double tableChance = tables_.dropChanceForMob(mobIndex);
 
         // A worn magic orb rewrites what this mob leaves behind: everything
         // with a magic form drops as that form instead, and nothing gets past
@@ -858,7 +873,8 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
             const bool wearsOrb = worn.magic != kRarityCount || worn.glitch != kRarityCount;
 
             selected_.clear();
-            rollTable(table, mobRarity, rng);
+            // The table's own odds of paying this flower at all (dropChance).
+            if (!(tableChance < 1.0) || rng.chance(tableChance)) rollTable(table, mobRarity, rng);
             const std::size_t featured = gradeEveryRow ? 0 : pickFeatured(rng);
 
             for (std::size_t row = 0; row < selected_.size(); ++row) {
@@ -1026,6 +1042,10 @@ void LootSystem::rollTable(const std::vector<DropTables::Entry>& table, Rarity m
     // merged one, so two authored lines naming one petal are one drop rather
     // than two.
     for (const DropTables::Entry& entry : table) selected_.push_back(&entry);
+}
+
+double DropTables::dropChanceForMob(std::uint16_t mobIndex) const {
+    return mobIndex < dropChance_.size() ? dropChance_[mobIndex] : 1.0;
 }
 
 std::size_t LootSystem::pickFeatured(Rng& rng) const {

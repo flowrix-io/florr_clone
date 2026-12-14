@@ -145,6 +145,13 @@ public:
     const std::vector<Entry>& guaranteedForMob(std::uint16_t mobIndex,
                                                Rarity mobRarity = Rarity::Apex) const;
 
+    /// A table's `dropChance` (default 1): the chance a kill hands each
+    /// flower its table at all -- graded row and chaff alike; bonus rows roll
+    /// on their own. How a mob whose short table would otherwise pay its few
+    /// petals at full tier on nearly every kill (Hel's) is held to the
+    /// average.
+    double dropChanceForMob(std::uint16_t mobIndex) const;
+
     /// The mob's `bonus` rows, each rolled on its own at every tier (see
     /// Entry::bonus). Empty for almost every mob.
     const std::vector<Entry>& bonusForMob(std::uint16_t mobIndex) const;
@@ -200,6 +207,8 @@ private:
     void loadDefault(const ContentRegistry& content);
 
     std::vector<SourceEntry> source_;
+    std::vector<std::pair<std::string, double>> sourceDropChance_;
+    std::vector<double> dropChance_;
     std::vector<std::vector<Entry>> byMob_;
     std::array<std::vector<std::vector<Entry>>, kLadderRarityCount> mergedByTier_;
     std::vector<std::vector<Entry>> bonusByMob_;

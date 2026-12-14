@@ -969,7 +969,16 @@ constexpr ChangelogEntry kChangelog[] = {
         "Petals pulled toward a mob (Lentil) now fly there smoothly at up to 800 speed instead of jumping, so being closer to the mob means faster hits",
         "A petal that dies on a mob now plays its death at the mob, not halfway there",
         "Bubble now waits 0.1s after reloading before it can pop (shown on its card as \"1s + 0.1s\")",
-        "Petals are bouncier: they swing further past their spot when you attack, defend, let go, or stop moving"
+        "Petals are bouncier: they swing further past their spot when you attack, defend, let go, or stop moving",
+        "Shots no longer push mobs around. Mobs push the shots instead",
+        "Eggs now take 20s to reload (was 5s). Pets still hatch 0.5s after the egg is back",
+        "Hel mobs drop their loot less often (Wasp and Centipede 30% of kills, Beetle 70%, Spider 75%)",
+        "Petal changes:",
+        "  Blueberries: Damage 120 -> 75",
+        "  Golden Leaf: Damage 16 -> 12",
+        "  Paperclip: Damage 10 -> 30, Health 10 -> 25",
+        "  Domino: Damage 1 -> 3",
+        "  Pharaoh Beetle, Mummy Beetle and Item Spawner Eggs: their pets hit much softer (they were out-damaging petals a rarity higher)"
       }
     }
 };

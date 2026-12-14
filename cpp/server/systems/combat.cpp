@@ -4302,9 +4302,11 @@ void CombatSystem::tickProjectiles(World& world, const SpatialGrid& grid,
                 // ammunition and grows only when the shot itself does -- so a
                 // mob takes that push ALONE. Queueing the flat force as well
                 // would shove it twice for one hit.
-                if (world.has<MobTag>(impact.victim)) {
-                    pushFromImpact(world, impact.victim, impact.offset, shot.mass, shot.speed);
-                } else {
+                // A mob is not shoved by a shot at all (the user's call,
+                // 2026-12-14): a high-health shot used to carry a mob along
+                // and hold it off a flower that stood still. The mob pushes
+                // the shot instead -- see below.
+                if (!world.has<MobTag>(impact.victim)) {
                     applyKnockback(world, impact.victim, impact.offset, stats.knockback);
                 }
                 // The firing flower's Poison talent, read at impact as the
@@ -4341,6 +4343,31 @@ void CombatSystem::tickProjectiles(World& world, const SpatialGrid& grid,
                     // One bounce a tick: what it was heading for behind this
                     // body is no longer where it is heading.
                     break;
+                }
+            }
+
+            // The mob pushes the shot: a shot that lives through the hit is
+            // put back on the mob's edge and keeps only the part of its
+            // velocity along it, so it slides off or stops against the mob
+            // rather than driving through it. Values written only, as above.
+            if (victimIsMob && !hit.killed) {
+                Transform* shotAt = world.tryGet<Transform>(shot.entity);
+                const Transform* mobAt = world.tryGet<Transform>(impact.victim);
+                const Body* mobBody = world.tryGet<Body>(impact.victim);
+                const Body* shotBody = world.tryGet<Body>(shot.entity);
+                if (shotAt != nullptr && mobAt != nullptr && mobBody != nullptr) {
+                    const Vec2 out = shotAt->position - mobAt->position;
+                    const double reach = mobBody->radius + (shotBody ? shotBody->radius : 0.0);
+                    const double gap = out.length();
+                    const Vec2 normal = gap > 1e-9 ? out * (1.0 / gap) : (impact.offset * -1.0).normalized();
+                    if (gap < reach && normal.lengthSq() > 0.0) {
+                        shotAt->position = mobAt->position + normal * reach;
+                        markMoved(shot.entity);
+                    }
+                    if (Motion* motion = world.tryGet<Motion>(shot.entity)) {
+                        const double into = motion->velocity.x * normal.x + motion->velocity.y * normal.y;
+                        if (into < 0.0) motion->velocity = motion->velocity - normal * into;
+                    }
                 }
             }
 
