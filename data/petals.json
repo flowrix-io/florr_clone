@@ -30,7 +30,7 @@
     "stinger": {
         "name": "Stinger",
         "damage": 100,
-        "health": 1,
+        "health": 2,
         "size": 1,
         "cooldown": 10000,
         "price": 20,
@@ -46,7 +46,7 @@
         "element": "Pyro",
         "name": "Blood Stinger",
         "damage": 100,
-        "health": 1,
+        "health": 2,
         "size": 1,
         "cooldown": 7500,
         "price": 20,
@@ -73,8 +73,8 @@
     },
     "rock": {
         "name": "Rock",
-        "damage": 22,
-        "health": 30,
+        "damage": 15,
+        "health": 45,
         "size": 1,
         "cooldown": 3000,
         "price": 18,
@@ -85,8 +85,8 @@
     },
     "sand": {
         "name": "Sand",
-        "damage": 20,
-        "health": 1.25,
+        "damage": 5,
+        "health": 1.2,
         "size": 1,
         "cooldown": 1500,
         "price": 14,
@@ -99,7 +99,7 @@
     "yggdrasil": {
         "name": "Yggdrasil",
         "damage": 0,
-        "health": 1,
+        "health": 10,
         "size": 1,
         "cooldown": 2048000,
         "price": 119,
@@ -145,7 +145,7 @@
     "bone": {
         "name": "Bone",
         "health": 10,
-        "damage": 14,
+        "damage": 15,
         "petalArmor": 10,
         "size": 1,
         "world_scale": 2,
@@ -158,7 +158,7 @@
     },
     "cactus": {
         "name": "Cactus",
-        "damage": 7,
+        "damage": 5,
         "health": 15,
         "size": 1,
         "cooldown": 1000,
@@ -176,7 +176,7 @@
     "poison_cactus": {
         "element": "Toxo",
         "name": "Poison Cactus",
-        "damage": 7,
+        "damage": 5,
         "health": 15,
         "size": 1,
         "cooldown": 600,
@@ -239,7 +239,7 @@
     },
     "bean": {
         "name": "Bean",
-        "damage": 20,
+        "damage": 8.7,
         "health": 12,
         "size": 0.7,
         "cooldown": 2000,
@@ -282,7 +282,7 @@
     },
     "missile": {
         "name": "Missile",
-        "damage": 35,
+        "damage": 25,
         "health": 2,
         "size": 1,
         "cooldown": 1500,
@@ -330,7 +330,7 @@
     },
     "leaf": {
         "name": "Leaf",
-        "damage": 16,
+        "damage": 13,
         "health": 12,
         "size": 1,
         "cooldown": 1800,
@@ -412,7 +412,7 @@
     },
     "pentagon": {
         "name": "Pentagon",
-        "damage": 27,
+        "damage": 22,
         "health": 20,
         "size": 1,
         "cooldown": 2000,
@@ -430,7 +430,7 @@
     },
     "golden_leaf": {
         "name": "Golden Leaf",
-        "damage": 16,
+        "damage": 13,
         "health": 12,
         "size": 1.2,
         "cooldown": 2500,
@@ -457,7 +457,7 @@
     },
     "bulb": {
         "name": "Bulb",
-        "damage": 8,
+        "damage": 5,
         "health": 10,
         "size": 1.5,
         "cooldown": 627,
@@ -532,7 +532,7 @@
     },
     "javascript": {
         "name": "JavaScript",
-        "damage": 18,
+        "damage": 15,
         "health": 32,
         "size": 1,
         "cooldown": 4000,
@@ -546,7 +546,7 @@
     },
     "c++": {
         "name": "C++",
-        "damage": 40,
+        "damage": 33,
         "health": 30,
         "size": 1,
         "cooldown": 2500,
@@ -580,8 +580,8 @@
     },
     "corn": {
         "name": "Corn",
-        "damage": 8,
-        "health": 200,
+        "damage": 5,
+        "health": 300,
         "size": 1,
         "cooldown": 7000,
         "price": 10,
@@ -675,7 +675,7 @@
     },
     "pollen": {
         "name": "Pollen",
-        "damage": 38,
+        "damage": 19,
         "health": 5,
         "size": 1,
         "cooldown": 2000,
@@ -689,7 +689,7 @@
     },
     "bumble_bee_pollen": {
         "name": "Bumble Bee Pollen",
-        "damage": 10,
+        "damage": 5,
         "health": 10,
         "size": 0.5,
         "cooldown": 1000,
@@ -719,7 +719,7 @@
     },
     "peas": {
         "name": "Peas",
-        "damage": 30,
+        "damage": 13,
         "health": 5,
         "size": 1,
         "cooldown": 1500,
@@ -740,7 +740,7 @@
     },
     "grapes": {
         "name": "Grapes",
-        "damage": 12,
+        "damage": 3,
         "health": 5,
         "size": 1,
         "cooldown": 1500,
@@ -855,7 +855,7 @@
     },
     "lentil": {
         "name": "Lentil",
-        "damage": 13,
+        "damage": 11,
         "health": 12,
         "size": 1,
         "cooldown": 2000,
@@ -922,7 +922,7 @@
     },
     "flower": {
         "name": "Flower",
-        "damage": 5,
+        "damage": 4.1,
         "health": 15,
         "size": 1,
         "cooldown": 50000,
@@ -936,8 +936,8 @@
     "raindrop": {
         "element": "Hydro",
         "name": "Raindrop",
-        "damage": 22,
-        "health": 15,
+        "damage": 15,
+        "health": 22,
         "size": 1,
         "cooldown": 2000,
         "price": 10,
@@ -950,8 +950,8 @@
     },
     "dahlia": {
         "name": "Dahlia",
-        "damage": 5,
-        "health": 1.6667,
+        "damage": 1.7,
+        "health": 1.7,
         "size": 0.33,
         "cooldown": 1500,
         "price": 10,
@@ -995,7 +995,7 @@
     },
     "healing": {
         "name": "Healing Petal",
-        "damage": 5,
+        "damage": 4.1,
         "health": 15,
         "size": 1.2,
         "cooldown": 2000,
@@ -1008,7 +1008,7 @@
     },
     "explosive": {
         "name": "Explosive Petal",
-        "damage": 25,
+        "damage": 21,
         "health": 5,
         "size": 1,
         "cooldown": 3000,
@@ -1034,7 +1034,7 @@
     },
     "shield": {
         "name": "Shield Petal",
-        "damage": 10,
+        "damage": 8.3,
         "health": 20,
         "size": 1.1,
         "cooldown": 5000,
@@ -1047,7 +1047,7 @@
     },
     "splitter": {
         "name": "Splitter",
-        "damage": 5,
+        "damage": 4.1,
         "health": 15,
         "size": 1,
         "cooldown": 10000,
@@ -1062,7 +1062,7 @@
     },
     "hornet_missile": {
         "name": "Hornet Missile",
-        "damage": 10,
+        "damage": 7.1,
         "health": 5,
         "size": 1.5,
         "visual_scale": 1.8085,
@@ -1076,7 +1076,7 @@
     },
     "wasp_missile": {
         "name": "Wasp Missile",
-        "damage": 10,
+        "damage": 7.1,
         "health": 5,
         "size": 1.5,
         "visual_scale": 1.8085,
@@ -1126,7 +1126,7 @@
     },
     "glass": {
         "name": "Glass",
-        "damage": 22,
+        "damage": 15,
         "health": null,
         "size": 1,
         "cooldown": 2500,
@@ -1186,7 +1186,7 @@
     },
     "guided_missile": {
         "name": "Guided Missile",
-        "damage": 54,
+        "damage": 39,
         "health": 1,
         "size": 1,
         "cooldown": 1500,
@@ -1257,7 +1257,7 @@
     },
     "moon": {
         "name": "Moon",
-        "damage": 3,
+        "damage": 5,
         "health": 5000,
         "size": 2.6,
         "cooldown": 100000,
@@ -1287,7 +1287,7 @@
     },
     "heaviest": {
         "name": "Heaviest",
-        "damage": 13,
+        "damage": 9,
         "health": 150,
         "size": 1.3,
         "cooldown": 15000,
@@ -1430,7 +1430,7 @@
     },
     "magic_leaf": {
         "name": "Magic Leaf",
-        "damage": 16,
+        "damage": 13,
         "health": 12,
         "size": 1,
         "cooldown": 1800,
@@ -1446,7 +1446,7 @@
     },
     "magic_cactus": {
         "name": "Magic Cactus",
-        "damage": 7,
+        "damage": 5,
         "health": 15,
         "size": 1,
         "cooldown": 1000,
@@ -1616,7 +1616,7 @@
     },
     "magic_missile": {
         "name": "Magic Missile",
-        "damage": 35,
+        "damage": 25,
         "health": 2,
         "size": 1,
         "cooldown": 200,
@@ -1637,7 +1637,7 @@
     "magic_stinger": {
         "element": "Toxo",
         "name": "Magic Stinger",
-        "damage": 100,
+        "damage": 250,
         "health": 1,
         "size": 1,
         "cooldown": 1000,
@@ -1671,7 +1671,7 @@
     "poo": {
         "name": "Poo",
         "damage": 0,
-        "health": 1,
+        "health": 5,
         "size": 1,
         "cooldown": 2500,
         "price": 25,
@@ -1736,7 +1736,7 @@
     "fang": {
         "name": "Fang",
         "damage": 15,
-        "health": 1,
+        "health": 10,
         "lifesteal": 0.84,
         "size": 1,
         "cooldown": 3500,
@@ -1751,7 +1751,7 @@
     "cotton": {
         "name": "Cotton",
         "damage": 0,
-        "health": 12,
+        "health": 6,
         "size": 1,
         "cooldown": 1500,
         "price": 12,
@@ -1764,7 +1764,7 @@
     },
     "pearl": {
         "name": "Pearl",
-        "damage": 20,
+        "damage": 15,
         "health": 50,
         "size": 1.25,
         "cooldown": 4000,
@@ -1778,7 +1778,7 @@
     },
     "coral": {
         "name": "Coral",
-        "damage": 25,
+        "damage": 11,
         "health": 1,
         "size": 1.25,
         "cooldown": 1500,
@@ -1793,8 +1793,8 @@
     },
     "orange": {
         "name": "Oranges",
-        "damage": 24,
-        "health": 6.67,
+        "damage": 6.7,
+        "health": 6.7,
         "size": 1.25,
         "cooldown": 3500,
         "price": 30,
@@ -1849,7 +1849,7 @@
     },
     "triangle": {
         "name": "Triangle",
-        "damage": 5,
+        "damage": 4,
         "health": 10,
         "size": 1,
         "cooldown": 2000,
@@ -1873,7 +1873,7 @@
     },
     "plank": {
         "name": "Plank",
-        "damage": 18,
+        "damage": 10,
         "health": 15,
         "size": 3,
         "cooldown": 2500,
@@ -1907,8 +1907,8 @@
     },
     "carrot": {
         "name": "Carrot",
-        "damage": 18,
-        "health": 18,
+        "damage": 10,
+        "health": 10,
         "size": 1.4,
         "cooldown": 1000,
         "price": 25,
@@ -2016,7 +2016,7 @@
     },
     "ram": {
         "name": "RAM",
-        "damage": 20,
+        "damage": 17,
         "health": 25,
         "size": 1,
         "element": "Crypto",
@@ -2059,7 +2059,7 @@
     },
     "sawblade": {
         "name": "Sawblade",
-        "damage": 38,
+        "damage": 31,
         "health": 25,
         "size": 1,
         "world_scale": 2,
@@ -2138,7 +2138,7 @@
     },
     "magic_basil": {
         "name": "Magic Basil",
-        "damage": 5,
+        "damage": 4.1,
         "health": 15,
         "size": 1.3,
         "cooldown": 2500,
@@ -2154,7 +2154,7 @@
     },
     "cube": {
         "name": "Cube",
-        "damage": 27,
+        "damage": 22,
         "health": 10,
         "size": 1,
         "cooldown": 1500,
@@ -2166,7 +2166,7 @@
     },
     "icosahedron": {
         "name": "Icosahedron",
-        "damage": 21,
+        "damage": 17,
         "health": 20,
         "petalArmor": 10,
         "size": 2,
@@ -2179,7 +2179,7 @@
     },
     "spaceship": {
         "name": "Spaceship",
-        "damage": 15,
+        "damage": 12,
         "health": 5,
         "size": 1,
         "cooldown": 5000,
@@ -2204,7 +2204,7 @@
     },
     "c--": {
         "name": "C--",
-        "damage": 40,
+        "damage": 33,
         "health": 30,
         "size": 1,
         "cooldown": 2500,
@@ -2217,7 +2217,7 @@
     },
     "totem": {
         "name": "Totem",
-        "damage": 10,
+        "damage": 8.3,
         "health": 10,
         "size": 1.3,
         "cooldown": 2500,
@@ -2291,7 +2291,7 @@
     },
     "glitch_missile": {
         "name": "Glitch Missile",
-        "damage": 45,
+        "damage": 32,
         "health": 2,
         "size": 1,
         "cooldown": 1500,
@@ -2325,7 +2325,7 @@
     },
     "strategic_missile": {
         "name": "Strategic Missile",
-        "damage": 10,
+        "damage": 7.1,
         "health": 10,
         "size": 1,
         "cooldown": 2000,
@@ -2345,7 +2345,7 @@
     },
     "magic_strategic_missile": {
         "name": "Magic Strategic Missile",
-        "damage": 35,
+        "damage": 25,
         "health": 2,
         "size": 1,
         "cooldown": 200,
@@ -2366,7 +2366,7 @@
     },
     "speed_nuke_missile": {
         "name": "Speed Nuke Missile",
-        "damage": 100,
+        "damage": 71,
         "health": 10,
         "size": 1,
         "cooldown": 1000,
@@ -2386,7 +2386,7 @@
     },
     "magic_speed_nuke_missile": {
         "name": "Magic Speed Nuke Missile",
-        "damage": 350,
+        "damage": 250,
         "health": 2,
         "size": 1,
         "cooldown": 100,
@@ -2481,7 +2481,7 @@
     },
     "file": {
         "name": "File",
-        "damage": 20,
+        "damage": 17,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -2494,7 +2494,7 @@
     },
     "paperclip": {
         "name": "Paperclip",
-        "damage": 10,
+        "damage": 8.3,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
@@ -2642,7 +2642,7 @@
     },
     "hel_wasp_missile": {
         "name": "Hel Wasp Missile",
-        "damage": 5,
+        "damage": 3.6,
         "health": 2.5,
         "size": 1.05,
         "visual_scale": 1,
@@ -2683,7 +2683,7 @@
     },
     "chip": {
         "name": "Chip",
-        "damage": 7,
+        "damage": 5,
         "health": 1,
         "size": 1.1,
         "cooldown": 2500,
