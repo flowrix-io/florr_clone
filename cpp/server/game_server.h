@@ -282,6 +282,14 @@ public:
     /// server-issued session token. The embedded page is its sole caller; no
     /// client message exposes this method in a network build.
     bool setLocalAdmin(const std::string& sessionToken, bool enabled);
+    /// Offline-build hook, as setLocalAdmin: puts `count` of petal `petalId`
+    /// at `rarity` in the bag of the account the server-issued session token
+    /// names. The id need not be content this server has loaded -- the page
+    /// gives a petal designed in the skin studio just before it reloads with
+    /// that petal added (offline/main.cpp) -- so it is checked for shape only.
+    /// No message reaches it.
+    bool grantLocalPetal(const std::string& sessionToken, const std::string& petalId,
+                         Rarity rarity, int count);
 
     /// Safe to call from a signal handler: it only stores to an atomic flag,
     /// and the shutdown work itself happens on the main thread.
@@ -1801,15 +1809,17 @@ private:
     /// catalog row in place, so the id alone does not say the picture is the
     /// one that was sampled.
     const SkinLook& catalogSkinLook(const CustomSkin&);
-    /// The oldest published skin that `look` is similar to (skinsLookSimilar),
-    /// if there is one, leaving out `exceptId` -- an edit is not a copy of the
-    /// skin it edits.
-    std::optional<CustomSkin> findSimilarSkin(const SkinLook& look,
+    /// The oldest published entry of `kind` that `look` is similar to
+    /// (skinsLookSimilar), if there is one, leaving out `exceptId` -- an edit
+    /// is not a copy of the skin it edits. A petal design is never a copy of
+    /// a skin, nor a skin of a mob: each kind is its own catalogue.
+    std::optional<CustomSkin> findSimilarSkin(const SkinLook& look, SkinKind kind,
                                               const std::string& exceptId = {});
-    /// Why `look` may not go into the catalogue as `me`'s, or "" when it may:
-    /// it is the starter flower, or it is similar to a skin already there other
-    /// than `exceptId`. `verb` ends the sentence ("publishing", "saving").
-    std::string skinLookRefusal(const SkinLook& look, const std::string& me,
+    /// Why `look` may not go into the catalogue as `me`'s `kind`, or "" when
+    /// it may: it is the starter flower (a Skin only), or it is similar to an
+    /// entry of that kind already there other than `exceptId`. `verb` ends the
+    /// sentence ("publishing", "saving").
+    std::string skinLookRefusal(const SkinLook& look, SkinKind kind, const std::string& me,
                                 const std::string& exceptId, const char* verb);
     /// Folds every published skin that looks like an older one, or like the
     /// studio's starter flower, into it: the copy leaves the catalog and every

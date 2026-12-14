@@ -264,6 +264,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     // this client can make anybody an admin, so a build without one -- every
     // build that dials a real server -- draws no button.
     menus_.setAdminGrantOffered(static_cast<bool>(config_.setAdmin));
+    menus_.setCreationInstallOffered(static_cast<bool>(config_.addCreation));
     // A missing settings file is a first run, not a failure: the defaults in
     // ClientSettings are already the shipped configuration.
     menus_.settings().load(settingsPath());
@@ -972,6 +973,19 @@ void App::frame(double dt) {
         if (!changed) {
             net_.addSystemMessage("Local admin could not be changed. Sign in and try again.");
         }
+    }
+    // The studio's "Add to game", the same way: handed to the server's owner
+    // in this process with the session token, never sent.
+    if (std::optional<CreationRequest> request = menus_.takeCreationRequest();
+        request && config_.addCreation) {
+        std::string message;
+        if (net_.sessionToken().empty()) {
+            message = "Sign in first: the new content goes into your own game.";
+        } else {
+            config_.addCreation(net_.sessionToken(), request->kind, request->id, request->entry,
+                                message);
+        }
+        if (!message.empty()) net_.addLocalChat("Skins", message);
     }
 
     // What this frame's update sent -- the input frame, a ping, a click's

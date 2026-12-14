@@ -703,18 +703,21 @@ void NetClient::requestRedeemCode(const std::string& code) {
     send(w);
 }
 
-void NetClient::publishSkin(const std::string& name, const std::vector<SkinShape>& shapes) {
+void NetClient::publishSkin(const std::string& name, const std::vector<SkinShape>& shapes,
+                            SkinKind kind, const CreationStats& stats) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::PublishSkin);
     w.str(name);
     const std::size_t count = std::min(shapes.size(), static_cast<std::size_t>(kMaxSkinShapes));
     w.u8(static_cast<std::uint8_t>(count));
     for (std::size_t i = 0; i < count; ++i) writeSkinShape(w, shapes[i]);
+    w.u8(static_cast<std::uint8_t>(kind));
+    if (kind != SkinKind::Skin) writeCreationStats(w, stats);
     send(w);
 }
 
 void NetClient::editSkin(const std::string& id, const std::string& name,
-                         const std::vector<SkinShape>& shapes) {
+                         const std::vector<SkinShape>& shapes, const CreationStats& stats) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::EditSkin);
     w.str(id);
@@ -722,6 +725,9 @@ void NetClient::editSkin(const std::string& id, const std::string& name,
     const std::size_t count = std::min(shapes.size(), static_cast<std::size_t>(kMaxSkinShapes));
     w.u8(static_cast<std::uint8_t>(count));
     for (std::size_t i = 0; i < count; ++i) writeSkinShape(w, shapes[i]);
+    // Always sent, a skin's included: the server knows the kind, and keeps
+    // these only for a design that has stats.
+    writeCreationStats(w, stats);
     send(w);
 }
 
@@ -2810,11 +2816,13 @@ void NetClient::rememberSkins(std::vector<CustomSkin> skins) {
     }
 }
 
-void NetClient::browseSkins(SkinSort sort, const std::string& search, bool more) {
+void NetClient::browseSkins(SkinSort sort, const std::string& search, bool more, SkinKind kind) {
     if (!haveSession()) return;
     const std::string needle = skinSearchNeedle(search);
-    if (!browseStarted_ || sort != skinBrowse_.sort || needle != skinBrowse_.needle) {
+    if (!browseStarted_ || kind != skinBrowse_.kind || sort != skinBrowse_.sort ||
+        needle != skinBrowse_.needle) {
         skinBrowse_ = SkinBrowse{};
+        skinBrowse_.kind = kind;
         skinBrowse_.sort = sort;
         skinBrowse_.needle = needle;
         browseStarted_ = true;
@@ -2834,6 +2842,7 @@ void NetClient::browseSkins(SkinSort sort, const std::string& search, bool more)
     w.u8(static_cast<std::uint8_t>(sort));
     w.str(needle);
     w.u32(static_cast<std::uint32_t>(skinBrowse_.skins.size()));
+    w.u8(static_cast<std::uint8_t>(kind));
     send(w);
 }
 
@@ -2938,7 +2947,7 @@ void NetClient::handleSkinPublished(ByteReader& reader) {
         break;
     }
     if (!listed && skin.editedAt == 0 && skinBrowse_.loaded &&
-        skinBrowse_.sort == SkinSort::Newest &&
+        skinBrowse_.kind == skin.kind && skinBrowse_.sort == SkinSort::Newest &&
         skinMatchesSearch(skin.name, skin.author, skinBrowse_.needle)) {
         skinBrowse_.skins.insert(skinBrowse_.skins.begin(), skin);
         ++skinBrowse_.total;

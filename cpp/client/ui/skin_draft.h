@@ -7,12 +7,28 @@
 // file sits beside the settings file, which in a browser means localStorage
 // (client/web/persist.h).
 
+#include <array>
 #include <string>
 #include <vector>
 
 #include "shared/game/skin_format.h"
 
 namespace flix {
+
+/// One kind's board while another kind's is open in the studio: what the
+/// open board's fields below hold for it, as they were left.
+struct SkinBoard {
+    /// False for a kind never opened, which starts from its own starter.
+    bool used = false;
+    std::vector<SkinShape> shapes;
+    std::string name;
+    int selected = 0;
+    CreationStats stats;
+    std::string editingId;
+    std::vector<SkinShape> asideShapes;
+    std::string asideName;
+    CreationStats asideStats;
+};
 
 struct SkinDraft {
     std::vector<SkinShape> shapes;
@@ -27,6 +43,14 @@ struct SkinDraft {
     /// not parse and may hold comments the shapes cannot.
     bool textMode = false;
     std::string text;
+    /// Which kind the board above is: a skin, a petal design or a mob design
+    /// (SkinKind). A file from before there were kinds holds a skin.
+    SkinKind kind = SkinKind::Skin;
+    /// A Petal or a Mob's numbers, and the set-aside draft's while editing.
+    CreationStats stats;
+    CreationStats asideStats;
+    /// The other kinds' boards, by SkinKind; the open kind's slot is unused.
+    std::array<SkinBoard, kSkinKindCount> parked;
 };
 
 /// The draft as the file holds it.
