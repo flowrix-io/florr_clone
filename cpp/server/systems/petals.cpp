@@ -2007,9 +2007,12 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
             const double fraction = health->max > 0.0 ? health->current / health->max : 1.0;
             health->max = newMax;
             health->current = std::round(newMax * clamp(fraction, 0.0, 1.0));
-            // An Undead flower holds at 1 HP, which a shrinking pool would
-            // otherwise round down to the corpse it is not yet.
-            if (health->current < 1.0 && world.has<Undead>(player)) health->current = 1.0;
+            // A flower that was alive stays alive: a sliver of a big pool --
+            // the 1 HP Second Chance or Undead leaves -- rounds to 0 here, and
+            // a pool at 0 is a corpse that never died. Nothing kills it (a
+            // hit on an empty pool is refused as one on the dead), its petals
+            // stop, and the talent's window has made it untouchable besides.
+            if (fraction > 0.0 && health->current < 1.0) health->current = std::min(1.0, newMax);
         }
     }
     if (ContactDamage* contact = world.tryGet<ContactDamage>(player)) {

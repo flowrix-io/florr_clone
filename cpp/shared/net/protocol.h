@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 119; // Petal and mob designs in the skin catalogue.
+inline constexpr std::uint16_t kProtocolVersion = 119; // PlayerProfileView carries the mob gallery.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -634,7 +634,9 @@ enum class ServerMessage : std::uint8_t {
                         ///< empty for none), u8 slotCount, { u16 itemType, u8
                         ///< rarity }* (the bar, kNoPetal for an empty slot), u16
                         ///< stacks, { u16 itemType, u8 rarity, u32 count }* (the
-                        ///< bag). Never sent for a name that is no account: the
+                        ///< bag), u16 killCells, { u16 mobType, u8 rarity, u32
+                        ///< kills }* (the mob gallery; version 119). Never sent
+                        ///< for a name that is no account: the
                         ///< asker is told so in chat instead. (Version 99.)
     MobDamageBoard,     ///< u8 count, then { u32 mobNetId, u16 permille, u8
                         ///< flags }*count: one entry per mob this flower has

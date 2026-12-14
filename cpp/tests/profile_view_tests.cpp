@@ -163,3 +163,45 @@ TEST(a_hidden_profile_is_shown_only_to_its_owner_and_admins) {
     later.sendChat("/profile shy");
     CHECK(h.stepUntil({&later}, [&] { return later.playerProfileView().name == "shy"; }));
 }
+
+TEST(profile_carries_the_accounts_mob_gallery) {
+    // Kills saved on the row, as the server keeps them: by mob id, then tier.
+    Harness h("profile-gallery", [](const std::string& path) {
+        seedUser(path, "asker", "password7");
+        seedUser(path, "hunter", "password7");
+        Database db;
+        std::string error;
+        db.load(path, error);
+        if (const Account* account = db.findUser("hunter")) {
+            Json& kills = db.progress(account->id).mobKills;
+            kills = Json::object();
+            kills["ladybug"] = Json::object();
+            kills["ladybug"]["common"] = 25;
+            kills["ladybug"]["legendary"] = 2;
+            kills["bee"] = Json::object();
+            kills["bee"]["super"] = 1;
+            kills["no_such_mob"] = Json::object();
+            kills["no_such_mob"]["common"] = 9;
+            db.markDirty();
+            db.save();
+        }
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient asker;
+    CHECK(loginAs(h, asker, "asker", "password7"));
+    asker.joinGame(1000, 800, {}, "Asker");
+    CHECK(h.stepUntil({&asker}, [&] { return asker.status() == NetClient::Status::Playing; }));
+
+    asker.sendChat("/profile hunter");
+    CHECK(h.stepUntil({&asker}, [&] { return asker.playerProfileView().name == "hunter"; }));
+    const PlayerProfileView& card = asker.playerProfileView();
+    const std::uint16_t ant = content().mobIndex("ladybug");
+    const std::uint16_t bee = content().mobIndex("bee");
+    CHECK(ant != kInvalidIndex && bee != kInvalidIndex);
+    CHECK_EQ(card.killCount(ant, Rarity::Common), 25u);
+    CHECK_EQ(card.killCount(ant, Rarity::Legendary), 2u);
+    CHECK_EQ(card.killCount(ant, Rarity::Rare), 0u);
+    CHECK_EQ(card.killCount(bee, Rarity::Super), 1u);
+    // The bag and the rest still read in order after the new block.
+    CHECK(card.mobsKilled == 25.0 + 2.0 + 1.0 + 9.0);
+}
