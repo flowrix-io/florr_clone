@@ -1583,6 +1583,8 @@ public:
     bool render(MenuContext&);
     void reset();
     static double preferredWidth();
+    /// As tall as the view under the icon row allows, within a range.
+    static double preferredHeight(int viewHeight);
     static Rect bounds(int viewWidth, int viewHeight);
 
 private:
