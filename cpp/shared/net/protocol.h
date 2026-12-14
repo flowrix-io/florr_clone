@@ -110,7 +110,9 @@ enum class ClientMessage : std::uint8_t {
                         ///< `?includeAdmins=true`, and sent as that was, from
                         ///< the "Show Admins on Leaderboard" switch, for anyone.
     RedeemCode,         ///< str code -- a star code, checked server-side
-    PublishSkin,        ///< str name, u8 shapeCount, { SkinShape }*  (skin_format.h)
+    PublishSkin,        ///< str name, u8 shapeCount, { SkinShape }*, u8 kind(SkinKind),
+                        ///< then for a Petal or a Mob its CreationStats
+                        ///< (skin_format.h). (kind and stats: version 119.)
     EquipSkin,          ///< str skinId -- empty takes the current skin off
     DeleteSkin,         ///< str skinId -- own skin, or anyone's for an admin
     RequestNotifications, ///< u16 limit, f64 beforeMillis (0 asks for the newest
@@ -253,17 +255,21 @@ enum class ClientMessage : std::uint8_t {
     FavoriteSkin,       ///< str skinId, u8 favorite -- adds the skin to, or
                         ///< takes it off, this account's favourites. Answered
                         ///< with SkinOpinion. (Version 70.)
-    EditSkin,           ///< str skinId, str name, u8 shapeCount, { SkinShape }*
+    EditSkin,           ///< str skinId, str name, u8 shapeCount, { SkinShape }*,
+                        ///< CreationStats (read, and kept, for a Petal or a
+                        ///< Mob only -- the skin's kind never changes)
                         ///< -- replaces the name and shapes of a skin of your
                         ///< own, keeping its id, votes, stars and wearers.
                         ///< Checked as PublishSkin is; answered with a
                         ///< SkinPublished broadcast of the same id. (Version 73.)
     AdminTools, ///< str JSON: permission-checked arena/events/codes requests.
-    BrowseSkins,        ///< u32 token, u8 sort(SkinSort), str search, u32 offset
-                        ///< -- one Browse page: up to kSkinPageSize skins of the
+    BrowseSkins,        ///< u32 token, u8 sort(SkinSort), str search, u32 offset,
+                        ///< u8 kind(SkinKind) -- one Browse page: up to
+                        ///< kSkinPageSize entries of that kind of the
                         ///< catalogue in that order, those whose name or author
                         ///< holds `search`, from `offset`. Answered with a
-                        ///< SkinPage carrying the token. (Version 90.)
+                        ///< SkinPage carrying the token. (Version 90; kind:
+                        ///< version 119.)
     FetchSkins,         ///< u8 count, { str skinId }* -- up to kMaxSkinFetch
                         ///< skins by id: the ones on flowers this client sees
                         ///< and has not been sent. Answered with SkinsFetched.
@@ -387,7 +393,8 @@ enum class ServerMessage : std::uint8_t {
                         ///< whole catalogue: version 90.)
     SkinPublished,      ///< CustomSkin -- broadcast, for the same reason. An id
                         ///< the client already has is an edit, and replaces
-                        ///< its copy. (CustomSkin's editedAt: version 73.)
+                        ///< its copy. (CustomSkin's editedAt: version 73;
+                        ///< its kind and stats: version 119.)
     SkinDeleted,        ///< str skinId -- broadcast
     Notifications,      ///< u8 more, u16 count,
                         ///< { str id, u8 kind(NotificationKind), str message,

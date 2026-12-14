@@ -84,7 +84,8 @@ cpp/
                   flowers); spatial -- the broadphase (an endless realm's
                   layer wraps); skin_format
                   skin_likeness -- player skins, and when two are the same
-                  picture (publish refusal, the start-up fold); chat_images ...
+                  picture (publish refusal, the start-up fold); creation --
+                  a petal or mob design as a content entry; chat_images ...
   server/         headless authoritative simulation: game_server (the tick;
                   the class is split by area into the files listed at the
                   top of game_server.cpp), session, replication, db,
@@ -1399,6 +1400,26 @@ page's database editor key is fixed (`ServerConfig::fixedAdminDbKey`, set by
 since this page has no file anybody opens, the server says it when admin is
 enabled and in `/admin db`'s usage line and wrong-key refusal. The key in a
 server's file (`admin_db_key.txt`, every other server) is never said at all.
+
+And one more: **Add to game**, on the skin studio's petal and mob designs. The
+studio's Skin / Petal / Mob chips make a petal or a mob with the skin editor's
+shapes, plus a few numbers (`CreationStats`); `shared/game/creation.h` turns
+the two into the entry `data/petals.json` or `data/mobs.json` would hold (the
+shapes as an inline SVG `image`, the price and the `xp` table derived), which
+every build can copy with Export JSON. Online, a design is published to the
+skin catalogue under its own kind: listed and voted on apart from skins,
+compared for look-alikes only with its own kind, and never worn. Here, the
+studio's request goes to `AppConfig::addCreation` (again set only by
+`offline/main.cpp`, again with the session token): the entry is test-loaded
+with the rest of the content, kept in storage (`session-creations`), a common
+one -- a mob's egg -- is put in the account's bag
+(`GameServer::grantLocalPetal`), and the page reloads. At every start, before
+either half loads content, the kept entries are written into the in-memory
+`petals.json` and `mobs.json` (`mergeCreations`), so both load them as they
+load everything else -- every table sized for them, a mob's egg generated, its
+`groups` spawning it, and the two content hashes equal. A kept entry never
+replaces one the shipped files have, and a set that would not load is dropped
+for that start rather than stopping the page.
 
 ### Without WebAssembly
 

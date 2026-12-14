@@ -23,6 +23,17 @@
 // browseSkins), and a vote or a star lights up when the server says it landed.
 // Copying a card's code is the one thing it does on its own: the code is the
 // Text editor's, so a copied skin pastes straight back into it.
+//
+// The studio makes three KINDS of thing (SkinKind), picked on the tab row: a
+// skin, a petal and a mob. All three are drawn with the same shapes on the
+// same board; each kind has a board of its own, kept as it was left while
+// another is open. A petal or a mob design also carries a few numbers
+// (CreationStats), set on the Stats view beside the shape properties, and is
+// published to and browsed in a catalogue of its own kind -- online it is a
+// picture only, and nobody can wear it. Export copies it as the entry
+// data/petals.json or data/mobs.json would hold (shared/game/creation.h), and
+// in the offline page, whose game is the player's own, "Add to game" puts it
+// into that game (AppConfig::addCreation).
 
 #include <algorithm>
 #include <cmath>
@@ -44,6 +55,8 @@
 #include "client/ui/text_select.h"
 #include "shared/core/file.h"
 #include "shared/core/text.h"
+#include "shared/game/config.h"
+#include "shared/game/creation.h"
 #include "shared/game/skin_format.h"
 #include "shared/game/skin_likeness.h"
 
@@ -372,13 +385,94 @@ ButtonStyle buttonStyle(std::uint32_t fill, double textSize = kBodySize) {
     return style;
 }
 
-/// The Create tab's footer: the name box, then Reset, then Publish against the
+/// The Create tab's footer: the name box, then Reset, then -- for a petal or
+/// a mob design -- Export and (offline) Add to game, then Publish against the
 /// right edge. Shared by the paint and the hit test, so the box the caret is
 /// placed against is the box that was drawn.
 constexpr double kPublishW = 106.0;
 constexpr double kResetW = 84.0;
-Rect footerNameField(Rect footer) {
-    return {footer.x, footer.y, std::max(120.0, footer.w - kPublishW - kResetW - 24.0), footer.h};
+constexpr double kExportW = 96.0;
+constexpr double kAddToGameW = 100.0;
+constexpr double kFooterGap = 8.0;
+
+struct FooterLayout {
+    Rect name, reset, exportJson, addToGame, publish;
+};
+
+/// `design` for a petal or a mob; `install` when this build can add one to
+/// its own game. An absent button is an empty rect.
+FooterLayout footerLayout(Rect footer, bool design, bool install) {
+    FooterLayout out;
+    double right = footer.right();
+    const auto take = [&](double width) {
+        const Rect r{right - width, footer.y, width, footer.h};
+        right = r.x - kFooterGap;
+        return r;
+    };
+    out.publish = take(kPublishW);
+    if (design && install) out.addToGame = take(kAddToGameW);
+    if (design) out.exportJson = take(kExportW);
+    out.reset = take(kResetW);
+    out.name = {footer.x, footer.y, std::max(120.0, out.reset.x - 16.0 - footer.x), footer.h};
+    return out;
+}
+
+/// The kind chips on the tab row, between the tabs and the row's one button.
+constexpr double kKindChipW = 64.0;
+constexpr double kKindChipH = 26.0;
+constexpr double kKindChipGap = 4.0;
+/// The Shape / Stats switch over a petal or a mob design's right column.
+constexpr double kViewChipW = 84.0;
+constexpr double kViewChipH = 24.0;
+constexpr double kViewRowH = kViewChipH + 10.0;
+
+const char* kindLabel(SkinKind kind) {
+    switch (kind) {
+        case SkinKind::Petal: return "Petal";
+        case SkinKind::Mob: return "Mob";
+        case SkinKind::Skin: break;
+    }
+    return "Skin";
+}
+
+/// A kind's starter board. A skin starts as the plain flower; a petal as a
+/// basic petal, its outline inside the body circle; a mob as a beetle-ish
+/// bug facing right, the way the game turns a mob to face where it goes.
+std::vector<SkinShape> starterShapes(SkinKind kind) {
+    if (kind == SkinKind::Skin) return starterSkinShapes();
+    std::vector<SkinShape> out;
+    SkinShape s;
+    if (kind == SkinKind::Petal) {
+        s.t = SkinShapeType::Circle;
+        s.r = 21.5;
+        s.fill = "#ffffff";
+        s.stroke = "#cfcfcf";
+        s.sw = 7;
+        out.push_back(s);
+        return out;
+    }
+    s.t = SkinShapeType::Circle;
+    s.x = 15;
+    s.r = 10;
+    s.fill = "#222222";
+    out.push_back(s);
+    s = SkinShape{};
+    s.t = SkinShapeType::Circle;
+    s.r = 21;
+    s.fill = "#de2626";
+    s.stroke = "#a51c1c";
+    s.sw = 4;
+    out.push_back(s);
+    for (const double y : {-8.0, 8.0}) {
+        s = SkinShape{};
+        s.t = SkinShapeType::Circle;
+        s.x = -5;
+        s.y = y;
+        s.r = 4;
+        s.fill = "#222222";
+        out.push_back(s);
+    }
+    return out;
 }
 
 // --- the skin data model ---------------------------------------------------
@@ -479,9 +573,18 @@ enum class Act : std::uint8_t {
     Picker, PickSquare, PickHue, AddVertex, DelVertex, TextMode, Publish, Reset, Equip,
     Unequip, Delete, ConfirmDelete, CancelDelete, Sort, Like, Dislike, Favorite, CopyCode,
     Edit, StopEdit,
+    /// The petal and mob half: the kind chips (`i` a SkinKind), the Shape /
+    /// Stats switch (`i` 1 for Stats), a mob's behaviour (`i` a CreationAi)
+    /// and its spawn group (`dir` -1 or +1), the footer's Export and Add to
+    /// game, and a Browse card's Copy JSON and Add to game (`id`).
+    Kind, View, Ai, Group, Export, AddToGame, CopyJson, AddCard,
 };
 
-enum class Field : std::uint8_t { X, Y, R, Rx, Ry, Rot, Sw };
+/// A shape's numbers, then a design's (CreationStats).
+enum class Field : std::uint8_t {
+    X, Y, R, Rx, Ry, Rot, Sw,
+    Damage, Health, Reload, Count, Size, Speed, Xp,
+};
 
 struct Action {
     Act k = Act::None;
@@ -587,12 +690,35 @@ struct Studio {
     int selected = 0;
     std::string skinName;
 
+    /// What the open board is: a skin, a petal design or a mob design. The
+    /// Browse tab lists the same kind.
+    SkinKind kind = SkinKind::Skin;
+    /// A petal or a mob design's numbers (unused for a skin).
+    CreationStats stats = defaultCreationStats(SkinKind::Petal);
+    /// The other kinds' boards, by SkinKind, as they were left: the fields
+    /// above and below are the open kind's own. switchKind() trades them.
+    std::array<SkinBoard, kSkinKindCount> parked;
+    /// A design's right column shows its Stats rather than the selected
+    /// shape's properties.
+    bool statsView = false;
+    /// The Stats view's description box, as last drawn (empty when not on
+    /// screen), and its caret.
+    Rect descRect;
+    TextFieldState descField;
+    /// Whether this build can add a design to its own game (the offline
+    /// page), rebound every frame from the menu context.
+    bool installOffered = false;
+    /// When the footer's Export last copied, so it can say so. Far enough
+    /// back that a clock starting at zero does not read as a copy.
+    double exportedAt = -1e9;
+
     /// The published skin of the player's own that the Create tab is editing,
     /// "" while it makes a new one. Publish saves over that skin instead.
     std::string editingId;
     /// The new-skin draft set aside while editing, put back by Stop editing.
     std::vector<Shape> draftShapes;
     std::string draftName;
+    CreationStats draftStats;
 
     /// Where the draft is kept across page loads, "" when nowhere, what that
     /// file last held, and when the editor is next to be compared with it.
@@ -604,6 +730,8 @@ struct Studio {
     /// server is what stops a second copy: this only spares the reply.
     std::uint64_t sentShapes = 0;
     std::string sentName;
+    CreationStats sentStats;
+    SkinKind sentKind = SkinKind::Skin;
     double sentAt = -kPublishRepeatSeconds;
 
     /// The card whose code was copied last, and when, so its button can say
@@ -709,6 +837,11 @@ struct Studio {
     void drawPreview(Canvas&);
     void drawShapeList(Canvas&, Rect);
     void drawProps(Canvas&, Rect, double timeSeconds);
+    /// A design's numbers, its behaviour and its description.
+    void drawStats(Canvas&, Rect, double timeSeconds);
+    /// The Shape / Stats switch over a design's right column. Returns the
+    /// column under it.
+    Rect drawViewSwitch(Canvas&, Rect);
     double drawPalette(Canvas&, Rect, const char* caption, const std::string& current,
                        bool isFill);
     void drawPicker(Canvas&, Rect, const std::string& current, double timeSeconds);
@@ -754,6 +887,14 @@ struct Studio {
     /// The skin being edited has no place to be saved to any more: what is on
     /// the board becomes a new skin.
     void loseEdit(MenuContext&, const char* notice);
+    /// Parks the open board and opens `to`'s, as it was left or fresh.
+    void switchKind(SkinKind to);
+    /// The board as a design (the open one), checked as publishing checks it:
+    /// false, with the reason in the chat, when it has no name or no shapes.
+    bool designReady(MenuContext&, SkinCheck& out);
+    /// Asks the app to add a design to this build's own game.
+    void requestAddToGame(MenuContext&, SkinKind, const std::string& name,
+                          const std::vector<Shape>&, const CreationStats&);
     /// The part of all this that outlives the page, and putting it back.
     SkinDraft draft() const;
     void restore(const SkinDraft&);
@@ -1011,15 +1152,28 @@ void Studio::drawTabs(Canvas& canvas, Vec2 mouse) {
         addRegion(r, pick);
     }
 
+    // What the two tabs are about: a skin, or a petal or mob to create. One
+    // choice for both, so Browse lists the kind being made.
+    const double kindX = row.x + 2 * (kTabWidth + kTabGap) + 12.0;
+    for (int k = 0; k < kSkinKindCount; ++k) {
+        Action pick;
+        pick.k = Act::Kind;
+        pick.i = k;
+        const Rect r{kindX + k * (kKindChipW + kKindChipGap), row.y + (row.h - kKindChipH) * 0.5,
+                     kKindChipW, kKindChipH};
+        actionChip(canvas, r, kindLabel(static_cast<SkinKind>(k)), pick,
+                   static_cast<int>(kind) == k ? kAccentPurple : kRowFill, kBodySize);
+    }
+
     // The row's right end carries the tab's own one control: the editing mode
-    // while creating, and the way out of a skin while browsing.
+    // while creating, and the way out of a skin while browsing skins.
     if (tab == Tab::Create) {
         Action mode;
         mode.k = Act::TextMode;
         const Rect r{row.right() - 110.0, row.y, 110.0, row.h};
         actionButton(canvas, r, textMode ? "Visual editor" : "Text editor", mode,
                      textMode ? kAccentPurple : kNeutralFill);
-    } else {
+    } else if (kind == SkinKind::Skin) {
         Action unequip;
         unequip.k = Act::Unequip;
         const Rect r{row.right() - 110.0, row.y, 110.0, row.h};
@@ -1236,6 +1390,109 @@ void Studio::drawProps(Canvas& canvas, Rect r, double timeSeconds) {
     }
 }
 
+Rect Studio::drawViewSwitch(Canvas& canvas, Rect r) {
+    static const char* const kLabels[] = {"Shape", "Stats"};
+    for (int i = 0; i < 2; ++i) {
+        Action pick;
+        pick.k = Act::View;
+        pick.i = i;
+        const bool active = (i == 1) == statsView;
+        actionChip(canvas, {r.x + i * (kViewChipW + kTabGap), r.y, kViewChipW, kViewChipH},
+                   kLabels[i], pick, active ? kAccentPurple : kRowFill, kBodySize);
+    }
+    return {r.x, r.y + kViewRowH, r.w, std::max(0.0, r.h - kViewRowH)};
+}
+
+void Studio::drawStats(Canvas& canvas, Rect r, double timeSeconds) {
+    const bool mob = kind == SkinKind::Mob;
+    ui::text(canvas, mob ? "Mob stats" : "Petal stats", r.x, r.y + 7.0, label(kSectionSize));
+
+    struct Row {
+        const char* caption;
+        Field field;
+        double value;
+        double step;
+    };
+    std::vector<Row> rows;
+    rows.push_back({"Damage", Field::Damage, stats.damage, 5});
+    rows.push_back({"Health", Field::Health, stats.health, mob ? 10.0 : 5.0});
+    if (mob) {
+        rows.push_back({"Size", Field::Size, stats.size, 0.1});
+        rows.push_back({"Speed", Field::Speed, stats.speed, 0.1});
+        rows.push_back({"XP at common", Field::Xp, stats.xp, 1});
+    } else {
+        rows.push_back({"Reload (seconds)", Field::Reload, stats.reloadSeconds, 0.1});
+        rows.push_back({"Count", Field::Count, static_cast<double>(stats.count), 1});
+        rows.push_back({"Size", Field::Size, stats.size, 0.1});
+    }
+    constexpr double kStepperH = 40.0;
+    constexpr double kStepperGap = 8.0;
+    double cy = r.y + 22.0;
+    const double colW = (r.w - 12.0) / 2;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const std::size_t col = i % 2, row = i / 2;
+        stepper(canvas,
+                {r.x + static_cast<double>(col) * (colW + 12.0),
+                 cy + static_cast<double>(row) * (kStepperH + kStepperGap), colW, kStepperH},
+                rows[i].caption, rows[i].field, rows[i].value, rows[i].step);
+    }
+    cy += static_cast<double>((rows.size() + 1) / 2) * (kStepperH + kStepperGap);
+    ui::text(canvas, "Shift-click a - or + for ten steps.", r.x, cy + 4.0, label(kCaptionSize));
+    cy += 18.0;
+
+    if (mob) {
+        ui::text(canvas, "Behaviour", r.x, cy + 7.0, label(kCaptionSize));
+        static const char* const kAi[] = {"Passive", "Neutral", "Hostile"};
+        const double chipW = (r.w - 2 * kTabGap) / 3;
+        for (int i = 0; i < 3; ++i) {
+            Action pick;
+            pick.k = Act::Ai;
+            pick.i = i;
+            actionChip(canvas, {r.x + i * (chipW + kTabGap), cy + 16.0, chipW, 22.0}, kAi[i], pick,
+                       static_cast<int>(stats.ai) == i ? kAccentPurple : kRowFill, kBodySize);
+        }
+        cy += 46.0;
+
+        // The groups this build's content has, in their own order; a mob in
+        // none of them is only ever spawned by hand.
+        ui::text(canvas, "Spawns with", r.x, cy + 7.0, label(kCaptionSize));
+        constexpr double kArrowW = 26.0;
+        Action back;
+        back.k = Act::Group;
+        back.dir = -1;
+        actionChip(canvas, {r.x, cy + 16.0, kArrowW, 22.0}, "<", back, kRowFill, kBodySize);
+        const Rect well{r.x + kArrowW + 4.0, cy + 16.0, r.w - 2 * (kArrowW + 4.0), 22.0};
+        fillRound(canvas, well, 3.0, kWell);
+        ui::text(canvas, stats.group.empty() ? std::string("Nothing (spawn it by hand)")
+                                             : stats.group,
+                 well.x + well.w / 2, well.y + well.h / 2, label(kBodySize, Align::Centre));
+        Action next = back;
+        next.dir = 1;
+        actionChip(canvas, {well.right() + 4.0, cy + 16.0, kArrowW, 22.0}, ">", next, kRowFill,
+                   kBodySize);
+        cy += 46.0;
+    }
+
+    ui::text(canvas, "Description", r.x, cy + 7.0, label(kCaptionSize));
+    descRect = {r.x, cy + 16.0, r.w, 30.0};
+    inputField(canvas, descRect, stats.description, "What it does", descField.focused,
+               timeSeconds, &descField);
+    cy = descRect.bottom() + 14.0;
+
+    const std::string id = creationId(skinName);
+    ui::text(canvas, "Id: " + (id.empty() ? std::string("(name it first)") : id), r.x, cy,
+             label(kCaptionSize));
+    cy += 15.0;
+    ui::text(canvas,
+             mob ? "The dashed circle is its body. It faces right." : "The dashed circle is its body.",
+             r.x, cy, label(kCaptionSize));
+    cy += 15.0;
+    ui::text(canvas,
+             installOffered ? "Export copies its JSON; Add to game puts it in this one."
+                            : "Export copies it as a JSON entry for the game's data.",
+             r.x, cy, label(kCaptionSize));
+}
+
 void Studio::drawPicker(Canvas& canvas, Rect r, const std::string& current,
                         double timeSeconds) {
     const double squareH = std::min(kPickerSquareMaxH, r.h - kPickerCaption - 4.0);
@@ -1412,9 +1669,10 @@ void Studio::drawCommandHelp(Canvas& canvas, Rect r) {
 }
 
 void Studio::drawFooter(Canvas& canvas, double timeSeconds) {
-    const Rect r = layout.footer;
-    const Rect field = footerNameField(r);
-    inputField(canvas, field, skinName, "Skin name", nameField.focused, timeSeconds, &nameField);
+    const bool design = kind != SkinKind::Skin;
+    const FooterLayout f = footerLayout(layout.footer, design, installOffered);
+    inputField(canvas, f.name, skinName, std::string(kindLabel(kind)) + " name", nameField.focused,
+               timeSeconds, &nameField);
 
     // Editing, the two become the way out of the edit and the save over the
     // skin being edited. Reset has no place there: the way back to the skin
@@ -1422,12 +1680,22 @@ void Studio::drawFooter(Canvas& canvas, double timeSeconds) {
     const bool editing = !editingId.empty();
     Action reset;
     reset.k = editing ? Act::StopEdit : Act::Reset;
-    actionButton(canvas, {r.right() - kPublishW - kResetW - 8.0, r.y, kResetW, r.h},
-                 editing ? "Stop editing" : "Reset", reset, kNeutralFill);
+    actionButton(canvas, f.reset, editing ? "Stop editing" : "Reset", reset, kNeutralFill);
+    if (design) {
+        Action exportJson;
+        exportJson.k = Act::Export;
+        const bool copied = timeSeconds - exportedAt < kCopiedSeconds;
+        actionButton(canvas, f.exportJson, copied ? "Copied!" : "Export JSON", exportJson,
+                     copied ? kAccent : kNeutralFill);
+    }
+    if (design && installOffered) {
+        Action add;
+        add.k = Act::AddToGame;
+        actionButton(canvas, f.addToGame, "Add to game", add, kAccentPurple);
+    }
     Action publish;
     publish.k = Act::Publish;
-    actionButton(canvas, {r.right() - kPublishW, r.y, kPublishW, r.h},
-                 editing ? "Save changes" : "Publish", publish, kAccent);
+    actionButton(canvas, f.publish, editing ? "Save changes" : "Publish", publish, kAccent);
 }
 
 void Studio::drawSortRow(Canvas& canvas, double timeSeconds) {
@@ -1474,15 +1742,16 @@ void Studio::drawBrowse(Canvas& canvas, const std::string& me, double timeSecond
     const std::vector<CustomSkin>& skins = listing.skins;
     if (skins.empty()) {
         browseScroll.contentHeight = 0;
+        const std::string noun = skinKindName(kind);
         std::string why;
         if (!listing.loaded) {
-            why = "Loading skins...";
+            why = "Loading " + noun + "s...";
         } else if (!listing.needle.empty()) {
-            why = "No skins match \"" + clipChars(searchAsked, 24) + "\".";
+            why = "No " + noun + "s match \"" + clipChars(searchAsked, 24) + "\".";
         } else if (listing.sort == Sort::Favorites) {
-            why = "No favorites yet. Press the star on a skin to keep it here.";
+            why = "No favorites yet. Press the star on a " + noun + " to keep it here.";
         } else {
-            why = "Nothing published yet. Make one in the Create tab.";
+            why = "No " + noun + "s published yet. Make one in the Create tab.";
         }
         ui::text(canvas, why, view.x, view.y + 24.0, label(kBodySize));
         return;
@@ -1521,7 +1790,8 @@ void Studio::drawBrowse(Canvas& canvas, const std::string& me, double timeSecond
                         view.y + static_cast<double>(row) * kBrowseRowPitch - browseScroll.offset,
                         cardW, kCardH};
         if (card.bottom() < view.y || card.y > view.bottom()) continue;
-        const bool equipped = skin.id == equippedId();
+        const bool design = skin.kind != SkinKind::Skin;
+        const bool equipped = !design && skin.id == equippedId();
         inlaid(canvas, card, equipped ? kAccentPurple : kWell, 2.0, 6.0);
 
         const Rect board{card.x + (cardW - preview) * 0.5, card.y + 10.0, preview, preview};
@@ -1545,16 +1815,18 @@ void Studio::drawBrowse(Canvas& canvas, const std::string& me, double timeSecond
         const bool mine = lowerCase(skin.author) == me;
         const bool canDelete = isAdmin() || mine;
 
-        // Copy code on every card; Edit only on the player's own, and not on
-        // an admin's view of anyone else's -- a takedown is theirs to make,
-        // a redraw under somebody else's name is not.
+        // Copy code on every card -- a design's copies its JSON entry
+        // instead; Edit only on the player's own, and not on an admin's view
+        // of anyone else's -- a takedown is theirs to make, a redraw under
+        // somebody else's name is not.
         const double copyW = cardW - 16.0 - (mine ? kEditW + 4.0 : 0.0);
         Action copy;
-        copy.k = Act::CopyCode;
+        copy.k = design ? Act::CopyJson : Act::CopyCode;
         copy.id = skin.id;
         const bool copied = copiedId == skin.id && timeSeconds - copiedAt < kCopiedSeconds;
         actionChip(canvas, {card.x + 8.0, toolsY, copyW, kToolRowH},
-                   copied ? "Copied!" : "Copy code", copy, copied ? kAccent : kRowFill);
+                   copied ? "Copied!" : design ? "Copy JSON" : "Copy code", copy,
+                   copied ? kAccent : kRowFill);
         if (mine) {
             Action edit;
             edit.k = Act::Edit;
@@ -1569,12 +1841,32 @@ void Studio::drawBrowse(Canvas& canvas, const std::string& me, double timeSecond
         // neither of them legible, and a cross laid over the card's corner
         // covered the artwork it belongs to.
         const double equipW = cardW - 16.0 - (canDelete ? 28.0 : 0.0);
-        Action equip;
-        equip.k = Act::Equip;
-        equip.id = skin.id;
-        actionButton(canvas, {card.x + 8.0, actionsY, equipW, 24.0},
-                     equipped ? "Equipped" : "Equip", equip,
-                     equipped ? kAccent : kAccentPurple, kBodySize);
+        const Rect action{card.x + 8.0, actionsY, equipW, 24.0};
+        if (!design) {
+            Action equip;
+            equip.k = Act::Equip;
+            equip.id = skin.id;
+            actionButton(canvas, action, equipped ? "Equipped" : "Equip", equip,
+                         equipped ? kAccent : kAccentPurple, kBodySize);
+        } else if (installOffered) {
+            // A design is not worn. Offline it can go into the game instead.
+            Action add;
+            add.k = Act::AddCard;
+            add.id = skin.id;
+            actionButton(canvas, action, "Add to game", add, kAccentPurple, kBodySize);
+        } else {
+            // Online it is a picture with numbers: its stats in place of the
+            // button a skin has, so the card still says what it would do.
+            const std::string line =
+                skin.kind == SkinKind::Mob
+                    ? numberText(skin.stats.damage) + " dmg, " + numberText(skin.stats.health) +
+                          " hp"
+                    : numberText(skin.stats.damage) + " dmg, " + numberText(skin.stats.health) +
+                          " hp, " + numberText(skin.stats.reloadSeconds) + "s";
+            fillRound(canvas, action, 3.0, kRowFill);
+            ui::text(canvas, line, action.x + action.w / 2, action.y + action.h / 2,
+                     label(kCaptionSize, Align::Centre));
+        }
         if (canDelete) {
             Action del;
             del.k = Act::Delete;
@@ -1628,8 +1920,9 @@ void Studio::draw(MenuContext& ctx) {
     Canvas& canvas = ctx.canvas;
     const Vec2 mouse = ctx.mouse();
     regions.clear();
-    // Set again if the picker is drawn this frame.
-    pickerSquare = pickerHue = pickerHex = Rect{};
+    // Set again if the picker, or the Stats view's description box, is drawn
+    // this frame.
+    pickerSquare = pickerHue = pickerHex = descRect = Rect{};
 
     const Rect panel = layout.panel;
     regionClip = panel;
@@ -1676,7 +1969,13 @@ void Studio::draw(MenuContext& ctx) {
             const double afterChips = by + 2 * 26.0 + 6.0;
             drawShapeList(canvas, {layout.left.x, afterChips, layout.left.w,
                                    layout.body.bottom() - afterChips});
-            drawProps(canvas, layout.right, ctx.timeSeconds);
+            if (kind == SkinKind::Skin) {
+                drawProps(canvas, layout.right, ctx.timeSeconds);
+            } else {
+                const Rect column = drawViewSwitch(canvas, layout.right);
+                if (statsView) drawStats(canvas, column, ctx.timeSeconds);
+                else drawProps(canvas, column, ctx.timeSeconds);
+            }
         }
         drawFooter(canvas, ctx.timeSeconds);
     } else {
@@ -1692,7 +1991,7 @@ void Studio::draw(MenuContext& ctx) {
         // player is looking at.
         const bool nearEnd = browseScroll.offset + browseScroll.viewHeight >=
                              browseScroll.contentHeight - kLoadAheadRows * kBrowseRowPitch;
-        ctx.net.browseSkins(sort, searchAsked, nearEnd);
+        ctx.net.browseSkins(sort, searchAsked, nearEnd, kind);
         drawBrowse(canvas, lowerCase(ctx.net.profile().username), ctx.timeSeconds);
     }
 
@@ -1702,6 +2001,24 @@ void Studio::draw(MenuContext& ctx) {
 // --- input -----------------------------------------------------------------
 
 void Studio::step(Field field, double delta) {
+    if (field >= Field::Damage) {
+        // A design's numbers, kept in range by the same sanitiser the server
+        // runs, and rounded so a run of 0.1 steps reads 0.3 rather than
+        // 0.30000000000000004.
+        const auto stepped = [delta](double v) { return std::round((v + delta) * 100.0) / 100.0; };
+        switch (field) {
+            case Field::Damage: stats.damage = stepped(stats.damage); break;
+            case Field::Health: stats.health = stepped(stats.health); break;
+            case Field::Reload: stats.reloadSeconds = stepped(stats.reloadSeconds); break;
+            case Field::Count: stats.count += delta > 0 ? 1 : -1; break;
+            case Field::Size: stats.size = stepped(stats.size); break;
+            case Field::Speed: stats.speed = stepped(stats.speed); break;
+            case Field::Xp: stats.xp = stepped(stats.xp); break;
+            default: break;
+        }
+        stats = sanitizeCreationStats(kind, stats);
+        return;
+    }
     Shape* s = selectedShape();
     if (!s) return;
     const auto set = [delta](double v, double lo, double hi) {
@@ -1715,6 +2032,7 @@ void Studio::step(Field field, double delta) {
         case Field::Ry: s->ry = set(s->ry, 0.5, kSkinRadiusLimit); break;
         case Field::Rot: s->rot = set(s->rot, -180.0, 180.0); break;
         case Field::Sw: s->sw = set(s->sw, 0.0, kMaxSkinStrokeWidth); break;
+        default: break;   // a design's numbers, handled above
     }
 }
 
@@ -1823,6 +2141,10 @@ void Studio::boardLoaded() {
 
 void Studio::beginEdit(const CustomSkin& skin) {
     tab = Tab::Create;
+    // A card is only ever listed under its own kind, which is the open one;
+    // the board follows it regardless, so an edit never saves as the wrong
+    // kind of thing.
+    switchKind(skin.kind);
     // Pressing Edit on the skin already open goes back to it as it was left,
     // unsaved changes and all.
     if (editingId == skin.id) return;
@@ -1831,10 +2153,12 @@ void Studio::beginEdit(const CustomSkin& skin) {
     if (editingId.empty()) {
         draftShapes = shapes;
         draftName = skinName;
+        draftStats = stats;
     }
     editingId = skin.id;
     shapes = skin.shapes;
     skinName = skin.name;
+    if (skin.kind != SkinKind::Skin) stats = skin.stats;
     boardLoaded();
 }
 
@@ -1842,6 +2166,7 @@ void Studio::stopEdit() {
     editingId.clear();
     shapes = std::move(draftShapes);
     skinName = std::move(draftName);
+    stats = draftStats;
     draftShapes.clear();
     draftName.clear();
     boardLoaded();
@@ -1854,6 +2179,72 @@ void Studio::loseEdit(MenuContext& ctx, const char* notice) {
     ctx.net.addLocalChat("Skins", notice);
 }
 
+void Studio::switchKind(SkinKind to) {
+    if (to == kind) return;
+    SkinBoard& out = parked[static_cast<std::size_t>(kind)];
+    out.used = true;
+    out.shapes = std::move(shapes);
+    out.name = std::move(skinName);
+    out.selected = selected;
+    out.stats = stats;
+    out.editingId = std::move(editingId);
+    out.asideShapes = std::move(draftShapes);
+    out.asideName = std::move(draftName);
+    out.asideStats = draftStats;
+
+    // The text editor shows the board it was opened on: leaving it open
+    // across the switch would paste one kind's code over another's.
+    if (textMode) {
+        applyTextBuffer();
+        textMode = false;
+    }
+    kind = to;
+    SkinBoard in = std::move(parked[static_cast<std::size_t>(to)]);
+    parked[static_cast<std::size_t>(to)] = SkinBoard{};
+    if (!in.used) {
+        in.shapes = starterShapes(to);
+        in.stats = defaultCreationStats(to);
+        in.asideStats = in.stats;
+    }
+    shapes = std::move(in.shapes);
+    skinName = std::move(in.name);
+    stats = in.stats;
+    editingId = std::move(in.editingId);
+    draftShapes = std::move(in.asideShapes);
+    draftName = std::move(in.asideName);
+    draftStats = in.asideStats;
+    descField.blur();
+    nameField.blur();
+    browseScroll.offset = 0;
+    boardLoaded();
+    selected = shapes.empty() ? -1 : std::clamp(in.selected, 0, static_cast<int>(shapes.size()) - 1);
+}
+
+bool Studio::designReady(MenuContext& ctx, SkinCheck& out) {
+    skinName = sanitizeSkinName(skinName);
+    out = sanitizeSkin(skinName, shapes, kind);
+    if (out.ok()) return true;
+    if (skinName.empty()) nameField.focusAtEnd(skinName, ctx.timeSeconds);
+    ctx.net.addLocalChat("Skins", out.error);
+    return false;
+}
+
+void Studio::requestAddToGame(MenuContext& ctx, SkinKind designKind, const std::string& name,
+                              const std::vector<Shape>& designShapes,
+                              const CreationStats& designStats) {
+    const std::string id = creationId(name);
+    if (const std::string refusal = creationIdRefusal(designKind, id); !refusal.empty()) {
+        ctx.net.addLocalChat("Skins", refusal);
+        return;
+    }
+    CreationRequest request;
+    request.kind = designKind;
+    request.id = id;
+    request.name = name;
+    request.entry = creationEntry(designKind, name, designShapes, designStats).dump();
+    ctx.creationRequest = std::move(request);
+}
+
 SkinDraft Studio::draft() const {
     SkinDraft out;
     out.shapes = shapes;
@@ -1864,10 +2255,18 @@ SkinDraft Studio::draft() const {
     out.asideName = draftName;
     out.textMode = textMode;
     if (textMode) out.text = textBuffer;
+    out.kind = kind;
+    out.stats = stats;
+    out.asideStats = draftStats;
+    out.parked = parked;
     return out;
 }
 
 void Studio::restore(const SkinDraft& saved) {
+    kind = saved.kind;
+    parked = saved.parked;
+    stats = saved.stats;
+    draftStats = saved.asideStats;
     shapes = saved.shapes;
     skinName = saved.name;
     editingId = saved.editingId;
@@ -2038,8 +2437,10 @@ std::string Studio::parseShapes(const std::string& source, std::vector<Shape>& o
 bool Studio::dispatch(MenuContext& ctx, const Action& a) {
     // Every control takes the caret away from the name box, which is what
     // clicking off a DOM input does. The box itself never reaches here: it
-    // answers for its own press in trackTextMouse.
+    // answers for its own press in trackTextMouse. The Stats view's
+    // description box, the same.
     nameField.blur();
+    descField.blur();
 
     switch (a.k) {
         case Act::Close:
@@ -2072,9 +2473,14 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
                 selected = static_cast<int>(shapes.size()) - 1;
             }
             break;
-        case Act::Step:
-            step(a.field, a.delta);
+        case Act::Step: {
+            // Shift takes ten steps at once on a design's numbers, whose
+            // ranges run to the thousands.
+            const bool shift = ctx.window.keyDown(Key::LeftShift) ||
+                               ctx.window.keyDown(Key::RightShift);
+            step(a.field, shift && a.field >= Field::Damage ? a.delta * 10.0 : a.delta);
             break;
+        }
         case Act::Fill:
             if (Shape* s = selectedShape()) s->fill = a.color;
             break;
@@ -2134,30 +2540,27 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
             // is what is missing, and the reason goes to the transcript as a
             // line from "Skins". The server runs the same validator on arrival
             // -- this pass is courtesy, not the gate.
-            skinName = sanitizeSkinName(skinName);
-            const SkinCheck check = sanitizeSkin(skinName, shapes);
-            if (!check.ok()) {
-                if (skinName.empty()) nameField.focusAtEnd(skinName, ctx.timeSeconds);
-                ctx.net.addLocalChat("Skins", check.error);
-                break;
-            }
+            SkinCheck check;
+            if (!designReady(ctx, check)) break;
             const std::uint64_t board = skinShapesHash(check.shapes);
-            if (board == sentShapes && skinName == sentName &&
-                ctx.timeSeconds - sentAt < kPublishRepeatSeconds) {
+            if (board == sentShapes && skinName == sentName && kind == sentKind &&
+                stats == sentStats && ctx.timeSeconds - sentAt < kPublishRepeatSeconds) {
                 break;
             }
             sentShapes = board;
             sentName = skinName;
+            sentKind = kind;
+            sentStats = stats;
             sentAt = ctx.timeSeconds;
             // The edit stays open after a save, as the board does after a
             // publish: the server answers in the chat, and the next change
             // saves over the same skin again.
-            if (!editingId.empty()) ctx.net.editSkin(editingId, skinName, shapes);
-            else ctx.net.publishSkin(skinName, shapes);
+            if (!editingId.empty()) ctx.net.editSkin(editingId, skinName, shapes, stats);
+            else ctx.net.publishSkin(skinName, shapes, kind, stats);
             break;
         }
         case Act::Reset:
-            shapes = starterSkinShapes();
+            shapes = starterShapes(kind);
             selected = 0;
             textError.clear();
             if (textMode) enterTextMode();
@@ -2220,6 +2623,64 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
         case Act::StopEdit:
             stopEdit();
             break;
+        case Act::Kind:
+            if (a.i >= 0 && a.i < kSkinKindCount) switchKind(static_cast<SkinKind>(a.i));
+            break;
+        case Act::View:
+            statsView = a.i == 1;
+            closePicker();
+            descField.blur();
+            break;
+        case Act::Ai:
+            stats.ai = static_cast<CreationAi>(a.i);
+            stats = sanitizeCreationStats(kind, stats);
+            break;
+        case Act::Group: {
+            // Round the groups this build's content has, with "none" between
+            // the last and the first.
+            const std::vector<MobGroup>& groups = content().mobGroups();
+            const int count = static_cast<int>(groups.size());
+            int at = -1;
+            for (int i = 0; i < count; ++i) {
+                if (groups[static_cast<std::size_t>(i)].id == stats.group) at = i;
+            }
+            int next = at + a.dir;
+            if (next < -1) next = count - 1;
+            if (next >= count) next = -1;
+            stats.group = next < 0 ? std::string() : groups[static_cast<std::size_t>(next)].id;
+            stats = sanitizeCreationStats(kind, stats);
+            break;
+        }
+        case Act::Export: {
+            SkinCheck check;
+            if (!designReady(ctx, check)) break;
+            ctx.window.setClipboardText(creationExportText(kind, skinName, check.shapes, stats));
+            exportedAt = ctx.timeSeconds;
+            const char* file = kind == SkinKind::Mob ? "mobs.json" : "petals.json";
+            ctx.net.addLocalChat("Skins", "Copied \"" + skinName + "\" as a data/" + file +
+                                              " entry. Paste it into that file to add it.");
+            break;
+        }
+        case Act::AddToGame: {
+            SkinCheck check;
+            if (!designReady(ctx, check)) break;
+            requestAddToGame(ctx, kind, skinName, check.shapes, stats);
+            break;
+        }
+        case Act::CopyJson:
+            if (const CustomSkin* skin = ctx.net.findSkin(a.id)) {
+                ctx.window.setClipboardText(
+                    creationExportText(skin->kind, skin->name, skin->shapes, skin->stats));
+                copiedId = a.id;
+                copiedAt = ctx.timeSeconds;
+            }
+            break;
+        case Act::AddCard:
+            if (const CustomSkin* skin = ctx.net.findSkin(a.id);
+                skin != nullptr && skin->kind != SkinKind::Skin) {
+                requestAddToGame(ctx, skin->kind, skin->name, skin->shapes, skin->stats);
+            }
+            break;
         case Act::None:
             break;
     }
@@ -2238,11 +2699,14 @@ bool Studio::handleInput(MenuContext& ctx) {
     if (tab != Tab::Create || textMode || pickerHex.w <= 0) hexField.blur();
     // The search box only on the tab it is drawn on, and not under a confirm.
     if (tab != Tab::Browse || confirming) searchField.blur();
+    // The description box only while the Stats view that holds it is drawn.
+    if (descRect.w <= 0 || confirming) descField.blur();
     const bool naming = tab == Tab::Create && !textMode && nameField.focused;
     const bool editing = tab == Tab::Create && textMode;
     const bool hexing = hexField.focused;
     const bool searching = searchField.focused;
-    if (naming || editing || hexing || searching) ctx.wantsText = true;
+    const bool describing = descField.focused;
+    if (naming || editing || hexing || searching || describing) ctx.wantsText = true;
 
     if (naming) {
         TextEditOptions typing;
@@ -2293,6 +2757,22 @@ bool Studio::handleInput(MenuContext& ctx) {
         if (ctx.window.keyPressed(Key::Enter) || ctx.window.keyPressed(Key::Escape)) {
             searchField.blur();
         }
+    } else if (describing) {
+        TextEditOptions typing;
+        typing.maxBytes = kMaxCreationDescriptionLen;
+        // What sanitizeCreationStats keeps: printable ASCII.
+        typing.asciiOnly = true;
+        editText(ctx.window, stats.description, descField, ctx.timeSeconds, typing);
+        if (ctx.window.keyPressed(Key::Enter) || ctx.window.keyPressed(Key::Escape)) {
+            stats = sanitizeCreationStats(kind, stats);
+            descField.blur();
+        }
+    }
+    if (descRect.w > 0 && !confirming) {
+        trackTextMouse(ctx.window, descField, descRect,
+                       inputFieldRun(descRect, stats.description, descField), stats.description,
+                       ctx.timeSeconds);
+        if (insideInclusive(descRect, mouse)) ctx.window.setCursorShape(CursorShape::Text);
     }
     if (tab == Tab::Browse && !confirming) {
         const Rect field = browseSearchField(layout);
@@ -2308,7 +2788,8 @@ bool Studio::handleInput(MenuContext& ctx) {
     if (tab == Tab::Create && !textMode) {
         // The name box takes its own press; the region list below would only
         // ever put the caret at one end of it.
-        const Rect field = footerNameField(layout.footer);
+        const Rect field =
+            footerLayout(layout.footer, kind != SkinKind::Skin, installOffered).name;
         trackTextMouse(ctx.window, nameField, field,
                        inputFieldRun(field, skinName, nameField), skinName, ctx.timeSeconds);
         if (insideInclusive(field, mouse)) ctx.window.setCursorShape(CursorShape::Text);
@@ -2354,6 +2835,7 @@ bool Studio::handleInput(MenuContext& ctx) {
     // A press anywhere else has already blurred the box through
     // trackTextMouse; committing the name is what is left.
     if (!nameField.focused && !skinName.empty()) skinName = sanitizeSkinName(skinName);
+    if (!descField.focused) stats = sanitizeCreationStats(kind, stats);
 
     if (tab == Tab::Create && !textMode && !confirming && selectedShape()) {
         if (insideInclusive(layout.preview, mouse)) {
@@ -2389,6 +2871,7 @@ void SkinsPanel::reset() {
     state.nameField.blur();
     state.hexField.blur();
     state.searchField.blur();
+    state.descField.blur();
     state.textField.dragging = false;
     state.dragging = false;
     state.pickerDrag = Studio::PickerDrag::None;
@@ -2426,6 +2909,7 @@ bool SkinsPanel::render(MenuContext& ctx) {
     // leave it pointed at a dead one.
     state.net = &ctx.net;
     state.window = &ctx.window;
+    state.installOffered = ctx.creationInstallOffered;
     // The skin being edited was taken down, or another account has signed in
     // since. What is on the board stays, as a new skin: nothing is left to
     // save it over. A connection that has not been sent the skin -- a page

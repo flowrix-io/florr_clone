@@ -163,6 +163,23 @@ struct AppConfig {
     /// itself, so no name is ever what aims the change -- plus the desired
     /// state, and reports whether the change landed.
     std::function<bool(const std::string& sessionToken, bool enabled)> setAdmin;
+
+    /// Adds a petal or mob designed in the skin studio to this build's own
+    /// game.
+    ///
+    /// Set only by the single-file offline build, for the reason setAdmin is:
+    /// the server is in this very process, and the world is nobody else's.
+    /// Its presence is what puts "Add to game" on the studio's petal and mob
+    /// designs; a client dialling a real server has no hook and shows only
+    /// Export, so nothing a network build sends can add content to anyone's
+    /// game. Takes this client's session token (the account the page credits
+    /// the new petal to), the kind, the id the entry is filed under and the
+    /// entry itself (creationEntry's JSON). Returns whether it was added, and
+    /// in `message` what to tell the player either way. On success the page
+    /// reloads with the content in it.
+    std::function<bool(const std::string& sessionToken, SkinKind kind, const std::string& id,
+                       const std::string& entryJson, std::string& message)>
+        addCreation;
 };
 
 class App {

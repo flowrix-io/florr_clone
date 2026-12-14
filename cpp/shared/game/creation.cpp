@@ -1,0 +1,291 @@
+#include "shared/game/creation.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <iterator>
+
+#include "shared/core/file.h"
+#include "shared/core/text.h"
+#include "shared/game/rarity.h"
+
+namespace flix {
+
+namespace {
+
+/// The studio board's body radius, which renderSkinShapes scales an authored
+/// skin onto and creationSvg's viewBox is cut to.
+constexpr double kBodyRadius = 25.0;
+
+/// A mob's XP per tier over its common XP, common through eternal: the ladder
+/// most of mobs.json writes out (a bee's, a ladybug's). The loader derives
+/// apex from eternal.
+constexpr double kXpLadder[] = {1, 3, 30, 270, 1400, 32000, 150000, 1200000, 6800000};
+
+/// A number as an SVG or JSON-ready token: at most four decimals, none when
+/// it is whole, never "-0".
+std::string num(double v) {
+    if (!std::isfinite(v)) v = 0;
+    double r = std::round(v * 10000.0) / 10000.0;
+    if (r == 0) r = 0;   // -0 -> 0
+    char buf[48];
+    std::snprintf(buf, sizeof buf, "%.4f", r);
+    std::string s = buf;
+    while (!s.empty() && s.back() == '0') s.pop_back();
+    if (!s.empty() && s.back() == '.') s.pop_back();
+    return s;
+}
+
+/// Rounded as a designer would write the figure, so an export does not carry
+/// a stepper's 0.30000000000000004.
+double tidy(double v) { return std::round(v * 1000.0) / 1000.0; }
+
+/// The renderer's fallback for a zero radius.
+double orOne(double v) { return v != 0 ? v : 1.0; }
+
+void appendShape(std::string& out, const SkinShape& s) {
+    const bool line = s.t == SkinShapeType::Line;
+    std::string paint;
+    paint += " fill=\"" + (line || s.fill.empty() ? std::string("none") : s.fill) + "\"";
+    if (!s.stroke.empty() && s.sw > 0) {
+        paint += " stroke=\"" + s.stroke + "\" stroke-width=\"" + num(s.sw) +
+                 "\" stroke-linejoin=\"round\" stroke-linecap=\"round\"";
+    }
+    // The renderer moves the origin onto (x, y) and turns it there; every
+    // element below is drawn about that origin, as it is.
+    std::string transform = "translate(" + num(s.x) + " " + num(s.y) + ")";
+    if (s.rot != 0) transform += " rotate(" + num(s.rot) + ")";
+    out += "<g transform=\"" + transform + "\">";
+    switch (s.t) {
+        case SkinShapeType::Circle:
+            out += "<circle r=\"" + num(orOne(s.r)) + "\"" + paint + "/>";
+            break;
+        case SkinShapeType::Ellipse:
+            out += "<ellipse rx=\"" + num(orOne(s.rx)) + "\" ry=\"" + num(orOne(s.ry)) + "\"" +
+                   paint + "/>";
+            break;
+        case SkinShapeType::Rect: {
+            const double rx = orOne(s.rx), ry = orOne(s.ry);
+            out += "<rect x=\"" + num(-rx) + "\" y=\"" + num(-ry) + "\" width=\"" + num(rx * 2) +
+                   "\" height=\"" + num(ry * 2) + "\"" + paint + "/>";
+            break;
+        }
+        case SkinShapeType::Line:
+            // The endpoint is absolute local space, as the renderer has it.
+            out += "<line x1=\"0\" y1=\"0\" x2=\"" + num(s.x2 - s.x) + "\" y2=\"" +
+                   num(s.y2 - s.y) + "\"" + paint + "/>";
+            break;
+        case SkinShapeType::Curve:
+            // Filled, an open path closes on its chord in SVG exactly as the
+            // canvas closes it: the blob the board shows.
+            out += "<path d=\"M0 0C" + num(s.cx1 - s.x) + " " + num(s.cy1 - s.y) + " " +
+                   num(s.cx2 - s.x) + " " + num(s.cy2 - s.y) + " " + num(s.x2 - s.x) + " " +
+                   num(s.y2 - s.y) + "\"" + paint + "/>";
+            break;
+        case SkinShapeType::Polygon: {
+            if (s.points.size() < 6) break;
+            std::string points;
+            for (std::size_t i = 0; i + 1 < s.points.size(); i += 2) {
+                if (i) points += " ";
+                points += num(s.points[i]) + "," + num(s.points[i + 1]);
+            }
+            out += "<polygon points=\"" + points + "\"" + paint + "/>";
+            break;
+        }
+    }
+    out += "</g>";
+}
+
+/// What a petal costs in the shop at common: a figure that grows with what it
+/// does, never under the cheapest petal's ten stars.
+double petalPrice(const CreationStats& s) {
+    return std::max(10.0, std::round(10.0 + (s.damage + s.health) * 0.25 * s.count));
+}
+
+} // namespace
+
+std::string creationId(const std::string& name) {
+    std::string out;
+    bool gap = false;
+    for (const char raw : name) {
+        const char c = lowerCase(raw);
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+            if (gap && !out.empty()) out += '_';
+            gap = false;
+            out += c;
+        } else {
+            gap = true;
+        }
+    }
+    return out;
+}
+
+std::string creationSvg(const std::vector<SkinShape>& shapes) {
+    const std::string side = num(kBodyRadius * 2);
+    const std::string origin = num(-kBodyRadius);
+    std::string out = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" "
+                      "viewBox=\"" + origin + " " + origin + " " + side + " " + side +
+                      "\" fill=\"none\">";
+    for (const SkinShape& shape : shapes) appendShape(out, shape);
+    out += "</svg>";
+    return out;
+}
+
+std::string creationColor(const std::vector<SkinShape>& shapes) {
+    for (const SkinShape& s : shapes) {
+        if (s.t != SkinShapeType::Line && isSkinHexColor(s.fill)) return lowerCase(s.fill);
+        if (isSkinHexColor(s.stroke)) return lowerCase(s.stroke);
+    }
+    return "#ffffff";
+}
+
+Json creationEntry(SkinKind kind, const std::string& name, const std::vector<SkinShape>& shapes,
+                   const CreationStats& raw) {
+    const CreationStats s = sanitizeCreationStats(kind, raw);
+    const std::string color = creationColor(shapes);
+    Json out = Json::object();
+    out["name"] = sanitizeSkinName(name);
+    out["damage"] = tidy(s.damage);
+    out["health"] = tidy(s.health);
+    out["size"] = tidy(s.size);
+    if (kind == SkinKind::Mob) {
+        out["speed"] = tidy(s.speed);
+        // A mob that moves chases at the speed most of the file's do.
+        if (s.speed > 0) out["chase_speed"] = 0.975;
+        out["cooldown"] = 2000;
+        Json xp = Json::object();
+        for (std::size_t i = 0; i < std::size(kXpLadder); ++i) {
+            xp[kRarityNames[i]] = tidy(s.xp * kXpLadder[i]);
+        }
+        out["xp"] = std::move(xp);
+        out["description"] = s.description;
+        out["color"] = color;
+        out["image"] = creationSvg(shapes);
+        out["ai_type"] = creationAiName(s.ai);
+        out["range"] = s.ai == CreationAi::Hostile ? 300 : 100;
+        if (!s.group.empty()) {
+            Json groups = Json::array();
+            groups.push(Json(s.group));
+            out["groups"] = std::move(groups);
+        }
+        return out;
+    }
+    out["cooldown"] = tidy(s.reloadSeconds * 1000.0);
+    out["price"] = petalPrice(s);
+    out["description"] = s.description;
+    out["color"] = color;
+    out["count"] = s.count;
+    out["image"] = creationSvg(shapes);
+    return out;
+}
+
+std::string creationExportText(SkinKind kind, const std::string& name,
+                               const std::vector<SkinShape>& shapes, const CreationStats& stats) {
+    Json doc = Json::object();
+    const std::string id = creationId(name);
+    doc[id.empty() ? std::string(skinKindName(kind)) : id] =
+        creationEntry(kind, name, shapes, stats);
+    // The document's own braces off: what is left is the one member, indented
+    // as the data files are, ready to sit between two of theirs.
+    std::string text = doc.dump(4);
+    const std::size_t open = text.find('{');
+    const std::size_t close = text.rfind('}');
+    if (open == std::string::npos || close == std::string::npos || close <= open) return text;
+    text = text.substr(open + 1, close - open - 1);
+    while (!text.empty() && (text.front() == '\n' || text.front() == '\r')) text.erase(0, 1);
+    while (!text.empty() && (text.back() == '\n' || text.back() == ' ')) text.pop_back();
+    return text;
+}
+
+std::string creationIdRefusal(SkinKind kind, const std::string& id) {
+    const char* noun = kind == SkinKind::Mob ? "mob" : "petal";
+    if (id.empty()) return std::string("Give the ") + noun + " a name with letters or digits in it.";
+    const auto ends = [&](const char* suffix) {
+        const std::string tail = suffix;
+        return id.size() >= tail.size() && id.compare(id.size() - tail.size(), tail.size(), tail) == 0;
+    };
+    const auto starts = [&](const char* prefix) { return id.rfind(prefix, 0) == 0; };
+    if (ends("_egg") || ends("_pet") || ends("_body")) {
+        return std::string("A ") + noun + "'s name can't end in \"egg\", \"pet\" or \"body\": "
+               "the game gives those names a meaning of their own.";
+    }
+    if (starts("magic_") || starts("glitch_")) {
+        return std::string("A ") + noun + "'s name can't start with \"magic\" or \"glitch\": "
+               "the game gives those names a meaning of their own.";
+    }
+    return {};
+}
+
+CreationStore CreationStore::parse(const std::string& text) {
+    CreationStore store;
+    Json doc;
+    std::string error;
+    if (!Json::parse(text, doc, error) || !doc.isObject()) return store;
+    const Json& in = doc;
+    if (in["petals"].isObject()) store.petals = in["petals"];
+    if (in["mobs"].isObject()) store.mobs = in["mobs"];
+    return store;
+}
+
+std::string CreationStore::text() const {
+    Json doc = Json::object();
+    doc["petals"] = petals;
+    doc["mobs"] = mobs;
+    return doc.dump();
+}
+
+bool mergeCreations(const std::string& dataDir, const CreationStore& store,
+                    std::string& errorOut) {
+    if (store.empty()) return true;
+    struct File {
+        const char* name;
+        const Json* entries;
+        Json doc;
+        std::string path;
+        std::string original;
+        int added = 0;
+    };
+    File files[] = {{"petals.json", &store.petals, {}, {}, {}, 0},
+                    {"mobs.json", &store.mobs, {}, {}, {}, 0}};
+    // Everything read and parsed before anything is written, so a bad file
+    // leaves both as they were.
+    for (File& file : files) {
+        file.path = dataDir + "/" + file.name;
+        if (!readFile(file.path, file.original)) {
+            errorOut = "cannot read " + file.path;
+            return false;
+        }
+        std::string error;
+        if (!Json::parse(file.original, file.doc, error) || !file.doc.isObject()) {
+            errorOut = file.path + ": " + (error.empty() ? "not an object" : error);
+            return false;
+        }
+        for (const std::string& id : file.entries->keys()) {
+            const Json& entry = (*file.entries)[id];
+            // The shipped entry wins: a design can add to the game, never
+            // replace what it already has.
+            if (!entry.isObject() || file.doc.contains(id)) continue;
+            file.doc[id] = entry;
+            ++file.added;
+        }
+    }
+    for (File& file : files) {
+        if (file.added == 0) continue;
+        if (!file.doc.writeFile(file.path)) {
+            errorOut = "cannot write " + file.path;
+            // Put back whatever was already replaced.
+            for (File& done : files) {
+                if (&done == &file) break;
+                if (done.added == 0) continue;
+                if (std::FILE* f = std::fopen(done.path.c_str(), "wb")) {
+                    std::fwrite(done.original.data(), 1, done.original.size(), f);
+                    std::fclose(f);
+                }
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace flix

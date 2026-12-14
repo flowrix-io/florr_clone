@@ -605,6 +605,25 @@ bool GameServer::setLocalAdmin(const std::string& sessionToken, bool enabled) {
     return true;
 }
 
+bool GameServer::grantLocalPetal(const std::string& sessionToken, const std::string& petalId,
+                                 Rarity rarity, int count) {
+    // The same gate as setLocalAdmin: the account is the database's answer for
+    // a credential this server minted, never a name.
+    if (sessionToken.empty() || petalId.empty() || count < 1) return false;
+    // An id, not a phrase: what creationId() makes, and nothing that could
+    // read as another item type's prefix.
+    for (const char c : petalId) {
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+    }
+    const Database::Session* record = database_.resolveSession(sessionToken);
+    if (record == nullptr) return false;
+    const std::string userId = record->userId;
+    if (database_.findUserById(userId) == nullptr) return false;
+    database_.addItem(userId, rarity, "petal_" + petalId, std::min(count, kMaxStackCount));
+    database_.markDirty();
+    return true;
+}
+
 void GameServer::revokeTempAdmin(net::ConnectionId id) {
     if (tempAdmins_.erase(id) == 0) return;
     Session* session = sessionFor(id);

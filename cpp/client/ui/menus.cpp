@@ -2913,6 +2913,7 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
     ctx.pointerBlocked =
         externalPointerBlock_ || pollRect_.contains({window.mouseX(), window.mouseY()});
     ctx.adminGrantOffered = adminGrantOffered_;
+    ctx.creationInstallOffered = creationInstallOffered_;
     ctx.profiling = profiling_;
     // As the strip last laid it out, which on the title screen is the frame
     // before -- settings is painted under the strip there -- and the gear
@@ -2983,6 +2984,7 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
     // be read if it were picked up after that early return.
     if (ctx.logoutRequested) logoutRequested_ = true;
     if (ctx.adminGrantRequested) adminGrantRequested_ = true;
+    if (ctx.creationRequest) creationRequest_ = std::move(ctx.creationRequest);
 
     // A card on its way out still paints, but it has no say any more: it is
     // already closed, and a search field it happened to hold would go on

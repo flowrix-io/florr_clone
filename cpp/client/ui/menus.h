@@ -458,6 +458,16 @@ struct ProfilingStats {
 };
 
 /// One frame of everything a panel is allowed to touch.
+/// A Petal or Mob design the skin studio asks to have added to this build's
+/// own game -- which only the offline page can do (AppConfig::addCreation).
+/// `entry` is creationEntry()'s JSON for it, filed under `id`.
+struct CreationRequest {
+    SkinKind kind = SkinKind::Petal;
+    std::string id;
+    std::string name;
+    std::string entry;
+};
+
 struct MenuContext {
     Canvas& canvas;
     Window& window;
@@ -488,6 +498,13 @@ struct MenuContext {
     /// Set by that row, and read the way the logout request is: the toggle
     /// itself belongs to whoever owns the server, which is never a panel.
     bool adminGrantRequested = false;
+    /// Whether this build can add a designed petal or mob to its own game:
+    /// the offline page only (AppConfig::addCreation). The skin studio offers
+    /// "Add to game" only when this is set.
+    bool creationInstallOffered = false;
+    /// Set by the studio's "Add to game", and read as the admin toggle is:
+    /// the game it goes into is whoever owns the server's, never a panel's.
+    std::optional<CreationRequest> creationRequest = std::nullopt;
     /// The debug panel's Profiling tab reads this. Null on a build that does
     /// not gather it.
     const ProfilingStats* profiling = nullptr;
@@ -1774,6 +1791,16 @@ public:
         return requested;
     }
 
+    /// Whether the skin studio offers "Add to game" for petal and mob
+    /// designs. Off unless the app has a way to do it (the offline page).
+    void setCreationInstallOffered(bool offered) { creationInstallOffered_ = offered; }
+
+    /// The design "Add to game" was last pressed for, read and cleared like
+    /// the requests above.
+    std::optional<CreationRequest> takeCreationRequest() {
+        return std::exchange(creationRequest_, std::nullopt);
+    }
+
     /// Anything the caller needs painted between the icon strip and the
     /// loadout bar. In game that gap is the death card's: it goes over the
     /// strip and the HUD but under the bar, and there is no other seam in this
@@ -1998,6 +2025,8 @@ private:
     bool logoutRequested_ = false;
     bool adminGrantOffered_ = false;
     bool adminGrantRequested_ = false;
+    bool creationInstallOffered_ = false;
+    std::optional<CreationRequest> creationRequest_;
     bool dummyDpsClearRequested_ = false;
     /// What the badge on the notifications button draws. Recomputed by
     /// render(), which is the only entry point holding a NetClient -- the
