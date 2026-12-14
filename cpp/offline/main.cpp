@@ -65,6 +65,7 @@
 #include <sys/stat.h>
 
 #include "client/app.h"
+#include "client/web/after_paint.h"
 #include "client/web/boot.h"
 #include "client/web/persist.h"
 #include "server/game_server.h"
@@ -339,32 +340,11 @@ void frame(void*) {
     }
 }
 
-} // namespace
+flix::AppConfig g_clientConfig;
 
-int main(int argc, char** argv) {
-    // The page forwards the handful of client switches the online shell does,
-    // for the same scripted runs; the rest of the client's options describe a
-    // window or a screenshot and mean nothing in a tab.
-    flix::AppConfig clientConfig;
-    for (int i = 1; i < argc; ++i) {
-        const std::string arg = argv[i];
-        const auto next = [&](const char* name) -> const char* {
-            if (i + 1 >= argc) {
-                std::fprintf(stderr, "%s needs a value\n", name);
-                std::exit(2);
-            }
-            return argv[++i];
-        };
-        if (arg == "--stats") clientConfig.showStats = true;
-        else if (arg == "--lobby") clientConfig.autoJoin = false;
-        else if (arg == "--user") clientConfig.autoUsername = next("--user");
-        else if (arg == "--password") clientConfig.autoPassword = next("--password");
-        else if (arg == "--chat") clientConfig.seedChat.push_back(next("--chat"));
-        else {
-            std::fprintf(stderr, "unknown option: %s\n", arg.c_str());
-            return 2;
-        }
-    }
+/// Starts both halves, once the loader has been painted.
+void startGame() {
+    flix::AppConfig& clientConfig = g_clientConfig;
 
     // Storage first, before either half opens a file. Without it -- a private
     // window, cookies blocked -- both still run; they just forget, exactly as
@@ -403,7 +383,7 @@ int main(int argc, char** argv) {
     if (!g_server->start(serverConfig, error)) {
         std::fprintf(stderr, "could not start the server: %s\n", error.c_str());
         offline_report(("could not start the server: " + error).c_str());
-        return 1;
+        return;
     }
 
     // Before the client's first frame, which is set in this face.
@@ -429,11 +409,10 @@ int main(int argc, char** argv) {
     if (stored) {
         clientConfig.sessionFile = std::string(flix::web::kStorageDirectory) + "/" + kSessionName;
     }
-    g_app = new flix::App();
     if (!g_app->start(clientConfig, error)) {
         std::fprintf(stderr, "could not start the client: %s\n", error.c_str());
         offline_report(("could not start the client: " + error).c_str());
-        return 1;
+        return;
     }
 
     flix::web::onPageHide(flushAll);
@@ -443,5 +422,43 @@ int main(int argc, char** argv) {
                                  // 0: main() has nothing left to do, so there is no
                                  // stack to preserve by simulating a loop.
                                  0);
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    // The page forwards the handful of client switches the online shell does,
+    // for the same scripted runs; the rest of the client's options describe a
+    // window or a screenshot and mean nothing in a tab.
+    flix::AppConfig& clientConfig = g_clientConfig;
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        const auto next = [&](const char* name) -> const char* {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "%s needs a value\n", name);
+                std::exit(2);
+            }
+            return argv[++i];
+        };
+        if (arg == "--stats") clientConfig.showStats = true;
+        else if (arg == "--lobby") clientConfig.autoJoin = false;
+        else if (arg == "--user") clientConfig.autoUsername = next("--user");
+        else if (arg == "--password") clientConfig.autoPassword = next("--password");
+        else if (arg == "--chat") clientConfig.seedChat.push_back(next("--chat"));
+        else {
+            std::fprintf(stderr, "unknown option: %s\n", arg.c_str());
+            return 2;
+        }
+    }
+
+    // Leaked deliberately, like the server: see startGame().
+    g_app = new flix::App();
+    std::string error;
+    if (!g_app->openWindow(clientConfig, error)) {
+        std::fprintf(stderr, "could not start the client: %s\n", error.c_str());
+        offline_report(("could not start the client: " + error).c_str());
+        return 1;
+    }
+    flix::web::afterPaint(startGame);
     return 0;
 }

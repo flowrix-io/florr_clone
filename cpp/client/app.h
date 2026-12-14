@@ -187,6 +187,11 @@ public:
     App();
     ~App();
 
+    /// Opens the window, which paints the loader. start() does this itself; a
+    /// page calls it first and yields, so the loader is seen while the rest
+    /// loads (client/web/after_paint.h).
+    bool openWindow(const AppConfig&, std::string& errorOut);
+
     /// Loads content, opens the window, and connects. Returns false with
     /// `errorOut` set if any of those cannot be done.
     bool start(const AppConfig&, std::string& errorOut);

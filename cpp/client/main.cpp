@@ -22,6 +22,7 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 
+#include "client/web/after_paint.h"
 #include "client/web/boot.h"
 #include "client/web/persist.h"
 #endif
@@ -83,6 +84,37 @@ void usage(const char* program) {
         "  --chat-format      ...with the format bar up\n",
         program);
 }
+
+#ifdef __EMSCRIPTEN__
+/// The rest of main()'s work, run once the loader has been painted.
+void startClient(const flix::AppConfig& config) {
+    std::string error;
+    if (!g_app->start(config, error)) {
+        std::fprintf(stderr, "could not start: %s\n", error.c_str());
+        return;
+    }
+
+    // The native client saves from run(), on its way out. A tab has no way
+    // out, so the page's own teardown is what stands in for it.
+    flix::web::onPageHide([] {
+        if (g_app) g_app->persist();
+    });
+    emscripten_set_main_loop_arg(
+        [](void* handle) {
+            auto* running = static_cast<flix::App*>(handle);
+            if (running->step()) return;
+            running->shutdown();
+            emscripten_cancel_main_loop();
+        },
+        g_app,
+        // 0: driven by requestAnimationFrame, which is the browser's own
+        // vsync. A fixed rate here would fight it.
+        0,
+        // 0: do not simulate an infinite loop by unwinding the stack. main()
+        // has nothing left to do, so there is nothing to preserve.
+        0);
+}
+#endif
 
 } // namespace
 
@@ -227,33 +259,15 @@ int main(int argc, char** argv) {
     // Leaked deliberately: main() returns straight after registering the
     // callback and the app has to outlive it. The browser tab's teardown is
     // the process exit here.
-    auto* app = new flix::App();
+    g_app = new flix::App();
     std::string error;
-    if (!app->start(config, error)) {
+    if (!g_app->openWindow(config, error)) {
         std::fprintf(stderr, "could not start: %s\n", error.c_str());
         return 1;
     }
-
-    // The native client saves from run(), on its way out. A tab has no way
-    // out, so the page's own teardown is what stands in for it.
-    g_app = app;
-    flix::web::onPageHide([] {
-        if (g_app) g_app->persist();
-    });
-    emscripten_set_main_loop_arg(
-        [](void* handle) {
-            auto* running = static_cast<flix::App*>(handle);
-            if (running->step()) return;
-            running->shutdown();
-            emscripten_cancel_main_loop();
-        },
-        app,
-        // 0: driven by requestAnimationFrame, which is the browser's own
-        // vsync. A fixed rate here would fight it.
-        0,
-        // 0: do not simulate an infinite loop by unwinding the stack. main()
-        // has nothing left to do, so there is nothing to preserve.
-        0);
+    static flix::AppConfig pending;
+    pending = config;
+    flix::web::afterPaint([] { startClient(pending); });
     return 0;
 #else
     flix::App app;

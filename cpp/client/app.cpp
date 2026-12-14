@@ -139,6 +139,24 @@ std::string formatBytes(double bytes) {
 App::App() = default;
 App::~App() = default;
 
+bool App::openWindow(const AppConfig& config, std::string& errorOut) {
+    if (window_.isOpen()) return true;
+    // A run that writes its frame to a file is a test, and a window flashing
+    // up over whatever the person is doing for each one is all it would add.
+    // Hidden, the real cursor cannot steer the flower or land a scripted
+    // click somewhere else either. A bare --frames run stays visible: it is
+    // the frame-cost benchmark, and presenting is part of the cost.
+    const bool showWindow = config.screenshotPath.empty();
+    if (!window_.open(config.windowWidth, config.windowHeight, "florr", errorOut, showWindow)) {
+        return false;
+    }
+    // Drops what an extension or injected script adds to the page from here
+    // on. Not under a boot script: its tools build their own elements as they
+    // go, and it already runs with the page's whole trust.
+    window_.setDomGuard(web::bootedThrough().empty());
+    return true;
+}
+
 bool App::start(const AppConfig& config, std::string& errorOut) {
     config_ = config;
 
@@ -159,15 +177,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     }
 
 
-    // A run that writes its frame to a file is a test, and a window flashing
-    // up over whatever the person is doing for each one is all it would add.
-    // Hidden, the real cursor cannot steer the flower or land a scripted
-    // click somewhere else either. A bare --frames run stays visible: it is
-    // the frame-cost benchmark, and presenting is part of the cost.
-    const bool showWindow = config.screenshotPath.empty();
-    if (!window_.open(config.windowWidth, config.windowHeight, "florr", errorOut, showWindow)) {
-        return false;
-    }
+    if (!openWindow(config, errorOut)) return false;
     // Everything below draws in design units, not pixels. Set before the
     // first frame, because the camera's viewport and every panel's layout are
     // read straight off window_.width()/height().
