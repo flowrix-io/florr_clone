@@ -3,14 +3,17 @@
 // It wears what the other cards under the top icon row wear: panelCard in its
 // own red (kAchievementsSkin) with the close button in its corner, here under
 // the list panels' centred title. Along the foot: how many are claimed, as a
-// bar, the "Hide claimed" toggle, and the boxed "Claim all" button.
+// bar on the red's darker shade, the "Hide claimed" toggle, and the boxed
+// "Claim all" button -- nothing on it grey.
 //
 // The body is grouped by rarity, Common up to Apex, under the Inventory's
 // headings (the tier's name in its colour between two rules). Each task is a
-// darker inlaid box on the red, as the Inventory sets its cells: the name in
-// its tier's colour, what to do, a progress bar, and down the right the star
-// reward, large, over a Claim chip once the task is done. A claimed card
-// stays, faded, with "Claimed" where the chip was.
+// box in its tier's colour with that colour's darker rim, as the Inventory's
+// petal tiles are: the name, what to do, a progress bar in the rim's shade,
+// and down the right the star reward, large, over a Claim chip once the task
+// is done. A claimed card
+// stays solid -- nothing on this card is see-through -- with "Claimed"
+// where the chip was.
 //
 // The tasks themselves are shared/game/achievements.h's: a rarity, a target
 // and a star reward each, which must be claimed.
@@ -76,11 +79,11 @@ constexpr double kHeadingSize = 16.0;
 constexpr double kRuleWidth = 5.0;
 constexpr double kRuleGap = 13.0;
 
-/// A task's card: an inlaid box a shade darker than the card it sits on.
+/// A task's card: an inlaid box in its tier's colour, rimmed in that colour's
+/// darker shade -- the Inventory's petal tiles' two fills.
 constexpr double kCardRadius = 8.0;
 constexpr double kCardGap = 8.0;
 constexpr double kCardBorder = 4.0;
-constexpr double kCardShade = 0.82;
 constexpr double kInset = 14.0;
 constexpr double kNameSize = 17.0;
 constexpr double kDescSize = 13.0;
@@ -94,7 +97,6 @@ constexpr double kSideWidth = 96.0;
 constexpr double kChipHeight = 26.0;
 constexpr double kChipGap = 8.0;
 constexpr double kRewardSize = 22.0;
-constexpr double kClaimedAlpha = 0.45;
 
 constexpr std::uint32_t kStarGold = 0xFFD700u;
 /// The Claim chip: the game's go-ahead green.
@@ -143,11 +145,12 @@ std::vector<std::string> wrapWords(const std::string& body, double size, double 
     return lines;
 }
 
-/// The game's bar -- the level bar's, in miniature: a dark rounded track,
-/// filled to `fraction` in `fill`, its figure centred on it.
-void bar(Canvas& canvas, Rect r, double fraction, std::uint32_t fill, const std::string& caption,
-         double captionSize) {
-    fillRound(canvas, r, r.h * 0.5, kControlDark);
+/// The game's bar -- the level bar's, in miniature: a rounded track in the
+/// shade of whatever it sits on, filled to `fraction` in `fill`, its figure
+/// centred on it.
+void bar(Canvas& canvas, Rect r, double fraction, std::uint32_t track, std::uint32_t fill,
+         const std::string& caption, double captionSize) {
+    fillRound(canvas, r, r.h * 0.5, track);
     const double f = std::clamp(fraction, 0.0, 1.0);
     if (f > 0.0) {
         canvas.save();
@@ -386,11 +389,11 @@ bool AchievementsPanel::render(MenuContext& ctx) {
     // The foot's button, boxed as the game's chips are: green while there is
     // something to claim, grey and dimmed when there is not.
     {
+        // Nothing to claim: the card's own darker red, not a grey.
         ChipStyle style;
-        style.fill = kClaimFill;
+        style.fill = canClaimAll ? kClaimFill : skin.border;
         style.textSize = 15.0;
         style.radius = 6.0;
-        style.enabled = canClaimAll;
         chip(canvas, claimAllRect,
              canClaimAll ? "Claim all (" + std::to_string(claimableTotal) + ")" : "Claim all",
              canClaimAll && claimAllRect.contains(mouse), style);
@@ -399,12 +402,22 @@ bool AchievementsPanel::render(MenuContext& ctx) {
     // How far along: claimed out of all, on the game's bar.
     bar(canvas, summaryBar,
         kAchievementCount > 0 ? static_cast<double>(claimedTotal) / kAchievementCount : 0.0,
-        kXpBar,
+        skin.border, kXpBar,
         known ? std::to_string(claimedTotal) + " / " + std::to_string(kAchievementCount) +
                     " claimed"
               : std::string("Loading..."),
         13.0);
-    toggleBox(canvas, toggleBoxRect, hideClaimed_ ? 1.0 : 0.0);
+    // The settings' checkbox, in the card's reds rather than the gardn grey:
+    // the darker shade for the shell, its inner square lit white when on.
+    {
+        const bool hovered = toggleRow.contains(mouse);
+        fillRound(canvas, toggleBoxRect, 5.0, skin.border);
+        const std::uint32_t inner = hideClaimed_ ? kPaper : shade(skin.border, 1.2);
+        fillRound(canvas,
+                  Rect{toggleBoxRect.x + 4.0, toggleBoxRect.y + 4.0, toggleBoxRect.w - 8.0,
+                       toggleBoxRect.h - 8.0},
+                  3.0, hovered && !hideClaimed_ ? shade(skin.border, 1.4) : inner);
+    }
     text(canvas, hideLabel, toggleBoxRect.right() + kToggleGap, toggleRow.y + kFootBarHeight * 0.5,
          label(kToggleTextSize));
 
@@ -436,26 +449,27 @@ bool AchievementsPanel::render(MenuContext& ctx) {
         const bool claimed = item.state == RowState::Claimed;
 
         canvas.save();
-        if (claimed) canvas.setGlobalAlpha(canvas.globalAlpha() * static_cast<float>(kClaimedAlpha));
 
-        // A box a shade darker than the card, rimmed darker again.
-        // inlaid paints at the alpha it is given and then resets to opaque,
-        // so the faded card's alpha is handed in and put back after.
+        // The tier's colour, rimmed in its darker shade. inlaid paints at the
+        // alpha it is given and then resets to opaque, so the panel's own
+        // (its open/close fade) is handed in and put back after.
         const float cardAlpha = canvas.globalAlpha();
-        inlaid(canvas, card, shade(skin.fill, kCardShade), kCardBorder, kCardRadius, cardAlpha);
+        inlaid(canvas, card, tier, kCardBorder, kCardRadius, cardAlpha);
         canvas.setGlobalAlpha(cardAlpha);
 
         const double left = card.x + kInset;
         double y = card.y + kInset;
-        text(canvas, def.name, left, y + kNameSize * 0.5, label(kNameSize, tier));
+        text(canvas, def.name, left, y + kNameSize * 0.5, label(kNameSize));
         y += kNameBlock;
         for (const std::string& line : item.lines) {
             text(canvas, line, left, y + kDescPitch * 0.5 - 2.0, label(kDescSize));
             y += kDescPitch;
         }
         const double progress = std::min(state.progress, def.target);
+        // On the tier's own colour: the rim's shade for the track, and a
+        // lighter one for the fill.
         bar(canvas, Rect{left, y + 3.0, textWidth, kBarThick},
-            def.target > 0 ? progress / def.target : 0.0, tier,
+            def.target > 0 ? progress / def.target : 0.0, borderOf(tier), lighten(tier, 0.45),
             withSeparators(progress) + " / " + withSeparators(def.target), kBarTextSize);
 
         // The right-hand column: what it pays, and Claim once it is done.
@@ -472,9 +486,9 @@ bool AchievementsPanel::render(MenuContext& ctx) {
         if (item.state == RowState::Claimable) {
             const bool waiting = pending(item.index);
             ChipStyle chipStyle;
-            chipStyle.fill = kClaimFill;
+            // Waiting on the server: the tier's rim, not a grey.
+            chipStyle.fill = waiting ? borderOf(tier) : kClaimFill;
             chipStyle.textSize = 14.0;
-            chipStyle.enabled = !waiting;
             chip(canvas, chipAt, waiting ? "..." : "Claim",
                  !waiting && view.contains(mouse) && chipAt.contains(mouse), chipStyle);
         } else if (claimed) {
