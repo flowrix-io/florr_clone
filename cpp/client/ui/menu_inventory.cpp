@@ -112,8 +112,9 @@ struct Cell {
 struct Section {
     Rarity rarity = Rarity::Common;
     double labelY = 0;
-    /// Every petal held at this tier, search or not: the figure /profile
-    /// prints for the tier, shown beside its heading.
+    /// How many petals this tier holds among those the search lets through
+    /// (every one, with the field empty: the figure /profile prints), shown
+    /// beside the heading while ALT is held.
     double total = 0;
 };
 
@@ -220,8 +221,8 @@ Grid buildGrid(const Profile& profile, const ClientSettings& settings, double in
         // Favourites first, then alphabetical by display name, within each tier.
         for (const Profile::Stack& stack : profile.inventory) {
             if (stack.rarity != rarity || stack.count == 0) continue;
-            total += static_cast<double>(stack.count);
             if (!matchesSearch(stack.petalIndex, needle)) continue;
+            total += static_cast<double>(stack.count);
             entries.push_back({Rect{}, stack.petalIndex, stack.rarity, stack.count});
         }
         if (entries.empty()) continue;
@@ -1235,6 +1236,7 @@ bool InventoryPanel::render(MenuContext& ctx) {
     const Profile& profile = ctx.net.profile();
     const Rect panel = ctx.bounds;
     const Vec2 mouse = ctx.mouse();
+    const bool altHeld = ctx.window.keyDown(Key::LeftAlt) || ctx.window.keyDown(Key::RightAlt);
     // The grid's own span, and its centre. Not the panel's: the scroll thumb
     // takes a strip off the right, so the cells -- and the tier headings and
     // rules that introduce them -- sit slightly left of the card's middle.
@@ -1338,9 +1340,10 @@ bool InventoryPanel::render(MenuContext& ctx) {
         label.align = Align::Centre;
         label.baseline = Baseline::Bottom;
         label.fill = rarityColor(section.rarity);
-        // "Eternal (376)": how many the tier holds, as /profile counts them.
-        const std::string caption =
-            std::string(rarityLabel(section.rarity)) + " (" + withSeparators(section.total) + ")";
+        // "Eternal (376)" while ALT is held: how many the tier holds among
+        // the petals the search shows. Otherwise just the tier's name.
+        std::string caption = rarityLabel(section.rarity);
+        if (altHeld) caption += " (" + withSeparators(section.total) + ")";
 
         // The heading's outline is 60% black, not solid -- solid reads a whole
         // weight heavier. TextStyle carries no stroke alpha, so the outlined

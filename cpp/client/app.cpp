@@ -139,6 +139,24 @@ std::string formatBytes(double bytes) {
 App::App() = default;
 App::~App() = default;
 
+bool App::openWindow(const AppConfig& config, std::string& errorOut) {
+    if (window_.isOpen()) return true;
+    // A run that writes its frame to a file is a test, and a window flashing
+    // up over whatever the person is doing for each one is all it would add.
+    // Hidden, the real cursor cannot steer the flower or land a scripted
+    // click somewhere else either. A bare --frames run stays visible: it is
+    // the frame-cost benchmark, and presenting is part of the cost.
+    const bool showWindow = config.screenshotPath.empty();
+    if (!window_.open(config.windowWidth, config.windowHeight, "florr", errorOut, showWindow)) {
+        return false;
+    }
+    // Drops what an extension or injected script adds to the page from here
+    // on. Not under a boot script: its tools build their own elements as they
+    // go, and it already runs with the page's whole trust.
+    window_.setDomGuard(web::bootedThrough().empty());
+    return true;
+}
+
 bool App::start(const AppConfig& config, std::string& errorOut) {
     config_ = config;
 
@@ -159,15 +177,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     }
 
 
-    // A run that writes its frame to a file is a test, and a window flashing
-    // up over whatever the person is doing for each one is all it would add.
-    // Hidden, the real cursor cannot steer the flower or land a scripted
-    // click somewhere else either. A bare --frames run stays visible: it is
-    // the frame-cost benchmark, and presenting is part of the cost.
-    const bool showWindow = config.screenshotPath.empty();
-    if (!window_.open(config.windowWidth, config.windowHeight, "florr", errorOut, showWindow)) {
-        return false;
-    }
+    if (!openWindow(config, errorOut)) return false;
     // Everything below draws in design units, not pixels. Set before the
     // first frame, because the camera's viewport and every panel's layout are
     // read straight off window_.width()/height().
@@ -264,6 +274,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     // this client can make anybody an admin, so a build without one -- every
     // build that dials a real server -- draws no button.
     menus_.setAdminGrantOffered(static_cast<bool>(config_.setAdmin));
+    menus_.setCreationInstallOffered(static_cast<bool>(config_.addCreation));
     // A missing settings file is a first run, not a failure: the defaults in
     // ClientSettings are already the shipped configuration.
     menus_.settings().load(settingsPath());
@@ -784,6 +795,7 @@ void App::frame(double dt) {
     if (touchControlsVisible()) {
         mobile_.update(window_.touchEvents());
         mobile_.releaseLost(window_.touches());
+        mobile_.advance(dt);
     } else {
         mobile_.reset();
     }
@@ -972,6 +984,19 @@ void App::frame(double dt) {
         if (!changed) {
             net_.addSystemMessage("Local admin could not be changed. Sign in and try again.");
         }
+    }
+    // The studio's "Add to game", the same way: handed to the server's owner
+    // in this process with the session token, never sent.
+    if (std::optional<CreationRequest> request = menus_.takeCreationRequest();
+        request && config_.addCreation) {
+        std::string message;
+        if (net_.sessionToken().empty()) {
+            message = "Sign in first: the new content goes into your own game.";
+        } else {
+            config_.addCreation(net_.sessionToken(), request->kind, request->id, request->entry,
+                                message);
+        }
+        if (!message.empty()) net_.addLocalChat("Skins", message);
     }
 
     // What this frame's update sent -- the input frame, a ping, a click's
@@ -1253,6 +1278,10 @@ bool App::touchControlsVisible() const {
     if (worldMapOpen_) return false;
     // --mobile. A desktop window reports a mouse and would never show these,
     // which makes this the only way a scripted run can photograph them.
+    return touchControlsWanted();
+}
+
+bool App::touchControlsWanted() const {
     if (config_.forceTouchControls) return true;
     // `touchSeen` is the honest half of the test and `coarsePointer` the
     // early one: a browser that calls itself a desktop until something is

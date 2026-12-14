@@ -300,6 +300,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         Rarity disguiseRarity;
         std::string equippedSkinId;
         std::string guildName;
+        std::uint8_t nameStyle;
         std::string handle;
         std::uint32_t ownerNetId;
         std::uint8_t npcRecipe;
@@ -338,6 +339,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
             s.disguiseRarity = clampRarity(reader.u8());
             s.equippedSkinId = reader.str();
             s.guildName = reader.str();
+            s.nameStyle = reader.u8();
             s.handle = reader.str();
         }
         if (s.kind == net::EntityKind::Petal) s.ownerNetId = reader.u32();
@@ -370,6 +372,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         Rarity disguiseRarity;
         std::string equippedSkinId;
         std::string guildName;
+        std::uint8_t nameStyle;
     };
     std::vector<Update> updates;
     updates.reserve(updateCount);
@@ -403,6 +406,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
             u.disguiseRarity = clampRarity(reader.u8());
             u.equippedSkinId = reader.str();
             u.guildName = reader.str();
+            u.nameStyle = reader.u8();
         }
         updates.push_back(std::move(u));
         if (!reader.ok()) return false;
@@ -501,6 +505,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         e.healthBar.snap(e.healthFraction, e.shieldFraction);
         e.equippedSkinId = std::move(s.equippedSkinId);
         e.guildName = std::move(s.guildName);
+        e.nameStyle = s.nameStyle;
         e.handle = std::move(s.handle);
         e.ownerNetId = s.ownerNetId;
         if (e.kind == net::EntityKind::Petal && !e.isLoosePetal() && ownerWasHere(e.ownerNetId)) {
@@ -551,6 +556,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
             e.disguiseRarity = u.disguiseRarity;
             e.equippedSkinId = u.equippedSkinId;
             e.guildName = u.guildName;
+            e.nameStyle = u.nameStyle;
         }
     }
 

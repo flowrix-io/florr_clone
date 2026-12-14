@@ -362,6 +362,11 @@ inline constexpr double kTargetMobDensity = 9000.0 / (kWorldSize * kWorldSize);
 double openGroundArea(const Terrain& terrain, Realm realm, const Rect& bounds,
                       const std::vector<Vec2>& polygon);
 
+/// How much more crowded the endless realm's sections of one biome stand than
+/// the field's density alone makes them: the ant nests' tunnels are meant to
+/// swarm. 1 for every other biome. Keyed by worldgen::BiomeInfo::id.
+double endlessBiomeCrowding(const std::string& sectionBiome);
+
 /// The population an ENDLESS section's band is aimed at: kTargetMobDensity
 /// over its open ground, not over its outline. A generated section is cut by
 /// biome, not drawn round where mobs can go, and in a tunnel biome most of

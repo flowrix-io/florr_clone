@@ -2214,6 +2214,54 @@ Entity equipPetal(Arena& a, Entity owner, std::uint16_t configIndex, Rarity rari
 
 } // namespace
 
+TEST(the_contact_clock_bites_as_often_a_second_at_any_tick_rate) {
+    ContactClock clock;
+    int bites = 0;
+    bool first = false;
+    for (int tick = 0; tick < net::kTicksPerSecond * 3; ++tick) {
+        clock.advance();
+        if (tick == 0) first = clock.bites();
+        if (clock.bites()) ++bites;
+    }
+    CHECK(first);
+    CHECK_EQ(bites, kContactBitesPerSecond * 3);
+}
+
+TEST(a_petal_resting_on_a_mob_deals_the_same_damage_a_second_at_any_tick_rate) {
+    // Unthrottled contact lands on the contact clock, not on every tick, so a
+    // second of it is kContactBitesPerSecond bites -- each of them
+    // kPetalContactExchanges whole hits -- whatever net::kTicksPerSecond is.
+    const Fixture& f = fixture();
+    CHECK(f.ok);
+    if (!f.ok) return;
+    Arena a;
+    const Entity player = a.player({1000, 1000});
+    const Entity mob = a.mob({1040, 1000}, 100000.0);
+    equipPetal(a, player, f.plain, Rarity::Common, {1025, 1000});
+    for (int tick = 0; tick < net::kTicksPerSecond; ++tick) {
+        a.step(1000.0 + tick * net::kTickMillis, f.registry);
+        a.world.get<Transform>(mob).position = {1040, 1000};
+    }
+    CHECK_NEAR(a.health(mob),
+               100000.0 - 10.0 * kPetalContactExchanges * kContactBitesPerSecond, 1e-6);
+}
+
+TEST(a_mob_resting_on_a_flower_bites_ten_times_a_second_at_any_tick_rate) {
+    // Paced by the flower's post-hit window, which is a bite and a half: every
+    // other bite of the contact clock lands, whatever the tick rate.
+    Arena a;
+    const Entity player = a.player({1000, 1000});
+    a.world.get<Health>(player) = Health{100000.0, 100000.0, 0.0, 0.0};
+    const Entity mob = a.mob({1035, 1000}, 1000.0);
+    a.world.add<ContactDamage>(mob, ContactDamage{1.0, kMobHitIntervalMillis});
+    for (int tick = 0; tick < net::kTicksPerSecond; ++tick) {
+        a.step(1000.0 + tick * net::kTickMillis);
+        a.world.get<Transform>(player).position = {1000, 1000};
+        a.world.get<Transform>(mob).position = {1035, 1000};
+    }
+    CHECK_NEAR(a.health(player), 100000.0 - kContactBitesPerSecond / 2, 1e-6);
+}
+
 TEST(a_triangle_hits_harder_for_every_other_triangle_worn) {
     // Each OTHER triangle on the active row adds half of the petal's own
     // damage: one hits for 10, two for 15 each, three for 20 each.

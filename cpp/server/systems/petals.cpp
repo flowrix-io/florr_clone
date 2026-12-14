@@ -163,12 +163,13 @@ std::uint8_t chargesFor(const PetalConfig& config) {
 ///
 /// `scale` is the Reload talent, which only ever shortens: 29% of the petal's
 /// own reload at eternal, the top of the branch -- and the bar's golden leaves,
-/// which a petal may ignore (ReloadScale::apply). Floored at one tick, because a cooldown shorter
-/// than the tick that measures it is no cooldown at all -- the slot would be
-/// ready again on the same frame it broke.
+/// which a petal may ignore (ReloadScale::apply). Floored at a contact bite (a
+/// 20 Hz tick), because a cooldown shorter than that is no cooldown at all --
+/// the slot would be ready again on the same frame it broke -- and a floor in
+/// ticks would let a faster server reload faster.
 double reloadMillisFor(const PetalStats& stats, const ReloadScale& scale) {
     const double base = stats.reloadMillis > 0.0 ? stats.reloadMillis : kDefaultPetalReloadMillis;
-    return std::max(scale.apply(stats, base), net::kTickMillis);
+    return std::max(scale.apply(stats, base), kContactBiteMillis);
 }
 
 /// What the golden leaves on `loadout`'s active row take off a reload.
@@ -422,7 +423,7 @@ double actionIntervalMillis(const PetalConfig& config, const PetalStats& stats, 
         interval = std::max(interval, stats.reloadMillis * config.petSummonIntervalScale);
     }
     interval = std::max(interval, behaviourOf(config.id).intervalMillis * (rarity == Rarity::Admin ? 0.5 : 1.0));
-    return std::max(interval, net::kTickMillis);
+    return std::max(interval, kContactBiteMillis);
 }
 
 /// A petal the reaper has not got to yet is already gone as far as the ring is
@@ -596,6 +597,7 @@ void PetalSystem::run(World& world, const ContentRegistry& registry, double nowM
     bindTo(world);
     events_ = events;
     terrain_ = terrain;
+    contactClock_.advance();
     // A snapshot of handles, not a live query: everything this system does --
     // spawning a petal, breaking one, firing a volley -- is structural, and
     // none of it may happen while a query holds column pointers. Taking the
@@ -2005,9 +2007,12 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
             const double fraction = health->max > 0.0 ? health->current / health->max : 1.0;
             health->max = newMax;
             health->current = std::round(newMax * clamp(fraction, 0.0, 1.0));
-            // An Undead flower holds at 1 HP, which a shrinking pool would
-            // otherwise round down to the corpse it is not yet.
-            if (health->current < 1.0 && world.has<Undead>(player)) health->current = 1.0;
+            // A flower that was alive stays alive: a sliver of a big pool --
+            // the 1 HP Second Chance or Undead leaves -- rounds to 0 here, and
+            // a pool at 0 is a corpse that never died. Nothing kills it (a
+            // hit on an empty pool is refused as one on the dead), its petals
+            // stop, and the talent's window has made it untouchable besides.
+            if (fraction > 0.0 && health->current < 1.0) health->current = std::min(1.0, newMax);
         }
     }
     if (ContactDamage* contact = world.tryGet<ContactDamage>(player)) {
@@ -2614,13 +2619,19 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
         // with the heal its negative damage used to hand enemy mobs, on its
         // ordinary hit interval. Not gated on extension: a glitch never swings
         // out, and the pets it meets are the ones near the flower.
-        if (stats.healsOwnPets && stats.damage < 0.0 && nowMillis >= instance->nextActionMillis) {
+        // With no interval of its own it heals once a contact bite, as its
+        // swing would land (kContactBitesPerSecond), not once a tick.
+        const bool healPaced = stats.damageIntervalMillis > 0.0;
+        if (stats.healsOwnPets && stats.damage < 0.0 && nowMillis >= instance->nextActionMillis &&
+            (healPaced || contactClock_.bites())) {
             const Body* body = world.tryGet<Body>(petal);
             const double reach = body != nullptr ? body->radius : stats.radius;
             if (healOwnPetsTouching(world, player, transform->realm, transform->position, reach,
                                     -stats.damage, nowMillis)) {
                 instance->nextActionMillis =
-                    nowMillis + std::max(stats.damageIntervalMillis, net::kTickMillis);
+                    nowMillis + (healPaced ? std::max(stats.damageIntervalMillis,
+                                                      kContactBiteMillis)
+                                           : 0.0);
             }
         }
 
@@ -2920,7 +2931,7 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             // mob and flower in it, weaker the further it stands from the
             // petal (see tickGroundEffects). No drip: what stands for the rest
             // of the cloud's life is the glow and the wearer's own bite.
-            const double interval = std::max(config.radiation.intervalMillis, net::kTickMillis);
+            const double interval = std::max(config.radiation.intervalMillis, kContactBiteMillis);
             double pulse = stats.damage;
             if (const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(player)) {
                 pulse *= modifiers->petalDamageScale;

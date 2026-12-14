@@ -398,6 +398,25 @@ TEST(guild_tag_reaches_the_client) {
     CHECK(client.entities().at(client.self().netId).guildName.empty());
 }
 
+TEST(name_style_reaches_the_client) {
+    Fixture f;
+    f.world.add<PlayerVisuals>(f.viewer, PlayerVisuals{});
+    f.world.get<PlayerVisuals>(f.viewer).nameStyle = 7;
+
+    // On the spawn record, as a delta on its own, and taken off with 0.
+    WorldView client;
+    f.tick(client, 1, 1000);
+    CHECK_EQ(client.entities().at(client.self().netId).nameStyle, std::uint8_t{7});
+
+    f.world.get<PlayerVisuals>(f.viewer).nameStyle = 42;
+    f.tick(client, 2, 1040);
+    CHECK_EQ(client.entities().at(client.self().netId).nameStyle, std::uint8_t{42});
+
+    f.world.get<PlayerVisuals>(f.viewer).nameStyle = 0;
+    f.tick(client, 3, 1080);
+    CHECK_EQ(client.entities().at(client.self().netId).nameStyle, std::uint8_t{0});
+}
+
 TEST(entities_leaving_view_are_removed) {
     Fixture f;
     const Entity mob = f.addMob({1100, 1000});

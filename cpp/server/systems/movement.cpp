@@ -1137,7 +1137,8 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
                 }
                 continue;
             }
-            const double push = std::min((minDistance - distance) * 0.5, kMobSeparationMaxPushPerPair);
+            const double push = std::min((minDistance - distance) * kSeparationShare,
+                                         kMobSeparationMaxPushPerPair);
             self.push -= toOther * (push / distance);
         }
     }

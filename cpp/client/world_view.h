@@ -184,6 +184,9 @@ struct RemoteEntity {
     /// Player-only: the tag of the guild this flower's player is in, empty for
     /// none. The plate draws it in brackets under the health bar.
     std::string guildName;
+    /// Player-only: the name style worn (shared/game/name_styles.h): 0 for the
+    /// plain name, else 1 + the kAchievements index that paid it.
+    std::uint8_t nameStyle = 0;
     /// Player-only: the account name, drawn over the flower as "@name";
     /// empty for a bot. Set by the spawn record and fixed for the body's life.
     std::string handle;

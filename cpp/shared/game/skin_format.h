@@ -61,6 +61,80 @@ struct SkinShape {
     double sw = 0;
 };
 
+/// What a catalogue entry is a picture OF. The studio draws all three with the
+/// same shapes; only a Skin can be worn. A Petal or a Mob is a design for new
+/// content: it carries CreationStats beside its picture, exports as a
+/// petals.json / mobs.json entry (shared/game/creation.h), and in the offline
+/// page can be added to that page's own game. Online it is only shown.
+enum class SkinKind : std::uint8_t { Skin, Petal, Mob };
+inline constexpr int kSkinKindCount = 3;
+
+/// "skin", "petal", "mob": the database's spelling, and the word a message
+/// to the author uses.
+const char* skinKindName(SkinKind);
+bool parseSkinKind(const std::string& word, SkinKind& out);
+
+/// How a designed mob behaves -- the three `ai_type`s worth offering a
+/// designer. The others (sandstorm, stationary) are content's own business.
+enum class CreationAi : std::uint8_t { Passive, Neutral, Hostile };
+const char* creationAiName(CreationAi);
+
+inline constexpr std::size_t kMaxCreationDescriptionLen = 120;
+/// A mob group's id, as mobs.json spells them ("garden", "ant_hell").
+inline constexpr std::size_t kMaxCreationGroupLen = 32;
+
+/// The numbers a Petal or Mob design carries beside its picture: the part of
+/// its petals.json / mobs.json entry a designer chooses. Everything else in
+/// the entry is derived (creation.h). A petal reads damage, health, size,
+/// reloadSeconds and count; a mob reads damage, health, size, speed, ai, xp
+/// and group. Both keep every field, so switching nothing loses nothing.
+///
+/// Untrusted like the shapes: sanitizeCreationStats() clamps every number
+/// into the range below and filters both strings, on the server as in the
+/// studio.
+struct CreationStats {
+    std::string description;
+    double damage = 10;
+    double health = 10;
+    double size = 1;
+    // A petal's:
+    double reloadSeconds = 2.5;
+    int count = 1;
+    // A mob's:
+    /// mobs.json units: a ladybug's 0.1, a spider's 0.95.
+    double speed = 0.1;
+    CreationAi ai = CreationAi::Passive;
+    /// What a COMMON one is worth; the other tiers follow the usual ladder.
+    double xp = 1;
+    /// The mob group it spawns with, "" for none (spawned only by hand).
+    std::string group;
+
+    bool operator==(const CreationStats& o) const {
+        return description == o.description && damage == o.damage && health == o.health &&
+               size == o.size && reloadSeconds == o.reloadSeconds && count == o.count &&
+               speed == o.speed && ai == o.ai && xp == o.xp && group == o.group;
+    }
+    bool operator!=(const CreationStats& o) const { return !(*this == o); }
+};
+
+/// The bounds sanitizeCreationStats() holds the numbers to.
+struct CreationLimits {
+    double minDamage, maxDamage, minHealth, maxHealth, minSize, maxSize;
+};
+CreationLimits creationLimits(SkinKind);
+inline constexpr double kMinCreationReloadSeconds = 0.1;
+inline constexpr double kMaxCreationReloadSeconds = 30.0;
+inline constexpr int kMaxCreationCount = 5;
+inline constexpr double kMaxCreationSpeed = 2.0;
+inline constexpr double kMaxCreationXp = 10000.0;
+
+/// A fresh design's numbers: a basic petal's, a ladybug's.
+CreationStats defaultCreationStats(SkinKind);
+/// Every number clamped into creationLimits() (a NaN becomes the default),
+/// the description cut to printable ASCII and kMaxCreationDescriptionLen, the
+/// group to [a-z0-9_] and kMaxCreationGroupLen.
+CreationStats sanitizeCreationStats(SkinKind, CreationStats);
+
 /// A published skin. `id` and `createdAt` are the server's to assign; a client
 /// that invents them gets them overwritten.
 struct CustomSkin {
@@ -68,6 +142,11 @@ struct CustomSkin {
     std::string name;
     std::string author;
     std::vector<SkinShape> shapes;
+    /// Skin for everything published before petals and mobs could be.
+    SkinKind kind = SkinKind::Skin;
+    /// Meaningful for a Petal or a Mob only; a Skin's is left at the default
+    /// and neither sent nor stored.
+    CreationStats stats;
     /// Unix milliseconds. Double rather than int64 because it round-trips
     /// through the JSON database the TypeScript build wrote.
     double createdAt = 0;
@@ -140,7 +219,9 @@ struct SkinCheck {
     bool ok() const { return error.empty(); }
 };
 
-SkinCheck sanitizeSkin(const std::string& name, const std::vector<SkinShape>& shapes);
+/// `kind` only words the errors ("Petal needs a name.").
+SkinCheck sanitizeSkin(const std::string& name, const std::vector<SkinShape>& shapes,
+                       SkinKind kind = SkinKind::Skin);
 
 // --- wire --------------------------------------------------------------
 // Whole-struct, no deltas: a skin crosses the wire on publish and on login,
@@ -148,14 +229,24 @@ SkinCheck sanitizeSkin(const std::string& name, const std::vector<SkinShape>& sh
 
 void writeSkinShape(ByteWriter&, const SkinShape&);
 bool readSkinShape(ByteReader&, SkinShape& out);
+void writeCreationStats(ByteWriter&, const CreationStats&);
+/// Reads one whole record, so the reader stays in step; the numbers are as
+/// sent, to be sanitised by whoever trusts them.
+bool readCreationStats(ByteReader&, CreationStats& out);
+/// The skin, then `u8 kind`, then -- for a Petal or a Mob -- its
+/// CreationStats. (Version 119.)
 void writeCustomSkin(ByteWriter&, const CustomSkin&);
 bool readCustomSkin(ByteReader&, CustomSkin& out);
 
 // --- JSON --------------------------------------------------------------
 // The database's on-disk shape, as the TypeScript build also wrote it.
 // Optional fields are omitted rather than written as zero, so a file this
-// build saves still diffs cleanly against one the old server wrote.
+// build saves still diffs cleanly against one the old server wrote. A Petal
+// or a Mob adds `kind` and `stats`; a Skin writes neither.
 
+Json creationStatsToJson(const CreationStats&);
+/// Sanitised for `kind`, as every number read off disk is.
+CreationStats creationStatsFromJson(SkinKind kind, const Json&);
 Json skinToJson(const CustomSkin&);
 CustomSkin skinFromJson(const Json&);
 

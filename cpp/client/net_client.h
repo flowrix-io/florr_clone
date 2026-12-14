@@ -131,6 +131,24 @@ struct PlayerProfileView {
     std::string guild;      ///< the guild's tag, empty for none
     std::vector<Profile::Slot> loadout;
     std::vector<Profile::Stack> inventory;  ///< rarest first
+    /// The account's mob gallery, Profile::mobKills's shape: kills per mob
+    /// and tier, flattened as `mobIndex * kRarityCount + tier`.
+    std::vector<std::uint32_t> mobKills;
+
+    std::uint32_t killCount(std::uint16_t mobIndex, Rarity rarity) const {
+        const std::size_t at = static_cast<std::size_t>(mobIndex) * kRarityCount + rarityIndex(rarity);
+        return at < mobKills.size() ? mobKills[at] : 0;
+    }
+};
+
+/// One row of the Achievements panel, in kAchievements' order
+/// (net::ServerMessage::Achievements).
+struct AchievementState {
+    /// The goal's figure, capped at the achievement's target.
+    double progress = 0;
+    bool claimed = false;
+    /// The account wears this achievement's name style.
+    bool styleWorn = false;
 };
 
 /// One row of the account leaderboard.
@@ -751,6 +769,19 @@ public:
     /// (AreaDiscovered), oldest first, for the minimap and the map to
     /// celebrate; each is handed out once.
     std::vector<std::uint64_t> takeFreshDiscoveries() { return std::exchange(freshDiscoveries_, {}); }
+    /// Asks for every achievement's progress (net::RequestAchievements),
+    /// answered into achievements().
+    void requestAchievements();
+    /// Claims kAchievements[index]. The server checks it is complete.
+    void claimAchievement(int index);
+    /// Wears kAchievements[index]'s name style (net::SetNameStyle), or takes
+    /// the worn one off for a negative index. The server checks the claim.
+    void setNameStyle(int index);
+    /// One entry per row of kAchievements, once the server has answered;
+    /// empty before that.
+    const std::vector<AchievementState>& achievements() const { return achievements_; }
+    /// Complete and not yet claimed: what the strip button's badge counts.
+    int claimableAchievements() const;
     void sendInput(const net::InputFrame&);
     void sendChat(const std::string& text);
     void setLoadoutSlot(int slot, std::uint16_t petalIndex, Rarity rarity);
@@ -845,12 +876,16 @@ public:
     /// True once for each answer that arrived: the menus open the card on it.
     bool takePlayerProfileRequest() { const bool result = playerProfileRequested_; playerProfileRequested_ = false; return result; }
     const Json& adminTools(const std::string& kind) const { return adminTools_[kind]; }
-    void publishSkin(const std::string& name, const std::vector<SkinShape>& shapes);
+    /// A Petal or a Mob design (SkinKind) goes with its `stats`; a Skin's are
+    /// not sent.
+    void publishSkin(const std::string& name, const std::vector<SkinShape>& shapes,
+                     SkinKind kind = SkinKind::Skin, const CreationStats& stats = {});
     /// Replaces the name and shapes of a skin this account published, on the
     /// same terms: the catalog's copy changes when the server's SkinPublished
-    /// for that id comes back, and not before.
+    /// for that id comes back, and not before. `stats` is kept only for a
+    /// Petal or a Mob design: the server keeps the kind the skin has.
     void editSkin(const std::string& id, const std::string& name,
-                  const std::vector<SkinShape>& shapes);
+                  const std::vector<SkinShape>& shapes, const CreationStats& stats = {});
     /// Wears a published skin, or takes the current one off when `id` is empty.
     /// The local field moves immediately: the reference equips optimistically
     /// and the server's answer is the persistence, not the confirmation.
@@ -1060,6 +1095,8 @@ public:
     /// The Browse tab's list: the server's pages of one sort and search, in
     /// the server's order, as far as they have been loaded.
     struct SkinBrowse {
+        /// Skins, petal designs or mob designs: each is its own listing.
+        SkinKind kind = SkinKind::Skin;
         SkinSort sort = SkinSort::Newest;
         /// skinSearchNeedle() of the search.
         std::string needle;
@@ -1071,11 +1108,13 @@ public:
         /// A page has been asked for and has not arrived.
         bool pending = false;
     };
-    /// Asks for the listing `sort` + `search`, starting it over when either
-    /// differs from the one held, and for its next kSkinPageSize skins when
-    /// `more` is set and some are left. Meant to be called every frame the tab
-    /// is shown: it sends only what is missing, one page at a time.
-    void browseSkins(SkinSort sort, const std::string& search, bool more);
+    /// Asks for the listing `sort` + `search` of `kind`, starting it over
+    /// when any differs from the one held, and for its next kSkinPageSize
+    /// skins when `more` is set and some are left. Meant to be called every
+    /// frame the tab is shown: it sends only what is missing, one page at a
+    /// time.
+    void browseSkins(SkinSort sort, const std::string& search, bool more,
+                     SkinKind kind = SkinKind::Skin);
     const SkinBrowse& skinBrowse() const { return skinBrowse_; }
 
     /// Puts a locally generated System line in the transcript. Every notice
@@ -1406,6 +1445,7 @@ private:
     void handleCheckpoints(ByteReader&);
     void handleDiscoveredAreas(ByteReader&);
     void handleAreaDiscovered(ByteReader&);
+    void handleAchievements(ByteReader&);
     void handleNotifications(ByteReader&);
     /// Schedules the next redial, lengthening the wait each time it is
     /// called without a handshake in between.
@@ -1543,6 +1583,7 @@ private:
 
     PlayerProfileView playerProfileView_;
     bool playerProfileRequested_ = false;
+    std::vector<AchievementState> achievements_;
     std::vector<LeaderboardRow> leaderboard_;
     MobDamageBoardState mobDamageBoard_;
     CheckpointState checkpoints_;

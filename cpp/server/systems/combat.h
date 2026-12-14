@@ -94,12 +94,12 @@ inline constexpr double kPvpPetalSelfDamage = 1.0;
 /// escaping a web means something.
 inline constexpr double kGroundEffectSlowLingerMillis = 250.0;
 /// What every hit on a flower leaves it untouchable for, and all that paces a
-/// mob resting on it. Stated in ticks: the reference's 50 ms at 30 Hz spans
-/// one tick but not two, so resting contact bites every other tick. Held at a
-/// tick and a half so it still does at any rate -- at 20 Hz a flat 50 ms is a
-/// single tick and would bite every one, a third more damage a second where
-/// everything else the tick paces deals less.
-inline constexpr double kPostHitInvulnerabilityMillis = 1.5 * net::kTickMillis;
+/// mob resting on it. Stated in contact bites: the reference's 50 ms at 30 Hz
+/// spans one chance to bite but not two, so resting contact bites every other
+/// one. Held at a bite and a half so it still does, whatever the tick rate --
+/// 75 ms, 10 bites a second -- where a figure in ticks would shrink with the
+/// tick and bite more often the faster the server ran.
+inline constexpr double kPostHitInvulnerabilityMillis = 1.5 * kContactBiteMillis;
 /// A shield's exponential time constant (gardn's 15 s): left alone it keeps
 /// about 37% of itself after this long. Below kShieldDropBelow it is gone.
 inline constexpr double kShieldDecaySeconds = 15.0;
@@ -1176,6 +1176,10 @@ private:
     /// TypeScript stops after the first legitimate mob body-contact for a
     /// player each tick. Reused rather than allocated in resolveMelee().
     std::vector<Entity> mobContactedPlayers_;
+
+    /// Whether unthrottled contact bites on this tick (kContactBitesPerSecond).
+    /// Advanced once a tick, by beginTick().
+    ContactClock contactClock_;
 
     /// Which bodies the contact phase has moved since the grid filed them
     /// (bounceOffMob, yieldToFlower, shoveFlower), by entity index, stamped

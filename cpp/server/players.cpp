@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstdio>
+#include <utility>
 
+#include "server/achievements.h"
 #include "server/chat_moderation.h"
 #include "server/game_server_internal.h"
 #include "server/routine_log_policy.h"
@@ -554,6 +556,12 @@ Entity GameServer::createPlayerBody(Session& session, Realm realm, Vec2 spawn) {
 
     const PlayerRecord& record = liveRecord(session);
     applyAccountToEntity(record, entity);
+    // The worn name style is the ACCOUNT's, whatever record the body plays
+    // from: a flower in the arena or on an event kit wears it too. Read
+    // through the const accessor, so a spawn marks nothing for the journal.
+    if (const PlayerRecord* account = std::as_const(database_).findProgress(session.userId)) {
+        world_.ensure<PlayerVisuals>(entity).nameStyle = wornNameStyle(*account);
+    }
 
     world_.add<NetId>(entity, NetId{netIds_.next()});
     Replicated replicated;

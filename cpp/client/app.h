@@ -163,12 +163,34 @@ struct AppConfig {
     /// itself, so no name is ever what aims the change -- plus the desired
     /// state, and reports whether the change landed.
     std::function<bool(const std::string& sessionToken, bool enabled)> setAdmin;
+
+    /// Adds a petal or mob designed in the skin studio to this build's own
+    /// game.
+    ///
+    /// Set only by the single-file offline build, for the reason setAdmin is:
+    /// the server is in this very process, and the world is nobody else's.
+    /// Its presence is what puts "Add to game" on the studio's petal and mob
+    /// designs; a client dialling a real server has no hook and shows only
+    /// Export, so nothing a network build sends can add content to anyone's
+    /// game. Takes this client's session token (the account the page credits
+    /// the new petal to), the kind, the id the entry is filed under and the
+    /// entry itself (creationEntry's JSON). Returns whether it was added, and
+    /// in `message` what to tell the player either way. On success the page
+    /// reloads with the content in it.
+    std::function<bool(const std::string& sessionToken, SkinKind kind, const std::string& id,
+                       const std::string& entryJson, std::string& message)>
+        addCreation;
 };
 
 class App {
 public:
     App();
     ~App();
+
+    /// Opens the window, which paints the loader. start() does this itself; a
+    /// page calls it first and yields, so the loader is seen while the rest
+    /// loads (client/web/after_paint.h).
+    bool openWindow(const AppConfig&, std::string& errorOut);
 
     /// Loads content, opens the window, and connects. Returns false with
     /// `errorOut` set if any of those cannot be done.
@@ -1172,6 +1194,8 @@ private:
     /// Whether the touch controls are up this frame: the setting, resolved
     /// against the device, and a game with no panel standing over them.
     bool touchControlsVisible() const;
+    /// Whether this device plays by touch, whatever screen or panel is up.
+    bool touchControlsWanted() const;
     /// Publishes where this frame's text fields are, so a touch landing on one
     /// can raise the on-screen keyboard from inside its own gesture. See
     /// Window::setSoftKeyboardRegions.

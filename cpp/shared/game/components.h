@@ -208,6 +208,15 @@ struct HitCooldowns {
         return true;
     }
 
+    /// Whether `victim` has an entry at all, ready or not: a body this source
+    /// has met within the last sweep, as against one it has only just reached.
+    bool knows(Entity victim) const {
+        for (const Entry& e : entries) {
+            if (e.victim == victim) return true;
+        }
+        return false;
+    }
+
     void arm(Entity victim, double readyAtMillis) {
         for (Entry& e : entries) {
             if (e.victim == victim) { e.readyAtMillis = readyAtMillis; return; }
@@ -735,6 +744,10 @@ struct PlayerVisuals {
     /// the authority, and GameServer::refreshGuildBodies re-reads it onto every
     /// playing body before each snapshot pass.
     std::string guildTag;
+    /// The name style this body's player wears (shared/game/name_styles.h):
+    /// 0 for the plain name, else 1 + the kAchievements index that paid it.
+    /// Account data, copied on at spawn and whenever the player changes it.
+    std::uint8_t nameStyle = 0;
     /// The mob a worn Disguise petal makes this flower look like, and the tier
     /// it is shown at; kNoDisguise while no disguise is up. Rolled once, from
     /// the band the flower stood in, and kept until the petal leaves the

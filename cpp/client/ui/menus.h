@@ -95,6 +95,10 @@ enum class MenuId : std::uint8_t {
     /// server's answer to `/profile <name>` and by nothing else: it is on no
     /// strip button, and its key is unbound and not rebindable.
     PlayerProfile,
+    /// Tasks to complete for a star reward, each with a rarity and a
+    /// difficulty (shared/game/achievements.h). On the top strip once there
+    /// is an account; its key is unbound by default.
+    Achievements,
     Count,
 };
 
@@ -186,7 +190,7 @@ inline constexpr const char* kDiscordInvite = "https://discord.gg/mDQRVWeEq5";
 /// bottom-left one. Not every one is shown at once -- see drawIconStrip -- and
 /// two of the top row open no panel (Discord is a link and exit leaves the
 /// game), so this is not `kMenuCount`.
-inline constexpr int kStripSlotCount = 16;
+inline constexpr int kStripSlotCount = 17;
 
 /// The range ClientSettings::zoom is held to, and how far one press of a zoom
 /// key moves it. The step is the browser's own ZOOM_STEP; the range is this
@@ -453,6 +457,16 @@ struct ProfilingStats {
 };
 
 /// One frame of everything a panel is allowed to touch.
+/// A Petal or Mob design the skin studio asks to have added to this build's
+/// own game -- which only the offline page can do (AppConfig::addCreation).
+/// `entry` is creationEntry()'s JSON for it, filed under `id`.
+struct CreationRequest {
+    SkinKind kind = SkinKind::Petal;
+    std::string id;
+    std::string name;
+    std::string entry;
+};
+
 struct MenuContext {
     Canvas& canvas;
     Window& window;
@@ -483,6 +497,13 @@ struct MenuContext {
     /// Set by that row, and read the way the logout request is: the toggle
     /// itself belongs to whoever owns the server, which is never a panel.
     bool adminGrantRequested = false;
+    /// Whether this build can add a designed petal or mob to its own game:
+    /// the offline page only (AppConfig::addCreation). The skin studio offers
+    /// "Add to game" only when this is set.
+    bool creationInstallOffered = false;
+    /// Set by the studio's "Add to game", and read as the admin toggle is:
+    /// the game it goes into is whoever owns the server's, never a panel's.
+    std::optional<CreationRequest> creationRequest = std::nullopt;
     /// The debug panel's Profiling tab reads this. Null on a build that does
     /// not gather it.
     const ProfilingStats* profiling = nullptr;
@@ -1268,6 +1289,18 @@ void drawGalleryMob(Canvas& canvas, const ContentRegistry& content, const Sprite
                     const WorldRenderer& renderer, std::uint16_t mobIndex, Rarity rarity,
                     Rect plate, double timeSeconds);
 
+/// The Mob Gallery's card for mob `mob` at `rarity`: its name, tier, stats
+/// and drop table, beside `cellOnScreen` (the cell it describes, in screen
+/// coordinates), kept on screen and no higher than `minTop`. Painted at
+/// `opacity`, through `layer` while it is below one.
+void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds,
+                  std::uint16_t mob, Rarity rarity, Rect cellOnScreen, double minTop,
+                  double opacity, std::unique_ptr<Canvas>& layer);
+
+/// Every mob in the bestiary's row order: mobs.json's own order, not the
+/// registry's sorted one. The profile card's gallery reads the same rows.
+const std::vector<std::uint16_t>& galleryMobOrder();
+
 /// The bestiary: every mob at every tier it can appear at, and what the
 /// account has actually killed.
 class GalleryPanel {
@@ -1527,13 +1560,45 @@ public:
     static double preferredWidth();
     static Rect bounds(int viewWidth, int viewHeight);
 
+    /// The card's two pages, chosen by the counters down its left: the bar
+    /// and the bag (Overview), and the kill index.
+    enum class Tab { Overview, Index };
+
 private:
     ui::Scroller scroll_;
     /// The card the scroll position belongs to: a new answer starts at the top.
     std::string shownName_;
+    Tab tab_ = Tab::Overview;
     /// The translucent frame, painted once per size and faded as one picture.
     std::unique_ptr<Canvas> cardLayer_;
     std::uint64_t cardLayerKey_ = 0;
+};
+
+/// The achievements: every task in shared/game/achievements.h with how far the
+/// account is along it, filtered by difficulty and rarity, and a Claim button
+/// on each one that is complete. Asks the server for progress on opening and
+/// every few seconds while it stays open.
+class AchievementsPanel {
+public:
+    bool render(MenuContext&);
+    void reset();
+    static double preferredWidth();
+    /// As tall as the view under the icon row allows, within a range.
+    static double preferredHeight(int viewHeight);
+    static Rect bounds(int viewWidth, int viewHeight);
+
+private:
+    ui::Scroller scroll_;
+    /// When the panel last asked for progress (MenuContext::timeSeconds), or
+    /// negative to ask on the next frame.
+    double requestedAt_ = -1.0;
+    /// The foot's checkbox: leave claimed cards out of the list.
+    bool hideClaimed_ = false;
+    /// The last Wear or Worn click: the row asked to wear (-1 to take the
+    /// style off), and when. Its buttons wait for the answer, so a double
+    /// click does not put a style on and straight back off.
+    int wearAsked_ = -1;
+    double wearAskedAt_ = -1e9;
 };
 
 /// Frame time and memory graphs, client and server, this frame's drawing
@@ -1680,6 +1745,9 @@ public:
     /// What the row swap key records, for the touch button that stands in for
     /// it on a phone. Applied by drawLoadoutBar, as the key's press is.
     void requestLoadoutRowSwap() { pendingRowSwap_ = true; }
+    /// Puts a bank's presets up for this frame, as holding its key does: the
+    /// touch HUD's long press. See presetBankShown_.
+    void showPresetBank(int bank) { presetBankShown_ = bank; }
 
     /// True while the client is in a game, which is the only time the exit
     /// button is offered -- and the only time the notifications, account and
@@ -1725,6 +1793,16 @@ public:
         const bool requested = adminGrantRequested_;
         adminGrantRequested_ = false;
         return requested;
+    }
+
+    /// Whether the skin studio offers "Add to game" for petal and mob
+    /// designs. Off unless the app has a way to do it (the offline page).
+    void setCreationInstallOffered(bool offered) { creationInstallOffered_ = offered; }
+
+    /// The design "Add to game" was last pressed for, read and cleared like
+    /// the requests above.
+    std::optional<CreationRequest> takeCreationRequest() {
+        return std::exchange(creationRequest_, std::nullopt);
     }
 
     /// Anything the caller needs painted between the icon strip and the
@@ -1906,14 +1984,14 @@ private:
     void setLoadoutSlot(NetClient&, double timeSeconds, int slot, std::uint16_t petalIndex,
                         Rarity rarity);
     void clearLoadoutSlot(NetClient&, double timeSeconds, int slot);
-    /// A CLICK on a loadout slot -- picked up and put straight back down.
+    /// A CLICK or tap on a filled loadout slot -- pressed and released in
+    /// place.
     ///
-    /// The petals that do something when they are used do it here: a splitter
-    /// swaps which of its two flowers the player is steering. This client has
-    /// no U + slot-number chord, and a tile that answers to a click is the
-    /// discoverable version of one. Silent for every other petal, which is
-    /// nearly all of them, and silent for a slot still reloading.
-    void useLoadoutSlot(NetClient&, int slot);
+    /// Swaps it with the slot in the same column of the other row, if that one
+    /// is filled too. The exception is a petal that does something when used
+    /// (the splitter), on the active row in game: it is used instead, since
+    /// this client has no other way to do that.
+    void clickLoadoutSlot(NetClient&, double timeSeconds, int slot);
     void drawDragged(Canvas&, Window&, const SpriteCache&, double timeSeconds);
     void activateStripSlot(int slot);
     /// While this client is steering another player's flower: a "Release
@@ -1951,11 +2029,19 @@ private:
     bool logoutRequested_ = false;
     bool adminGrantOffered_ = false;
     bool adminGrantRequested_ = false;
+    bool creationInstallOffered_ = false;
+    std::optional<CreationRequest> creationRequest_;
     bool dummyDpsClearRequested_ = false;
     /// What the badge on the notifications button draws. Recomputed by
     /// render(), which is the only entry point holding a NetClient -- the
     /// login screen's strip has no account and so never badges anything.
     int notificationsUnread_ = 0;
+    /// What the badge on the achievements button draws: complete and not yet
+    /// claimed. Recomputed by render(), like the count above.
+    int achievementsClaimable_ = 0;
+    /// When render() last asked the server for achievement progress, so the
+    /// badge follows a player who is earning them without the panel open.
+    double achievementsPolledAt_ = -1e9;
     /// Whether this session has already asked for its first page. See the note
     /// in render(): the badge cannot count a feed nobody fetched.
     bool notificationsPrimed_ = false;
@@ -2037,6 +2123,10 @@ private:
     /// the bar once drawn, so a frame handleKeys skips -- chat open, a text
     /// field focused -- shows the loadout rather than a stale preview.
     int presetBankShown_ = -1;
+    /// The bank whose preset row the bar last painted, or -1, and the preset
+    /// under the pointer in it. Its tiles are clicked as the chord is typed.
+    int barPresetBank_ = -1;
+    int presetHovered_ = -1;
 
     /// One loadout tile's animated box, in canvas units.
     ///
@@ -2129,6 +2219,7 @@ private:
     GuildPanel guild_;
     PollCreatorPanel pollCreator_;
     PlayerProfilePanel playerProfile_;
+    AchievementsPanel achievements_;
     Rect pollRect_;
     bool externalPointerBlock_ = false;
     DebugPanel debug_;

@@ -785,6 +785,141 @@ void drawGalleryMob(Canvas& canvas, const ContentRegistry& content, const Sprite
                            timeSeconds, radius);
 }
 
+void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds,
+                  std::uint16_t mob, Rarity rarity, Rect cellOnScreen, double minTop,
+                  double opacity, std::unique_ptr<Canvas>& layer) {
+    if (mob >= content().mobCount()) return;
+    const MobConfig& config = content().mob(mob);
+    const MobStats stats = content().mobStats(mob, rarity);
+
+    std::vector<TooltipLine> lines;
+    lines.emplace_back(config.name, 20.0, kPaper, 0.0);
+    lines.emplace_back(rarityLabel(rarity), 14.0, rarityColor(rarity), 0.0);
+    if (!config.description.empty()) {
+        TooltipLine body{config.description, 12.0, kPaper, 10.0};
+        body.maxWidth = 280.0;
+        lines.push_back(std::move(body));
+    }
+    const double statGap = config.description.empty() ? 10.0 : 4.0;
+    const auto stat = [&](std::string body, double gapBefore,
+                          std::optional<std::uint32_t> labelColor = std::nullopt) {
+        TooltipLine line{std::move(body), 12.0, kPaper, gapBefore};
+        line.alpha = 0.56;
+        line.labelColor = labelColor;
+        lines.push_back(std::move(line));
+    };
+    stat("HP: " + abbreviateNumber(stats.health), statGap, kStatHealth);
+    stat("Damage: " + abbreviateNumber(stats.damage), 0.0, kStatDamage);
+    // Skipped when it is nothing, because a zero here reads as a mob with
+    // a weakness rather than one whose author simply wrote no armour.
+    if (stats.armor != 0.0) stat("Armor: " + abbreviateNumber(stats.armor), 0.0, kStatArmor);
+    // Only the evasive few carry one, and it is the reason the fly takes
+    // ten swings to kill -- the card is the one place that can say so.
+    if (stats.evasion > 0.0) {
+        stat("Evasion: " + fixedDecimals(stats.evasion * 100.0, 0) + "%", 0.0);
+    }
+    // florr's Mob/Attribute/UndeadDuration: how long this tier stands
+    // Undead when it is struck down.
+    if (const double undead = mobUndeadMillis(config, rarity); undead > 0.0) {
+        char buffer[32];
+        std::snprintf(buffer, sizeof buffer, "%g", std::round(undead / 10.0) / 100.0);
+        stat("Undead: " + std::string(buffer) + "s", 0.0, kStatUndead);
+    }
+    // The raw config figure, not the units-per-second the simulation runs
+    // on, and the AUTHORED sign with it: the tooltip reads straight off
+    // mobs.json, where the moth's -0.48 is what a player sees. The unit is
+    // a flower's top speed, so two places: a bee is 0.1, a fly 0.48.
+    stat("Speed: " + fixedDecimals(mobRows().speed[mob], 2), 0.0);
+    stat("XP: " + abbreviateNumber(stats.xp), 0.0);
+
+    std::array<bool, kDropTiers> usedTiers{};
+    const std::vector<DropRow> rows = computeMobDrops(mob, rarity, usedTiers);
+    std::vector<int> columns;
+    for (int i = 0; i < kDropTiers; ++i) {
+        if (usedTiers[static_cast<std::size_t>(i)]) columns.push_back(i);
+    }
+    const bool hasDrops = !rows.empty() && !columns.empty();
+
+    const double tableWidth = static_cast<double>(columns.size()) * kDropCellW;
+    const double dropsHeight =
+        hasDrops ? kDropsGapY + kDropsHeaderH + kColHeaderH +
+                       static_cast<double>(rows.size()) * kDropRowH +
+                       std::max<double>(0.0, static_cast<double>(rows.size()) - 1.0) *
+                           kDropRowGapY
+                 : 0.0;
+    const double minWidth = hasDrops ? tableWidth : 0.0;
+
+    // Anchored to the CELL and clamped to the SCREEN, never to the cursor:
+    // a box that follows the pointer slides over the thing being read.
+    //
+    // The screen, not the card, because the card is a corner overlay now:
+    // a drop table is wider than half of it, so clamping to the card would
+    // fold the box back over the very cell it describes. Overhanging the
+    // right edge onto the world is what the reference does.
+    const Vec2 size = measureTooltip(lines, minWidth, dropsHeight);
+    double tx = cellOnScreen.right() + 8.0;
+    double ty = cellOnScreen.y;
+    if (tx + size.x > canvas.width() - 4.0) tx = cellOnScreen.x - size.x - 8.0;
+    if (ty + size.y > canvas.height() - 4.0) ty = canvas.height() - size.y - 4.0;
+    if (tx < 4.0) tx = 4.0;
+    if (ty < minTop) ty = minTop;
+
+    // Painted whole into a scratch layer while part faded, and laid down
+    // once: the box, its text and its drop table are stacked, and fading
+    // each piece alone would let the box show through its own contents.
+    // A few units of slack all round for the outlines' reach.
+    Canvas* target = &canvas;
+    LayerBox layerBox;
+    const bool faded = opacity < 0.999;
+    if (faded) {
+        constexpr double kSlack = 4.0;
+        const Rect extent{tx - kSlack, ty - kSlack, size.x + kSlack * 2, size.y + kSlack * 2};
+        if (!beginLayer(canvas, layer, extent, layerBox)) return;
+        target = layer.get();
+    }
+    Canvas& card = *target;
+
+    const Rect box = paintTooltip(card, tx, ty, lines, minWidth, dropsHeight);
+
+    if (hasDrops) {
+        double cy = box.y + kDropsGapY;
+        TextStyle heading = galleryStyle(12.0, 0xFFD700u);
+        heading.baseline = Baseline::Top;
+        text(card, "Drops:", box.x, cy, heading);
+        cy += kDropsHeaderH;
+
+        const double tableX = tx + (size.x - tableWidth) * 0.5;
+        TextStyle header = galleryStyle(10.0, kPaper);
+        header.align = Align::Centre;
+        for (std::size_t i = 0; i < columns.size(); ++i) {
+            const Rarity rarity = clampRarity(columns[i]);
+            header.fill = rarityColor(rarity);
+            text(card, rarityLabel(rarity),
+                 tableX + static_cast<double>(i) * kDropCellW + kDropCellW * 0.5,
+                 cy + kColHeaderH * 0.5, header);
+        }
+        cy += kColHeaderH;
+
+        for (std::size_t r = 0; r < rows.size(); ++r) {
+            const double rowY = cy + static_cast<double>(r) * (kDropRowH + kDropRowGapY);
+            for (std::size_t i = 0; i < columns.size(); ++i) {
+                const double cellX = tableX + static_cast<double>(i) * kDropCellW;
+                // A tier this row cannot drop at is left blank, not drawn
+                // as an empty frame.
+                const DropCell& square = rows[r].cells[static_cast<std::size_t>(columns[i])];
+                if (square.drop == nullptr) continue;
+                const int copies = rarity == Rarity::Apex && !square.drop->fixedRarity
+                    ? kApexDropCopies : 1;
+                drawDropCard(card, sprites, cellX, rowY, clampRarity(columns[i]), square,
+                             copies, timeSeconds);
+            }
+        }
+    }
+    if (faded) endLayer(canvas, card, layerBox, opacity);
+}
+
+const std::vector<std::uint16_t>& galleryMobOrder() { return mobRows().order; }
+
 double GalleryPanel::preferredWidth() { return kCardWidth; }
 
 double GalleryPanel::preferredHeight() { return kCardHeight; }
@@ -986,133 +1121,11 @@ bool GalleryPanel::render(MenuContext& ctx) {
     }
     if (cardFade.showing && cardFade.cell.mobIndex < content().mobCount()) {
         const Cell& cell = cardFade.cell;
-        const MobConfig& config = content().mob(cell.mobIndex);
-        const MobStats stats = content().mobStats(cell.mobIndex, cell.rarity);
-
-        std::vector<TooltipLine> lines;
-        lines.emplace_back(config.name, 20.0, kPaper, 0.0);
-        lines.emplace_back(rarityLabel(cell.rarity), 14.0, rarityColor(cell.rarity), 0.0);
-        if (!config.description.empty()) {
-            TooltipLine body{config.description, 12.0, kPaper, 10.0};
-            body.maxWidth = 280.0;
-            lines.push_back(std::move(body));
-        }
-        const double statGap = config.description.empty() ? 10.0 : 4.0;
-        const auto stat = [&](std::string body, double gapBefore,
-                              std::optional<std::uint32_t> labelColor = std::nullopt) {
-            TooltipLine line{std::move(body), 12.0, kPaper, gapBefore};
-            line.alpha = 0.56;
-            line.labelColor = labelColor;
-            lines.push_back(std::move(line));
-        };
-        stat("HP: " + abbreviateNumber(stats.health), statGap, kStatHealth);
-        stat("Damage: " + abbreviateNumber(stats.damage), 0.0, kStatDamage);
-        // Skipped when it is nothing, because a zero here reads as a mob with
-        // a weakness rather than one whose author simply wrote no armour.
-        if (stats.armor != 0.0) stat("Armor: " + abbreviateNumber(stats.armor), 0.0, kStatArmor);
-        // Only the evasive few carry one, and it is the reason the fly takes
-        // ten swings to kill -- the card is the one place that can say so.
-        if (stats.evasion > 0.0) {
-            stat("Evasion: " + fixedDecimals(stats.evasion * 100.0, 0) + "%", 0.0);
-        }
-        // florr's Mob/Attribute/UndeadDuration: how long this tier stands
-        // Undead when it is struck down.
-        if (const double undead = mobUndeadMillis(config, cell.rarity); undead > 0.0) {
-            char buffer[32];
-            std::snprintf(buffer, sizeof buffer, "%g", std::round(undead / 10.0) / 100.0);
-            stat("Undead: " + std::string(buffer) + "s", 0.0, kStatUndead);
-        }
-        // The raw config figure, not the units-per-second the simulation runs
-        // on, and the AUTHORED sign with it: the tooltip reads straight off
-        // mobs.json, where the moth's -0.48 is what a player sees. The unit is
-        // a flower's top speed, so two places: a bee is 0.1, a fly 0.48.
-        stat("Speed: " + fixedDecimals(mobRows().speed[cell.mobIndex], 2), 0.0);
-        stat("XP: " + abbreviateNumber(stats.xp), 0.0);
-
-        std::array<bool, kDropTiers> usedTiers{};
-        const std::vector<DropRow> rows = computeMobDrops(cell.mobIndex, cell.rarity, usedTiers);
-        std::vector<int> columns;
-        for (int i = 0; i < kDropTiers; ++i) {
-            if (usedTiers[static_cast<std::size_t>(i)]) columns.push_back(i);
-        }
-        const bool hasDrops = !rows.empty() && !columns.empty();
-
-        const double tableWidth = static_cast<double>(columns.size()) * kDropCellW;
-        const double dropsHeight =
-            hasDrops ? kDropsGapY + kDropsHeaderH + kColHeaderH +
-                           static_cast<double>(rows.size()) * kDropRowH +
-                           std::max<double>(0.0, static_cast<double>(rows.size()) - 1.0) *
-                               kDropRowGapY
-                     : 0.0;
-        const double minWidth = hasDrops ? tableWidth : 0.0;
-
-        // Anchored to the CELL and clamped to the SCREEN, never to the cursor:
-        // a box that follows the pointer slides over the thing being read.
-        //
-        // The screen, not the card, because the card is a corner overlay now:
-        // a drop table is wider than half of it, so clamping to the card would
-        // fold the box back over the very cell it describes. Overhanging the
-        // right edge onto the world is what the reference does.
-        const Vec2 size = measureTooltip(lines, minWidth, dropsHeight);
-        double tx = cell.rect.right() + 8.0;
-        double ty = panel.y + cell.rect.y - scroll_.offset;
-        if (tx + size.x > canvas.width() - 4.0) tx = cell.rect.x - size.x - 8.0;
-        if (ty + size.y > canvas.height() - 4.0) ty = canvas.height() - size.y - 4.0;
-        if (tx < 4.0) tx = 4.0;
-        if (ty < contentTop) ty = contentTop;
-
-        // Painted whole into a scratch layer while part faded, and laid down
-        // once: the box, its text and its drop table are stacked, and fading
-        // each piece alone would let the box show through its own contents.
-        // A few units of slack all round for the outlines' reach.
-        Canvas* target = &canvas;
-        LayerBox layerBox;
-        const bool faded = cardFade.opacity < 0.999;
-        if (faded) {
-            constexpr double kSlack = 4.0;
-            const Rect extent{tx - kSlack, ty - kSlack, size.x + kSlack * 2, size.y + kSlack * 2};
-            if (!beginLayer(canvas, cardFade.layer, extent, layerBox)) return !closing;
-            target = cardFade.layer.get();
-        }
-        Canvas& card = *target;
-
-        const Rect box = paintTooltip(card, tx, ty, lines, minWidth, dropsHeight);
-
-        if (hasDrops) {
-            double cy = box.y + kDropsGapY;
-            TextStyle heading = galleryStyle(12.0, 0xFFD700u);
-            heading.baseline = Baseline::Top;
-            text(card, "Drops:", box.x, cy, heading);
-            cy += kDropsHeaderH;
-
-            const double tableX = tx + (size.x - tableWidth) * 0.5;
-            TextStyle header = galleryStyle(10.0, kPaper);
-            header.align = Align::Centre;
-            for (std::size_t i = 0; i < columns.size(); ++i) {
-                const Rarity rarity = clampRarity(columns[i]);
-                header.fill = rarityColor(rarity);
-                text(card, rarityLabel(rarity),
-                     tableX + static_cast<double>(i) * kDropCellW + kDropCellW * 0.5,
-                     cy + kColHeaderH * 0.5, header);
-            }
-            cy += kColHeaderH;
-
-            for (std::size_t r = 0; r < rows.size(); ++r) {
-                const double rowY = cy + static_cast<double>(r) * (kDropRowH + kDropRowGapY);
-                for (std::size_t i = 0; i < columns.size(); ++i) {
-                    const double cellX = tableX + static_cast<double>(i) * kDropCellW;
-                    // A tier this row cannot drop at is left blank, not drawn
-                    // as an empty frame.
-                    const DropCell& square = rows[r].cells[static_cast<std::size_t>(columns[i])];
-                    if (square.drop == nullptr) continue;
-                    const int copies = cell.rarity == Rarity::Apex && !square.drop->fixedRarity
-                        ? kApexDropCopies : 1;
-                    drawDropCard(card, ctx.sprites, cellX, rowY, clampRarity(columns[i]), square,
-                                 copies, ctx.timeSeconds);
-                }
-            }
-        }
-        if (faded) endLayer(canvas, card, layerBox, cardFade.opacity);
+        // Anchored to the cell where it sits on screen now, scroll and all.
+        const Rect onScreen{cell.rect.x, panel.y + cell.rect.y - scroll_.offset, cell.rect.w,
+                            cell.rect.h};
+        paintMobCard(canvas, ctx.sprites, ctx.timeSeconds, cell.mobIndex, cell.rarity, onScreen,
+                     contentTop, cardFade.opacity, cardFade.layer);
     }
 
     return !closing;

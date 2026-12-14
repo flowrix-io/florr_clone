@@ -158,6 +158,20 @@ bool MobileControls::hits(double x, double y) const {
            within(rowSwapCentre_, x, y, kRowSwapRadius * kButtonHitSlack * scale_);
 }
 
+bool MobileControls::reaches(const Rect& area) const {
+    if (!placed_) return false;
+    // A circle reaches a rectangle when the rectangle's nearest point to its
+    // centre is inside it.
+    const auto touches = [&area](Vec2 centre, double radius) {
+        return within(centre, clamp(centre.x, area.x, area.right()),
+                      clamp(centre.y, area.y, area.bottom()), radius);
+    };
+    return touches(stickCentre_, kStickHitRadius * scale_) ||
+           touches(attackCentre_, kAttackRadius * kButtonHitSlack * scale_) ||
+           touches(retractCentre_, kRetractRadius * kButtonHitSlack * scale_) ||
+           touches(rowSwapCentre_, kRowSwapRadius * kButtonHitSlack * scale_);
+}
+
 void MobileControls::update(const std::vector<TouchEvent>& events) {
     if (!placed_) return;
     for (const TouchEvent& event : events) {
@@ -181,7 +195,7 @@ void MobileControls::update(const std::vector<TouchEvent>& events) {
                 } else if (!rowSwap_.held && within(rowSwapCentre_, point.x, point.y,
                                                     kRowSwapRadius * kButtonHitSlack * scale_)) {
                     rowSwap_ = {point.id, true};
-                    rowSwapQueued_ = true;
+                    rowSwapHeldSeconds_ = 0;
                 }
                 break;
 
@@ -199,7 +213,10 @@ void MobileControls::update(const std::vector<TouchEvent>& events) {
                 }
                 if (attack_.is(point.id)) attack_.held = false;
                 if (retract_.is(point.id)) retract_.held = false;
-                if (rowSwap_.is(point.id)) rowSwap_.held = false;
+                if (rowSwap_.is(point.id)) {
+                    if (!rowSwapLongPressed()) rowSwapQueued_ = true;
+                    rowSwap_.held = false;
+                }
                 break;
         }
     }
@@ -220,6 +237,10 @@ void MobileControls::releaseLost(const std::vector<TouchPoint>& live) {
     if (!down(attack_)) attack_.held = false;
     if (!down(retract_)) retract_.held = false;
     if (!down(rowSwap_)) rowSwap_.held = false;
+}
+
+void MobileControls::advance(double dt) {
+    if (rowSwap_.held) rowSwapHeldSeconds_ += dt;
 }
 
 void MobileControls::reset() {

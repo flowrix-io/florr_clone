@@ -139,6 +139,7 @@ PlayerVisualState computePlayerVisuals(World& world, Entity e, double nowMillis)
         // Borrowed, not copied; see PlayerVisualState::equippedSkinId.
         if (!visuals->equippedSkinId.empty()) out.equippedSkinId = &visuals->equippedSkinId;
         if (!visuals->guildTag.empty()) out.guildTag = &visuals->guildTag;
+        out.nameStyle = visuals->nameStyle;
         if (visuals->glitched) out.renderFlags |= PlayerRenderGlitch;
         // Corruption is a FACE, not a skin: the flower that cracked a Flower
         // petal open turns on everyone, and the face is the only warning the
@@ -874,6 +875,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             out.u8(static_cast<std::uint8_t>(visuals.disguiseRarity));
             out.str(skinIdOf(visuals));
             out.str(guildTagOf(visuals));
+            out.u8(visuals.nameStyle);
             out.str(info.handle != nullptr ? *info.handle : std::string());
         }
         if (info.kind == net::EntityKind::Petal) {
@@ -912,6 +914,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
         tracked.disguiseRarity = static_cast<std::uint8_t>(visuals.disguiseRarity);
         tracked.skinIdHash = facts.skinHash;
         tracked.guildTagHash = facts.guildTagHash;
+        tracked.nameStyle = visuals.nameStyle;
         nextTracked_.push_back({candidate.netId, tracked});
     }
     for (; held != heldEnd; ++held) removals_.push_back(held->netId);
@@ -987,7 +990,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
              visuals.disguiseMob != tracked.disguiseMob ||
              static_cast<std::uint8_t>(visuals.disguiseRarity) != tracked.disguiseRarity ||
              facts.skinHash != tracked.skinIdHash ||
-             facts.guildTagHash != tracked.guildTagHash)) {
+             facts.guildTagHash != tracked.guildTagHash ||
+             visuals.nameStyle != tracked.nameStyle)) {
             mask |= net::FieldPlayerVisuals;
         }
         // The move as FieldPositionDelta would carry it, rounded to its step.
@@ -1043,6 +1047,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             out.u8(static_cast<std::uint8_t>(visuals.disguiseRarity));
             out.str(skinIdOf(visuals));
             out.str(guildTagOf(visuals));
+            out.u8(visuals.nameStyle);
             tracked.faceFlags = visuals.faceFlags;
             tracked.equipFlags = visuals.equipFlags;
             tracked.renderFlags = visuals.renderFlags;
@@ -1054,6 +1059,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             tracked.disguiseRarity = static_cast<std::uint8_t>(visuals.disguiseRarity);
             tracked.skinIdHash = facts.skinHash;
             tracked.guildTagHash = facts.guildTagHash;
+            tracked.nameStyle = visuals.nameStyle;
         }
         ++updateCount;
     }

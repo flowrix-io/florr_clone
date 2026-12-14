@@ -153,6 +153,7 @@ add_library(flix_shared STATIC
   shared/net/admin_dashboard.cpp
   shared/game/rarity.cpp
   shared/game/config.cpp
+  shared/game/creation.cpp
   shared/game/skin_format.cpp
   shared/game/skin_likeness.cpp
   shared/game/map_elements.cpp
@@ -174,6 +175,7 @@ target_include_directories(flix_shared PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 add_library(flix_server STATIC
   server/game_server.cpp
   server/accounts.cpp
+  server/achievements.cpp
   server/admin_cursor.cpp
   server/chat.cpp
   server/connections.cpp
@@ -260,6 +262,7 @@ add_library(flix_client STATIC
   client/net_client.cpp
   client/world_view.cpp
   client/ui/draw.cpp
+  client/ui/name_style.cpp
   client/ui/text.cpp
   client/ui/face_metrics.cpp
   client/ui/text_cache.cpp
@@ -296,6 +299,7 @@ add_library(flix_client STATIC
   client/ui/menu_skins.cpp
   client/ui/skin_draft.cpp
   client/ui/menu_leaderboard.cpp
+  client/ui/menu_achievements.cpp
   client/ui/menu_player_profile.cpp
   client/ui/menu_notifications.cpp
   client/ui/menu_account.cpp
@@ -303,6 +307,7 @@ add_library(flix_client STATIC
   client/ui/menu_settings.cpp
   client/ui/mobile_controls.cpp
   client/ui/touch_scroll.cpp
+  client/ui/star_shower.cpp
   client/ui/tutorial.cpp
   client/render/art_cache.cpp
   client/render/darkness.cpp

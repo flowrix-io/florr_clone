@@ -1698,7 +1698,7 @@ bool CombatSystem::trySecondChance(World& world, Entity victim, double nowMillis
     Health& health = world.get<Health>(victim);
     health.current = 1.0;
     // The talent's window is real invulnerability -- the bar shows it -- and
-    // runs alongside the 50 ms post-hit one (hitCooldownUntilMillis) rather
+    // runs alongside the short post-hit one (hitCooldownUntilMillis) rather
     // than adding to it; every tier is longer, so the talent's is what holds.
     health.invulnerableUntilMillis = std::max(health.invulnerableUntilMillis,
                                               nowMillis + effect[0]);
@@ -2341,6 +2341,7 @@ void CombatSystem::beginTick(World& world, double nowMillis, double dt, EventQue
     conversions_.clear();
     divisions_.clear();
     ++tick_;
+    contactClock_.advance();
 
     // Standing damage first, so a mob that was already dying from poison is
     // dead before the petals that poisoned it swing again -- and its bounty is
@@ -2415,7 +2416,13 @@ void CombatSystem::runWorldPhase(World& world, const SpatialGrid& grid,
     phase("combat: bubbles");
 
     if (tick_ % kCooldownPruneTicks == 0) {
-        queries_->cooldowns.each([&](Entity, HitCooldowns& cooldowns) { cooldowns.prune(nowMillis); });
+        // Kept two contact bites past ready, not dropped the moment they
+        // are: a shot with no interval of its own tells a body it is passing
+        // through from a fresh one by its entry (HitCooldowns::knows), and
+        // that entry is ready from the tick it was written.
+        queries_->cooldowns.each([&](Entity, HitCooldowns& cooldowns) {
+            cooldowns.prune(nowMillis - 2.0 * kContactBiteMillis);
+        });
         // The reference drops a mob's aura timestamps the moment it leaves the
         // world (forgetEnemyFromRaindropAura) because the map is keyed by mob
         // id and would otherwise grow by one entry per mob ever seen in range.
@@ -3386,7 +3393,12 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                 // Every mob touching the flower recoils, the one-bump rule
                 // notwithstanding: that rule stops a pile stacking shoves on
                 // the FLOWER, and each mob in the pile still hit it.
-                if (source.gardnRecoil) recoilOffFlower(world, source.attacker, victim, offset);
+                // On the contact clock, as the bite is: it is gardn's kick per
+                // 20 Hz tick of contact, and a mob still overlapping on the
+                // next tick of a faster server would otherwise take it again.
+                if (source.gardnRecoil && contactClock_.bites()) {
+                    recoilOffFlower(world, source.attacker, victim, offset);
+                }
                 if (source.yieldsToFlower) {
                     markMoved(source.attacker);
                     yieldToFlower(world, terrain, source.attacker, victim, offset,
@@ -3399,7 +3411,7 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                 //
                 // Here, ABOVE the body's own hit, on purpose. Both land on the
                 // same flower on the same tick and the first of them opens the
-                // 50 ms post-hit window that refuses the second, so whichever
+                // post-hit window that refuses the second, so whichever
                 // goes first is the one the player feels -- and a firefly whose
                 // shock is silently eaten by its own bump is a firefly that
                 // never shocks anybody.
@@ -3431,7 +3443,7 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
             // Almost nothing is throttled in the reference, and the throttle
             // that survives is not keyed the way a hit ledger usually is.
             //
-            // Mob body contact is paced by the victim's own 50 ms post-hit
+            // Mob body contact is paced by the victim's own post-hit
             // window and by nothing else; pet/wild contact by nothing at all;
             // a flower's body by nothing. Only a petal whose config names a
             // `damageCooldown` waits, and that wait is keyed on the petal
@@ -3442,6 +3454,11 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
             const double interval = (mobTouchesPlayer || petPair)
                                         ? 0.0
                                         : std::max(0.0, source.hitIntervalMillis);
+            // Unthrottled contact bites on the contact clock, not on every
+            // tick (kContactBitesPerSecond), so neither the damage a second
+            // nor what a petal pays back for it moves with the tick rate. A
+            // throttled source is paced in milliseconds already.
+            if (interval <= 0.0 && !contactClock_.bites()) continue;
             const bool perVictim = !source.isPetal || source.hitIntervalPerVictim;
             // Read, do not create: an attacker that has never landed a hit
             // should not pay an archetype move just for being near something.
@@ -3643,7 +3660,8 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                 }
                 applyDamage(world, source.attacker, victim, recoil, nowMillis, DamageKind::Recoil);
 
-                // Contact runs at kPetalContactExchanges times the tick: a
+                // Contact runs at kPetalContactExchanges times the contact
+                // clock (kContactBitesPerSecond), not the tick: a
                 // petal that came through the exchange above trades again,
                 // straight away -- its damage for the mob's bite. One that
                 // broke on the first is untouched; one with the health for
@@ -4219,6 +4237,15 @@ void CombatSystem::tickProjectiles(World& world, const SpatialGrid& grid,
             // shot out from under this loop.
             if (const HitCooldowns* ledger = world.tryGet<HitCooldowns>(shot.entity)) {
                 if (!ledger->ready(impact.victim, nowMillis)) continue;
+                // A shot with no interval of its own hits a body it is still
+                // passing through on the contact clock, as a petal resting on
+                // it does, and not on every tick: the damage, push and poison
+                // it lands a second would otherwise move with the tick rate.
+                // A body it has only just reached it hits at once.
+                if (reloadInterval <= 0.0 && !contactClock_.bites() &&
+                    ledger->knows(impact.victim)) {
+                    continue;
+                }
             }
 
             // Charged BEFORE the hit lands, because a victim marked Dead by it
