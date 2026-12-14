@@ -86,6 +86,7 @@ const std::array<MenuMeta, kMenuCount> kMenus = {{
     {"Account", Key::Unknown},
     {"Create Poll", Key::Unknown},
     {"Profile", Key::Unknown},
+    {"Achievements", Key::Unknown},
 }};
 
 /// Every rebindable action, indexed by ControlAction, in the browser's
@@ -143,6 +144,8 @@ constexpr double kBadgeTextSize = 12.0;
 /// browser's `top: -5px; right: -5px` says.
 constexpr double kBadgeOverhang = 5.0;
 constexpr std::uint32_t kBadgeRed = 0xFF4444u;
+/// How often the achievements badge is refreshed while the panel is shut.
+constexpr double kAchievementsPollSeconds = 20.0;
 
 constexpr IconStyle kTopIcon{48.0, 6.0, 9.0, 3.0, 6.0, 32.0};
 constexpr IconStyle kColumnIcon{64.0, 11.0, 9.0, 4.0, 8.0, 43.0};
@@ -852,6 +855,7 @@ void MenuSystem::toggle(MenuId id) {
         case MenuId::Account:     account_.reset(); break;
         case MenuId::PollCreator: pollCreator_.reset(); break;
         case MenuId::PlayerProfile: playerProfile_.reset(); break;
+        case MenuId::Achievements: achievements_.reset(); break;
         default: break;
     }
 }
@@ -1057,6 +1061,11 @@ Rect SkinsPanel::bounds(int w, int h) {
 Rect LeaderboardPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), 500.0, kMenuCornerY, w, h);
 }
+/// Achievements is a corner overlay too, beside the leaderboard and the
+/// notifications it is drawn like.
+Rect AchievementsPanel::bounds(int w, int h) {
+    return cornerPanel(preferredWidth(), AchievementsPanel::preferredHeight(h), kMenuCornerY, w, h);
+}
 // Settings and debug sit two pixels higher than the other overlays, which is
 // what the browser does; not worth "correcting" into disagreement with it.
 Rect SettingsPanel::bounds(int w, int h) {
@@ -1106,6 +1115,7 @@ Rect MenuSystem::panelBounds(MenuId id, int viewWidth, int viewHeight) {
         case MenuId::Account:       return AccountPanel::bounds(viewWidth, viewHeight);
         case MenuId::PollCreator:   return PollCreatorPanel::bounds(viewWidth, viewHeight);
         case MenuId::PlayerProfile: return PlayerProfilePanel::bounds(viewWidth, viewHeight);
+        case MenuId::Achievements:  return AchievementsPanel::bounds(viewWidth, viewHeight);
         default:                    return listPanel(380.0, viewWidth, viewHeight);
     }
 }
@@ -1135,6 +1145,7 @@ const std::array<MenuSystem::StripSlot, kStripSlotCount>& MenuSystem::strip() {
         {MenuId::Changelog,     A::OpenMenu, "changelog",     true,  0x00DB3Eu},
         {MenuId::Notifications, A::OpenMenu, "notifications", true,  0x4A90E2u},
         {MenuId::Leaderboard,   A::OpenMenu, "leaderboard",   true,  0xE8A023u},
+        {MenuId::Achievements,  A::OpenMenu, "achievements",  true,  kAchievementsSkin.fill},
         {MenuId::Guild,         A::OpenMenu, "guild",         true,  0x27DADEu},
         {MenuId::Skins,         A::OpenMenu, "skins",         true,  0xC45CFFu},
         // The gallery card's own yellow (kGallerySkin).
@@ -1192,6 +1203,9 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
             visible[static_cast<std::size_t>(i)] = adminSlotShown_;
         else if (slot.menu == MenuId::Account)
             visible[static_cast<std::size_t>(i)] = accountSlotShown_ && !inGame_;
+        // Progress is an account's, so there is nothing to show without one.
+        else if (slot.menu == MenuId::Achievements)
+            visible[static_cast<std::size_t>(i)] = accountSlotShown_;
         else visible[static_cast<std::size_t>(i)] = true;
     }
 
@@ -1368,7 +1382,10 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
         // its centre inside the button by the rest of its diameter -- and the
         // strip's own inset from the screen edge is wider than the overhang,
         // so nothing of it falls off the top.
-        if (slot.menu == MenuId::Notifications && notificationsUnread_ > 0) {
+        const int badge = slot.menu == MenuId::Notifications  ? notificationsUnread_
+                          : slot.menu == MenuId::Achievements ? achievementsClaimable_
+                                                              : 0;
+        if (badge > 0) {
             const Vec2 at{r.right() + kBadgeOverhang - kBadgeRadius,
                           r.y - kBadgeOverhang + kBadgeRadius};
             setFill(canvas, kPaper);
@@ -1391,7 +1408,7 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
             count.fill = kPaper;
             count.strokeWidth = 0;
             count.align = Align::Centre;
-            text(canvas, notificationsUnread_ > 99 ? "99+" : std::to_string(notificationsUnread_),
+            text(canvas, badge > 99 ? "99+" : std::to_string(badge),
                  at.x, at.y, count);
         }
         canvas.restore();
@@ -2899,6 +2916,7 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
     ctx.pointerBlocked =
         externalPointerBlock_ || pollRect_.contains({window.mouseX(), window.mouseY()});
     ctx.adminGrantOffered = adminGrantOffered_;
+    ctx.creationInstallOffered = creationInstallOffered_;
     ctx.profiling = profiling_;
     // As the strip last laid it out, which on the title screen is the frame
     // before -- settings is painted under the strip there -- and the gear
@@ -2961,6 +2979,7 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
         case MenuId::Account:     keepOpen = account_.render(ctx); break;
         case MenuId::PollCreator: keepOpen = pollCreator_.render(ctx); break;
         case MenuId::PlayerProfile: keepOpen = playerProfile_.render(ctx); break;
+        case MenuId::Achievements: keepOpen = achievements_.render(ctx); break;
         default: break;
     }
     // Latched before the closing-card check below: the Log Out button closes
@@ -2968,6 +2987,7 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
     // be read if it were picked up after that early return.
     if (ctx.logoutRequested) logoutRequested_ = true;
     if (ctx.adminGrantRequested) adminGrantRequested_ = true;
+    if (ctx.creationRequest) creationRequest_ = std::move(ctx.creationRequest);
 
     // A card on its way out still paints, but it has no say any more: it is
     // already closed, and a search field it happened to hold would go on
@@ -3049,6 +3069,20 @@ void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const Sp
         net.requestNotifications(kNotificationPage, 0);
     }
     notificationsUnread_ = notificationsUnread(net, settings_);
+
+    // Kills, levels and drops move achievement progress while the panel is
+    // shut, so the badge is refreshed on a slow clock of its own; the panel
+    // asks faster while it is open. Sign-in sends the first answer unasked.
+    if (!net.haveSession()) {
+        achievementsPolledAt_ = -1e9;
+        achievementsClaimable_ = 0;
+    } else {
+        if (open_ != MenuId::Achievements && timeSeconds - achievementsPolledAt_ >= kAchievementsPollSeconds) {
+            if (achievementsPolledAt_ > -1e9) net.requestAchievements();
+            achievementsPolledAt_ = timeSeconds;
+        }
+        achievementsClaimable_ = net.claimableAchievements();
+    }
 
     // What is painted is `drawn_`, which outlives `open_` for as long as the
     // card takes to slide back down.
@@ -3233,6 +3267,7 @@ void MenuSystem::renderStripOnly(Canvas& canvas, Window& window, double timeSeco
     // No account, so no admin or account button and nothing being steered.
     adminSlotShown_ = false;
     accountSlotShown_ = false;
+    achievementsClaimable_ = 0;
     releaseRect_ = Rect{};
     drawIconStrip(canvas, window, timeSeconds);
 }
@@ -3314,6 +3349,17 @@ double swappedRowCameraZoom(const Profile& profile, const ContentRegistry& regis
         zoom = std::min(zoom, petalCameraZoom(registry, slot.configIndex, slot.rarity));
     }
     return zoom;
+}
+
+double bestOwnedCameraZoom(const Profile& profile, const ContentRegistry& registry) {
+    // The widest view any one petal in the bag would give if it were worn --
+    // what the first equip of an antennae is going to ask the ground for.
+    double zoom = 1.0;
+    for (const Profile::Stack& stack : profile.inventory) {
+        if (stack.count == 0 || stack.petalIndex >= registry.petalCount()) continue;
+        zoom = std::min(zoom, petalCameraZoom(registry, stack.petalIndex, stack.rarity));
+    }
+    return std::min(zoom, loadoutCameraZoom(profile, registry));
 }
 
 } // namespace flix

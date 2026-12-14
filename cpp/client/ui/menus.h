@@ -33,6 +33,7 @@
 #include "client/interpolation.h"
 #include "client/render/world_renderer.h"
 #include "client/ui/menu_widgets.h"
+#include "client/ui/star_shower.h"
 #include "client/ui/touch_scroll.h"
 #include "client/ui/item_tile.h"
 #include "shared/core/types.h"
@@ -95,6 +96,10 @@ enum class MenuId : std::uint8_t {
     /// server's answer to `/profile <name>` and by nothing else: it is on no
     /// strip button, and its key is unbound and not rebindable.
     PlayerProfile,
+    /// Tasks to complete for a star reward, each with a rarity and a
+    /// difficulty (shared/game/achievements.h). On the top strip once there
+    /// is an account; its key is unbound by default.
+    Achievements,
     Count,
 };
 
@@ -186,7 +191,7 @@ inline constexpr const char* kDiscordInvite = "https://discord.gg/mDQRVWeEq5";
 /// bottom-left one. Not every one is shown at once -- see drawIconStrip -- and
 /// two of the top row open no panel (Discord is a link and exit leaves the
 /// game), so this is not `kMenuCount`.
-inline constexpr int kStripSlotCount = 16;
+inline constexpr int kStripSlotCount = 17;
 
 /// The range ClientSettings::zoom is held to, and how far one press of a zoom
 /// key moves it. The step is the browser's own ZOOM_STEP; the range is this
@@ -211,6 +216,11 @@ double loadoutCameraZoom(const Profile& profile, const ContentRegistry& registry
 /// row moved up into the active slots. What the terrain bakes ahead for, so
 /// swapping antennae in finds the zoomed-out view already drawn.
 double swappedRowCameraZoom(const Profile& profile, const ContentRegistry& registry);
+
+/// The camera zoom of the widest-viewing petal the account owns, worn or in
+/// the bag (1 with none): the zoom the ground is baked ahead at when no other
+/// row is waiting, so the FIRST antennae equip finds its chunks ready.
+double bestOwnedCameraZoom(const Profile& profile, const ContentRegistry& registry);
 
 /// How far the loadout bar reaches up from the bottom edge of an in-game
 /// viewport. What anything else anchored to the bottom hangs above -- the bar
@@ -448,6 +458,16 @@ struct ProfilingStats {
 };
 
 /// One frame of everything a panel is allowed to touch.
+/// A Petal or Mob design the skin studio asks to have added to this build's
+/// own game -- which only the offline page can do (AppConfig::addCreation).
+/// `entry` is creationEntry()'s JSON for it, filed under `id`.
+struct CreationRequest {
+    SkinKind kind = SkinKind::Petal;
+    std::string id;
+    std::string name;
+    std::string entry;
+};
+
 struct MenuContext {
     Canvas& canvas;
     Window& window;
@@ -478,6 +498,13 @@ struct MenuContext {
     /// Set by that row, and read the way the logout request is: the toggle
     /// itself belongs to whoever owns the server, which is never a panel.
     bool adminGrantRequested = false;
+    /// Whether this build can add a designed petal or mob to its own game:
+    /// the offline page only (AppConfig::addCreation). The skin studio offers
+    /// "Add to game" only when this is set.
+    bool creationInstallOffered = false;
+    /// Set by the studio's "Add to game", and read as the admin toggle is:
+    /// the game it goes into is whoever owns the server's, never a panel's.
+    std::optional<CreationRequest> creationRequest = std::nullopt;
     /// The debug panel's Profiling tab reads this. Null on a build that does
     /// not gather it.
     const ProfilingStats* profiling = nullptr;
@@ -1263,6 +1290,18 @@ void drawGalleryMob(Canvas& canvas, const ContentRegistry& content, const Sprite
                     const WorldRenderer& renderer, std::uint16_t mobIndex, Rarity rarity,
                     Rect plate, double timeSeconds);
 
+/// The Mob Gallery's card for mob `mob` at `rarity`: its name, tier, stats
+/// and drop table, beside `cellOnScreen` (the cell it describes, in screen
+/// coordinates), kept on screen and no higher than `minTop`. Painted at
+/// `opacity`, through `layer` while it is below one.
+void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds,
+                  std::uint16_t mob, Rarity rarity, Rect cellOnScreen, double minTop,
+                  double opacity, std::unique_ptr<Canvas>& layer);
+
+/// Every mob in the bestiary's row order: mobs.json's own order, not the
+/// registry's sorted one. The profile card's gallery reads the same rows.
+const std::vector<std::uint16_t>& galleryMobOrder();
+
 /// The bestiary: every mob at every tier it can appear at, and what the
 /// account has actually killed.
 class GalleryPanel {
@@ -1522,13 +1561,45 @@ public:
     static double preferredWidth();
     static Rect bounds(int viewWidth, int viewHeight);
 
+    /// The card's two pages, chosen by the counters down its left: the bar
+    /// and the bag (Overview), and the kill index.
+    enum class Tab { Overview, Index };
+
 private:
     ui::Scroller scroll_;
     /// The card the scroll position belongs to: a new answer starts at the top.
     std::string shownName_;
+    Tab tab_ = Tab::Overview;
     /// The translucent frame, painted once per size and faded as one picture.
     std::unique_ptr<Canvas> cardLayer_;
     std::uint64_t cardLayerKey_ = 0;
+};
+
+/// The achievements: every task in shared/game/achievements.h with how far the
+/// account is along it, filtered by difficulty and rarity, and a Claim button
+/// on each one that is complete. Asks the server for progress on opening and
+/// every few seconds while it stays open.
+class AchievementsPanel {
+public:
+    bool render(MenuContext&);
+    void reset();
+    static double preferredWidth();
+    /// As tall as the view under the icon row allows, within a range.
+    static double preferredHeight(int viewHeight);
+    static Rect bounds(int viewWidth, int viewHeight);
+
+private:
+    ui::Scroller scroll_;
+    /// When the panel last asked for progress (MenuContext::timeSeconds), or
+    /// negative to ask on the next frame.
+    double requestedAt_ = -1.0;
+    /// The foot's checkbox: leave claimed cards out of the list.
+    bool hideClaimed_ = false;
+    /// Each row's claimed flag as the last answer had it, so a Claim this
+    /// panel sent is seen landing; empty until the first answer.
+    std::vector<bool> claimedSeen_;
+    /// The stars a landed claim rains down the screen.
+    ui::StarShower shower_;
 };
 
 /// Frame time and memory graphs, client and server, this frame's drawing
@@ -1720,6 +1791,16 @@ public:
         const bool requested = adminGrantRequested_;
         adminGrantRequested_ = false;
         return requested;
+    }
+
+    /// Whether the skin studio offers "Add to game" for petal and mob
+    /// designs. Off unless the app has a way to do it (the offline page).
+    void setCreationInstallOffered(bool offered) { creationInstallOffered_ = offered; }
+
+    /// The design "Add to game" was last pressed for, read and cleared like
+    /// the requests above.
+    std::optional<CreationRequest> takeCreationRequest() {
+        return std::exchange(creationRequest_, std::nullopt);
     }
 
     /// Anything the caller needs painted between the icon strip and the
@@ -1946,11 +2027,19 @@ private:
     bool logoutRequested_ = false;
     bool adminGrantOffered_ = false;
     bool adminGrantRequested_ = false;
+    bool creationInstallOffered_ = false;
+    std::optional<CreationRequest> creationRequest_;
     bool dummyDpsClearRequested_ = false;
     /// What the badge on the notifications button draws. Recomputed by
     /// render(), which is the only entry point holding a NetClient -- the
     /// login screen's strip has no account and so never badges anything.
     int notificationsUnread_ = 0;
+    /// What the badge on the achievements button draws: complete and not yet
+    /// claimed. Recomputed by render(), like the count above.
+    int achievementsClaimable_ = 0;
+    /// When render() last asked the server for achievement progress, so the
+    /// badge follows a player who is earning them without the panel open.
+    double achievementsPolledAt_ = -1e9;
     /// Whether this session has already asked for its first page. See the note
     /// in render(): the badge cannot count a feed nobody fetched.
     bool notificationsPrimed_ = false;
@@ -2124,6 +2213,7 @@ private:
     GuildPanel guild_;
     PollCreatorPanel pollCreator_;
     PlayerProfilePanel playerProfile_;
+    AchievementsPanel achievements_;
     Rect pollRect_;
     bool externalPointerBlock_ = false;
     DebugPanel debug_;
