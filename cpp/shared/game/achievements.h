@@ -100,6 +100,10 @@ struct AchievementDef {
     Rarity param = Rarity::Common;
     /// MobKills: the mob's id in mobs.json.
     const char* mob = "";
+    /// Kept out of the panel until it is complete: no name, no goal, no
+    /// heading. Not counted by AchievementsClaimed either, so the
+    /// completionist never needs it and can never be reached through it.
+    bool secret = false;
 };
 
 /// Every achievement, in the order the wire carries them (the panel sorts its
@@ -201,16 +205,39 @@ inline constexpr AchievementDef kAchievements[] = {
      Rarity::Apex, AchievementDifficulty::Insane, AchievementGoal::KillsAtRarity, 1, Rarity::Apex},
     {"completionist", "Completionist", "Claim every other achievement.",
      Rarity::Apex, AchievementDifficulty::Insane, AchievementGoal::AchievementsClaimed, 42},
+
+    // --- Secret (Universal) ---------------------------------------------------
+    {"apex_500", "Beyond the Apex", "Kill 500 Apex mobs.",
+     Rarity::Universal, AchievementDifficulty::Insane, AchievementGoal::KillsAtRarity, 500,
+     Rarity::Apex, "", true},
 };
 
 inline constexpr int kAchievementCount =
     static_cast<int>(sizeof(kAchievements) / sizeof(kAchievements[0]));
 
-/// The completionist's target is every OTHER row: kept honest at compile time,
-/// so a row appended without bumping it fails the build rather than making the
-/// achievement impossible or free.
-static_assert(kAchievements[kAchievementCount - 1].target == kAchievementCount - 1,
-              "completionist must count every other achievement");
+namespace achievement_detail {
+constexpr int publicCount() {
+    int n = 0;
+    for (const AchievementDef& def : kAchievements) n += def.secret ? 0 : 1;
+    return n;
+}
+constexpr bool sameId(const char* a, const char* b) {
+    while (*a != '\0' && *a == *b) { ++a; ++b; }
+    return *a == *b;
+}
+constexpr double completionistTarget() {
+    for (const AchievementDef& def : kAchievements) {
+        if (sameId(def.id, "completionist")) return def.target;
+    }
+    return -1;
+}
+} // namespace achievement_detail
+
+/// The completionist's target is every OTHER row that is not secret: kept
+/// honest at compile time, so a row appended without bumping it fails the
+/// build rather than making the achievement impossible or free.
+static_assert(achievement_detail::completionistTarget() == achievement_detail::publicCount() - 1,
+              "completionist must count every other non-secret achievement");
 
 /// Every row's index, in the order the panel lists them: by rarity, Common
 /// first, then by difficulty, then in table order.
