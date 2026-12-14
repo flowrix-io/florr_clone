@@ -1745,6 +1745,9 @@ public:
     /// What the row swap key records, for the touch button that stands in for
     /// it on a phone. Applied by drawLoadoutBar, as the key's press is.
     void requestLoadoutRowSwap() { pendingRowSwap_ = true; }
+    /// Puts a bank's presets up for this frame, as holding its key does: the
+    /// touch HUD's long press. See presetBankShown_.
+    void showPresetBank(int bank) { presetBankShown_ = bank; }
 
     /// True while the client is in a game, which is the only time the exit
     /// button is offered -- and the only time the notifications, account and

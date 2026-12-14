@@ -206,9 +206,7 @@ TEST(the_row_swap_button_stands_to_the_left_of_retract) {
     CHECK_NEAR(rowSwap.y, retract.y, 1e-9);
 }
 
-TEST(one_press_of_the_row_swap_button_is_one_swap) {
-    // It stands in for a key's press, not for a key being held: a thumb that
-    // stays down must not go on swapping the rows back and forth.
+TEST(a_tap_of_the_row_swap_button_is_one_swap_on_the_lift) {
     Fixture f;
     const Vec2 at = f.controls.rowSwapCentre();
     CHECK(!f.controls.takeRowSwap());
@@ -217,30 +215,52 @@ TEST(one_press_of_the_row_swap_button_is_one_swap) {
     CHECK(f.controls.rowSwapPressed());
     CHECK(!f.controls.attackPressed());
     CHECK(!f.controls.retractPressed());
-    CHECK(f.controls.takeRowSwap());
     CHECK(!f.controls.takeRowSwap());
 
     // Drifting, and another finger landing on the held button, press nothing.
     f.feed({moved(1, at.x + 200.0, at.y), began(2, at.x, at.y)});
+    f.feed({ended(2, at.x, at.y)});
     CHECK(f.controls.rowSwapPressed());
     CHECK(!f.controls.takeRowSwap());
 
-    // Only the finger that took it lets go of it, and the next press counts.
-    f.feed({ended(2, at.x, at.y)});
-    CHECK(f.controls.rowSwapPressed());
+    // Only the finger that took it lets go of it, and that is the swap.
     f.feed({ended(1, at.x + 200.0, at.y)});
     CHECK(!f.controls.rowSwapPressed());
+    CHECK(f.controls.takeRowSwap());
     CHECK(!f.controls.takeRowSwap());
-    f.feed({began(3, at.x, at.y)});
+}
+
+TEST(a_held_row_swap_button_is_a_long_press_and_swaps_nothing) {
+    Fixture f;
+    const Vec2 at = f.controls.rowSwapCentre();
+    f.feed({began(1, at.x, at.y)});
+    f.controls.advance(0.9);
+    CHECK(!f.controls.rowSwapLongPressed());
+    f.controls.advance(0.2);
+    CHECK(f.controls.rowSwapLongPressed());
+
+    f.feed({ended(1, at.x, at.y)});
+    CHECK(!f.controls.rowSwapLongPressed());
+    CHECK(!f.controls.takeRowSwap());
+
+    // The next press is timed from nothing.
+    f.feed({began(2, at.x, at.y)});
+    CHECK(!f.controls.rowSwapLongPressed());
+    f.feed({ended(2, at.x, at.y)});
     CHECK(f.controls.takeRowSwap());
 }
 
 TEST(reset_drops_a_row_swap_nothing_has_acted_on) {
-    // A press from the frame a panel opened must not swap the rows behind it.
+    // A tap from the frame a panel opened must not swap the rows behind it.
     Fixture f;
     const Vec2 at = f.controls.rowSwapCentre();
-    f.feed({began(1, at.x, at.y)});
+    f.feed({began(1, at.x, at.y), ended(1, at.x, at.y)});
     f.controls.reset();
+    CHECK(!f.controls.takeRowSwap());
+
+    f.feed({began(2, at.x, at.y)});
+    f.controls.reset();
+    f.feed({ended(2, at.x, at.y)});
     CHECK(!f.controls.rowSwapPressed());
     CHECK(!f.controls.takeRowSwap());
 }

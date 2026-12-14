@@ -386,6 +386,8 @@ void App::updatePlaying(double dt) {
     // are outside sendInputFrame's guard: a finger on a button is not a
     // keystroke being typed into the chat line.
     if (mobile_.takeRowSwap()) menus_.requestLoadoutRowSwap();
+    // Held instead of tapped, it is the L key held down.
+    if (mobile_.rowSwapLongPressed()) menus_.showPresetBank(1);
     // The minimap opens the fullscreen map; while that is up it has every
     // press, key and wheel -- including on the frame it closes, so the Escape
     // that shut it does not also open the settings -- and the invite card and

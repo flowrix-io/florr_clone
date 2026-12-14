@@ -18,8 +18,10 @@
 // mouse" is wherever the last tap happened to land. Here a deflected stick
 // aims as well as moves, which is the only thing a thumb can say.
 //
-// Added too: the row swap button, the R key's stand-in. Attack and Retract are
-// held, and read as state; this one acts once per press, as the key does.
+// Added too: the row swap button. Attack and Retract are held, and read as
+// state; this one is two keys in one. Tapped, it is R and acts once, on the
+// lift. Held for kRowSwapHoldSeconds, it is L held down: the L presets stand
+// in for the second row until it is let go, and the lift swaps nothing.
 
 #include <cstdint>
 #include <functional>
@@ -53,6 +55,8 @@ inline constexpr double kTouchScale = 2.4;
 /// The floor of the same conversion: a window wider than the design space --
 /// a touch monitor on a desk -- still gets them at no less than design size.
 inline constexpr double kMinTouchScale = 1.0;
+/// How long the row swap button is held before it stands for a held L.
+inline constexpr double kRowSwapHoldSeconds = 1.0;
 
 // A world finger stays independent of joystick/button fingers on iPad.
 class TouchCursor {
@@ -124,6 +128,9 @@ public:
     /// a flower still walking in the direction the stick was last pushed.
     void releaseLost(const std::vector<TouchPoint>& live);
 
+    /// Times the hold on the row swap button. Once a frame, after update().
+    void advance(double dt);
+
     /// Drops every contact -- what a screen change, a panel opening over the
     /// controls or the setting being switched off has to do, or a stick that
     /// was deflected when it vanished goes on steering forever.
@@ -149,8 +156,13 @@ public:
     bool retractPressed() const { return retract_.held; }
     bool rowSwapPressed() const { return rowSwap_.held; }
 
-    /// Whether a finger has landed on the row swap button since the last call.
-    /// Spent by asking, so one press is one swap however long the finger stays.
+    /// Whether the row swap button has been held long enough to be a held L.
+    bool rowSwapLongPressed() const {
+        return rowSwap_.held && rowSwapHeldSeconds_ >= kRowSwapHoldSeconds;
+    }
+
+    /// Whether the row swap button has been tapped -- lifted before it became
+    /// a long press -- since the last call. Spent by asking.
     bool takeRowSwap();
 
     void setAdminCursor(bool enabled) { adminCursor_ = enabled; }
@@ -190,8 +202,10 @@ private:
     Contact attack_;
     Contact retract_;
     Contact rowSwap_;
-    /// A press takeRowSwap has not answered for yet.
+    /// A tap takeRowSwap has not answered for yet.
     bool rowSwapQueued_ = false;
+    /// How long the finger now on the row swap button has been there.
+    double rowSwapHeldSeconds_ = 0;
 
     void moveKnob(double x, double y);
 };

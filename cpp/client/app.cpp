@@ -795,6 +795,7 @@ void App::frame(double dt) {
     if (touchControlsVisible()) {
         mobile_.update(window_.touchEvents());
         mobile_.releaseLost(window_.touches());
+        mobile_.advance(dt);
     } else {
         mobile_.reset();
     }
