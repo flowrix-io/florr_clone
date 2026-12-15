@@ -2574,7 +2574,8 @@ void SpawnSystem::rebuildZones(const ContentRegistry& content) {
             zone.targetMobs =
                 element.singular
                     ? 1
-                    : std::max(1, static_cast<int>(std::ceil(kTargetMobDensity * element.area())));
+                    : std::max(1, static_cast<int>(std::ceil(kTargetMobDensity * element.density *
+                                                             element.area())));
             zones_.push_back(std::move(zone));
         }
 

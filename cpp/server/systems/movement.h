@@ -412,6 +412,10 @@ private:
     /// the mobs where they finally stand this tick.
     void collideLooseBodies(World& world, const Terrain& terrain);
     void moveMobs(World& world, const Terrain& terrain, double nowMillis, double dt);
+    /// Whether this mob goes through walls where it stands: a Universal
+    /// encounter anywhere on Hel (movement.cpp).
+    bool universalPhasesWalls(const World& world, const Terrain& terrain, Entity e,
+                              const Transform& transform) const;
     void moveProjectiles(World& world, const Terrain& terrain, double dt);
 
     /// Pushes overlapping mobs apart. Runs once everything has moved, so a

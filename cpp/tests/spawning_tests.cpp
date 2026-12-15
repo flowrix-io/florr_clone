@@ -7898,3 +7898,51 @@ TEST(a_neverambient_mob_never_comes_from_a_group_roll_however_hard_the_ground) {
         }
     }
 }
+
+TEST(a_bands_density_property_thins_its_population) {
+    // `density` scales the population a band's area buys: at 0.5 a band stocks
+    // to half what the same outline would hold at ordinary density.
+    const Rect band{kCentre.x - 3000.0, kCentre.y - 3000.0, 6000.0, 6000.0};
+    std::string object = spawnObject(1, band.x, band.y, band.w, band.h, true, 0.0, "garden 100%");
+    object.insert(object.find("{\"name\": \"mobs\""),
+                  "{\"name\": \"density\", \"type\": \"float\", \"value\": 0.5},");
+    const std::string path = writeTiledFixture("flix_density_world.tmj", fixtureMapBody(object));
+    MapData map;
+    map.setId("density");
+    std::string error;
+    CHECK(map.loadTiled(path, error));
+    std::remove(path.c_str());
+    WorldMaps maps;
+    maps.adoptSingle(map);
+    Sim sim;
+    sim.spawner.worldMaps = &maps;
+    const std::vector<Vec2> players{kCentre};
+    for (int i = 0; i < 400; ++i) sim.tick(players);
+
+    const int full = bandTarget(band);
+    const int thinned = std::max(1, static_cast<int>(std::ceil(kTargetMobDensity * 0.5 *
+                                                               (band.w * band.h))));
+    CHECK(thinned < full);
+    CHECK(sim.populationIn(band) >= thinned * 3 / 4);
+    CHECK(sim.bandPlacedIn(band) + static_cast<int>(sim.latent().size()) <= thinned);
+}
+
+TEST(shipped_hel_thins_only_its_mythic_ring_and_ultra_pit) {
+    // Hel and its prestige twin read the same file, so both are thinned.
+    WorldMaps maps;
+    Terrain terrain;
+    std::string error;
+    CHECK(maps.load(testsupport::dataDir(), &terrain, error));
+    int thinned = 0;
+    for (const MapData& map : maps.maps()) {
+        for (const MapElement& element : map.elements()) {
+            if (!element.isSpawnBand()) continue;
+            const bool hel = map.id() == "hel" || map.id() == "prestige_hel";
+            const bool mythicOrUltra = hel && element.difficulty > 80.0;
+            const double expected = mythicOrUltra ? 0.45 : 1.0;
+            CHECK_NEAR(element.density, expected, 1e-9);
+            if (mythicOrUltra) ++thinned;
+        }
+    }
+    CHECK_EQ(thinned, 26);
+}

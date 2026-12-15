@@ -678,6 +678,24 @@ void MovementSystem::stepTeleporters(World& world, double nowMillis, double dt) 
     }
 }
 
+namespace {
+
+/// Hel's rings and the "+" across its pit are there to keep players moving,
+/// and a Universal encounter would be caught in them the moment it spawned.
+/// Anywhere on Hel a Universal goes through walls; on every other map it
+/// meets them as any mob does.
+constexpr const char* kUniversalPhaseMap = "hel";
+
+} // namespace
+
+bool MovementSystem::universalPhasesWalls(const World& world, const Terrain& terrain, Entity e,
+                                          const Transform& transform) const {
+    (void)terrain;
+    if (worldMaps == nullptr || !world.has<UniversalEvent>(e)) return false;
+    const MapData* map = worldMaps->forRealm(transform.realm);
+    return map != nullptr && map->id() == kUniversalPhaseMap;
+}
+
 void MovementSystem::moveMobs(World& world, const Terrain& terrain,
                               double nowMillis, double dt) {
     const ContentRegistry& registry = content();
@@ -724,9 +742,10 @@ void MovementSystem::moveMobs(World& world, const Terrain& terrain,
                     const double kept =
                         dt > 0.0 ? std::pow(kKnockbackSpendDecay, dt * kKnockbackSpendRate) : 0.0;
                     const Vec2 spend = kb->carry * (1.0 - kept);
+                    const bool walls = !universalPhasesWalls(world, terrain, e, transform);
                     const StepOutcome out = stepCollide(terrain, transform.realm,
                                                         transform.position, spend, kMobWallRadius,
-                                                        1.0, true, true);
+                                                        1.0, walls, walls);
                     kb->carry = out.blocked ? Vec2{0, 0} : kb->carry * kept;
                 }
             }
@@ -752,8 +771,11 @@ void MovementSystem::moveMobs(World& world, const Terrain& terrain,
         // again here squares the factor (a 0.5 web becomes 0.25 speed).
 
         const Vec2 attempted = velocity * envScale;
+        // A Universal on Hel goes through its walls (universalPhasesWalls).
+        const bool walls = !universalPhasesWalls(world, terrain, e, transform);
+        if (MobAi* ai = world.tryGet<MobAi>(e)) ai->phasesWalls = !walls;
         const StepOutcome out = stepCollide(terrain, transform.realm, transform.position, attempted,
-                                            kMobWallRadius, dt);
+                                            kMobWallRadius, dt, walls);
 
         // No friction is applied here: the AI phase owns a mob's velocity --
         // published raw, or carried under gardn's friction or the drift
@@ -1049,6 +1071,12 @@ void MovementSystem::buildSeparationSet(World& world) {
             const MobConfig& config = registry.mob(type->configIndex);
             entry.noCollision = config.noMobCollision;
             entry.collidesWithOwnKind = config.collidesWithOwnKind;
+            // A Universal encounter -- and all it summons -- passes through
+            // other mobs, on every map: neither pushes nor is pushed.
+            if (world.has<UniversalEvent>(e)) {
+                entry.noCollision = true;
+                entry.collidesWithOwnKind = false;
+            }
             entry.configIndex = type->configIndex;
             entry.gardnChain = config.gardnChain;
         }
