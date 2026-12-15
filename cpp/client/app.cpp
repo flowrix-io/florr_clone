@@ -1764,8 +1764,11 @@ void App::drawBootFade(Canvas& canvas) {
     const double cover =
         std::clamp((std::exp(-kBootFadeSteepness * std::max(t, 0.0)) - floor) / (1.0 - floor), 0.0, 1.0);
     if (cover <= 0) return;
+    // From the loading page's own grey (client/web/shell.html), so the page
+    // gives way to the game without a flash of another colour.
+    constexpr std::uint32_t kLoadingGrey = 0x171717u;
     canvas.save();
-    setFill(canvas, kInk, cover);
+    setFill(canvas, kLoadingGrey, cover);
     canvas.fillRect(0, 0, static_cast<float>(canvas.width()), static_cast<float>(canvas.height()));
     canvas.restore();
 }

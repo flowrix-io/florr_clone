@@ -2458,12 +2458,10 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
     instance.glideUntilMillis = 0.0;
 
     // Attraction -- ours; gardn has none. A mob in reach of the petal's place
-    // on the ring takes it: the target becomes a point on the mob's edge,
-    // circling it against the ring's turn and as fast as the ring carries the
-    // petal, so the step brings the petal in on a spiral and round the mob
-    // until its place is out of reach or the mob dies. A new mob's point
-    // starts at the petal's own bearing from it, so the petal is drawn
-    // straight in, not across.
+    // on the ring takes it: the target becomes a point on the mob's edge, at
+    // the petal's own bearing from it when the mob took it, so the petal is
+    // drawn straight in and then held there until its place is out of reach
+    // or the mob dies.
     const Entity mob = instance.homing
                            ? NULL_ENTITY
                            : attractor(world, orbit, transform.realm, attractionRadius,
@@ -2472,12 +2470,12 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
         const Vec2 centre = world.get<Transform>(mob).position;
         const double radius = world.get<Body>(mob).radius;
         const double edge = radius > 0.0 ? radius : kMobBaseRadius;
+        // Fixed on the mob from then on, as florr's is: the petal stays on
+        // the spot it first touched, riding along as the mob moves, rather
+        // than sliding round the mob's side while the ring turns on.
         if (mob != instance.attractedTo) {
             const Vec2 from = transform.position - centre;
             instance.attractedBearing = std::atan2(from.y, from.x);
-        } else {
-            instance.attractedBearing = wrapAngle(
-                instance.attractedBearing - spinSpeed / edge * std::max(0.0, dt));
         }
         target = centre + Vec2::fromAngle(instance.attractedBearing, edge);
     }

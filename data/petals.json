@@ -381,7 +381,7 @@
     },
     "wing": {
         "name": "Wing",
-        "damage": 20,
+        "damage": 30,
         "health": 10,
         "size": 1,
         "cooldown": 3000,
@@ -1246,7 +1246,7 @@
         "price": 10,
         "poison": 0.02,
         "poisonDuration": 750,
-        "slowFactor": 0.5,
+        "slowFactor": 0.2,
         "slowDuration": 2000,
         "element": "Toxo",
         "description": "Debilitates enemies temporarily, reducing their movement speed.",

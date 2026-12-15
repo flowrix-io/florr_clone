@@ -3104,6 +3104,7 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         source.hitIntervalMillis = stats.damageIntervalMillis;
         source.hitIntervalPerVictim = config.damageCooldownPerMob;
         source.knockback = stats.knockback;
+        source.rarityShove = config.id == "jelly";
         source.poisonPerSecond = stats.poisonPerSecond;
         source.poisonDurationMillis = stats.poisonDurationMillis;
         source.slowFactor = stats.slowFactor;
@@ -3552,7 +3553,23 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
             // none of them: it credits the ledger and nothing else.
             if (landed && !hit.killed) {
                 if (source.isPetal) {
-                    applyKnockback(world, victim, offset, source.knockback);
+                    double shove = source.knockback;
+                    if (source.rarityShove && world.has<MobTag>(victim)) {
+                        // A jelly moves a mob a set distance: its own tier's
+                        // reach for anything at or below it, a third of that a
+                        // tier up and a ninth two up. A heavier mob type than
+                        // its tier's usual body goes proportionally less far.
+                        // applyKnockback divides by mass, so it is put back.
+                        const Rarity mobRarity = rarityOf(world, victim);
+                        const double mass = bodyMass(world.tryGet<Body>(victim));
+                        const double usual = bodyMassForRadius(
+                            kMobBaseRadius * kMobSizeScale[static_cast<std::size_t>(
+                                                 ladderIndex(mobRarity))]);
+                        shove = jellyMobShove(source.rarity) *
+                                stallPower(source.rarity, mobRarity) *
+                                std::min(1.0, usual / mass) * mass;
+                    }
+                    applyKnockback(world, victim, offset, shove);
                 }
                 applyPoison(world, victim, source.attacker, source.poisonPerSecond,
                             source.poisonDurationMillis, nowMillis,

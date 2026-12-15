@@ -30,7 +30,9 @@
             overflow: hidden;
             font-family: 'Arial', sans-serif;
             font-weight: 700;
-            background-color: #000;
+            /* The loading screen's very dark grey, which the game's first
+               frame fades in from (App::drawBootFade). */
+            background-color: #171717;
             /* The page is one canvas and never scrolls, so a pull past its edge
                is not a gesture it has any use for: without this an Android
                tablet answers a swipe that starts at the top with the browser's
@@ -60,29 +62,20 @@
             -webkit-touch-callout: none;
             -webkit-tap-highlight-color: transparent;
         }
+        /* One word in the middle of the dark page, and nothing else: the
+           runtime's own status lines ("Running...", the decompression) all
+           show as this same "Loading...". Errors still replace it. */
         #loadingScreen {
             position: absolute;
             top: 50%;
             left: 50%;
             width: 100vw;
             text-align: center;
-            font-size: 88px;
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            font-size: clamp(36px, 7vw, 64px);
+            font-weight: 700;
             transform: translate(-50%, -50%);
             color: #fff;
-        }
-        /* The two lines of the decompression screen, in the browser client's
-           colours -- it showed this same message while it inflated its own
-           bundle. Sized here rather than inheriting the 88px above, which is
-           for the one word the screen otherwise holds. */
-        #loadingScreen .stage {
-            color: #ff0;
-            font-size: 48px;
-            margin-bottom: 20px;
-            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
-        }
-        #loadingScreen .detail {
-            color: rgba(255, 255, 255, 0.9);
-            font-size: 20px;
         }
 
     </style>
@@ -159,7 +152,7 @@
         return;
       }
       status.hidden = false;
-      status.textContent = text;
+      status.textContent = 'Loading...';
     },
     onAbort: (what) => {
       status.hidden = false;
@@ -278,22 +271,12 @@
   // ask about, and every load was a full download.
   const fetchOptions = { cache: 'no-cache' };
 
-  // Said while the inflating is going on, which on a first visit over a real
-  // connection is the whole of the wait. The browser client put up this same
-  // message for the same reason. It goes in the page's one status surface, so
-  // nothing has to take it down: the glue's first setStatus ("Running...",
-  // then "") replaces the markup with text and then hides the element.
+  // The inflating is part of the wait like the rest, so it says the same
+  // "Loading..." the page opened with.
   const announceInflating = () => {
     if (quiet()) return;
-    const stage = document.createElement('div');
-    stage.className = 'stage';
-    stage.textContent = 'Decompressing bundle...';
-    const detail = document.createElement('div');
-    detail.className = 'detail';
-    detail.textContent = 'Please wait while we decompress the bundle...';
     status.hidden = false;
-    status.textContent = '';
-    status.append(stage, detail);
+    status.textContent = 'Loading...';
   };
 
   // The named artifact as a Response, inflated from its .bin when there is

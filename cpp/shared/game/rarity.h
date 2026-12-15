@@ -226,6 +226,13 @@ inline double mobSizeRamp(Rarity r, double scaleAtEternal) {
     return 1.0 - (1.0 - scaleAtEternal) * (ladderIndex(r) / kEternalIndex);
 }
 
+/// How far a jelly shoves a mob at or below its own tier, in world units:
+/// two and a half radii of a usual mob of the jelly's tier. stallPower takes
+/// it down for a mob above that.
+inline double jellyMobShove(Rarity r) {
+    return 2.5 * 20.0 * kMobSizeScale[static_cast<std::size_t>(ladderIndex(r))];
+}
+
 /// Petal damage and health per tier: a flat 3x ladder matching mob damage, so
 /// upgrading a petal one tier keeps pace with the mobs one tier up. The other
 /// numbers that ride the 3x ladder without being health or damage -- a bur's
