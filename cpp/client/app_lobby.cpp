@@ -765,12 +765,72 @@ void App::drawLobby(Canvas& canvas, double time) {
     // biome, the hovered Ready button and the latched press together.
     const bool freeMouse = pointerInWindow(window_) && !menus_.capturesMouse(mouse);
 
-    TextStyle title;
-    title.size = 48.0;
-    title.align = Align::Centre;
-    text(canvas, "flowrix beta", centreX, centreY - 200.0, title);
-
     const LobbyLayout layout = lobbyLayout(canvas.width(), canvas.height());
+
+    // A soft vignette: the moving field stays the backdrop, but the corners
+    // sink away so the eye lands on the middle of the screen.
+    {
+        const float w = static_cast<float>(canvas.width());
+        const float h = static_cast<float>(canvas.height());
+        CanvasGradient shade = canvas.createRadialGradient(
+            w * 0.5f, h * 0.5f, std::min(w, h) * 0.25f, w * 0.5f, h * 0.5f,
+            std::max(w, h) * 0.75f);
+        shade.addColorStop(0.0f, "rgba(0,0,0,0)");
+        shade.addColorStop(1.0f, "rgba(0,0,0,0.45)");
+        canvas.save();
+        canvas.setFillStyle(shade);
+        canvas.fillRect(0, 0, w, h);
+        canvas.restore();
+    }
+
+    // The logo: a big outlined wordmark with a drop shadow, bobbing gently,
+    // and a BETA tag pinned to its shoulder.
+    {
+        const double bob = std::sin(time * 1.6) * 3.0;
+        const double logoY = centreY - 205.0 + bob;
+        TextStyle shadow;
+        shadow.size = 72.0;
+        shadow.align = Align::Centre;
+        shadow.fill = kInk;
+        shadow.stroke = kInk;
+        canvas.save();
+        canvas.setGlobalAlpha(0.35f);
+        text(canvas, "flowrix", centreX + 3.0, logoY + 6.0, shadow);
+        canvas.restore();
+        TextStyle logo;
+        logo.size = 72.0;
+        logo.align = Align::Centre;
+        logo.roundJoin = true;
+        text(canvas, "flowrix", centreX, logoY, logo);
+
+        const double logoW = textWidth(canvas, "flowrix", 72.0);
+        const Rect tag{centreX + logoW * 0.5 - 18.0, logoY - 50.0, 58.0, 24.0};
+        canvas.save();
+        canvas.translate(static_cast<float>(tag.x + tag.w * 0.5),
+                         static_cast<float>(tag.y + tag.h * 0.5));
+        canvas.rotate(0.18f);
+        const Rect local{-tag.w * 0.5, -tag.h * 0.5, tag.w, tag.h};
+        inlaid(canvas, local, kAccent, 3.0, 6.0);
+        TextStyle tagText;
+        tagText.size = 14.0;
+        tagText.align = Align::Centre;
+        text(canvas, "BETA", 0.0, 1.0, tagText);
+        canvas.restore();
+    }
+
+    // The play card: the name, Ready and the "Spawn At:" line on one
+    // translucent panel, so the controls read as one block instead of
+    // floating over the grass.
+    {
+        const double top = layout.name.y - 26.0;
+        const double bottom = layout.tabs.empty() ? centreY - 30.0 : layout.tabs.front().y - 8.0;
+        const double left = std::min(layout.name.x, layout.ready.x) - 26.0;
+        const double right = std::max(layout.name.right(), layout.ready.right()) + 26.0;
+        canvas.save();
+        canvas.setGlobalAlpha(static_cast<float>(kLobbyCardAlpha));
+        panelCard(canvas, Rect{left, top, right - left, bottom - top}, kLobbySkin);
+        canvas.restore();
+    }
 
     nameBox_ = layout.name;
     // The raw value while it is being edited, so the caret and the highlight
@@ -875,9 +935,26 @@ void App::drawLobby(Canvas& canvas, double time) {
     // -- the modern metrics hang the number captions under the second row,
     // where the classic ones keep them above the first.
     double y = centreY + titleHintsOffsetY(menus_.settings().classicLoadoutBar);
-    for (std::size_t i = 0; i < shown; ++i) {
+    // On their own card: a heading, then the lines in a quieter grey.
+    double widest = 0.0;
+    for (std::size_t i = 1; i < shown; ++i) widest = std::max(widest, textWidth(canvas, lines[i], 13.0));
+    const Rect hintCard{centreX - widest * 0.5 - 22.0, y - 10.0, widest + 44.0,
+                        static_cast<double>(shown) * 19.0 + 22.0};
+    canvas.save();
+    canvas.setGlobalAlpha(static_cast<float>(kLobbyCardAlpha));
+    panelCard(canvas, hintCard, kLobbySkin, kMenuBorder * 0.6);
+    canvas.restore();
+    TextStyle heading = hint;
+    heading.size = 16.0;
+    heading.fill = kLobbyHeading;
+    text(canvas, "Controls", centreX, y, heading);
+    y += 24.0;
+    hint.size = 13.0;
+    hint.fill = kLobbyHintText;
+    hint.strokeWidth = 0.0;
+    for (std::size_t i = 1; i < shown; ++i) {
         text(canvas, lines[i], centreX, y, hint);
-        y += 20.0;
+        y += 19.0;
     }
 
     drawTitleChat(canvas, time);
