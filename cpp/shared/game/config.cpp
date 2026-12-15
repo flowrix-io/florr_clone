@@ -1764,7 +1764,7 @@ PetalConfig eggPetal(const std::string& mobId, const MobConfig& mob,
     // 10 s to come back on the ring (2026-12-14; was 5 s).
     p.cooldownMillis = kEggReloadMillis;
     // The secondary reload -- how long the egg waits on the ring before its
-    // pet hatches again -- is half a second, not the full five-second reload
+    // pet hatches again -- is half a second, not the full ten-second reload
     // (user's rule, 2026-12-02).
     p.petSummonIntervalScale = kEggHatchMillis / p.cooldownMillis;
     p.count = 1;
