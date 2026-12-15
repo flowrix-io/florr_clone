@@ -2460,8 +2460,9 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
     // Attraction -- ours; gardn has none. A mob in reach of the petal's place
     // on the ring takes it: the target becomes a point on the mob's edge, at
     // the petal's own bearing from it when the mob took it, so the petal is
-    // drawn straight in and then held there until its place is out of reach
-    // or the mob dies.
+    // drawn straight in. From there it slides along the edge after its place
+    // on the ring, held back by friction, until its place is out of reach or
+    // the mob dies.
     const Entity mob = instance.homing
                            ? NULL_ENTITY
                            : attractor(world, orbit, transform.realm, attractionRadius,
@@ -2470,12 +2471,23 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
         const Vec2 centre = world.get<Transform>(mob).position;
         const double radius = world.get<Body>(mob).radius;
         const double edge = radius > 0.0 ? radius : kMobBaseRadius;
-        // Fixed on the mob from then on, as florr's is: the petal stays on
-        // the spot it first touched, riding along as the mob moves, rather
-        // than sliding round the mob's side while the ring turns on.
         if (mob != instance.attractedTo) {
             const Vec2 from = transform.position - centre;
             instance.attractedBearing = std::atan2(from.y, from.x);
+        } else {
+            // Then it slides along the edge toward its place on the ring,
+            // against friction (kPetalMobFriction): the share of the pull that
+            // presses it into the mob holds it back, and it rides along as
+            // the mob moves.
+            const Vec2 normal = Vec2::fromAngle(instance.attractedBearing, 1.0);
+            const Vec2 tangent{-normal.y, normal.x};
+            const Vec2 pull = orbit - (centre + normal * edge);
+            const double along = pull.x * tangent.x + pull.y * tangent.y;
+            const double pressing = std::max(0.0, -(pull.x * normal.x + pull.y * normal.y));
+            const double free = std::max(0.0, std::fabs(along) - kPetalMobFriction * pressing);
+            const double slide = std::min(free * kPetalMobSlideRate, spinSpeed) * std::max(0.0, dt);
+            instance.attractedBearing =
+                wrapAngle(instance.attractedBearing + std::copysign(slide, along) / edge);
         }
         target = centre + Vec2::fromAngle(instance.attractedBearing, edge);
     }

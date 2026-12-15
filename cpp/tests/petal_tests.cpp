@@ -967,7 +967,7 @@ TEST(a_mob_moves_nothing_on_its_edge_or_beyond_its_reach) {
 /// in reach, and goes back onto the ring once it has turned on. It is the
 /// ring's own step aimed at the mob, and the circle runs with the ring where
 /// the two meet, so nothing in it jolts.
-TEST(a_petal_holds_the_spot_it_touched_on_a_mob_its_ring_passes_and_goes_back_after) {
+TEST(a_petal_drags_along_a_mob_its_ring_passes_and_goes_back_after) {
     if (!contentLoaded()) return;
     for (const double radius : {10.0, 30.0, 100.0}) {
         Rig rig;
@@ -1005,9 +1005,12 @@ TEST(a_petal_holds_the_spot_it_touched_on_a_mob_its_ring_passes_and_goes_back_af
             if ((rig.position(petal) - at).length() < radius + petalRadius) ++touching;
         }
         CHECK(touching * net::kTickSeconds > 0.4);
-        // Held where it touched, as florr's is, rather than slid round the
-        // mob's side as the ring turns on.
-        CHECK_NEAR(around, 0.0, 0.35);
+        // Dragged after the ring's place -- the ring turns the positive way,
+        // round the mob that is the other -- but held back by friction,
+        // nowhere near the turn a frictionless petal makes round a small mob.
+        // A mob no bigger than the petal is too small to read a bearing off.
+        if (radius > petalRadius * 2.0) CHECK(around < 0.0);
+        CHECK(std::fabs(around) < kPi);
         CHECK(worst < 20000.0);
         // Gone on round the ring, and not yet back to the mob: on the ring --
         // the steady orbit a turning ring's spring settles into, about 1.03

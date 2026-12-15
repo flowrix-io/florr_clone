@@ -973,7 +973,7 @@ constexpr ChangelogEntry kChangelog[] = {
         "Shots no longer push mobs around. Mobs push the shots instead",
         "Eggs now take 20s to reload (was 5s). Pets still hatch 0.5s after the egg is back",
         "Hel mobs drop their loot less often (Wasp and Centipede 30% of kills, Beetle 70%, Spider 75%)",
-        "A petal that touches a mob now stays on the spot it hit instead of sliding around the mob's side",
+        "Petals on a mob now have friction, like florr.io: they slide along its side much slower, and barely at all when your ring presses them into it (e.g. Third Eye on a big mob)",
         "New loading screen: just \"Loading...\" on a dark grey background",
         "Petal changes:",
         "  Blueberries: Damage 120 -> 75",

@@ -549,6 +549,17 @@ inline constexpr double kPetalHomingTimeoutMillis = 1000.0;
 /// circling a mob's edge keeps up with its point.
 inline constexpr double kAttractedPetalMaxSpeed = 800.0;
 
+/// Friction between a petal and the mob it is on, as florr has it. The petal
+/// slides along the mob's edge toward its place on the ring, but whatever of
+/// that pull presses it INTO the mob is taken off the part along the edge,
+/// this many units for every unit pressed: a place deep inside a big mob
+/// (a third eye's wide ring) barely moves the petal, a place off to the side
+/// of it (a small turning ring) slides it easily.
+inline constexpr double kPetalMobFriction = 1.0;
+/// How fast what is left of the pull slides the petal, per second, as a
+/// share of that distance. Never faster than the ring carries it.
+inline constexpr double kPetalMobSlideRate = 3.0;
+
 /// The plain bubble's secondary reload (the user's call, 2026-12-13): once it
 /// is back on the ring it waits this long before defending can pop it, so a
 /// bubble spam has a beat between throws. Its card reads "1s + 0.1s".
