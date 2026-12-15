@@ -25,7 +25,7 @@
 
 namespace flix {
 
-inline constexpr int kMaxSkinShapes = 128;
+inline constexpr int kMaxSkinShapes = 320;
 inline constexpr std::size_t kMaxSkinNameLen = 24;
 inline constexpr int kMaxPolyPoints = 16;
 /// Per author, not per server: the catalog is shared, so one player cannot
@@ -43,6 +43,13 @@ inline constexpr double kMaxSkinStrokeWidth = 14.0;
 
 enum class SkinShapeType : std::uint8_t { Circle, Ellipse, Rect, Polygon, Line, Curve };
 
+/// How a shape's fill is painted: one colour, or `fill` running into `fill2`.
+/// Linear runs along `gangle`; Radial runs from the shape's middle outwards.
+enum class SkinGradient : std::uint8_t { None, Linear, Radial };
+inline constexpr int kSkinGradientCount = 3;
+const char* skinGradientName(SkinGradient);
+bool parseSkinGradient(const std::string& word, SkinGradient& out);
+
 /// One drawing primitive, in player-local space.
 ///
 /// Colours stay strings because "" -- no fill, no outline -- is a distinct and
@@ -59,7 +66,16 @@ struct SkinShape {
     std::string fill;
     std::string stroke;
     double sw = 0;
+    /// A gradient fill. Only meaningful with both colours set; sanitizing
+    /// turns a gradient with either one missing back into a solid fill.
+    SkinGradient grad = SkinGradient::None;
+    std::string fill2;
+    double gangle = 0;            ///< degrees, Linear only: the direction fill -> fill2
 };
+
+/// The colour halfway along a gradient, as #rrggbb: what a solid-colour
+/// reader (an SVG export, the likeness check) paints a gradient as.
+std::string skinGradientMid(const SkinShape& s);
 
 /// What a catalogue entry is a picture OF. The studio draws all three with the
 /// same shapes; only a Skin can be worn. A Petal or a Mob is a design for new

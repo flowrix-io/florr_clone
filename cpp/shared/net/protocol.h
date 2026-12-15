@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 121; // A secret Universal achievement appended to kAchievements.
+inline constexpr std::uint16_t kProtocolVersion = 122; // Skin shapes carry a gradient (kind, end colour, angle); 320 shapes a skin.
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -110,7 +110,7 @@ enum class ClientMessage : std::uint8_t {
                         ///< `?includeAdmins=true`, and sent as that was, from
                         ///< the "Show Admins on Leaderboard" switch, for anyone.
     RedeemCode,         ///< str code -- a star code, checked server-side
-    PublishSkin,        ///< str name, u8 shapeCount, { SkinShape }*, u8 kind(SkinKind),
+    PublishSkin,        ///< str name, u16 shapeCount, { SkinShape }*, u8 kind(SkinKind),
                         ///< then for a Petal or a Mob its CreationStats
                         ///< (skin_format.h). (kind and stats: version 119.)
     EquipSkin,          ///< str skinId -- empty takes the current skin off
@@ -255,7 +255,7 @@ enum class ClientMessage : std::uint8_t {
     FavoriteSkin,       ///< str skinId, u8 favorite -- adds the skin to, or
                         ///< takes it off, this account's favourites. Answered
                         ///< with SkinOpinion. (Version 70.)
-    EditSkin,           ///< str skinId, str name, u8 shapeCount, { SkinShape }*,
+    EditSkin,           ///< str skinId, str name, u16 shapeCount, { SkinShape }*,
                         ///< CreationStats (read, and kept, for a Petal or a
                         ///< Mob only -- the skin's kind never changes)
                         ///< -- replaces the name and shapes of a skin of your

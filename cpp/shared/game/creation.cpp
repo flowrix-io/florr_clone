@@ -46,7 +46,9 @@ double orOne(double v) { return v != 0 ? v : 1.0; }
 void appendShape(std::string& out, const SkinShape& s) {
     const bool line = s.t == SkinShapeType::Line;
     std::string paint;
-    paint += " fill=\"" + (line || s.fill.empty() ? std::string("none") : s.fill) + "\"";
+    // The game's SVG reader has no gradients, so a gradient exports as the
+    // colour halfway along it.
+    paint += " fill=\"" + (line || s.fill.empty() ? std::string("none") : skinGradientMid(s)) + "\"";
     if (!s.stroke.empty() && s.sw > 0) {
         paint += " stroke=\"" + s.stroke + "\" stroke-width=\"" + num(s.sw) +
                  "\" stroke-linejoin=\"round\" stroke-linecap=\"round\"";

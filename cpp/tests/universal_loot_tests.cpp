@@ -725,7 +725,7 @@ TEST(universal_event_crown_checks_the_qualified_account_between_lives_and_refuse
     }
 }
 
-TEST(universal_server_banks_qualified_rewards_without_gallery_or_a_bystanders_claim) {
+TEST(universal_server_banks_qualified_rewards_and_gallery_without_a_bystanders_claim) {
     using namespace flix::testsupport;
     Harness h("universal-bank-rewards", [](const std::string& path) {
         seedUser(path, "uni_fighter", "password7");
@@ -780,7 +780,8 @@ TEST(universal_server_banks_qualified_rewards_without_gallery_or_a_bystanders_cl
     const auto* record = h.server.database().findProgress(fighterId);
     CHECK(record != nullptr);
     if (record != nullptr) {
-        CHECK_EQ(record->killCount("gambler", Rarity::Universal), 0);
+        // The qualified fighter's kill enters the gallery as Universal only.
+        CHECK_EQ(record->killCount("gambler", Rarity::Universal), 1);
         CHECK_EQ(record->killCount("gambler", Rarity::Apex), 0);
         CHECK_EQ(record->killCount(content().mob(body).id, Rarity::Universal), 0);
         CHECK_EQ(record->stars, fighterStars);
@@ -822,7 +823,10 @@ TEST(universal_server_banks_qualified_rewards_without_gallery_or_a_bystanders_cl
         }, 100));
         CHECK_EQ(bystanderClient.profile().stackCount(key.first, key.second), 0u);
     }
-    CHECK_EQ(fighterClient.profile().killCount(gambler, Rarity::Universal), 0u);
+    CHECK(h.stepUntil({&fighterClient, &bystanderClient}, [&] {
+        return fighterClient.profile().killCount(gambler, Rarity::Universal) == 1u;
+    }, 100));
+    CHECK_EQ(bystanderClient.profile().killCount(gambler, Rarity::Universal), 0u);
     CHECK_EQ(fighterClient.profile().killCount(gambler, Rarity::Apex), 0u);
     CHECK_EQ(fighterClient.profile().killCount(body, Rarity::Universal), 0u);
     CHECK_EQ(world.get<PlayerProgress>(fighter).stars, fighterStars);

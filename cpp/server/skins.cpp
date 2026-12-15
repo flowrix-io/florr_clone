@@ -77,10 +77,10 @@ std::vector<CustomSkin> catalogByAge(const Json& table) {
     return skins;
 }
 
-/// PublishSkin's and EditSkin's `u8 shapeCount, { SkinShape }*`. Every shape
+/// PublishSkin's and EditSkin's `u16 shapeCount, { SkinShape }*`. Every shape
 /// is read, so the reader stays in step, and at most kMaxSkinShapes are kept.
 std::vector<SkinShape> readSkinShapes(ByteReader& reader) {
-    const std::uint8_t shapeCount = reader.u8();
+    const std::uint16_t shapeCount = reader.u16();
     std::vector<SkinShape> shapes;
     shapes.reserve(std::min<std::size_t>(shapeCount, kMaxSkinShapes));
     for (int i = 0; i < shapeCount; ++i) {
@@ -316,7 +316,7 @@ void GameServer::handleBrowseSkins(Session& session, net::Connection& connection
         const std::size_t before = w.size();
         writeCustomSkin(w, skin);
         // Always the first, so a page moves on: no single skin comes near
-        // the budget (kMaxSkinShapes caps it at ~25 KB).
+        // the budget (kMaxSkinShapes caps it at ~64 KB).
         if (w.size() > kSkinFrameBudget && count > 0) {
             w.buffer().resize(before);
             break;
@@ -353,7 +353,7 @@ void GameServer::handleFetchSkins(Session& session, net::Connection& connection,
             continue;
         }
         fillTally(skin);
-        // kMaxSkinFetch full-size skins come to ~400 KB, inside a frame. An id
+        // kMaxSkinFetch full-size skins can pass the budget; the reply stops at it. An id
         // left out regardless is neither sent nor missing, and asked again.
         const std::size_t before = w.size();
         writeCustomSkin(w, skin);

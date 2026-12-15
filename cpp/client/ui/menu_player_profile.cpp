@@ -102,7 +102,12 @@ constexpr double kIndexRim = 4.0;
 constexpr double kTallySize = 12.0;
 constexpr double kTallyTilt = 19.0 * 3.14159265358979323846 / 180.0;
 constexpr double kTallyInset = 8.5;
-constexpr int kTierColumns = kLadderRarityCount;
+/// The Mob Gallery's columns: the ladder's tiers, then Universal, which the
+/// controlled Universal encounters put in the world.
+constexpr int kTierColumns = kLadderRarityCount + 1;
+constexpr Rarity indexRarity(int column) {
+    return column < kLadderRarityCount ? static_cast<Rarity>(column) : Rarity::Universal;
+}
 
 constexpr std::uint32_t kOnline = 0x6EFF6Eu;
 constexpr std::uint32_t kSubtle = 0xDDDDDDu;
@@ -446,18 +451,28 @@ void killIndex(Page& p, IndexHover& hover) {
     const Vec2 mouse = p.ctx.mouse();
     const std::vector<std::uint16_t>& order = galleryMobOrder();
 
-    int found = 0;
+    // As the Mob Gallery: no Universal column until the account has one.
+    bool anyUniversal = false;
     for (const std::uint16_t mob : order) {
-        for (int tier = 0; tier < kTierColumns; ++tier) {
-            if (view.killCount(mob, clampRarity(tier)) > 0) ++found;
+        if (view.killCount(mob, Rarity::Universal) > 0) {
+            anyUniversal = true;
+            break;
         }
     }
-    const int cells = static_cast<int>(order.size()) * kTierColumns;
+    const int columns = anyUniversal ? kTierColumns : kLadderRarityCount;
+
+    int found = 0;
+    for (const std::uint16_t mob : order) {
+        for (int tier = 0; tier < columns; ++tier) {
+            if (view.killCount(mob, indexRarity(tier)) > 0) ++found;
+        }
+    }
+    const int cells = static_cast<int>(order.size()) * columns;
 
     const double inner = p.width - kPlatePad * 2;
     const double cell =
-        clamp((inner - (kTierColumns - 1) * kIndexGap) / kTierColumns, kIndexCellMin, kIndexCellMax);
-    const double gridWidth = kTierColumns * cell + (kTierColumns - 1) * kIndexGap;
+        clamp((inner - (columns - 1) * kIndexGap) / columns, kIndexCellMin, kIndexCellMax);
+    const double gridWidth = columns * cell + (columns - 1) * kIndexGap;
     const double gridLeft = p.left + kPlatePad + std::max(0.0, (inner - gridWidth) * 0.5);
     const double height = kPlatePad * 2 + kCaptionHeight + 6.0 +
                           static_cast<double>(order.size()) * (cell + kIndexGap) - kIndexGap;
@@ -477,8 +492,8 @@ void killIndex(Page& p, IndexHover& hover) {
 
     for (const std::uint16_t mob : order) {
         if (p.visible(y, cell)) {
-            for (int tier = 0; tier < kTierColumns; ++tier) {
-                const Rarity rarity = clampRarity(tier);
+            for (int tier = 0; tier < columns; ++tier) {
+                const Rarity rarity = indexRarity(tier);
                 const std::uint32_t kills = view.killCount(mob, rarity);
                 const Rect rect{gridLeft + tier * (cell + kIndexGap), p.screen(y), cell, cell};
                 const bool known = kills > 0;

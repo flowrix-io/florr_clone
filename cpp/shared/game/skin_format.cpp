@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 #include "shared/core/text.h"
 #include "shared/core/types.h"
@@ -151,6 +153,36 @@ bool parseSkinShapeType(const std::string& word, SkinShapeType& out) {
     return false;
 }
 
+const char* skinGradientName(SkinGradient g) {
+    switch (g) {
+        case SkinGradient::Linear: return "linear";
+        case SkinGradient::Radial: return "radial";
+        case SkinGradient::None: break;
+    }
+    return "none";
+}
+
+bool parseSkinGradient(const std::string& word, SkinGradient& out) {
+    if (word == "none" || word.empty()) { out = SkinGradient::None; return true; }
+    if (word == "linear") { out = SkinGradient::Linear; return true; }
+    if (word == "radial") { out = SkinGradient::Radial; return true; }
+    return false;
+}
+
+std::string skinGradientMid(const SkinShape& s) {
+    if (s.grad == SkinGradient::None || !isSkinHexColor(s.fill) || !isSkinHexColor(s.fill2)) {
+        return s.fill;
+    }
+    const auto channel = [](const std::string& hex, int at) {
+        return static_cast<int>(std::strtol(hex.substr(1 + at * 2, 2).c_str(), nullptr, 16));
+    };
+    char buf[8];
+    std::snprintf(buf, sizeof buf, "#%02x%02x%02x", (channel(s.fill, 0) + channel(s.fill2, 0)) / 2,
+                  (channel(s.fill, 1) + channel(s.fill2, 1)) / 2,
+                  (channel(s.fill, 2) + channel(s.fill2, 2)) / 2);
+    return buf;
+}
+
 bool isSkinHexColor(const std::string& s) {
     if (s.size() != 7 || s[0] != '#') return false;
     for (std::size_t i = 1; i < 7; ++i) {
@@ -194,6 +226,18 @@ bool sanitizeSkinShape(SkinShape s, SkinShape& out) {
     s.fill = sanitizeColor(s.fill);
     s.stroke = sanitizeColor(s.stroke);
     s.sw = clampNum(s.sw, 0.0, kMaxSkinStrokeWidth, 1.0);
+    // A gradient needs both of its colours and something to fill; anything
+    // short of that is the solid fill it would have drawn as.
+    if (static_cast<int>(s.grad) >= kSkinGradientCount) s.grad = SkinGradient::None;
+    s.fill2 = sanitizeColor(s.fill2);
+    if (s.grad == SkinGradient::None || s.fill.empty() || s.fill2.empty() ||
+        s.t == SkinShapeType::Line) {
+        s.grad = SkinGradient::None;
+        s.fill2.clear();
+        s.gangle = 0;
+    } else {
+        s.gangle = s.grad == SkinGradient::Linear ? clampNum(s.gangle, -360.0, 360.0, 0.0) : 0.0;
+    }
     switch (s.t) {
         case SkinShapeType::Circle:
             s.r = clampNum(s.r, 0.5, kSkinRadiusLimit, 8.0);
@@ -291,6 +335,13 @@ void writeSkinShape(ByteWriter& w, const SkinShape& s) {
     const std::size_t pairs = std::min<std::size_t>(s.points.size() / 2, 255);
     w.u8(static_cast<std::uint8_t>(pairs));
     for (std::size_t i = 0; i < pairs * 2; ++i) w.f32(static_cast<float>(s.points[i]));
+    // The gradient: its kind, then -- only for a gradient -- the end colour
+    // and the angle. A solid shape costs one byte more than it used to.
+    w.u8(static_cast<std::uint8_t>(s.grad));
+    if (s.grad != SkinGradient::None) {
+        w.str(s.fill2);
+        w.f32(static_cast<float>(s.gangle));
+    }
 }
 
 bool readSkinShape(ByteReader& r, SkinShape& out) {
@@ -316,6 +367,14 @@ bool readSkinShape(ByteReader& r, SkinShape& out) {
     const std::uint8_t pointPairs = r.u8();
     s.points.reserve(static_cast<std::size_t>(pointPairs) * 2);
     for (int i = 0; i < pointPairs * 2; ++i) s.points.push_back(r.f32());
+    // Any nonzero kind carries its colour and angle, so a kind this build
+    // does not know still leaves the reader in step; it paints solid.
+    const std::uint8_t grad = r.u8();
+    if (grad != 0) {
+        s.fill2 = r.str();
+        s.gangle = r.f32();
+    }
+    s.grad = grad < kSkinGradientCount ? static_cast<SkinGradient>(grad) : SkinGradient::None;
     if (!r.ok() || type > static_cast<std::uint8_t>(SkinShapeType::Curve)) return false;
     s.t = static_cast<SkinShapeType>(type);
     out = std::move(s);
@@ -367,7 +426,7 @@ void writeCustomSkin(ByteWriter& w, const CustomSkin& skin) {
     w.u32(skin.likes);
     w.u32(skin.dislikes);
     const std::size_t count = std::min(skin.shapes.size(), static_cast<std::size_t>(kMaxSkinShapes));
-    w.u8(static_cast<std::uint8_t>(count));
+    w.u16(static_cast<std::uint16_t>(count));   // u16: kMaxSkinShapes is past a byte
     for (std::size_t i = 0; i < count; ++i) writeSkinShape(w, skin.shapes[i]);
     w.u8(static_cast<std::uint8_t>(skin.kind));
     if (skin.kind != SkinKind::Skin) writeCreationStats(w, skin.stats);
@@ -382,8 +441,8 @@ bool readCustomSkin(ByteReader& r, CustomSkin& out) {
     skin.editedAt = r.f64();
     skin.likes = r.u32();
     skin.dislikes = r.u32();
-    const std::uint8_t count = r.u8();
-    skin.shapes.reserve(count);
+    const std::uint16_t count = r.u16();
+    skin.shapes.reserve(std::min<std::size_t>(count, kMaxSkinShapes));
     for (int i = 0; i < count; ++i) {
         SkinShape shape;
         // A shape that fails to decode is dropped, not fatal: the rest of the
@@ -449,6 +508,12 @@ Json skinToJson(const CustomSkin& skin) {
         j["fill"] = s.fill;
         j["stroke"] = s.stroke;
         j["sw"] = s.sw;
+        // Only a gradient writes these, so a solid skin's row is unchanged.
+        if (s.grad != SkinGradient::None) {
+            j["grad"] = skinGradientName(s.grad);
+            j["fill2"] = s.fill2;
+            putIf(j, "gangle", s.gangle, s.grad == SkinGradient::Linear);
+        }
         shapes.push(std::move(j));
     }
     out["shapes"] = std::move(shapes);
@@ -529,6 +594,9 @@ CustomSkin skinFromJson(const Json& value) {
         s.fill = j["fill"].asString();
         s.stroke = j["stroke"].asString();
         s.sw = j["sw"].asDouble(0.0);
+        if (!parseSkinGradient(j["grad"].asString(), s.grad)) s.grad = SkinGradient::None;
+        s.fill2 = j["fill2"].asString();
+        s.gangle = j["gangle"].asDouble(0.0);
         const Json& points = j["points"];
         if (points.isArray()) {
             for (const Json& p : points.items()) s.points.push_back(p.asDouble(0.0));

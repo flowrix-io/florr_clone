@@ -1,5 +1,7 @@
 #include "client/render/skin_render.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 #include "client/ui/draw.h"
@@ -11,6 +13,63 @@ std::uint32_t skinHexColor(const std::string& text, std::uint32_t fallback) {
     if (!isSkinHexColor(text)) return fallback;
     return static_cast<std::uint32_t>(std::strtoul(text.c_str() + 1, nullptr, 16));
 }
+
+namespace {
+
+/// The shape's extent in its own drawing space -- after the translate and the
+/// rotation, as the path below is built -- which is what a gradient spans.
+void shapeBounds(const SkinShape& s, double& x0, double& y0, double& x1, double& y1) {
+    const auto take = [&](double x, double y) {
+        x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x); y1 = std::max(y1, y);
+    };
+    x0 = y0 = 1e9; x1 = y1 = -1e9;
+    switch (s.t) {
+        case SkinShapeType::Circle: { const double r = s.r != 0 ? s.r : 1.0; take(-r, -r); take(r, r); break; }
+        case SkinShapeType::Ellipse:
+        case SkinShapeType::Rect: {
+            const double rx = s.rx != 0 ? s.rx : 1.0, ry = s.ry != 0 ? s.ry : 1.0;
+            take(-rx, -ry); take(rx, ry);
+            break;
+        }
+        case SkinShapeType::Line: take(0, 0); take(s.x2 - s.x, s.y2 - s.y); break;
+        case SkinShapeType::Curve:
+            // The control points bound a cubic, so their box holds it.
+            take(0, 0); take(s.x2 - s.x, s.y2 - s.y);
+            take(s.cx1 - s.x, s.cy1 - s.y); take(s.cx2 - s.x, s.cy2 - s.y);
+            break;
+        case SkinShapeType::Polygon:
+            for (std::size_t j = 0; j + 1 < s.points.size(); j += 2) take(s.points[j], s.points[j + 1]);
+            break;
+    }
+    if (x0 > x1) { x0 = y0 = -1; x1 = y1 = 1; }
+}
+
+/// `fill` into `fill2` across the shape: along `gangle` for Linear, out from
+/// the middle for Radial.
+CanvasGradient shapeGradient(Canvas& canvas, const SkinShape& s) {
+    double x0, y0, x1, y1;
+    shapeBounds(s, x0, y0, x1, y1);
+    const double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const double hw = (x1 - x0) / 2, hh = (y1 - y0) / 2;
+    CanvasGradient g;
+    if (s.grad == SkinGradient::Radial) {
+        g = canvas.createRadialGradient(static_cast<float>(cx), static_cast<float>(cy), 0.0f,
+                                        static_cast<float>(cx), static_cast<float>(cy),
+                                        static_cast<float>(std::max(0.5, std::hypot(hw, hh))));
+    } else {
+        const double a = s.gangle * kPi / 180.0;
+        const double dx = std::cos(a), dy = std::sin(a);
+        // Far enough along the direction to reach the box's corners.
+        const double reach = std::max(0.5, std::abs(dx) * hw + std::abs(dy) * hh);
+        g = canvas.createLinearGradient(static_cast<float>(cx - dx * reach), static_cast<float>(cy - dy * reach),
+                                        static_cast<float>(cx + dx * reach), static_cast<float>(cy + dy * reach));
+    }
+    g.addColorStop(0.0f, s.fill);
+    g.addColorStop(1.0f, s.fill2);
+    return g;
+}
+
+} // namespace
 
 void renderSkinShapes(Canvas& canvas, const std::vector<SkinShape>& shapes, double radius) {
     const double scale = radius / 25.0;
@@ -68,7 +127,11 @@ void renderSkinShapes(Canvas& canvas, const std::vector<SkinShape>& shapes, doub
                 break;
         }
         if (!s.fill.empty() && s.t != SkinShapeType::Line) {
-            ui::setFill(canvas, skinHexColor(s.fill, ui::kInk));
+            if (s.grad != SkinGradient::None && isSkinHexColor(s.fill) && isSkinHexColor(s.fill2)) {
+                canvas.setFillStyle(shapeGradient(canvas, s));
+            } else {
+                ui::setFill(canvas, skinHexColor(s.fill, ui::kInk));
+            }
             canvas.fill();
         }
         if (!s.stroke.empty() && s.sw > 0) {
