@@ -2009,32 +2009,23 @@ void CombatSystem::applyPoison(World& world, Entity victim, Entity source, doubl
         return;
     }
 
-    // Every bite is its own stack (Afflictions::poisonStacks): poison on a mob
-    // adds up rather than refreshing. The cap is PER POISONER: one player's
-    // bites never crowd out another's, which on a busy target dummy -- three
-    // rings of irises on the one apex dummy everyone tests on -- used to evict
-    // each player's stacks for the others' and read as poison doing less than
-    // it does. Past a player's own cap the bite of theirs with the least
-    // damage left in it -- the new one included -- is the one that goes; past
-    // the whole list's bound, the weakest of anyone's.
+    // One poison per poisoner (Afflictions::poisonStacks): different players'
+    // add up, but a player's own bites never do. Whichever of theirs has more
+    // damage left in it stays, so re-hitting refreshes and a weak petal cannot
+    // overwrite a strong one.
     afflictions.pruneStacks(nowMillis);
-    const PoisonStack bite{attribution, perSecond, untilMillis, periodic};
-    const std::size_t mine = static_cast<std::size_t>(
-        std::count_if(afflictions.poisonStacks.begin(), afflictions.poisonStacks.end(),
-                      [&](const PoisonStack& stack) { return stack.source == attribution; }));
-    if (mine < kMaxPoisonStacks && afflictions.poisonStacks.size() < kMaxPoisonStacksTotal) {
+    const PlayerAccount* account = world.tryGet<PlayerAccount>(attribution);
+    const net::ConnectionId connection = account != nullptr ? account->connection : 0;
+    const PoisonStack bite{attribution, perSecond, untilMillis, periodic, connection};
+    const auto left = [nowMillis](const PoisonStack& stack) {
+        return stack.perSecond * (stack.untilMillis - nowMillis);
+    };
+    // A dose left by a body that is gone gives way to any new one: it could
+    // credit nobody.
+    if (PoisonStack* mine = afflictions.stackFrom(attribution, connection); mine == nullptr) {
         afflictions.poisonStacks.push_back(bite);
-    } else {
-        const auto left = [nowMillis](const PoisonStack& stack) {
-            return stack.perSecond * (stack.untilMillis - nowMillis);
-        };
-        const bool ownCap = mine >= kMaxPoisonStacks;
-        auto weakest = afflictions.poisonStacks.end();
-        for (auto it = afflictions.poisonStacks.begin(); it != afflictions.poisonStacks.end(); ++it) {
-            if (ownCap && it->source != attribution) continue;
-            if (weakest == afflictions.poisonStacks.end() || left(*it) < left(*weakest)) weakest = it;
-        }
-        if (weakest != afflictions.poisonStacks.end() && left(*weakest) < left(bite)) *weakest = bite;
+    } else if (!world.isAlive(mine->source) || left(bite) >= left(*mine)) {
+        *mine = bite;
     }
     summarisePoison(afflictions, nowMillis);
 }
@@ -2458,31 +2449,13 @@ void CombatSystem::tickAfflictions(World& world, double nowMillis, double dt) {
             afflictions.armorShred = 0.0;
             afflictions.armorShredUntilMillis = 0;
         }
-        // A mob holds one stack per bite and EVERY one of them ticks, each
-        // credited to whoever laid it. One tick entry per SOURCE, not per
-        // stack: a ring of irises lays dozens of stacks, and they all land on
-        // the same ledger line anyway.
+        // A mob holds one stack per poisoner and EVERY one of them ticks, each
+        // credited to whoever laid it.
         if (!afflictions.poisonStacks.empty()) {
             afflictions.pruneStacks(nowMillis);
-            const std::size_t first = poison_.size();
             for (const PoisonStack& stack : afflictions.poisonStacks) {
                 if (stack.perSecond <= 0.0) continue;
-                bool merged = false;
-                for (std::size_t i = first; i < poison_.size(); ++i) {
-                    // One line per source AND element: an authored element
-                    // keeps its own scale and reaction, so it cannot be
-                    // folded into the same player's plain poison.
-                    if (poison_[i].source == stack.source &&
-                        poison_[i].elemental.damage == stack.elemental.damage &&
-                        poison_[i].elemental.scale == stack.elemental.scale) {
-                        poison_[i].amount += stack.perSecond * dt;
-                        merged = true;
-                        break;
-                    }
-                }
-                if (!merged) {
-                    poison_.push_back({e, stack.source, stack.perSecond * dt, stack.elemental});
-                }
+                poison_.push_back({e, stack.source, stack.perSecond * dt, stack.elemental});
             }
             summarisePoison(afflictions, nowMillis);
             return;

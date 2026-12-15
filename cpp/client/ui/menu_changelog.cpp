@@ -960,7 +960,7 @@ constexpr ChangelogEntry kChangelog[] = {
         "New profile menu",
         "Clicking on a loadout slot now swaps the petal below it",
         "While holding K or L, click a saved loadout to load it (Shift + click saves)",
-        "Added mobile loadouts, hold the yellow swap button for 1 second and tap the loadout"
+        "Added mobile loadouts, hold the yellow swap button for 1 second and tap the loadout",
       }
     }
 };
