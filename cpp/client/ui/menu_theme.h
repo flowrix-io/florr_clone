@@ -99,13 +99,6 @@ inline constexpr PanelSkin kAssetsSkin{0x3E7C74u, 0x63A89Eu};
 /// which is the one way in. Its Refreshing page a deeper violet, so the two
 /// pages read as two rooms of the same card.
 inline constexpr PanelSkin kTrialsSkin{0x8A63D2u};
-/// The title screen's cards (the play card and the controls card): a deep
-/// slate, drawn translucent so the field still shows through.
-inline constexpr PanelSkin kLobbySkin{0x2F3A4Au};
-inline constexpr double kLobbyCardAlpha = 0.82;
-/// The controls card's heading and its lines.
-inline constexpr std::uint32_t kLobbyHeading = 0xFFE27Au;
-inline constexpr std::uint32_t kLobbyHintText = 0xD8DEE6u;
 /// The squad invite card under the HUD: a rose pink, which no panel the card
 /// could sit beside wears, so it reads as news rather than as a menu.
 inline constexpr PanelSkin kSquadInviteSkin{0xD47A93u};
