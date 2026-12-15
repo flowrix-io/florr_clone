@@ -119,7 +119,9 @@ AchievementStats achievementStats(const PlayerRecord& record) {
     const Json& claims = record.extra[kAchievementsKey];
     if (claims.isObject()) {
         for (const std::string& id : claims.keys()) {
-            if (achievementIndex(id.c_str()) >= 0) ++stats.claimed;
+            // A secret claim is a bonus, not a step to the completionist.
+            const int index = achievementIndex(id.c_str());
+            if (index >= 0 && !kAchievements[index].secret) ++stats.claimed;
         }
     }
     return stats;

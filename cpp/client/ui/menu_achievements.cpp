@@ -191,6 +191,12 @@ RowState rowState(const AchievementDef& def, const AchievementState& state) {
     return state.progress >= def.target ? RowState::Claimable : RowState::InProgress;
 }
 
+/// A secret row stays out of the panel -- card, heading and count -- until it
+/// is complete.
+bool rowHidden(const AchievementDef& def, RowState state) {
+    return def.secret && state == RowState::InProgress;
+}
+
 /// One thing in the list, at its place in the scrolled content: a tier's
 /// heading, or a card.
 struct Item {
@@ -277,11 +283,16 @@ bool AchievementsPanel::render(MenuContext& ctx) {
     // --- what is listed, where ---------------------------------------------------
     int claimedTotal = 0;
     int claimableTotal = 0;
+    int listedTotal = 0;
     std::vector<Item> items;
     double contentHeight = 0;
     if (known) {
         for (int i = 0; i < kAchievementCount; ++i) {
             const RowState s = stateOf(i);
+            // Secret rows never join the total, so a player with every
+            // secret claimed reads past it (6 / 5) and nothing gives away how
+            // many there are.
+            if (!kAchievements[i].secret) ++listedTotal;
             if (s == RowState::Claimed) ++claimedTotal;
             if (s == RowState::Claimable) ++claimableTotal;
         }
@@ -290,6 +301,7 @@ bool AchievementsPanel::render(MenuContext& ctx) {
         for (const int i : achievementDisplayOrder()) {
             const AchievementDef& def = kAchievements[i];
             const RowState s = stateOf(i);
+            if (rowHidden(def, s)) continue;
             if (hideClaimed_ && s == RowState::Claimed) continue;
             if (!any || def.rarity != current) {
                 Item heading;
@@ -393,9 +405,9 @@ bool AchievementsPanel::render(MenuContext& ctx) {
 
     // How far along: claimed out of all, on the game's bar.
     bar(canvas, summaryBar,
-        kAchievementCount > 0 ? static_cast<double>(claimedTotal) / kAchievementCount : 0.0,
+        listedTotal > 0 ? std::min(1.0, static_cast<double>(claimedTotal) / listedTotal) : 0.0,
         skin.border, kXpBar,
-        known ? std::to_string(claimedTotal) + " / " + std::to_string(kAchievementCount) +
+        known ? std::to_string(claimedTotal) + " / " + std::to_string(listedTotal) +
                     " claimed"
               : std::string("Loading..."),
         13.0);
