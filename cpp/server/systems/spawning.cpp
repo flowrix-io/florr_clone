@@ -271,14 +271,14 @@ struct SpawnFootprint {
 };
 
 SpawnFootprint spawnFootprint(const ContentRegistry& content, std::uint16_t mobIndex,
-                              Rarity rarity) {
+                              Rarity rarity, double sizeScale = 1.0) {
     SpawnFootprint footprint;
     if (mobIndex >= content.mobCount()) return footprint;
     const MobConfig& config = content.mob(mobIndex);
-    footprint.radius = content.mobStats(mobIndex, rarity).radius * config.maxRandomSize();
+    footprint.radius = content.mobStats(mobIndex, rarity).radius * config.maxRandomSize() * sizeScale;
     if (config.segmentCount > 0 && config.segmentBodyIndex < content.mobCount()) {
         // spawnBodyChain's own layout: segments stepped off the NOMINAL body.
-        const double bodyRadius = content.mobStats(config.segmentBodyIndex, rarity).radius;
+        const double bodyRadius = content.mobStats(config.segmentBodyIndex, rarity).radius * sizeScale;
         footprint.tail = config.segmentCount * config.segmentSpacing(bodyRadius, bodyRadius);
         footprint.tailRadius = bodyRadius * content.mob(config.segmentBodyIndex).maxRandomSize();
     }
@@ -612,9 +612,133 @@ Entity SpawnSystem::spawnMob(World& world, const Terrain& terrain, const Content
                       kInvalidIndex, facing, clockGated, options);
 }
 
+std::vector<std::uint16_t> SpawnSystem::universalMobTypes(const ContentRegistry& content,
+                                                        const SpawnZone& zone,
+                                                        const Vec2* position) {
+    std::vector<std::uint16_t> result;
+    const auto add = [&](std::uint16_t index) {
+        if (index >= content.mobCount()) return;
+        const MobConfig& config = content.mob(index);
+        // A dungeon entrance is a transport, not a fight on this map. Body
+        // segments are admitted with their head, never as separate encounters.
+        if (config.neverAmbient || config.npc.present || config.chainBody ||
+            config.dungeon.present || harmlessOnContact(config) ||
+            rarityIndex(config.minRarity) > rarityIndex(Rarity::Apex)) return;
+        if (std::find(result.begin(), result.end(), index) == result.end()) result.push_back(index);
+    };
+    const auto addRows = [&](const std::vector<SpawnZone::ResolvedRow>& rows) {
+        flattenResolvedRows(content, rows, Rarity::Apex, false);
+        for (const BandShare& share : bandShares_) add(share.mob);
+    };
+    if (!zone.resolved.empty()) {
+        addRows(zone.resolved);
+    } else {
+        bool matched = false;
+        for (const SpawnZone& region : regions_) {
+            if (region.realm != zone.realm) continue;
+            if (position != nullptr && !zoneContains(region.bounds, region.polygon, *position)) {
+                continue;
+            }
+            addRows(region.resolved);
+            matched = true;
+            if (position != nullptr) break;
+        }
+        // Enumeration considers every region and the map's remaining ground;
+        // placement resolves only the region covering the actual point.
+        if (!matched || position == nullptr) {
+            const MapData* map = worldMaps != nullptr ? worldMaps->forRealm(zone.realm) : nullptr;
+            if (map != nullptr) {
+                const std::uint16_t group = content.mobGroupIndex(map->defaultMobGroup());
+                if (group != kInvalidIndex) {
+                    addRows({SpawnZone::ResolvedRow{group, kInvalidIndex, 1.0}});
+                }
+            }
+        }
+    }
+    // Stand-ins such as the square and magician are normal wild mobs too.
+    for (const std::uint16_t index : content.standInMobs()) {
+        const MobConfig& config = content.mob(index);
+        if (config.replacesIn(zone.biomeName) &&
+            config.replaceChance[static_cast<std::size_t>(rarityIndex(Rarity::Apex))] > 0.0) {
+            add(index);
+        }
+    }
+    return result;
+}
+
+std::vector<SpawnSystem::UniversalCandidate>
+SpawnSystem::universalCandidates(const ContentRegistry& content) {
+    rebuildZones(content);
+    std::vector<UniversalCandidate> result;
+    std::set<Realm> ultraRealms;
+    for (const SpawnZone& zone : zones_) {
+        if (zone.retired || zone.prestige || zone.supersAreStock || !isWorldRealm(zone.realm)) continue;
+        // Use the same weighted blend as the minimap: an Ultra zone can
+        // contain some Mythics or Supers without ceasing to be Ultra ground.
+        if (dominantTierForDifficulty(zone.difficulty) == Rarity::Ultra) {
+            ultraRealms.insert(zone.realm);
+        }
+    }
+    for (const SpawnZone& zone : zones_) {
+        if (zone.retired || zone.prestige || zone.supersAreStock ||
+            ultraRealms.count(zone.realm) == 0) continue;
+        // A native mob keeps its place in the event pool even when its
+        // ordinary habitat is a lower band in this biome.
+        for (const std::uint16_t index : universalMobTypes(content, zone)) {
+            const auto same = [&](const UniversalCandidate& candidate) {
+                return candidate.mobIndex == index && candidate.realm == zone.realm;
+            };
+            if (std::none_of(result.begin(), result.end(), same)) result.push_back({index, zone.realm});
+        }
+    }
+    return result;
+}
+
+Entity SpawnSystem::spawnUniversalMob(World& world, const Terrain& terrain,
+                                      const ContentRegistry& content, std::uint16_t mobIndex,
+                                      Realm realm, double nowMillis, Rng& rng) {
+    bind(world);
+    rebuildZones(content);
+    if (hosted != nullptr && !hosted->hosts(realm)) return NULL_ENTITY;
+    std::vector<std::size_t> bands;
+    bool native = false;
+    for (std::size_t i = 0; i < zones_.size(); ++i) {
+        const SpawnZone& zone = zones_[i];
+        if (zone.realm != realm || zone.retired || zone.prestige || zone.supersAreStock ||
+            !isWorldRealm(zone.realm)) continue;
+        if (!native) {
+            const auto types = universalMobTypes(content, zone);
+            native = std::find(types.begin(), types.end(), mobIndex) != types.end();
+        }
+        if (dominantTierForDifficulty(zone.difficulty) == Rarity::Ultra) bands.push_back(i);
+    }
+    if (!native || bands.empty()) return NULL_ENTITY;
+    const Rect extent = terrain.realmBounds(realm);
+    const SpawnFootprint footprint =
+        spawnFootprint(content, mobIndex, Rarity::Apex, kUniversalMobSizeScale);
+    for (int attempt = 0; attempt < kZonePlacementAttempts; ++attempt) {
+        const SpawnZone& zone = zones_[bands[rng.below(static_cast<std::uint32_t>(bands.size()))]];
+        const Vec2 sampled = samplePointInRect(zone.bounds, extent, rng);
+        if (terrain.blocked(sampled, realm)) continue;
+        const Vec2 at = terrain.resolveCircle(sampled, kMobWallRadius, realm);
+        // Check the point's effective band too: an earlier lower band can
+        // overlap this outline, and wall resolution must not move it there.
+        if (!zoneContains(zone.bounds, zone.polygon, at) || inBorderBand(at, extent) ||
+            terrain.blocked(at, realm) ||
+            dominantTierForDifficulty(difficultyAt(realm, at)) != Rarity::Ultra) continue;
+        const std::optional<double> facing =
+            wakingFacing(viewers_, realm, at, footprint, kMinSpawnDistance, rng);
+        if (!clearOfEveryLap(viewers_, realm, at, footprint, facing, kMinSpawnDistance)) continue;
+        return spawnMobAt(world, terrain, content, mobIndex, Rarity::Universal, at, realm,
+                          nowMillis, rng, 0, kInvalidIndex, facing, false, {}, true);
+    }
+    return NULL_ENTITY;
+}
+
 Entity SpawnSystem::convertMob(World& world, const Terrain& terrain, const ContentRegistry& content,
                                Entity mob, std::uint16_t into, double nowMillis, Rng& rng) {
-    if (into >= content.mobCount() || !world.isAlive(mob) || world.has<Dead>(mob)) {
+    if (into >= content.mobCount() || !world.isAlive(mob) || world.has<Dead>(mob) ||
+        world.has<UniversalEvent>(mob)) {
         return NULL_ENTITY;
     }
     if (world.has<BodySegment>(mob) || world.has<MobPetalRing>(mob) || world.has<Spawner>(mob) ||
@@ -706,7 +830,8 @@ Entity SpawnSystem::convertMob(World& world, const Terrain& terrain, const Conte
 bool SpawnSystem::divideMob(World& world, const Terrain& terrain, const ContentRegistry& content,
                             Entity mob, int pieces, double nowMillis, Rng& rng) {
     if (pieces < 2 || !world.isAlive(mob) || !world.has<MobTag>(mob) || world.has<Dead>(mob) ||
-        world.has<Undead>(mob) || world.has<Pet>(mob) || world.has<DividedMob>(mob)) {
+        world.has<Undead>(mob) || world.has<Pet>(mob) || world.has<DividedMob>(mob) ||
+        world.has<UniversalEvent>(mob)) {
         return false;
     }
     if (world.has<BodySegment>(mob) || world.has<MobPetalRing>(mob) || world.has<Spawner>(mob) ||
@@ -1105,7 +1230,8 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
                                std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
                                double nowMillis, Rng& rng, int depth, std::uint16_t zone,
                                std::optional<double> facing, bool clockGated,
-                               MobSpawnOptions options) {
+                               MobSpawnOptions options, bool universalEvent,
+                               Entity universalRoot) {
     if (mobIndex >= content.mobCount()) return NULL_ENTITY;
 
     const MobConfig& config = content.mob(mobIndex);
@@ -1114,7 +1240,9 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     // universal` or a nest's offset past the top comes out an apex. Enforced
     // here rather than at each call site so a nest, a script and the ambient
     // roll cannot disagree about it.
-    rarity = clampLadderRarity(std::max(rarityIndex(rarity), rarityIndex(config.minRarity)));
+    rarity = universalEvent && rarity == Rarity::Universal
+                 ? Rarity::Universal
+                 : clampLadderRarity(std::max(rarityIndex(rarity), rarityIndex(config.minRarity)));
 
     // A prestige biome has no boss clocks and never fields an eternal or an
     // apex, whoever asks -- the console and a sacrifice included, which is why
@@ -1134,7 +1262,8 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
         return NULL_ENTITY;
     }
 
-    const MobStats stats = content.mobStats(mobIndex, rarity);
+    const MobStats stats = rarity == Rarity::Universal ? content.universalMobStats(mobIndex)
+                                                      : content.mobStats(mobIndex, rarity);
 
     const double jitter = rollSizeJitter(config, rarity, rng);
     const double radius = spawnRadius(stats.radius * jitter, config.visualScale, options.sizeScale,
@@ -1144,6 +1273,13 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     // is for the callers -- a nest, a script, a summon -- that hand over a
     // point inside one.
     const Vec2 at = terrain.resolveCircle(position, kMobWallRadius, realm);
+    // A second wall resolution can move a root again at a complex corner.
+    // Reject it before creating the encounter if it leaves Ultra ground;
+    // segments and summons may extend beyond their root's band as usual.
+    if (universalEvent && universalRoot == NULL_ENTITY &&
+        dominantTierForDifficulty(difficultyAt(realm, at)) != Rarity::Ultra) {
+        return NULL_ENTITY;
+    }
 
     // Held rather than passed straight through: a centipede's body is laid out
     // along its head's facing, and the chain is built once the head is whole.
@@ -1187,7 +1323,13 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
                                   ? radius / stats.radius
                                   : jitter;
     world.add<MobType>(e, MobType{mobIndex, rarity, sizeJitter, options});
-    if (const double undead = mobUndeadMillis(config, rarity); undead > 0.0) {
+    const bool encounter = universalEvent || universalRoot != NULL_ENTITY;
+    if (encounter) {
+        const Entity root = universalRoot != NULL_ENTITY ? universalRoot : e;
+        world.add<UniversalEvent>(e, UniversalEvent{root});
+        world.add<KeepAwake>(e);
+    }
+    if (const double undead = mobUndeadMillis(config, rarity); undead > 0.0 && !encounter) {
         world.add<RisesUndead>(e, RisesUndead{undead});
     }
     if (config.intangible) world.add<Intangible>(e);
@@ -1333,7 +1475,11 @@ void SpawnSystem::spawnBodyChain(World& world, const Terrain& terrain,
                                  int depth, MobSpawnOptions options) {
     // The body's own stats at the HEAD's tier: a mythic centipede is one long
     // mythic animal, not a big head towing a string of common beads.
-    const MobStats bodyStats = content.mobStats(config.segmentBodyIndex, rarity);
+    const MobStats bodyStats = rarity == Rarity::Universal
+                                  ? content.universalMobStats(config.segmentBodyIndex)
+                                  : content.mobStats(config.segmentBodyIndex, rarity);
+    const UniversalEvent* encounter = world.tryGet<UniversalEvent>(head);
+    const Entity universalRoot = encounter != nullptr ? encounter->root : NULL_ENTITY;
     if (!(bodyStats.radius > 0.0)) return;
     const double segmentRadius = spawnRadius(bodyStats.radius,
         content.mob(config.segmentBodyIndex).visualScale, options.sizeScale, terrain.realmSize(realm));
@@ -1359,7 +1505,8 @@ void SpawnSystem::spawnBodyChain(World& world, const Terrain& terrain,
         // time that head comes back to life.
         const Entity segment = spawnMobAt(world, terrain, content, config.segmentBodyIndex, rarity,
                                           at, realm, nowMillis, rng, depth, kInvalidIndex,
-                                          std::nullopt, true, options);
+                                          std::nullopt, true, options,
+                                          rarity == Rarity::Universal, universalRoot);
         if (segment == NULL_ENTITY) break;
 
         BodySegment link;
@@ -1399,6 +1546,8 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
         if (!config.deathSpawn.present && !(config.remainsMillis > 0.0)) continue;
         // Copied out: everything created below may move the corpse's row.
         const Rarity rarity = type->rarity;
+        const UniversalEvent* encounter = world.tryGet<UniversalEvent>(e);
+        const Entity universalRoot = encounter != nullptr ? encounter->root : NULL_ENTITY;
         const Vec2 at = transform->position;
         const double angle = transform->angle;
         const Realm realm = transform->realm;
@@ -1424,11 +1573,23 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
             for (int i = 0; i < config.deathSpawn.count; ++i) {
                 const Entity child =
                     spawnEscort(world, terrain, content, config.deathSpawn.mobIndex, rarity,
-                                escortSpawnPoint(at, rng), realm, NULL_ENTITY, nowMillis, rng, 1);
+                                escortSpawnPoint(at, rng), realm, NULL_ENTITY, nowMillis, rng, 1,
+                                universalRoot);
                 if (child == NULL_ENTITY) break;   // the global cap, nothing else
             }
         }
     }
+    // Helpers belong to one encounter, including independent centipede
+    // segments that would ordinarily become new heads. Removing them is not
+    // another death and cannot produce more loot or death-spawned children.
+    Query<UniversalEvent> encounters{world};
+    encounters.each([&](Entity entity, UniversalEvent& event) {
+        if (entity == event.root) return;
+        if (!world.isAlive(event.root) || world.has<Dead>(event.root) ||
+            commands.destroying(event.root)) {
+            commands.destroy(entity);
+        }
+    });
 }
 
 // An escort is placed by its NEST, not by a band. It comes up at the parent's
@@ -1439,8 +1600,12 @@ void SpawnSystem::answerDeaths(World& world, const Terrain& terrain, const Conte
 // centipede's body segments (spawnBodyChain).
 Entity SpawnSystem::spawnEscort(World& world, const Terrain& terrain, const ContentRegistry& content,
                                 std::uint16_t childIndex, Rarity nestRarity, Vec2 at, Realm realm,
-                                Entity parent, double nowMillis, Rng& rng, int depth) {
+                                Entity parent, double nowMillis, Rng& rng, int depth,
+                                Entity universalRoot) {
     if (census_.mobs >= mobCap) return NULL_ENTITY;
+    if (const UniversalEvent* encounter = world.tryGet<UniversalEvent>(parent)) {
+        universalRoot = encounter->root;
+    }
     // The nest's queen: the first child of the type its config names, by
     // whichever path asks first. She stands at the nest's own tier.
     bool queen = false;
@@ -1458,7 +1623,7 @@ Entity SpawnSystem::spawnEscort(World& world, const Terrain& terrain, const Cont
     const Entity child =
         spawnMobAt(world, terrain, content, childIndex,
                    queen ? nestRarity : minionRarity(nestRarity), at, realm, nowMillis, rng,
-                   depth, kInvalidIndex, std::nullopt, !queen);
+                   depth, kInvalidIndex, std::nullopt, !queen, {}, false, universalRoot);
     if (child == NULL_ENTITY || parent == NULL_ENTITY) return child;
     if (queen) {
         world.add<NestQueen>(child);

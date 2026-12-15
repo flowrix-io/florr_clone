@@ -112,6 +112,8 @@ inline constexpr int kTargetLosRayCap = 8;
 // only the authored speed (or, for `gardn_ai`, nothing at all) sets the pace.
 // All three were once stated per body, so an apex hopped at several times a
 // flower's top speed, and that was taken out on purpose.
+// Controlled Universal encounters apply their separate movement multiplier
+// to every gait and its ceiling, independently of the body's size increase.
 
 /// Fraction of the drift velocity lost per TICK. Calibrated per tick and not
 /// per second, exactly as in the reference: it is gardn's 1/3 at 20 TPS,
@@ -136,7 +138,7 @@ inline constexpr double kPassiveMoveMillis = kPassiveCoastMillis + kPassiveRampM
 /// Ceiling on any idle drift, in units a second: a flower's top speed, the
 /// reference's own 300/30 units per tick. Flat, like everything else in the
 /// drift. It binds only on a mob authored faster than a flower runs, so an idle
-/// one never outpaces the players walking past it.
+/// ordinary mob never outpaces the players walking past it.
 inline constexpr double kMaxWanderSpeed = kPlayerMaxSpeed;
 
 // -- gardn motion --------------------------------------------------------------
@@ -378,8 +380,9 @@ BeeCruiseDrive beeCruiseDrive(double speed, double cruiseSpeed);
 /// The ONE implementation: a bee's idle drift (MobAiSystem::driftPassive)
 /// and an NPC's cruise (NpcSystem) both step through here, so an oracle and a
 /// bee cannot come to fly differently.
+/// `movementScale` raises the global ceiling for controlled Universal mobs.
 Vec2 stepBeeCruise(BeeCruise& cruise, double speed, double ceiling, double nowMillis, double dt,
-                   Rng& rng);
+                   Rng& rng, double movementScale = 1.0);
 
 // -- walking to a point ------------------------------------------------------
 //
@@ -731,6 +734,9 @@ private:
     /// work over data that cannot change while the server is up.
     struct Drive {
         double speed = 0;
+        /// Encounter pace also scales fixed-stride gaits and their ceilings.
+        /// Ordinary tiers keep 1.0, independently of their body size.
+        double movementScale = 1.0;
         /// What the mob moves at while PURSUING: gardn's chase factor, which
         /// has nothing to do with the speed it wanders at. See
         /// MobConfig::chaseSpeed.
@@ -811,7 +817,7 @@ private:
 
     Drive driveFor(std::uint16_t configIndex, Rarity rarity);
     /// driveFor, as `self` runs it this tick: disguised, while its MobAi says
-    /// it still is.
+    /// it still is, then scaled for a controlled Universal encounter.
     Drive driveOf(World& world, Entity self, const MobType& type);
 
     /// Adds the behaviour components this mob's TYPE calls for and it was not
@@ -867,7 +873,8 @@ private:
                    double dt);
     void driftPassive(World& world, Entity self, Motion& motion, MobAi& ai, const Drive& drive,
                       double slow, double nowMillis, double dt);
-    Vec2 wanderToPoint(WanderTarget& wander, Vec2 from, double speed, double nowMillis);
+    Vec2 wanderToPoint(WanderTarget& wander, Vec2 from, double speed, double nowMillis,
+                       double movementScale);
     /// One tick of a `centipede_ai` head's crawl at `speed` (already slowed).
     /// Bends the heading, turns it off a wall ahead, and returns the velocity;
     /// the heading is left in `ai.wanderAngle`.

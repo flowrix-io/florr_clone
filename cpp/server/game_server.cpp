@@ -315,6 +315,10 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // once a tick; the pointer never moves.
     loot_->squads = &squadIndex_;
     combat_->squads = &squadIndex_;
+    combat_->onUniversalDamage = [this](Entity victim, Entity credited, double applied) {
+        creditUniversalDamage(victim, credited, applied);
+    };
+    loot_->universalRecipients = [this](Entity corpse) { return universalRecipients(corpse); };
     loot_->ownerOfGoneBody = [this](Entity body) -> net::ConnectionId {
         const Session* session = creditedSession(body);
         return session != nullptr ? session->connection : 0;
@@ -334,7 +338,7 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // kit has no account bag for the one crown to be in, and a flower already
     // holding it would roll for nothing (bankPickups gives no second one).
     loot_->mayFindUniversalCrown = [this](Entity body) {
-        const Session* session = sessionForEntity(body);
+        const Session* session = creditedSession(body);
         if (session == nullptr || !session->authenticated() || session->userId.empty()) {
             return false;
         }

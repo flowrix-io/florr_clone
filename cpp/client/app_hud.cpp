@@ -634,7 +634,7 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
         const RemoteEntity& entity = entry.second;
         if (entity.kind != net::EntityKind::Mob) continue;
         if (entity.rarity != Rarity::Super && entity.rarity != Rarity::Eternal &&
-            entity.rarity != Rarity::Apex) {
+            entity.rarity != Rarity::Apex && entity.rarity != Rarity::Universal) {
             continue;
         }
         if (prestige && entity.rarity == Rarity::Super) continue;
@@ -710,7 +710,9 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
         // Max health is not on the wire -- only the fraction is -- so it is
         // recomputed from the same config the server sized the mob from. The
         // two cannot disagree: nothing scales a mob's pool after it spawns.
-        const double maxHealth = content().mobStats(boss.typeIndex, boss.rarity).health;
+        const double maxHealth = boss.rarity == Rarity::Universal
+                                     ? content().universalMobStats(boss.typeIndex).health
+                                     : content().mobStats(boss.typeIndex, boss.rarity).health;
         const double health = std::max(0.0, clamp(boss.healthFraction, 0.0, 1.0) * maxHealth);
         HealthBar bar;
         bar.x = centreX - kBarWidth * 0.5;

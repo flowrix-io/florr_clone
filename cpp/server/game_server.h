@@ -50,6 +50,8 @@ class ModeSpawner;
 class LootSystem;
 class NpcSystem;
 class DungeonSystem;
+struct UniversalParticipant;
+struct UniversalDamageLedger;
 
 namespace account_search {
 struct Query;
@@ -876,8 +878,8 @@ private:
     /// or empty: the memo while it is fresh, else a sweep of every account.
     std::string universalHolderName(std::uint16_t petalIndex);
     /// Why takeUniversals is sweeping: a titan forge, which refunds, or a
-    /// universal picked up off the ground (the champion's crown off an apex),
-    /// which does not.
+    /// universal picked up off the ground (the champion's crown off an Apex
+    /// kill or Universal event), which does not.
     enum class UniversalTaken : std::uint8_t { Forged, Found };
     /// Takes every universal `petalIndex` from every tracked account but
     /// `keeperId`, bag and loadout, refunding kTitanForgeRefund apex for each
@@ -1393,6 +1395,13 @@ private:
     /// death, so a table cached against the roster goes stale without the
     /// roster ever moving.
     void rebuildSquadIndex();
+    /// Account-stable participation in a controlled Universal encounter.
+    UniversalParticipant universalParticipant(SquadMemberId member);
+    std::vector<UniversalParticipant> universalRoster(const Squad& squad);
+    void refreshUniversalSquad(const Squad& squad);
+    void refreshUniversalParticipation(UniversalDamageLedger& ledger);
+    void creditUniversalDamage(Entity victim, Entity credited, double applied);
+    std::vector<Entity> universalRecipients(Entity corpse);
     /// The caller's squad, creating a private one if they have none. Four
     /// copies of this create-then-announce dance lived across the reference's
     /// own squad commands.
@@ -1759,6 +1768,16 @@ private:
     /// ticks carry out a slice at a time (Database::beginBackgroundSave).
     /// True when one is running.
     bool startBackgroundSave();
+
+    // --- Universal events (server/universal_spawn.cpp) ---------------------
+    /// The gateway (or a standalone server) alone owns the global 72-hour
+    /// wall-clock reservation. Simulation shards only execute its request.
+    std::string adminUniversal(Session&, const std::string& arguments);
+    void completeUniversalSpawn(const std::string& request, bool placed, int slot);
+    void gwUniversalSpawnResult(int slot, ByteReader&);
+    void shUniversalSpawn(ByteReader&);
+    std::string lastUniversalSpawnRequest_;
+    bool lastUniversalSpawnPlaced_ = false;
 
     // --- the sacrifice (server/sacrifice.cpp) -------------------------------
     /// Puts one Apex Sacrifice on the ground somewhere in Hel whenever its
