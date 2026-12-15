@@ -490,6 +490,10 @@ inline double dropUpgradeMultiplier(Rarity mobRarity) {
 /// than the tier under it (user).
 inline constexpr double kApexEternalDropChance = 0.30;
 inline constexpr double kApexUltraDropChance = 0.20;
+/// A Universal event grades off its own table, a step past an apex's: a
+/// good deal more Eternal, far less Ultra (Super is the rest, 50%).
+inline constexpr double kUniversalEternalDropChance = 0.42;
+inline constexpr double kUniversalUltraDropChance = 0.08;
 
 /// The highest tier a mob drop ever comes at, an apex's included: apex items
 /// are made, not found. Every path that hands a drop the mob's own tier (a

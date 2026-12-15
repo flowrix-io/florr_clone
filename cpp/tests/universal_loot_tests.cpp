@@ -257,7 +257,7 @@ TEST(universal_spawn_pool_uses_eternal_compatible_apex_drop_types) {
     CHECK(std::find(pool.begin(), pool.end(), fixture.content.petalIndex("apex_only")) == pool.end());
 }
 
-TEST(universal_normal_batches_match_apex_rarity_rules_with_thirty_instead_of_ten_copies) {
+TEST(universal_normal_batches_use_apex_rules_with_their_own_grading_and_thirty_copies) {
     RewardFixture fixture;
     CHECK(testsupport::writeText(fixture.path, R"({"event_mob":{"drops":[
         {"itemType":"basic","rarity":"common","probability":1},
@@ -289,9 +289,10 @@ TEST(universal_normal_batches_match_apex_rarity_rules_with_thirty_instead_of_ten
             CHECK_EQ(counts[apexOnly], 0);
             CHECK_EQ(drops.size(), std::size_t(2 * copies));
         }
+        // An apex grades 30 / 20 / 50; a Universal event its own 42 / 8 / 50.
         const double total = 100.0 * copies;
-        CHECK_NEAR(featuredTiers[Rarity::Eternal] / total, 0.30, 0.06);
-        CHECK_NEAR(featuredTiers[Rarity::Ultra] / total, 0.20, 0.06);
+        CHECK_NEAR(featuredTiers[Rarity::Eternal] / total, universal ? 0.42 : 0.30, 0.06);
+        CHECK_NEAR(featuredTiers[Rarity::Ultra] / total, universal ? 0.08 : 0.20, 0.04);
         CHECK_NEAR(featuredTiers[Rarity::Super] / total, 0.50, 0.06);
     }
 }

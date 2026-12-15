@@ -536,10 +536,12 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
             if (column >= 0) perCopy[static_cast<std::size_t>(column)] += percent;
         };
         if (mobRarity == Rarity::Apex) {
-            place(Rarity::Eternal, kApexEternalDropChance * 100.0);
-            place(Rarity::Ultra, kApexUltraDropChance * 100.0);
-            place(Rarity::Super,
-                  (1.0 - kApexEternalDropChance - kApexUltraDropChance) * 100.0);
+            // A Universal grades off its own table (kUniversalEternalDropChance).
+            const double eternal = universal ? kUniversalEternalDropChance : kApexEternalDropChance;
+            const double ultra = universal ? kUniversalUltraDropChance : kApexUltraDropChance;
+            place(Rarity::Eternal, eternal * 100.0);
+            place(Rarity::Ultra, ultra * 100.0);
+            place(Rarity::Super, (1.0 - eternal - ultra) * 100.0);
         } else {
             land(tierBelow(base), down);
             land(base, same);
