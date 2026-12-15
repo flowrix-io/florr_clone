@@ -2168,6 +2168,23 @@ const MobStats& ContentRegistry::mobStats(std::uint16_t index, Rarity r) const {
     return kMissing[tier];
 }
 
+MobStats ContentRegistry::universalMobStats(std::uint16_t index) const {
+    MobStats stats = mobStats(index, Rarity::Apex);
+    stats.health *= kUniversalStrengthBoost;
+    stats.damage *= kUniversalStrengthBoost;
+    stats.poisonPerSecond *= kUniversalStrengthBoost;
+    // Follow the usual radius-to-mass rule, retaining anchored mobs' mass
+    // multiplier rather than making their larger bodies easier to push.
+    const double massScale = stats.mass / bodyMassForRadius(stats.radius);
+    stats.radius *= kUniversalMobSizeScale;
+    stats.mass = bodyMassForRadius(stats.radius) * massScale;
+    stats.speed *= kUniversalMobSpeedScale;
+    stats.chaseSpeed *= kUniversalMobSpeedScale;
+    stats.cruiseSpeed *= kUniversalMobSpeedScale;
+    stats.disguiseSpeed *= kUniversalMobSpeedScale;
+    return stats;
+}
+
 namespace {
 
 MobStats buildMobStats(const MobConfig& c, Rarity r) {

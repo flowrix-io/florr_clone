@@ -49,8 +49,7 @@ struct LootAwarded {};
 // ---------------------------------------------------------------------------
 
 /// TypeScript rarity-specific item expiry, in seconds.
-/// Universal is apex's: nothing drops one, but a drop is an item and an item
-/// can be any tier.
+/// Universal items use the Apex lifetime, including the Champion's Crown.
 inline constexpr std::array<double, kRarityCount> kDropLifetimeByRarity = {
     10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 80.0, 120.0, 300.0, 600.0, 600.0,
 };
@@ -116,6 +115,9 @@ public:
         bool sameTier = false;
         /// Bonus rows only: pay the authored item rarity without grading it.
         bool fixedRarity = false;
+        /// Bonus rows only: an event-specific chance; ordinary kills keep
+        /// `probability`. Missing means the same chance for both.
+        std::optional<double> universalProbability;
     };
 
     /// Parses `path`, then resolves its ids against `content`. The JSON's
@@ -148,6 +150,11 @@ public:
     /// The mob's `bonus` rows, each rolled on its own at every tier (see
     /// Entry::bonus). Empty for almost every mob.
     const std::vector<Entry>& bonusForMob(std::uint16_t mobIndex) const;
+
+    /// Distinct Eternal-compatible petals in this mob's Apex drop pool,
+    /// including its eligible bonus rows. Random sentinels expose their
+    /// possible outcomes here so spawning can reject an empty pool.
+    std::vector<std::uint16_t> universalPetals(std::uint16_t mobIndex) const;
 
     /// Mob ids in the source table the loaded content does not define.
     const std::vector<std::string>& unresolved() const { return unresolved_; }
@@ -194,6 +201,7 @@ private:
         Rarity maxMobRarity = Rarity::Apex;
         bool sameTier = false;
         bool fixedRarity = false;
+        std::optional<double> universalProbability;
     };
 
     void resolve(const ContentRegistry& content);
@@ -218,9 +226,14 @@ private:
 
 /// The chance each flower an apex mob pays out to also finds the Universal
 /// Champion's Crown: rolled per looter, on top of everything the table hands
-/// them, and the one way a drop comes at universal. There is only ever one
+/// them. Universal events have their own chance below. There is only ever one
 /// (GameServer::bankPickups takes it from whoever held it before).
 inline constexpr double kApexUniversalCrownChance = 0.001;
+/// Each eligible Universal event looter's chance at the same exclusive Crown.
+inline constexpr double kUniversalEventCrownChance = 0.01;
+/// Universal event batches use the Apex loot rules with three times the copies.
+inline constexpr int kApexDropCopies = 10;
+inline constexpr int kUniversalDropCopies = 3 * kApexDropCopies;
 
 /// How long a fresh drop lies on the ground before a magnet may pull it in.
 /// A flower walking over it still takes it at once.
@@ -263,6 +276,10 @@ public:
     /// needs; see server/loot_eligibility.h for what a squad changes.
     const SquadEntityIndex* squads = nullptr;
 
+    /// Account-aware event eligibility, supplied by the server. A missing
+    /// callback pays nobody; it never falls back to ordinary mob eligibility.
+    std::function<std::vector<Entity>(Entity)> universalRecipients;
+
     /// The tile world the per-tick pass pushes drops out of. Null in a unit
     /// test, where there is no map; the runtime MUST point it at the server's
     /// terrain or a drop scattered into a rock or into water stays there for
@@ -289,10 +306,10 @@ public:
     /// share it then banks for them (GameServer::shBankAbsentLoot).
     std::function<bool(Entity)> creditsGoneBody;
 
-    /// Whether this flower may roll the Universal Champion's Crown off an apex
-    /// kill: a signed-in player, outside an arena run or a hosted kit, who
-    /// does not hold it already. Null means every looter may, which is what
-    /// a unit test wants.
+    /// Whether this flower may roll the Universal Champion's Crown off an Apex
+    /// kill or Universal event: a signed-in player, outside an arena run or
+    /// a hosted kit, who does not hold it already. Null means every looter may,
+    /// which is what a unit test wants.
     std::function<bool(Entity)> mayFindUniversalCrown;
     /// Pays a flower that does not have the corpse on its screen when a mob
     /// falls straight into its bag (see awardDeaths) instead of leaving its
@@ -302,6 +319,8 @@ public:
     bool creditOffScreen = false;
     /// kApexUniversalCrownChance, as a field so a test can make it certain.
     double universalCrownChance = kApexUniversalCrownChance;
+    /// Independent of the ordinary Apex rate, including in tests.
+    double universalEventCrownChance = kUniversalEventCrownChance;
 
     /// Loads the shared JSON table during server startup. A missing or invalid
     /// file is fatal there instead of silently leaving every mob lootless.
@@ -374,6 +393,13 @@ private:
     /// expiry. The push is not a nicety -- nothing resolves the spawn scatter.
     void maintainDrops(double dt, CommandBuffer& commands);
     void awardDeaths(World& world, const ContentRegistry& content, Rng& rng, EventQueue& events);
+    void awardUniversal(World& world, const ContentRegistry& content, Entity corpse,
+                        std::uint16_t mobIndex, Vec2 at, Realm realm, Rng& rng, EventQueue& events);
+    /// Shared table, rarity, bonus and orb rules for normal mobs and events.
+    void rollMobRewards(World&, const ContentRegistry&, std::uint16_t mobIndex, Rarity mobRarity,
+                        int copies, double dropShare, double crownChance, Rng&,
+                        bool universalEvent = false);
+    void placeOutcomes(World& world, Vec2 at, Realm realm, Rng& rng, EventQueue& events);
     /// One copy of `petal` at `rarity` straight into `player`'s bag, with the
     /// pickup cue its client counts and animates: the share of a flower that
     /// could not see the corpse when it fell (see awardDeaths).

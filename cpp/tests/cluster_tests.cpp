@@ -611,6 +611,92 @@ TEST(global_chat_reaches_every_server_and_local_chat_stays_put) {
     CHECK(c.stepUntil({&alice, &bobby}, [&] { return heard(bobby, "psst"); }));
 }
 
+TEST(universal_spawns_use_one_gateway_clock_across_admins_on_different_shards) {
+    Cluster c("cluster-universal", 2, [](const std::string& path) {
+        seedTwo(path);
+        seedUser(path, "admin2", kPassword, true);
+    });
+    CHECK(apart(c));
+    if (!c.ready) return;
+    NetClient first, second;
+    CHECK(c.signIn(first, "admin1"));
+    CHECK(c.signIn(second, "admin2"));
+    CHECK(c.join(first, {&second}));
+    CHECK(c.join(second, {&first}, "desert"));
+    first.sendChat("/admin universal spawn");
+    second.sendChat("/admin universal spawn");
+    CHECK(c.stepUntil({&first, &second}, [&] {
+        return c.gateway.database().storedTable("universalSpawn")["placed"].asBool();
+    }));
+    c.step(12, {&first, &second});
+    const Json saved = c.gateway.database().storedTable("universalSpawn");
+    CHECK(!saved["pending"].asBool());
+    CHECK(saved["readyAt"].asDouble() > c.gateway.database().nowMillis() + 71.0 * 60 * 60 * 1000);
+    int roots = 0;
+    for (const auto& server : c.servers) {
+        Query<UniversalEvent> mobs{server->world()};
+        mobs.each([&](Entity e, UniversalEvent& event) { roots += event.root == e; });
+    }
+    CHECK_EQ(roots, 1);
+    CHECK(heard(first, "Universal cooldown:") || heard(second, "Universal cooldown:"));
+    CHECK_EQ(c.gateway.database().storedTable("notifications").size(), std::size_t(1));
+    second.requestNotifications(20, 0);
+    CHECK(c.stepUntil({&first, &second}, [&] { return !second.notifications().empty(); }));
+    CHECK(second.notifications().front().message.find("A Universal ") == 0);
+    second.sendChat("/admin universal spawn");
+    c.step(15, {&first, &second});
+    CHECK_EQ(c.gateway.database().storedTable("universalSpawn")["requestId"].asString(),
+             saved["requestId"].asString());
+}
+
+TEST(universal_selected_mob_crosses_the_gateway_to_its_native_shard) {
+    Cluster c("cluster-universal-choice", 2, seedTwo);
+    if (!apart(c)) { CHECK(false); return; }
+    NetClient admin;
+    CHECK(c.signIn(admin, "admin1"));
+    CHECK(c.join(admin, {}, "desert"));
+    GameServer* garden = c.serverFor("garden");
+    GameServer* desert = c.serverFor("desert");
+    CHECK(garden != nullptr);
+    CHECK(desert != nullptr);
+    CHECK(garden != desert);
+    if (garden == nullptr || desert == nullptr) return;
+    CHECK(GameServerPeer::bodyOf(*desert, "admin1") != NULL_ENTITY);
+
+    admin.sendChat("/admin universal spawn not_a_real_mob");
+    CHECK(c.stepUntil({&admin}, [&] { return heard(admin, "Unknown mob"); }));
+    CHECK(c.gateway.database().storedTable("universalSpawn").isNull());
+    // The command begins on the desert shard, the gateway owns the choice
+    // and cooldown, and the exact selected species is sent to the garden.
+    admin.sendChat("/admin universal spawn BeE");
+    CHECK(c.stepUntil({&admin}, [&] {
+        return c.gateway.database().storedTable("universalSpawn")["placed"].asBool();
+    }));
+    const Json saved = c.gateway.database().storedTable("universalSpawn");
+    CHECK_EQ(saved["mob"].asString(), std::string("bee"));
+    CHECK_EQ(saved["realm"].asInt(), static_cast<int>(realmIndex(c.realm("garden"))));
+    CHECK(!saved["pending"].asBool());
+    int roots = 0;
+    for (const auto& server : c.servers) {
+        Query<UniversalEvent, MobType, Transform> mobs{server->world()};
+        mobs.each([&](Entity entity, UniversalEvent& event, MobType& type, Transform& transform) {
+            if (event.root != entity) return;
+            ++roots;
+            CHECK(server.get() == garden);
+            CHECK_EQ(content().mob(type.configIndex).id, std::string("bee"));
+            CHECK_EQ(type.rarity, Rarity::Universal);
+            CHECK_EQ(transform.realm, c.realm("garden"));
+        });
+    }
+    CHECK_EQ(roots, 1);
+    CHECK_EQ(c.gateway.database().storedTable("notifications").size(), std::size_t(1));
+    CHECK(c.gateway.database().storedTable("notifications")[0]["message"].asString().find(
+              "A Universal Bee ") == 0);
+    admin.sendChat("/admin universal spawn ladybug");
+    CHECK(c.stepUntil({&admin}, [&] { return heard(admin, "Universal cooldown:"); }));
+    CHECK_EQ(c.gateway.database().storedTable("universalSpawn").dump(), saved.dump());
+}
+
 TEST(players_online_counts_a_sharded_game_and_lets_go_of_who_left) {
     Cluster c("cluster-online", 2, seedTwo);
     CHECK(apart(c));

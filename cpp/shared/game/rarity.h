@@ -254,6 +254,10 @@ inline constexpr double adminReachScale(Rarity r) { return r == Rarity::Admin ? 
 /// Universal is one more step of the ladder past apex: 3x, like every tier
 /// before it (user's rule, 2026-12-02; it was sqrt(2)).
 inline constexpr double kUniversalStrengthBoost = 3.0;
+/// Size and movement of controlled Universal mob encounters, relative to
+/// Apex. These do not change Universal petals, pets, or authored NPCs.
+inline constexpr double kUniversalMobSizeScale = 1.9;
+inline constexpr double kUniversalMobSpeedScale = 1.1;
 /// Admin over apex. Pinned to what it was when universal was sqrt(2) and Admin
 /// 25 times universal, so making universal stronger did not move Admin.
 inline constexpr double kAdminStrengthBoost = 1.4142135623730951 * 25.0;

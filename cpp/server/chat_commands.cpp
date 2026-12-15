@@ -1257,6 +1257,7 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
                     "Spawn mobs (tiers 1-3)");
             command("triggerspawn [biome] [rarity] - Make a biome spawn its own mob of that "
                     "rarity in one of its bands now; default your biome and apex (tiers 1-3)");
+            command("universal status|list|spawn [mob|random] - Universal event in an Ultra zone; shared 72-hour cooldown (tiers 1-3)");
             command("spawn_npc &lt;mobType&gt; [rarity] [players|hostile|neutral] - Any mob, as "
                     "an NPC where you stand (tiers 1-3)");
             command("arena - Hosted games: bring/return/map/empty/build/wall/floor/pvp");
@@ -2800,6 +2801,13 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
         out("Spawned " + (count > 1 ? std::to_string(count) + "x " : std::string()) + words[2] +
             " " + words[1] + where +
             (count > 1 ? (stack ? ", stacked" : ", unstacked") : ""));
+        return;
+    }
+
+    if (verb == "universal") {
+        if (lacks(AdminPower::SpawnMobs)) return;
+        const std::string answer = adminUniversal(session, lowerCase(trimmed(rest)));
+        if (!answer.empty()) out(answer);
         return;
     }
 

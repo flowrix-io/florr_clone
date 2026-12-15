@@ -937,6 +937,13 @@ struct MobSpawnOptions {
     bool invisible = false;
 };
 
+/// The one controlled Universal encounter and everything it summons. Only
+/// `root == entity` owns an event reward; helpers and body segments never do.
+/// These fields are server state, not client-selectable spawn options.
+struct UniversalEvent {
+    Entity root = NULL_ENTITY;
+};
+
 struct MobType {
     std::uint16_t configIndex = 0;
     Rarity rarity = Rarity::Common;
@@ -1972,6 +1979,7 @@ FLIX_COMPONENT(flix::PlayerLocation);
 FLIX_COMPONENT(flix::TeleporterState);
 FLIX_COMPONENT(flix::AuraCooldowns);
 FLIX_COMPONENT(flix::MobType);
+FLIX_COMPONENT(flix::UniversalEvent);
 FLIX_COMPONENT(flix::MobAi);
 FLIX_COMPONENT(flix::WanderTarget);
 FLIX_COMPONENT(flix::PassiveMotion);

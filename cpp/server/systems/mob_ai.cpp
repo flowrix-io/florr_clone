@@ -421,9 +421,22 @@ MobAiSystem::Drive MobAiSystem::driveFor(std::uint16_t configIndex, Rarity rarit
 }
 
 MobAiSystem::Drive MobAiSystem::driveOf(World& world, Entity self, const MobType& type) {
-    const Drive drive = driveFor(type.configIndex, type.rarity);
+    Drive drive = driveFor(type.configIndex, type.rarity);
     const MobAi* ai = world.tryGet<MobAi>(self);
-    return ai != nullptr && ai->disguised ? drive.disguised() : drive;
+    if (ai != nullptr && ai->disguised) drive = drive.disguised();
+    // Universal NPCs and lower-tier encounter helpers keep their own pace.
+    // Scale a copy after the disguise and cruise caps are resolved: the
+    // shared Apex cache must stay unchanged, and every gait should cover
+    // 1.1 times its Apex distance, including ones with a fixed stride.
+    if (type.rarity == Rarity::Universal && world.has<UniversalEvent>(self)) {
+        drive.movementScale = kUniversalMobSpeedScale;
+        drive.speed *= drive.movementScale;
+        drive.chaseSpeed *= drive.movementScale;
+        drive.cruise.thrust *= drive.movementScale;
+        drive.cruise.ceiling *= drive.movementScale;
+        drive.jumpDistance *= drive.movementScale;
+    }
+    return drive;
 }
 
 void MobAiSystem::equipBehaviour(World& world, Entity self, const Drive& drive, double nowMillis) {
@@ -1078,7 +1091,8 @@ void MobAiSystem::driftPassive(World& world, Entity self, Motion& motion, MobAi&
         // The slow scales the thrust, which for an unstated cruise is
         // exactly `speed` above.
         passive->velocity = stepBeeCruise(cruise, drive.cruise.thrust * slow,
-                                          drive.cruise.ceiling, nowMillis, dt, rng_);
+                                          drive.cruise.ceiling, nowMillis, dt, rng_,
+                                          drive.movementScale);
         ai.wanderAngle = cruise.heading;
         passive->stateStartMillis = cruise.headingPickedMillis;
         motion.velocity = passive->velocity;
@@ -1114,7 +1128,7 @@ void MobAiSystem::driftPassive(World& world, Entity self, Motion& motion, MobAi&
         // common does. Integrated on the mob's one carried velocity, so a
         // chase that has just ended coasts out through the idle second instead
         // of stopping dead -- and a recoil off a flower carries into the drift.
-        const double terminal = kGardnHopPeakSpeed * 4.0 * ramp * slow;
+        const double terminal = kGardnHopPeakSpeed * drive.movementScale * 4.0 * ramp * slow;
         motion.velocity =
             gardnStep(motion.velocity, Vec2::fromAngle(ai.wanderAngle, terminal), dt);
         passive->velocity = motion.velocity;
@@ -1130,7 +1144,7 @@ void MobAiSystem::driftPassive(World& world, Entity self, Motion& motion, MobAi&
     // Friction is per TICK, not per second: this is a fixed-step integrator and
     // spreading it over dt changes how far every idle mob in the world travels.
     passive->velocity = (passive->velocity * (1.0 - kPassiveFriction) + push)
-                            .clampedLength(kMaxWanderSpeed);
+                            .clampedLength(kMaxWanderSpeed * drive.movementScale);
     motion.velocity = passive->velocity;
 }
 
@@ -1240,7 +1254,7 @@ BeeCruiseDrive beeCruiseDrive(double speed, double cruiseSpeed) {
 }
 
 Vec2 stepBeeCruise(BeeCruise& cruise, double speed, double ceiling, double nowMillis, double dt,
-                   Rng& rng) {
+                   Rng& rng, double movementScale) {
     const double accel = speed * kPassiveAccelScale;
     // The heading sways at 1.5 rad/s scaled by sin(2t) -- which integrates to
     // the +-0.75 rad weave of the flight line -- around a base heading
@@ -1261,12 +1275,13 @@ Vec2 stepBeeCruise(BeeCruise& cruise, double speed, double ceiling, double nowMi
     const Vec2 push = Vec2::fromAngle(cruise.heading, magnitude);
     // The hop's ceiling, and the cruise's own tighter one under it; see
     // kBeeCruiseSpeed. Friction is per TICK, as it is for the hop.
-    const double limit = std::min(kMaxWanderSpeed, ceiling);
+    const double limit = std::min(kMaxWanderSpeed * movementScale, ceiling);
     cruise.velocity = (cruise.velocity * (1.0 - kPassiveFriction) + push).clampedLength(limit);
     return cruise.velocity;
 }
 
-Vec2 MobAiSystem::wanderToPoint(WanderTarget& wander, Vec2 from, double speed, double nowMillis) {
+Vec2 MobAiSystem::wanderToPoint(WanderTarget& wander, Vec2 from, double speed, double nowMillis,
+                               double movementScale) {
     if (wander.pickedAtMillis <= 0.0 || nowMillis - wander.pickedAtMillis > kWanderRepickMillis) {
         const double range = kEnemyWanderRange;
         wander.destination = from + Vec2{rng_.range(-range, range), rng_.range(-range, range)};
@@ -1278,7 +1293,7 @@ Vec2 MobAiSystem::wanderToPoint(WanderTarget& wander, Vec2 from, double speed, d
     const double gap = offset.length();
     // Arrived: stop rather than jitter across the last unit of it.
     if (!(gap > kWanderArriveDistance)) return Vec2{0, 0};
-    return offset * (std::min(speed * kMobWanderSpeedScale, kMaxWanderSpeed) / gap);
+    return offset * (std::min(speed * kMobWanderSpeedScale, kMaxWanderSpeed * movementScale) / gap);
 }
 
 Vec2 MobAiSystem::crawl(const Terrain& terrain, const Transform& transform, MobAi& ai,
@@ -1294,7 +1309,9 @@ Vec2 MobAiSystem::crawl(const Terrain& terrain, const Transform& transform, MobA
     heading = wrapAngle(turnOffWalls(terrain, transform.position, transform.realm, heading));
     ai.wanderAngle = heading;
     if (!(speed > 0.0)) return Vec2{0, 0};
-    return Vec2::fromAngle(heading, std::min(speed * kMobWanderSpeedScale, kMaxWanderSpeed));
+    return Vec2::fromAngle(heading,
+                          std::min(speed * kMobWanderSpeedScale,
+                                   kMaxWanderSpeed * drive.movementScale));
 }
 
 void MobAiSystem::roam(const Terrain& terrain, const Transform& transform, Motion& motion,
@@ -1305,7 +1322,9 @@ void MobAiSystem::roam(const Terrain& terrain, const Transform& transform, Motio
     }
     ai.wanderAngle = wrapAngle(turnOffWalls(terrain, transform.position, transform.realm,
                                             ai.wanderAngle));
-    const Vec2 push = Vec2::fromAngle(ai.wanderAngle, std::min(std::max(speed, 0.0), kMaxWanderSpeed));
+    const Vec2 push = Vec2::fromAngle(ai.wanderAngle,
+                                     std::min(std::max(speed, 0.0),
+                                              kMaxWanderSpeed * drive.movementScale));
     motion.velocity = drive.gardnMotion ? gardnStep(motion.velocity, push, dt) : push;
 }
 
@@ -1330,7 +1349,8 @@ Vec2 MobAiSystem::steerIdle(World& world, const Terrain& terrain, Entity self,
         }
         if (WanderTarget* wander = world.tryGet<WanderTarget>(self)) {
             motion.velocity =
-                wanderToPoint(*wander, transform.position, drive.speed * slow, nowMillis);
+                wanderToPoint(*wander, transform.position, drive.speed * slow, nowMillis,
+                               drive.movementScale);
             return motion.velocity;
         }
     }
@@ -2154,7 +2174,8 @@ void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGr
                                        transform.realm, ai, false, Vec2{0, 0}, range);
         }
         if (WanderTarget* wander = world.tryGet<WanderTarget>(self)) {
-            desired = wanderToPoint(*wander, transform.position, speed, nowMillis);
+            desired = wanderToPoint(*wander, transform.position, speed, nowMillis,
+                                    drive.movementScale);
         }
         motion.velocity = desired;
         if (desired.lengthSq() > kDirectionEpsilonSq) facing = desired;
@@ -2639,7 +2660,9 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
                 reload = reload || (ring->seats[i] == NULL_ENTITY && nowMillis >= ring->reloadAtMillis[i]);
             if (reload) {
                 const auto rarity = type->rarity;
-                const auto stats = content().mobStats(type->configIndex, rarity);
+                const auto stats = rarity == Rarity::Universal
+                                       ? content().universalMobStats(type->configIndex)
+                                       : content().mobStats(type->configIndex, rarity);
                 const auto nextId = allocateNetId;
                 commands.defer([self, spec, stats, rarity, nextId, nowMillis](World& deferred) {
                     if (!isStanding(deferred, self)) return;

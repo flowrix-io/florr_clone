@@ -430,6 +430,9 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             database_.putAccount(account);
             break;
         }
+        case ToServer::UniversalSpawn:
+            shUniversalSpawn(reader);
+            break;
         case ToServer::Table: {
             const std::string key = reader.str();
             const std::string text = reader.blob();
