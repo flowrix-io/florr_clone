@@ -504,7 +504,7 @@
   },
   "hel_beetle": {
     "guaranteed": true,
-    "dropChance": 0.7,
+    "fullRarityChance": 0.7,
     "drops": [
       {
         "type": "petal",
@@ -1879,7 +1879,7 @@
   },
   "hel_wasp": {
     "guaranteed": true,
-    "dropChance": 0.3,
+    "fullRarityChance": 0.3,
     "drops": [
       {
         "type": "petal",
@@ -1893,7 +1893,7 @@
   },
   "hel_spider": {
     "guaranteed": true,
-    "dropChance": 0.75,
+    "fullRarityChance": 0.75,
     "drops": [
       {
         "type": "petal",
@@ -1932,7 +1932,7 @@
   },
   "hel_centipede": {
     "guaranteed": true,
-    "dropChance": 0.3,
+    "fullRarityChance": 0.3,
     "drops": [
       {
         "type": "petal",
@@ -1946,7 +1946,7 @@
   },
   "hel_centipede_body": {
     "guaranteed": true,
-    "dropChance": 0.3,
+    "fullRarityChance": 0.3,
     "drops": [
       {
         "type": "petal",

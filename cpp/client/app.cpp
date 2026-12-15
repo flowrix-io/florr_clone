@@ -21,6 +21,7 @@
 #include "client/render/art_cache.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten/heap.h>
+#include <emscripten/em_asm.h>
 #endif
 #include "client/app.h"
 
@@ -1216,6 +1217,15 @@ void App::frame(double dt) {
     takePhase(framePhases_.menus);
     window_.present();
     takePhase(framePhases_.present);
+#ifdef __EMSCRIPTEN__
+    // The page keeps the canvas hidden behind its "Loading..." until this, the
+    // first frame the game itself drew (client/web/shell.html): what was on
+    // the canvas before it is the window library's own loader.
+    if (!firstFrameShown_) {
+        firstFrameShown_ = true;
+        EM_ASM({ if (Module.flixFirstFrame) Module.flixFirstFrame(); });
+    }
+#endif
 
     // One heartbeat a second while the socket is up, as the reference's own
     // interval does. It is what makes the ping readout a number.

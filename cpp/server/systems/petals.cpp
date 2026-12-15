@@ -2485,7 +2485,10 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
             const double along = pull.x * tangent.x + pull.y * tangent.y;
             const double pressing = std::max(0.0, -(pull.x * normal.x + pull.y * normal.y));
             const double free = std::max(0.0, std::fabs(along) - kPetalMobFriction * pressing);
-            const double slide = std::min(free * kPetalMobSlideRate, spinSpeed) * std::max(0.0, dt);
+            // Capped by how fast the ring turns either way -- a yin yang turns
+            // it backwards, and a stopped ring still lets it slide.
+            const double cap = std::max(std::fabs(spinSpeed), kPetalMobSlideMinSpeed);
+            const double slide = std::min(free * kPetalMobSlideRate, cap) * std::max(0.0, dt);
             instance.attractedBearing =
                 wrapAngle(instance.attractedBearing + std::copysign(slide, along) / edge);
         }

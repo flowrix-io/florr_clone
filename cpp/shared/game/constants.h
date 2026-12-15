@@ -555,10 +555,12 @@ inline constexpr double kAttractedPetalMaxSpeed = 800.0;
 /// this many units for every unit pressed: a place deep inside a big mob
 /// (a third eye's wide ring) barely moves the petal, a place off to the side
 /// of it (a small turning ring) slides it easily.
-inline constexpr double kPetalMobFriction = 1.0;
+inline constexpr double kPetalMobFriction = 0.5;
 /// How fast what is left of the pull slides the petal, per second, as a
-/// share of that distance. Never faster than the ring carries it.
-inline constexpr double kPetalMobSlideRate = 3.0;
+/// share of that distance. Never faster than the ring carries it, or than
+/// kPetalMobSlideMinSpeed when the ring is slower than that.
+inline constexpr double kPetalMobSlideRate = 4.0;
+inline constexpr double kPetalMobSlideMinSpeed = 100.0;
 
 /// The plain bubble's secondary reload (the user's call, 2026-12-13): once it
 /// is back on the ring it waits this long before defending can pop it, so a

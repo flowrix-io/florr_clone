@@ -971,19 +971,18 @@ constexpr ChangelogEntry kChangelog[] = {
         "Bubble now waits 0.1s after reloading before it can pop (shown on its card as \"1s + 0.1s\")",
         "Petals are bouncier: they swing further past their spot when you attack, defend, let go, or stop moving",
         "Shots no longer push mobs around. Mobs push the shots instead",
-        "Eggs now take 20s to reload (was 5s). Pets still hatch 0.5s after the egg is back",
-        "Hel mobs drop their loot less often (Wasp and Centipede 30% of kills, Beetle 70%, Spider 75%)",
+        "Eggs now take 10s to reload (was 5s). Pets still hatch 0.5s after the egg is back",
+        "Hel mobs drop at their full rarity less often (Wasp and Centipede 30% of kills, Beetle 70%, Spider 75%); otherwise the drop is one rarity lower",
         "Petals on a mob now have friction, like florr.io: they slide along its side much slower, and barely at all when your ring presses them into it (e.g. Third Eye on a big mob)",
         "New loading screen: just \"Loading...\" on a dark grey background",
         "Petal changes:",
         "  Blueberries: Damage 120 -> 75",
         "  Golden Leaf: Damage 16 -> 12",
         "  Paperclip: Damage 10 -> 30, Health 10 -> 25",
-        "  Domino: Damage 1 -> 3",
+        "  Domino: Damage 1 -> 2",
         "  Wing: Damage 20 -> 30",
         "  Pincer: slows mobs of its rarity or lower by 80% (was 50%), still a lot less on higher rarity mobs",
-        "  Jelly: pushes mobs of its rarity or lower much further, and a lot less on higher rarity mobs",
-        "  Pharaoh Beetle, Mummy Beetle and Item Spawner Eggs: their pets hit much softer (they were out-damaging petals a rarity higher)"
+        "  Jelly: pushes mobs of its rarity or lower much further, and a lot less on higher rarity mobs"
       }
     }
 };

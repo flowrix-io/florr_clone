@@ -36,12 +36,12 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
             errorOut = path + ": table for '" + mobId + "' must contain a drops array";
             return false;
         }
-        if (table.contains("dropChance")) {
-            if (!table["dropChance"].isNumber()) {
-                errorOut = path + ": dropChance for '" + mobId + "' must be a number";
+        if (table.contains("fullRarityChance")) {
+            if (!table["fullRarityChance"].isNumber()) {
+                errorOut = path + ": fullRarityChance for '" + mobId + "' must be a number";
                 return false;
             }
-            chances.emplace_back(mobId, clamp(table["dropChance"].asDouble(), 0.0, 1.0));
+            chances.emplace_back(mobId, clamp(table["fullRarityChance"].asDouble(), 0.0, 1.0));
         }
 
         for (const Json& entry : table["drops"].items()) {
@@ -873,8 +873,10 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
             const bool wearsOrb = worn.magic != kRarityCount || worn.glitch != kRarityCount;
 
             selected_.clear();
-            // The table's own odds of paying this flower at all (dropChance).
-            if (!(tableChance < 1.0) || rng.chance(tableChance)) rollTable(table, mobRarity, rng);
+            rollTable(table, mobRarity, rng);
+            // The table's odds of its graded drop coming at full rarity
+            // (fullRarityChance). Missed, it still drops, a rarity lower.
+            const bool fullRarity = !(tableChance < 1.0) || rng.chance(tableChance);
             const std::size_t featured = gradeEveryRow ? 0 : pickFeatured(rng);
 
             for (std::size_t row = 0; row < selected_.size(); ++row) {
@@ -897,6 +899,12 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
                     // would turn a common spider's third eye into a legendary
                     // one.
                     if (!petalComesAt(content.petal(petalIndex), rarity)) continue;
+                    // A missed full-rarity roll: one rarity down, unless the
+                    // petal does not come that low, when it keeps this one.
+                    if (graded && !fullRarity && rarityIndex(rarity) > 0) {
+                        const Rarity lower = clampRarity(rarityIndex(rarity) - 1);
+                        if (petalComesAt(content.petal(petalIndex), lower)) rarity = lower;
+                    }
                     OrbForm form{petalIndex, kRarityCount};
                     if (wearsOrb) {
                         form = orbFormFor(content, worn, petalIndex, rarity, content.magicFormOf(petalIndex),

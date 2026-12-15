@@ -145,10 +145,10 @@ public:
     const std::vector<Entry>& guaranteedForMob(std::uint16_t mobIndex,
                                                Rarity mobRarity = Rarity::Apex) const;
 
-    /// A table's `dropChance` (default 1): the chance a kill hands each
-    /// flower its table at all -- graded row and chaff alike; bonus rows roll
-    /// on their own. How a mob whose short table would otherwise pay its few
-    /// petals at full tier on nearly every kill (Hel's) is held to the
+    /// A table's `fullRarityChance` (default 1): the chance a kill's graded
+    /// drop comes at the rarity it rolled. Otherwise it comes one rarity
+    /// lower -- never nothing. How a mob whose short table would otherwise pay
+    /// its few petals at full tier on every kill (Hel's) is held to the
     /// average.
     double dropChanceForMob(std::uint16_t mobIndex) const;
 

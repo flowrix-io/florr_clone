@@ -2658,7 +2658,7 @@
     },
     "domino": {
         "name": "Domino",
-        "damage": 3,
+        "damage": 2,
         "health": 16,
         "size": 1.1,
         "cooldown": 1000,

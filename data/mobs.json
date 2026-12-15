@@ -1366,7 +1366,6 @@
         ]
     },
     "item_spawner": {
-        "petDamageScale": 0.6,
         "name": "Item Spawner",
         "health": 100000000,
         "damage": 50,
@@ -2642,7 +2641,6 @@
         }
     },
     "mummy_beetle": {
-        "petDamageScale": 0.65,
         "name": "Mummy Beetle",
         "health": 100,
         "damage": 30,
@@ -2677,7 +2675,6 @@
         "undead_common_ms": 1000
     },
     "pharaoh_beetle": {
-        "petDamageScale": 0.45,
         "name": "Pharaoh Beetle",
         "health": 100,
         "damage": 30,

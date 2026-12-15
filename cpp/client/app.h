@@ -1167,6 +1167,8 @@ private:
     /// Negative until the first frame stamps it.
     double bootFadeStartSeconds_ = -1;
     void drawBootFade(Canvas&);
+    /// Whether the page has been told the game drew its first frame.
+    bool firstFrameShown_ = false;
     void beginTeleportIris();
     void drawTeleportIris(Canvas&);
 
