@@ -336,11 +336,12 @@ TEST(universal_encounter_sees_through_the_hel_walls_it_walks_through) {
     CHECK(!helMobTargets(hel, hel.at(20.0, 28.0), hel.at(20.0, 43.0), false));
 }
 
-TEST(universal_encounter_passes_through_other_mobs_on_any_map) {
-    // Two mobs laid over each other are pushed apart -- unless one of them is
-    // a Universal encounter, which neither pushes nor is pushed.
+TEST(mobs_part_by_rarity_mass_and_a_universal_shoulders_others_aside) {
+    // Two mobs laid over each other are pushed apart. Of one tier, they part
+    // evenly; a Universal against an apex, the apex gives way.
     loadShippedContent();
-    const auto overlapAfter = [](bool universal) {
+    struct Moves { double first; double second; };
+    const auto part = [](bool universal) {
         World world;
         Terrain terrain;
         MovementSystem movement;
@@ -360,8 +361,10 @@ TEST(universal_encounter_passes_through_other_mobs_on_any_map) {
             if (event) world.add<UniversalEvent>(mob, UniversalEvent{mob});
             return mob;
         };
-        const Entity a = spawn(kStart, universal);
-        const Entity b = spawn(kStart + Vec2{stats.radius * 0.5, 0.0}, false);
+        const Vec2 firstAt = kStart;
+        const Vec2 secondAt = kStart + Vec2{stats.radius * 0.5, 0.0};
+        const Entity a = spawn(firstAt, universal);
+        const Entity b = spawn(secondAt, false);
         const Entity player = world.create();
         world.add<PlayerTag>(player);
         world.add<Transform>(player, Transform{kStart + Vec2{0.0, 300.0}, 0.0});
@@ -371,13 +374,23 @@ TEST(universal_encounter_passes_through_other_mobs_on_any_map) {
         world.add<Health>(player, Health{100.0, 100.0});
         world.add<Faction>(player, Faction{Team::Players, false});
         double now = 10000.0;
-        for (int i = 0; i < 20; ++i) {
+        for (int i = 0; i < 3; ++i) {
             movement.run(world, terrain, now, net::kTickSeconds);
             now += net::kTickMillis;
         }
-        return distance(world.get<Transform>(a).position, world.get<Transform>(b).position);
+        return Moves{distance(world.get<Transform>(a).position, firstAt),
+                     distance(world.get<Transform>(b).position, secondAt)};
     };
-    const double start = content().mobStats(content().mobIndex("hornet"), Rarity::Apex).radius * 0.5;
-    CHECK(overlapAfter(false) > start + 1.0);
-    CHECK_NEAR(overlapAfter(true), start, 1e-6);
+    const Moves even = part(false);
+    CHECK(even.first > 1.0);
+    CHECK_NEAR(even.first, even.second, 1e-6);
+    const Moves shove = part(true);
+    CHECK(shove.second > 1.0);
+    // Universal 20 against apex 14: each moves in inverse proportion, 14 : 20.
+    CHECK(shove.first < shove.second * 0.8);
+    CHECK_NEAR(shove.first / shove.second, rarityMass(Rarity::Apex) / rarityMass(Rarity::Universal), 0.05);
+    CHECK(rarityMass(Rarity::Universal) > rarityMass(Rarity::Apex));
+    for (int tier = 1; tier < kLadderRarityCount; ++tier) {
+        CHECK(rarityMass(static_cast<Rarity>(tier)) > rarityMass(static_cast<Rarity>(tier - 1)));
+    }
 }
