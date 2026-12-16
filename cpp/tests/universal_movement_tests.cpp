@@ -162,8 +162,8 @@ TEST(universal_movement_keeps_the_boost_when_a_stated_cruise_hits_the_player_spe
 
 namespace {
 
-// Hel's pit on the shipped map: a mob walked across the "+" and out through
-// the pit's ring wall, as a Universal encounter or as an ordinary mob.
+// Hel on the shipped map: a mob walked out through the pit's ring wall and
+// the rings beyond, as a Universal encounter or as an ordinary mob.
 struct HelPit {
     World world;
     Terrain terrain;
@@ -232,16 +232,8 @@ struct HelPit {
 
 } // namespace
 
-TEST(universal_encounter_goes_through_hel_pits_cross_and_ring_wall) {
+TEST(universal_encounter_goes_through_hel_pits_ring_wall) {
     HelPit hel;
-    // Across the "+": from one quarter of the pit, west over its north-south
-    // arm into the next quarter.
-    const Vec2 quarter = hel.centre + Vec2{10.0 * hel.tile, 10.0 * hel.tile};
-    const Vec2 west{-300.0, 0.0};
-    const Vec2 universal = hel.walk(quarter, west, true, 400);
-    const Vec2 ordinary = hel.walk(quarter, west, false, 400);
-    CHECK(universal.x < hel.centre.x - 8.0 * hel.tile);
-    CHECK(ordinary.x > hel.centre.x);
     // Out through the pit's ring wall (21.5-28 tiles out, no gate at 20
     // degrees) and on through the Mythic ring's (35-40.5), where an ordinary
     // mob is held at the first.
@@ -322,12 +314,12 @@ bool helMobTargets(HelPit& hel, Vec2 mobAt, Vec2 playerAt, bool universal) {
 
 TEST(universal_encounter_sees_through_the_hel_walls_it_walks_through) {
     HelPit hel;
-    // Either side of the pit's north-south "+" arm: walled off from each other.
-    const Vec2 east = hel.centre + Vec2{7.0 * hel.tile, 10.0 * hel.tile};
-    const Vec2 west = hel.centre + Vec2{-7.0 * hel.tile, 10.0 * hel.tile};
-    CHECK(hel.terrain.segmentBlocked(east, west, hel.realm));
-    CHECK(helMobTargets(hel, east, west, true));
-    CHECK(!helMobTargets(hel, east, west, false));
+    // From the pit to a flower behind its ring wall: walled off from each other.
+    const Vec2 pit = hel.at(20.0, 18.0);
+    const Vec2 mythic = hel.at(20.0, 31.0);
+    CHECK(hel.terrain.segmentBlocked(pit, mythic, hel.realm));
+    CHECK(helMobTargets(hel, pit, mythic, true));
+    CHECK(!helMobTargets(hel, pit, mythic, false));
     // Through the pit's ring wall to a flower in the Mythic ring: seen.
     CHECK(helMobTargets(hel, hel.at(20.0, 24.0), hel.at(20.0, 32.0), true));
     CHECK(!helMobTargets(hel, hel.at(20.0, 24.0), hel.at(20.0, 32.0), false));
@@ -336,12 +328,11 @@ TEST(universal_encounter_sees_through_the_hel_walls_it_walks_through) {
     CHECK(!helMobTargets(hel, hel.at(20.0, 28.0), hel.at(20.0, 43.0), false));
 }
 
-TEST(mobs_part_by_rarity_mass_and_a_universal_shoulders_others_aside) {
-    // Two mobs laid over each other are pushed apart. Of one tier, they part
-    // evenly; a Universal against an apex, the apex gives way.
+TEST(universal_encounter_passes_through_other_mobs_on_any_map) {
+    // Two mobs laid over each other are pushed apart -- unless one of them is
+    // a Universal encounter, which neither pushes nor is pushed.
     loadShippedContent();
-    struct Moves { double first; double second; };
-    const auto part = [](bool universal) {
+    const auto overlapAfter = [](bool universal) {
         World world;
         Terrain terrain;
         MovementSystem movement;
@@ -361,10 +352,8 @@ TEST(mobs_part_by_rarity_mass_and_a_universal_shoulders_others_aside) {
             if (event) world.add<UniversalEvent>(mob, UniversalEvent{mob});
             return mob;
         };
-        const Vec2 firstAt = kStart;
-        const Vec2 secondAt = kStart + Vec2{stats.radius * 0.5, 0.0};
-        const Entity a = spawn(firstAt, universal);
-        const Entity b = spawn(secondAt, false);
+        const Entity a = spawn(kStart, universal);
+        const Entity b = spawn(kStart + Vec2{stats.radius * 0.5, 0.0}, false);
         const Entity player = world.create();
         world.add<PlayerTag>(player);
         world.add<Transform>(player, Transform{kStart + Vec2{0.0, 300.0}, 0.0});
@@ -374,23 +363,13 @@ TEST(mobs_part_by_rarity_mass_and_a_universal_shoulders_others_aside) {
         world.add<Health>(player, Health{100.0, 100.0});
         world.add<Faction>(player, Faction{Team::Players, false});
         double now = 10000.0;
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 20; ++i) {
             movement.run(world, terrain, now, net::kTickSeconds);
             now += net::kTickMillis;
         }
-        return Moves{distance(world.get<Transform>(a).position, firstAt),
-                     distance(world.get<Transform>(b).position, secondAt)};
+        return distance(world.get<Transform>(a).position, world.get<Transform>(b).position);
     };
-    const Moves even = part(false);
-    CHECK(even.first > 1.0);
-    CHECK_NEAR(even.first, even.second, 1e-6);
-    const Moves shove = part(true);
-    CHECK(shove.second > 1.0);
-    // Universal 20 against apex 14: each moves in inverse proportion, 14 : 20.
-    CHECK(shove.first < shove.second * 0.8);
-    CHECK_NEAR(shove.first / shove.second, rarityMass(Rarity::Apex) / rarityMass(Rarity::Universal), 0.05);
-    CHECK(rarityMass(Rarity::Universal) > rarityMass(Rarity::Apex));
-    for (int tier = 1; tier < kLadderRarityCount; ++tier) {
-        CHECK(rarityMass(static_cast<Rarity>(tier)) > rarityMass(static_cast<Rarity>(tier - 1)));
-    }
+    const double start = content().mobStats(content().mobIndex("hornet"), Rarity::Apex).radius * 0.5;
+    CHECK(overlapAfter(false) > start + 1.0);
+    CHECK_NEAR(overlapAfter(true), start, 1e-6);
 }
