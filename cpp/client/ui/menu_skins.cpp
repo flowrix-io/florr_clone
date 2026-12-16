@@ -551,6 +551,10 @@ std::string serializeShape(const Shape& s) {
         out += " rot=" + numberText(s.rot);
     }
     if (!s.fill.empty()) out += " fill=" + s.fill;
+    if (s.grad != SkinGradient::None && !s.fill2.empty()) {
+        out += std::string(" grad=") + skinGradientName(s.grad) + " fill2=" + s.fill2;
+        if (s.grad == SkinGradient::Linear && s.gangle != 0) out += " gangle=" + numberText(s.gangle);
+    }
     if (!s.stroke.empty()) out += " stroke=" + s.stroke;
     if (s.sw > 0) out += " sw=" + numberText(s.sw);
     return out;
@@ -578,11 +582,14 @@ enum class Act : std::uint8_t {
     /// and its spawn group (`dir` -1 or +1), the footer's Export and Add to
     /// game, and a Browse card's Copy JSON and Add to game (`id`).
     Kind, View, Ai, Group, Export, AddToGame, CopyJson, AddCard,
+    /// The selected shape's gradient: `i` a SkinGradient; and the colour
+    /// its gradient runs into (`color`, "" for none).
+    Gradient, Fill2,
 };
 
 /// A shape's numbers, then a design's (CreationStats).
 enum class Field : std::uint8_t {
-    X, Y, R, Rx, Ry, Rot, Sw,
+    X, Y, R, Rx, Ry, Rot, Sw, GAngle,
     Damage, Health, Reload, Count, Size, Speed, Xp,
 };
 
@@ -672,7 +679,7 @@ struct Studio {
     /// starred skins only, newest first. The server sorts (SkinSort).
     using Sort = SkinSort;
     /// Which of the selected shape's two colours the custom picker edits.
-    enum class PickerTarget : std::uint8_t { None, Fill, Stroke };
+    enum class PickerTarget : std::uint8_t { None, Fill, Stroke, Fill2 };
     enum class PickerDrag : std::uint8_t { None, Square, Hue };
 
     Tab tab = Tab::Create;
@@ -843,7 +850,11 @@ struct Studio {
     /// column under it.
     Rect drawViewSwitch(Canvas&, Rect);
     double drawPalette(Canvas&, Rect, const char* caption, const std::string& current,
-                       bool isFill);
+                       PickerTarget target);
+    /// The selected shape's gradient: Off / Linear / Radial, then -- when on
+    /// -- the colour it runs into and, for Linear, its angle. Returns the y
+    /// the next block may start at.
+    double drawGradient(Canvas& canvas, Rect r, const Shape& s);
     void drawPicker(Canvas&, Rect, const std::string& current, double timeSeconds);
     void drawSortRow(Canvas&, double timeSeconds);
     void drawVoteRow(Canvas&, Rect, const CustomSkin&);
@@ -1068,7 +1079,8 @@ void Studio::stepper(Canvas& canvas, Rect r, const char* caption, Field field, d
 
 /// The swatch grid. Returns the y the next block may start at.
 double Studio::drawPalette(Canvas& canvas, Rect r, const char* caption,
-                           const std::string& current, bool isFill) {
+                           const std::string& current, PickerTarget target) {
+    const bool isFill = target == PickerTarget::Fill;
     ui::text(canvas, caption, r.x, r.y + 7.0, label(kCaptionSize));
     // The first cell is "none": no fill / no outline, which is a real choice.
     // The last opens the custom-colour picker.
@@ -1082,7 +1094,7 @@ double Studio::drawPalette(Canvas& canvas, Rect r, const char* caption,
             // otherwise -- so a colour from the picker still shows which cell
             // it came from, and the ring says so as a swatch's would.
             const bool custom = !current.empty() && !isPaletteColour(current);
-            const bool open = picker == (isFill ? PickerTarget::Fill : PickerTarget::Stroke);
+            const bool open = picker == target;
             canvas.save();
             clipRound(canvas, cell, 3.0);
             if (custom) {
@@ -1100,7 +1112,7 @@ double Studio::drawPalette(Canvas& canvas, Rect r, const char* caption,
                         custom ? kAccentPurple : open ? kPaper : kInk, custom || open ? 2.5 : 1.0);
             Action pick;
             pick.k = Act::Picker;
-            pick.i = isFill ? 0 : 1;
+            pick.i = target == PickerTarget::Fill ? 0 : target == PickerTarget::Stroke ? 1 : 2;
             addRegion(cell, pick);
             continue;
         }
@@ -1128,11 +1140,34 @@ double Studio::drawPalette(Canvas& canvas, Rect r, const char* caption,
                     isCurrent ? kAccentPurple : kInk, isCurrent ? 2.5 : 1.0);
 
         Action pick;
-        pick.k = isFill ? Act::Fill : Act::Stroke;
+        pick.k = isFill ? Act::Fill : target == PickerTarget::Fill2 ? Act::Fill2 : Act::Stroke;
         pick.color = colour;
         addRegion(cell, pick);
     }
     return sy + size + 14.0;
+}
+
+double Studio::drawGradient(Canvas& canvas, Rect r, const Shape& s) {
+    ui::text(canvas, "Gradient", r.x, r.y + 7.0, label(kCaptionSize));
+    static const char* const kLabels[] = {"Off", "Linear", "Radial"};
+    const double chipW = std::min(72.0, (r.w - 8.0) / 3.0);
+    for (int i = 0; i < kSkinGradientCount; ++i) {
+        Action pick;
+        pick.k = Act::Gradient;
+        pick.i = i;
+        const bool active = static_cast<int>(s.grad) == i;
+        actionChip(canvas, {r.x + i * (chipW + 4.0), r.y + 16.0, chipW, 22.0}, kLabels[i], pick,
+                   active ? kAccentPurple : kRowFill, kBodySize);
+    }
+    double cy = r.y + 46.0;
+    if (s.grad == SkinGradient::None) return cy;
+    cy = drawPalette(canvas, {r.x, cy, r.w, 0}, "Gradient end", s.fill2, PickerTarget::Fill2);
+    if (s.grad == SkinGradient::Linear) {
+        stepper(canvas, {r.x, cy, (r.w - 12.0) / 2, 40.0}, "Gradient angle", Field::GAngle, s.gangle,
+                15);
+        cy += 48.0;
+    }
+    return cy;
 }
 
 // --- the panel -------------------------------------------------------------
@@ -1380,9 +1415,10 @@ void Studio::drawProps(Canvas& canvas, Rect r, double timeSeconds) {
     }
 
     if (s->t != ShapeType::Line) {
-        cy = drawPalette(canvas, {r.x, cy, r.w, 0}, "Fill", s->fill, true);
+        cy = drawPalette(canvas, {r.x, cy, r.w, 0}, "Fill", s->fill, PickerTarget::Fill);
+        if (!s->fill.empty()) cy = drawGradient(canvas, {r.x, cy, r.w, 0}, *s);
     }
-    cy = drawPalette(canvas, {r.x, cy, r.w, 0}, "Outline", s->stroke, false);
+    cy = drawPalette(canvas, {r.x, cy, r.w, 0}, "Outline", s->stroke, PickerTarget::Stroke);
 
     syncPicker();
     if (const std::string* colour = pickerColour()) {
@@ -1498,7 +1534,9 @@ void Studio::drawPicker(Canvas& canvas, Rect r, const std::string& current,
     const double squareH = std::min(kPickerSquareMaxH, r.h - kPickerCaption - 4.0);
     if (squareH < kPickerSquareMinH) return;
 
-    ui::text(canvas, picker == PickerTarget::Fill ? "Custom fill" : "Custom outline", r.x,
+    ui::text(canvas, picker == PickerTarget::Fill    ? "Custom fill"
+                     : picker == PickerTarget::Fill2 ? "Custom gradient end"
+                                                     : "Custom outline", r.x,
              r.y + 7.0, label(kCaptionSize));
     Action close;
     close.k = Act::Picker;
@@ -1561,7 +1599,7 @@ void Studio::drawPicker(Canvas& canvas, Rect r, const std::string& current,
     const Rect chip{cx, top, r.right() - cx, 26.0};
     if (current.empty()) {
         fillRound(canvas, chip, 3.0, kSwatchNone);
-        ui::text(canvas, picker == PickerTarget::Fill ? "No fill" : "No outline",
+        ui::text(canvas, picker == PickerTarget::Stroke ? "No outline" : "No fill",
                  chip.x + chip.w / 2, chip.y + chip.h / 2, label(kCaptionSize, Align::Centre));
     } else {
         fillRound(canvas, chip, 3.0, hexColor(current));
@@ -2032,6 +2070,14 @@ void Studio::step(Field field, double delta) {
         case Field::Ry: s->ry = set(s->ry, 0.5, kSkinRadiusLimit); break;
         case Field::Rot: s->rot = set(s->rot, -180.0, 180.0); break;
         case Field::Sw: s->sw = set(s->sw, 0.0, kMaxSkinStrokeWidth); break;
+        case Field::GAngle: {
+            // Wraps, as a direction does: 180 and -180 are the same way.
+            double a = round1(s->gangle + delta);
+            while (a > 180.0) a -= 360.0;
+            while (a <= -180.0) a += 360.0;
+            s->gangle = a;
+            break;
+        }
         default: break;   // a design's numbers, handled above
     }
 }
@@ -2064,6 +2110,8 @@ std::string* Studio::pickerColour() {
     switch (picker) {
         case PickerTarget::Fill: return s->t == ShapeType::Line ? nullptr : &s->fill;
         case PickerTarget::Stroke: return &s->stroke;
+        case PickerTarget::Fill2:
+            return s->t == ShapeType::Line || s->grad == SkinGradient::None ? nullptr : &s->fill2;
         case PickerTarget::None: break;
     }
     return nullptr;
@@ -2343,7 +2391,7 @@ std::string Studio::parseShapes(const std::string& source, std::vector<Shape>& o
         };
 
         static const char* const kNumKeys[] = {"x",  "y",  "rot", "sw",  "r",   "rx", "ry",
-                                              "x2", "y2", "cx1", "cy1", "cx2", "cy2"};
+                                              "x2", "y2", "cx1", "cy1", "cx2", "cy2", "gangle"};
         for (const char* key : kNumKeys) {
             const std::string* v = find(key);
             double parsedValue = 0;
@@ -2351,7 +2399,7 @@ std::string Studio::parseShapes(const std::string& source, std::vector<Shape>& o
                 return where + "\"" + key + "\" must be a number";
             }
         }
-        for (const char* key : {"fill", "stroke"}) {
+        for (const char* key : {"fill", "stroke", "fill2"}) {
             const std::string* v = find(key);
             if (v && !v->empty() && !isSkinHexColor(*v)) {
                 return where + "\"" + key + "\" must be a #rrggbb color";
@@ -2373,6 +2421,16 @@ std::string Studio::parseShapes(const std::string& source, std::vector<Shape>& o
         s.fill = fill ? *fill : std::string();
         s.stroke = stroke ? *stroke : std::string();
         s.sw = num("sw", stroke && !stroke->empty() ? 2.0 : 0.0);
+        if (const std::string* grad = find("grad")) {
+            if (!parseSkinGradient(*grad, s.grad)) {
+                return where + "\"grad\" must be none, linear or radial";
+            }
+        }
+        if (const std::string* fill2 = find("fill2")) s.fill2 = *fill2;
+        s.gangle = num("gangle", 0);
+        // A gradient needs its end colour; fill2 alone turns one on.
+        if (s.grad == SkinGradient::None && !s.fill2.empty() && !find("grad")) s.grad = SkinGradient::Linear;
+        if (s.fill2.empty()) s.grad = SkinGradient::None;
         // Mirror sanitizeSkinShape's outline defaults for the open shapes, so the
         // live preview matches what publishing would produce.
         if ((t == ShapeType::Line || t == ShapeType::Curve) && s.stroke.empty() && s.fill.empty()) {
@@ -2484,6 +2542,30 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
         case Act::Fill:
             if (Shape* s = selectedShape()) s->fill = a.color;
             break;
+        case Act::Fill2:
+            if (Shape* s = selectedShape()) {
+                s->fill2 = a.color;
+                // No end colour is no gradient.
+                if (a.color.empty()) {
+                    s->grad = SkinGradient::None;
+                    if (picker == PickerTarget::Fill2) closePicker();
+                }
+            }
+            break;
+        case Act::Gradient:
+            if (Shape* s = selectedShape()) {
+                s->grad = static_cast<SkinGradient>(std::clamp(a.i, 0, kSkinGradientCount - 1));
+                if (s->grad == SkinGradient::None) {
+                    if (picker == PickerTarget::Fill2) closePicker();
+                } else if (!isSkinHexColor(s->fill2)) {
+                    // A first gradient runs from the fill towards white -- or
+                    // towards black, for a fill that is already pale.
+                    const std::uint32_t c = hexColor(s->fill);
+                    const int lum = static_cast<int>(((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255)) / 10;
+                    s->fill2 = lum > 180 ? "#222222" : "#ffffff";
+                }
+            }
+            break;
         case Act::Stroke:
             if (Shape* s = selectedShape()) {
                 s->stroke = a.color;
@@ -2495,7 +2577,9 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
         case Act::Picker: {
             // The custom cell toggles its own picker and switches from the
             // other one; the picker's Close button only closes.
-            const PickerTarget want = a.i == 0 ? PickerTarget::Fill : PickerTarget::Stroke;
+            const PickerTarget want = a.i == 0   ? PickerTarget::Fill
+                                    : a.i == 2 ? PickerTarget::Fill2
+                                               : PickerTarget::Stroke;
             if (a.dir == 1 || picker == want) {
                 closePicker();
             } else {

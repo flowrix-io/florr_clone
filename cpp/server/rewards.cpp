@@ -202,9 +202,33 @@ void GameServer::bankKills() {
                              return a.damage > b.damage;
                          });
         if (universal) {
-            // Use the usual boss kill line and top damage dealer credit,
-            // while keeping Universal events out of gallery/star awards.
+            // The usual boss kill line and top damage dealer credit. Whoever
+            // qualified for the event's loot (the same damage floors) gets the
+            // kill in the gallery's Universal column, once per account; no stars.
             announceBossDefeat(death.entity, *type, ranked);
+            const std::string universalMobId = content().mob(type->configIndex).id;
+            paidAccounts.clear();
+            for (const Entity body : universalRecipients(death.entity)) {
+                Session* session = creditedSession(body);
+                if (session == nullptr || session->userId.empty()) continue;
+                if (std::find(paidAccounts.begin(), paidAccounts.end(), session->connection) !=
+                    paidAccounts.end()) {
+                    continue;
+                }
+                paidAccounts.push_back(session->connection);
+                if (shard_ && session->lease == 0) {
+                    shCreditKill(session->userId, universalMobId, Rarity::Universal, 0.0);
+                    continue;
+                }
+                if (session->eventKit) {
+                    session->eventKit->recordKill(universalMobId, Rarity::Universal);
+                } else {
+                    database_.recordKill(session->userId, universalMobId, Rarity::Universal);
+                }
+                database_.markDirty();
+                noteDue(session->killsDue, type->configIndex, Rarity::Universal);
+                session->profileDue = true;
+            }
             continue;
         }
         const Health* health = world_.tryGet<Health>(death.entity);

@@ -384,6 +384,17 @@ std::uint16_t DropTables::petalFor(const Entry& entry, Rng& rng, Rarity rarity) 
 // Rolls
 // ---------------------------------------------------------------------------
 
+namespace {
+/// One graded copy of a Universal event: its own fixed table
+/// (kUniversalEternalDropChance), where an apex uses kApexEternalDropChance.
+Rarity finishUniversalDropRarity(Rng& rng) {
+    const double roll = rng.unit();
+    if (roll < kUniversalEternalDropChance) return Rarity::Eternal;
+    if (roll < kUniversalEternalDropChance + kUniversalUltraDropChance) return Rarity::Ultra;
+    return Rarity::Super;
+}
+} // namespace
+
 Rarity LootSystem::scaleDropRarity(Rarity authoredRarity, Rarity mobRarity, Rng& rng) {
     // Above uncommon, 90% of graded rows first become one tier below the
     // mob; common and uncommon rows keep their authored table rarity.
@@ -939,7 +950,9 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content,
                        : chaffDropRarity(mobRarity, rng);
             for (int i = 0; i < copies; ++i) {
                 if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
-                Rarity rarity = graded ? finishDropRarity(base, mobRarity, rng) : base;
+                Rarity rarity = !graded       ? base
+                              : universalEvent ? finishUniversalDropRarity(rng)
+                                               : finishDropRarity(base, mobRarity, rng);
                 // A sentinel row (`random`, `elemental_stick`) resolves
                 // per COPY, not per row.
                 const std::uint16_t petalIndex = tables_.petalFor(*entry, rng, rarity);
@@ -980,8 +993,9 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content,
             const int bonusCopies = entry.fixedRarity ? 1 : copies;
             for (int i = 0; i < bonusCopies; ++i) {
                 if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
-                const Rarity rolled = entry.sameTier || entry.fixedRarity
-                    ? base : finishDropRarity(base, mobRarity, rng);
+                const Rarity rolled = entry.sameTier || entry.fixedRarity ? base
+                    : universalEvent ? finishUniversalDropRarity(rng)
+                                     : finishDropRarity(base, mobRarity, rng);
                 const Rarity rarity = clampRarity(std::min(rarityIndex(rolled), rarityIndex(bonusCap)));
                 const std::uint16_t petalIndex = tables_.petalFor(entry, rng, rarity);
                 if (petalIndex >= content.petalCount() ||

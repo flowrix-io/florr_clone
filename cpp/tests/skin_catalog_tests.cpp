@@ -361,3 +361,62 @@ TEST(an_odd_polygon_value_does_not_desync_the_shapes_after_it) {
     CHECK_EQ(b.fill, std::string("#ffffff"));
     CHECK_EQ(r.remaining(), static_cast<std::size_t>(0));
 }
+
+// A gradient rides the wire and the file whole, and a full-size skin -- past
+// a byte's worth of shapes -- keeps every one.
+TEST(a_gradient_and_a_full_size_skin_survive_the_wire_and_the_file) {
+    SkinShape g;
+    g.t = SkinShapeType::Rect;
+    g.rx = 10;
+    g.ry = 6;
+    g.fill = "#ff0000";
+    g.grad = SkinGradient::Linear;
+    g.fill2 = "#0000ff";
+    g.gangle = 45;
+    CustomSkin skin;
+    skin.id = "grad";
+    skin.name = "Grad";
+    skin.shapes.assign(static_cast<std::size_t>(kMaxSkinShapes), g);
+    skin.shapes.back().grad = SkinGradient::Radial;
+
+    ByteWriter w;
+    writeCustomSkin(w, skin);
+    ByteReader r(w.data(), w.size());
+    CustomSkin wire;
+    CHECK(readCustomSkin(r, wire));
+    CHECK_EQ(wire.shapes.size(), static_cast<std::size_t>(kMaxSkinShapes));
+    CHECK(wire.shapes[0].grad == SkinGradient::Linear);
+    CHECK_EQ(wire.shapes[0].fill2, std::string("#0000ff"));
+    CHECK_EQ(wire.shapes[0].gangle, 45.0);
+    CHECK(wire.shapes.back().grad == SkinGradient::Radial);
+    CHECK_EQ(r.remaining(), static_cast<std::size_t>(0));
+
+    const CustomSkin file = skinFromJson(skinToJson(skin));
+    CHECK_EQ(file.shapes.size(), static_cast<std::size_t>(kMaxSkinShapes));
+    CHECK(file.shapes[0].grad == SkinGradient::Linear);
+    CHECK_EQ(file.shapes[0].fill2, std::string("#0000ff"));
+    CHECK(file.shapes.back().grad == SkinGradient::Radial);
+    CHECK_EQ(file.shapes.back().gangle, 0.0);
+}
+
+TEST(a_gradient_missing_a_colour_is_a_solid_fill) {
+    SkinShape s;
+    s.t = SkinShapeType::Circle;
+    s.r = 8;
+    s.fill = "#ff0000";
+    s.grad = SkinGradient::Linear;
+    s.fill2 = "nope";
+    SkinShape kept;
+    CHECK(sanitizeSkinShape(s, kept));
+    CHECK(kept.grad == SkinGradient::None);
+    CHECK(kept.fill2.empty());
+    CHECK_EQ(kept.fill, std::string("#ff0000"));
+    // A solid shape writes nothing new to the file.
+    CustomSkin solid;
+    solid.shapes.push_back(kept);
+    const Json j = skinToJson(solid)["shapes"].items()[0];
+    CHECK(!j.contains("grad"));
+    CHECK_EQ(skinGradientMid(s), std::string("#ff0000"));
+    s.fill2 = "#0000ff";
+    CHECK_EQ(skinGradientMid(s), std::string("#7f007f"));
+}

@@ -593,6 +593,16 @@ void MobAiSystem::recover(World& world, Entity self, const Drive& drive, double 
 // Targeting
 // ---------------------------------------------------------------------------
 
+namespace {
+
+/// A Universal going through Hel's walls sees through them too.
+bool seesThroughPhasedWalls(const MobAi* ai, Vec2 target) {
+    (void)target;
+    return ai != nullptr && ai->phasesWalls;
+}
+
+} // namespace
+
 Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain,
                                   Entity self, Vec2 from, Realm realm, double range,
                                   bool raisedOnly, const MobType* selfType) {
@@ -641,8 +651,12 @@ Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain,
     // decision and looks again on the next one.
     const std::size_t rays = std::min<std::size_t>(candidates_.size(),
                                                    static_cast<std::size_t>(kTargetLosRayCap));
+    const MobAi* selfAi = world.tryGet<MobAi>(self);
     for (std::size_t i = 0; i < rays; ++i) {
-        if (!terrain.segmentBlocked(from, candidates_[i].position, realm)) return candidates_[i].entity;
+        if (seesThroughPhasedWalls(selfAi, candidates_[i].position) ||
+            !terrain.segmentBlocked(from, candidates_[i].position, realm)) {
+            return candidates_[i].entity;
+        }
     }
     return NULL_ENTITY;
 }
@@ -769,7 +783,8 @@ bool MobAiSystem::holdTarget(World& world, const Terrain& terrain, Vec2 from, Re
     // ...and once a wall has hidden it for kMobSightGraceMillis straight, not
     // on the first ray that hits one: dropping at once made hugging a wall a
     // free escape from every mob in the game.
-    if (!terrain.segmentBlocked(from, transform->position, realm)) {
+    if (seesThroughPhasedWalls(&ai, transform->position) ||
+        !terrain.segmentBlocked(from, transform->position, realm)) {
         ai.unseenTarget = NULL_ENTITY;
         return true;
     }
@@ -1306,7 +1321,9 @@ Vec2 MobAiSystem::crawl(const Terrain& terrain, const Transform& transform, MobA
     if (ai.crawlTurn == 0) ai.crawlTurn = rng_.chance(0.5) ? 1 : -1;
     if (rng_.chance(dt / kCentipedeFlipSeconds)) ai.crawlTurn = static_cast<std::int8_t>(-ai.crawlTurn);
     heading += ai.crawlTurn * kCentipedeTurnRate * dt;
-    heading = wrapAngle(turnOffWalls(terrain, transform.position, transform.realm, heading));
+    if (!ai.phasesWalls) {
+        heading = wrapAngle(turnOffWalls(terrain, transform.position, transform.realm, heading));
+    }
     ai.wanderAngle = heading;
     if (!(speed > 0.0)) return Vec2{0, 0};
     return Vec2::fromAngle(heading,
@@ -1320,8 +1337,10 @@ void MobAiSystem::roam(const Terrain& terrain, const Transform& transform, Motio
         ai.nextHeadingMillis = nowMillis + kDiggerRoamMillis;
         ai.wanderAngle = rng_.angle();
     }
-    ai.wanderAngle = wrapAngle(turnOffWalls(terrain, transform.position, transform.realm,
-                                            ai.wanderAngle));
+    if (!ai.phasesWalls) {
+        ai.wanderAngle = wrapAngle(turnOffWalls(terrain, transform.position, transform.realm,
+                                                ai.wanderAngle));
+    }
     const Vec2 push = Vec2::fromAngle(ai.wanderAngle,
                                      std::min(std::max(speed, 0.0),
                                               kMaxWanderSpeed * drive.movementScale));
@@ -2473,8 +2492,13 @@ void MobAiSystem::placeFollower(World& world, const Terrain& terrain, Entity sel
 
     // A segment lives in its leader's space, whatever it was born into.
     transform->realm = leader->realm;
-    const Vec2 placed = terrain.resolveCircle(leader->position + direction * spacing,
-                                              kMobWallRadius, leader->realm);
+    // A segment of a Universal going through Hel's walls goes through too.
+    const Vec2 wanted = leader->position + direction * spacing;
+    // The event's root decides: segments may never take their own movement step.
+    const UniversalEvent* event = world.tryGet<UniversalEvent>(self);
+    const MobAi* rootAi = event != nullptr ? world.tryGet<MobAi>(event->root) : nullptr;
+    const Vec2 placed = rootAi != nullptr && rootAi->phasesWalls
+        ? wanted : terrain.resolveCircle(wanted, kMobWallRadius, leader->realm);
     transform->position = placed;
     // The follower is carried, not driven. Leaving a velocity on it would have
     // the movement phase integrate it a second time this tick.

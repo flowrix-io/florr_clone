@@ -395,3 +395,65 @@ TEST(universal_encounter_shipped_biomes_place_native_mobs_on_ultra_ground) {
     // Garden, Desert, Computer, Ocean, Jungle, Hel, Ant Hell, Sewers, Pyramid.
     CHECK_EQ(checked.size(), std::size_t{9});
 }
+
+TEST(universal_encounter_spawns_in_the_ultra_zone_of_its_own_area) {
+    // Two areas on one map, each with its own Ultra zone: a mob of one area
+    // never lands in the other's.
+    UniversalWorld fixture({{100.0, "bee", Rect{0.0, 0.0, 15000.0, 15000.0}},
+                            {100.0, "hornet", Rect{40000.0, 0.0, 15000.0, 15000.0}}});
+    for (int i = 0; i < 20; ++i) {
+        const Entity bee = fixture.spawn("bee");
+        CHECK(bee != NULL_ENTITY);
+        if (bee != NULL_ENTITY) CHECK(fixture.world.get<Transform>(bee).position.x < 20000.0);
+        const Entity hornet = fixture.spawn("hornet");
+        CHECK(hornet != NULL_ENTITY);
+        if (hornet != NULL_ENTITY) CHECK(fixture.world.get<Transform>(hornet).position.x > 35000.0);
+    }
+    // A mob that lives only in its own (non-Ultra) zone, like a boss, uses
+    // the Ultra zone nearest that zone.
+    UniversalWorld boss({{100.0, "bee", Rect{0.0, 0.0, 15000.0, 15000.0}},
+                         {100.0, "hornet", Rect{40000.0, 0.0, 15000.0, 15000.0}},
+                         {130.0, "ladybug", Rect{40000.0, 20000.0, 5000.0, 5000.0}}});
+    for (int i = 0; i < 20; ++i) {
+        const Entity ladybug = boss.spawn("ladybug");
+        CHECK(ladybug != NULL_ENTITY);
+        if (ladybug != NULL_ENTITY) CHECK(boss.world.get<Transform>(ladybug).position.x > 35000.0);
+    }
+}
+
+TEST(universal_encounter_ant_hell_keeps_each_ant_in_its_own_area) {
+    World world;
+    Terrain terrain;
+    WorldMaps maps;
+    SpawnSystem spawner;
+    Rng rng{0x41a7u};
+    std::string error;
+    CHECK(maps.load(testsupport::dataDir(), &terrain, error));
+    spawner.worldMaps = &maps;
+    // Ultra zones in ant_hell.tmj as x ranges: ah2 (ant), ah1 (fire ant),
+    // and the two termite ones (termite and ah3).
+    const auto expected = [](const std::string& id) -> std::pair<double, double> {
+        if (id.find("termite") != std::string::npos) return {18848.0, 31488.0};
+        if (id.find("fire_ant") != std::string::npos) return {12731.0, 18000.0};
+        return {725.0, 5700.0};
+    };
+    int checked = 0;
+    for (const auto& candidate : spawner.universalCandidates(data())) {
+        const MapData* map = maps.forRealm(candidate.realm);
+        if (map == nullptr || map->id() != "ant_hell") continue;
+        const std::string id = data().mob(candidate.mobIndex).id;
+        if (id.find("ant") == std::string::npos && id.find("termite") == std::string::npos) continue;
+        const auto [lo, hi] = expected(id);
+        for (int i = 0; i < 5; ++i) {
+            const Entity event = spawner.spawnUniversalMob(world, terrain, data(), candidate.mobIndex,
+                                                           candidate.realm, 1000.0, rng);
+            CHECK(event != NULL_ENTITY);
+            if (event == NULL_ENTITY) continue;
+            const double x = world.get<Transform>(event).position.x;
+            CHECK(x >= lo && x <= hi);
+            world.destroy(event);
+            ++checked;
+        }
+    }
+    CHECK(checked > 0);
+}

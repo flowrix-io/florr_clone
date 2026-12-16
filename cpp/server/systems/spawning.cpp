@@ -700,19 +700,46 @@ Entity SpawnSystem::spawnUniversalMob(World& world, const Terrain& terrain,
     bind(world);
     rebuildZones(content);
     if (hosted != nullptr && !hosted->hosts(realm)) return NULL_ENTITY;
-    std::vector<std::size_t> bands;
-    bool native = false;
+    // A map can hold several areas with their own mobs (Ant Hell: ant, fire
+    // ant and termite). The event goes to an Ultra zone of the mob's OWN area:
+    // an Ultra zone that lists it, or -- for a mob that only lives in its own
+    // zone, like a boss -- the Ultra zone nearest the zones that list it.
+    std::vector<std::size_t> nativeZones;
+    std::vector<std::size_t> ultraZones;
     for (std::size_t i = 0; i < zones_.size(); ++i) {
         const SpawnZone& zone = zones_[i];
         if (zone.realm != realm || zone.retired || zone.prestige || zone.supersAreStock ||
             !isWorldRealm(zone.realm)) continue;
-        if (!native) {
-            const auto types = universalMobTypes(content, zone);
-            native = std::find(types.begin(), types.end(), mobIndex) != types.end();
-        }
-        if (dominantTierForDifficulty(zone.difficulty) == Rarity::Ultra) bands.push_back(i);
+        const auto types = universalMobTypes(content, zone);
+        if (std::find(types.begin(), types.end(), mobIndex) != types.end()) nativeZones.push_back(i);
+        if (dominantTierForDifficulty(zone.difficulty) == Rarity::Ultra) ultraZones.push_back(i);
     }
-    if (!native || bands.empty()) return NULL_ENTITY;
+    if (nativeZones.empty() || ultraZones.empty()) return NULL_ENTITY;
+    std::vector<std::size_t> bands;
+    for (const std::size_t i : ultraZones) {
+        if (std::find(nativeZones.begin(), nativeZones.end(), i) != nativeZones.end()) {
+            bands.push_back(i);
+        }
+    }
+    if (bands.empty()) {
+        const auto centre = [&](std::size_t i) {
+            const Rect& r = zones_[i].bounds;
+            return Vec2{r.x + r.w * 0.5, r.y + r.h * 0.5};
+        };
+        double best = std::numeric_limits<double>::infinity();
+        std::size_t nearest = ultraZones.front();
+        for (const std::size_t u : ultraZones) {
+            for (const std::size_t n : nativeZones) {
+                const Vec2 d = centre(u) - centre(n);
+                const double distance = d.x * d.x + d.y * d.y;
+                if (distance < best) {
+                    best = distance;
+                    nearest = u;
+                }
+            }
+        }
+        bands.push_back(nearest);
+    }
     const Rect extent = terrain.realmBounds(realm);
     const SpawnFootprint footprint =
         spawnFootprint(content, mobIndex, Rarity::Apex, kUniversalMobSizeScale);
@@ -2547,7 +2574,8 @@ void SpawnSystem::rebuildZones(const ContentRegistry& content) {
             zone.targetMobs =
                 element.singular
                     ? 1
-                    : std::max(1, static_cast<int>(std::ceil(kTargetMobDensity * element.area())));
+                    : std::max(1, static_cast<int>(std::ceil(kTargetMobDensity * element.density *
+                                                             element.area())));
             zones_.push_back(std::move(zone));
         }
 

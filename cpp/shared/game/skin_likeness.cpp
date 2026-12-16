@@ -419,7 +419,8 @@ void sampleShape(Raster& raster, const SkinShape& shape) {
     const Placement at(shape);
     const bool filled = !shape.fill.empty() && shape.t != SkinShapeType::Line;
     const bool stroked = !shape.stroke.empty() && shape.sw > 0;
-    const std::uint32_t fill = filled ? paintOf(shape.fill) : 0;
+    // A gradient reads as the colour halfway along it.
+    const std::uint32_t fill = filled ? paintOf(skinGradientMid(shape)) : 0;
     const std::uint32_t stroke = stroked ? paintOf(shape.stroke) : 0;
     const double half = stroked ? shape.sw * 0.5 : 0.0;
 

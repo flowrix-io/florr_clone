@@ -971,6 +971,10 @@ enum class CrabPhase : std::uint8_t { None = 0, Strafe, Charge };
 struct MobAi {
     AiKind kind = AiKind::Neutral;
     Entity target = NULL_ENTITY;
+    /// Set by the movement phase each tick: this mob goes through walls where
+    /// it stands (a Universal on Hel), so it sees through them, its wander
+    /// does not turn off them and a body segment is not pushed out of them.
+    bool phasesWalls = false;
     double aggroRange = 0;
     double wanderAngle = 0;
     /// A heading clock for the two movers that re-pick their heading on a
