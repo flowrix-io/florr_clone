@@ -3215,14 +3215,16 @@ TEST(a_sacrifice_summons_a_mob_of_its_band_at_its_tier_past_a_cooling_clock) {
     CHECK(onlyClock(world.sim).apexReadyMillis >= world.sim.now + kApexSpawnCooldownMinMillis);
     CHECK(onlyClock(world.sim).apexReadyMillis < world.sim.now + kApexSpawnCooldownMaxMillis);
 
-    // A universal sacrifice summons at the top of the ladder.
+    // A universal sacrifice is no apex one: it brings a Universal encounter,
+    // and only on the Ultra ground an encounter stands on -- so this super
+    // band turns it away (see universal_spawning_tests for one answered).
     SuperBand other;
     other.deal();
     const SpawnSystem::Sacrifice universal = other.sim.spawner.summonSacrifice(
         other.sim.world, other.sim.terrain, shipped(), Rarity::Universal, at, Realm::Overworld,
         other.sim.now, other.sim.rng);
-    CHECK(universal.outcome == SpawnSystem::SacrificeOutcome::Summoned);
-    CHECK(other.sim.world.get<MobType>(universal.mob).rarity == Rarity::Apex);
+    CHECK(universal.outcome == SpawnSystem::SacrificeOutcome::LowGround);
+    CHECK(universal.mob == NULL_ENTITY);
 }
 
 TEST(a_sacrifice_is_turned_away_by_low_ground_by_no_ground_and_by_a_standing_apex) {
