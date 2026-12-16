@@ -1071,12 +1071,7 @@ void MovementSystem::buildSeparationSet(World& world) {
             const MobConfig& config = registry.mob(type->configIndex);
             entry.noCollision = config.noMobCollision;
             entry.collidesWithOwnKind = config.collidesWithOwnKind;
-            // A Universal encounter -- and all it summons -- passes through
-            // other mobs, on every map: neither pushes nor is pushed.
-            if (world.has<UniversalEvent>(e)) {
-                entry.noCollision = true;
-                entry.collidesWithOwnKind = false;
-            }
+            entry.mass = rarityMass(type->rarity);
             entry.configIndex = type->configIndex;
             entry.gardnChain = config.gardnChain;
         }
@@ -1102,8 +1097,8 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
 
     // Jacobi, not in-place: every push is computed from the positions the pass
     // started with and applied afterwards, so the outcome does not depend on
-    // the order the set happens to be walked in. Mass plays no part -- the
-    // separation is symmetric and driven purely by the two radii.
+    // the order the set happens to be walked in. The overlap comes from the
+    // two radii; how it is split comes from their rarities' mass (rarityMass).
     for (SeparationEntry& self : separationSet_) {
         if (self.noCollision && !self.collidesWithOwnKind) continue;
         // The grid files a mob under every cell its own circle touches, so a
@@ -1165,8 +1160,12 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
                 }
                 continue;
             }
+            // By rarity mass: this mob takes twice its partner's share of the
+            // pair's weight -- 1 for two of one tier, as before; less when it
+            // is the heavier, so a Universal moves a crowd and is not moved.
+            const double share = 2.0 * other.mass / (self.mass + other.mass);
             const double push = std::min((minDistance - distance) * kSeparationShare,
-                                         kMobSeparationMaxPushPerPair);
+                                         kMobSeparationMaxPushPerPair) * share;
             self.push -= toOther * (push / distance);
         }
     }
