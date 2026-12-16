@@ -364,6 +364,11 @@ public:
         /// view of the world, not a change to it.
         bool hideOtherPetals = false;
         bool hideOtherPets = false;
+        /// Damage numbers only for the viewer's own hits (net::DamageByViewer)
+        /// and the hits its own flower takes, not every number in a shared
+        /// fight. On by default: a boss mobbed by a dozen flowers buries the
+        /// viewer's numbers in everyone else's.
+        bool hideOtherDamage = true;
         /// Shakes the world when the viewer's own flower is hit (florr's
         /// "Screen Shake", on by default as florr has it).
         bool screenShake = true;

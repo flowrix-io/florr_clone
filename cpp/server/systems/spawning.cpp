@@ -1002,6 +1002,29 @@ SpawnSystem::Sacrifice SpawnSystem::planSacrifice(World& world, const ContentReg
     if (zone == nullptr) return Sacrifice{SacrificeOutcome::NoBand};
     if (!groundTakesSacrifice(zone->difficulty)) return Sacrifice{SacrificeOutcome::LowGround};
 
+    // A Universal sacrifice answers with a Universal encounter: one of the
+    // mobs a Universal event could bring here, on the Ultra ground an event
+    // stands on. It is not the event clock's to give, so it leaves that clock
+    // (universal_spawn.cpp) and every boss clock alone.
+    if (rarity == Rarity::Universal) {
+        if (prestigeRealm(realm) || zone->prestige) return Sacrifice{SacrificeOutcome::Prestige};
+        if (dominantTierForDifficulty(zone->difficulty) != Rarity::Ultra) {
+            return Sacrifice{SacrificeOutcome::LowGround};
+        }
+        std::vector<std::uint16_t> types = universalMobTypes(content, *zone, &at);
+        types.erase(std::remove_if(types.begin(), types.end(),
+                                   [&](std::uint16_t type) {
+                                       return type >= content.mobCount() ||
+                                              content.mob(type).neverAmbient;
+                                   }),
+                    types.end());
+        if (types.empty()) return Sacrifice{SacrificeOutcome::NoMob};
+        Sacrifice plan{SacrificeOutcome::Summoned};
+        plan.mobIndex = types[rng.below(static_cast<std::uint32_t>(types.size()))];
+        plan.rarity = Rarity::Universal;
+        return plan;
+    }
+
     rarity = ladderRarity(rarity);
     // A prestige biome raises the summons a tier as it raises every mob, and
     // refuses an eternal or an apex outright.
@@ -1090,6 +1113,12 @@ Entity SpawnSystem::spawnSacrifice(World& world, const Terrain& terrain,
                                    Realm realm, double nowMillis, Rng& rng) {
     if (plan.outcome != SacrificeOutcome::Summoned || plan.mobIndex >= content.mobCount()) {
         return NULL_ENTITY;
+    }
+    // A Universal sacrifice brings a full Universal encounter -- its stats, its
+    // loot, its gallery kill -- and charges no clock at all.
+    if (plan.rarity == Rarity::Universal) {
+        return spawnMobAt(world, terrain, content, plan.mobIndex, Rarity::Universal, at, realm,
+                          nowMillis, rng, 0, kInvalidIndex, std::nullopt, false, {}, true);
     }
     // Nobody's band: the summon is not part of any band's population, and like
     // every boss it stays live wherever it stands.
