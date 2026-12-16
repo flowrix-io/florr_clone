@@ -256,6 +256,8 @@ void GameServer::offerSacrifice(Session& session, Entity corpse) {
 }
 
 void GameServer::announceSacrificeSummon(Entity mob, Realm realm) {
+    // The admin arena's summons are no news for the rest of the game.
+    if (realm == kAdminArenaRealm) return;
     const MobType& type = world_.get<MobType>(mob);
     const std::string& name = content().mob(type.configIndex).name;
     const std::string biome = biomeOfRealm(realm);
