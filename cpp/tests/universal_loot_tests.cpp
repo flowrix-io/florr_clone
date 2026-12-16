@@ -706,22 +706,27 @@ TEST(universal_event_crown_checks_the_qualified_account_between_lives_and_refuse
         CHECK(static_cast<bool>(loot.mayFindUniversalCrown));
         if (!loot.mayFindUniversalCrown) return;
         CHECK_EQ(loot.mayFindUniversalCrown(body), !alreadyHoldsCrown);
+        (void)owner;
+        const std::string userId = session->userId;
         world.add<Dead>(root, Dead{body});
         h.step(1, {&client, &watcher});
         const auto crown = content().petalIndex(kChampionCrownPetalId);
+        // Between lives it can neither race for the Crown nor see it, so the
+        // account is paid straight into its bag (LootSystem::banksDownedBody)
+        // and nothing is left on the ground.
         int crowns = 0;
         Query<DropItem> drops{world};
         drops.each([&](Entity, DropItem& drop) {
-            if (drop.configIndex != crown || drop.rarity != Rarity::Universal) return;
-            ++crowns;
-            CHECK(drop.singleCopy);
-            CHECK_EQ(drop.eligible.size(), std::size_t{1});
-            CHECK(claimed(drop.eligible, body, owner));
-            if (!drop.eligible.empty()) CHECK_EQ(drop.eligible.front().owner, owner);
-            // Its returning body can claim the account's reserved Crown.
-            CHECK(LootSystem::mayPickUp(drop, NULL_ENTITY, owner));
+            if (drop.configIndex == crown && drop.rarity == Rarity::Universal) ++crowns;
         });
-        CHECK_EQ(crowns, alreadyHoldsCrown ? 0 : 1);
+        CHECK_EQ(crowns, 0);
+        // One either way: banked for the finder, and never a second for a
+        // holder.
+        const auto* record = h.server.database().findProgress(userId);
+        CHECK(record != nullptr);
+        if (record != nullptr) {
+            CHECK_EQ(record->itemCount(Rarity::Universal, "petal_" + content().petal(crown).id), 1);
+        }
     }
 }
 

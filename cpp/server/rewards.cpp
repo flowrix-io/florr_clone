@@ -107,7 +107,10 @@ void GameServer::announceBossSpawns() {
 
 void GameServer::bankPickups() {
     for (const LootSystem::Pickup& pickup : loot_->pickups()) {
-        Session* session = sessionForEntity(pickup.player);
+        // creditedSession, not sessionForEntity: a share paid to a looter
+        // who is between lives names the body they last played
+        // (LootSystem::banksDownedBody).
+        Session* session = creditedSession(pickup.player);
         if (!session || session->userId.empty()) continue;
         if (pickup.petalIndex >= content().petalCount()) continue;
         // The bag is read-only on a trial run. The loot system already makes

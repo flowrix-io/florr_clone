@@ -334,6 +334,19 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
         return session != nullptr && !session->userId.empty() && session->lease == 0 &&
                !session->playing();
     };
+    // A looter who is down when the mob falls is paid into their bag
+    // (bankPickups finds them through creditedSession). A body still in the
+    // world is dying this tick and its session still owns it. A gone body on
+    // a server of a sharded game is left to shBankAbsentLoot, which knows
+    // whether this server may write that account's row. The ring's loot is
+    // the run's, and a run (or a hosted kit) ends with the body that was in
+    // it: a gone body's share there stays on the ground.
+    loot_->banksDownedBody = [this](Entity body, Realm realm) {
+        if (world_.isAlive(body)) return true;
+        if (shard_ || realm == Realm::Arena || realm == kAdminArenaRealm) return false;
+        const Session* session = creditedSession(body);
+        return session != nullptr && !session->userId.empty();
+    };
     // The crown's roll is the account's: a bot, a run in the arena or a hosted
     // kit has no account bag for the one crown to be in, and a flower already
     // holding it would roll for nothing (bankPickups gives no second one).

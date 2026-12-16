@@ -305,6 +305,15 @@ public:
     /// game answers true for a player who has gone to another server, whose
     /// share it then banks for them (GameServer::shBankAbsentLoot).
     std::function<bool(Entity)> creditsGoneBody;
+    /// Whether a claimant that is DOWN when the mob falls -- dying this very
+    /// tick, or already between lives -- is paid straight into its bag. A
+    /// long boss fight kills people, and the body they come back in is
+    /// usually a long walk from where the boss fell: their share left on the
+    /// ground there mostly expires unseen. Null, or false, leaves it on the
+    /// ground, reserved by connection (ownerOfGoneBody); a sharded server
+    /// answers false for a gone body, whose share shBankAbsentLoot banks.
+    /// The realm is the corpse's.
+    std::function<bool(Entity, Realm)> banksDownedBody;
 
     /// Whether this flower may roll the Universal Champion's Crown off an Apex
     /// kill or Universal event: a signed-in player, outside an arena run or

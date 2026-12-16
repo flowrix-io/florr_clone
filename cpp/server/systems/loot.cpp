@@ -823,8 +823,6 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
             // Stable: contributors are stored in first-hit order and the
             // reference's sort is specified stable, so on an exact damage tie
             // the slot at the cut belongs to whoever landed their damage first.
-            // The order matters beyond the cut too -- the credit fallback below
-            // reads the top of this list.
             std::stable_sort(ranked_.begin(), ranked_.end(), [](const auto& a, const auto& b) {
                 return a.damage > b.damage;
             });
@@ -837,14 +835,19 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
         world.add<LootAwarded>(corpse);
         if (eligible_.empty()) continue;
 
-        // A drop is ONE roll for the whole mob, and it needs a live player to
-        // credit it to: the killer, falling back to the biggest damage dealer
-        // when the killing blow was nobody's -- a poison tick, a mob finishing
-        // a mob, a pet whose owner left. If that player is no longer in the
-        // world the mob pays out nothing at all, which is the reference's gate.
-        const Entity credit = world.has<PlayerTag>(killer) ? killer : ranked_.front().player;
-        if (!world.has<PlayerTag>(credit) &&
-            !(creditsGoneBody && !world.isAlive(credit) && creditsGoneBody(credit))) {
+        // The kill needs somebody to pay: the killer, or failing that ANY
+        // flower that earned a share and can still receive it. The reference
+        // only tried the biggest damage dealer, so a boss finished by a poison
+        // tick or a mob while its top hitter was between lives paid every
+        // other looter nothing.
+        const auto canReceive = [&](Entity player) {
+            if (world.has<PlayerTag>(player)) return true;
+            if (world.isAlive(player)) return false;
+            return (creditsGoneBody && creditsGoneBody(player)) ||
+                   (banksDownedBody && banksDownedBody(player, realm));
+        };
+        if (!world.has<PlayerTag>(killer) &&
+            std::none_of(eligible_.begin(), eligible_.end(), canReceive)) {
             continue;
         }
 
@@ -1036,9 +1039,15 @@ void LootSystem::placeOutcomes(World& world, Vec2 at, Realm realm, Rng& rng, Eve
                 // universal crown is the exception: there is one of it, so it
                 // is only credited directly when nobody can race for it, and
                 // then to the first who rolled it.
+                // A flower that is down -- dying this tick or between lives --
+                // is paid into its bag as well, when the server allows it: it
+                // can neither race for the drop nor usually walk back to it.
                 onScreen_.clear();
                 for (const Entity claimant : claimants_) {
-                    if (!creditOffScreen || corpseOnScreen(world, claimant, at, realm)) {
+                    const bool down = !world.isAlive(claimant) || world.has<Dead>(claimant);
+                    const bool banked = down && banksDownedBody && banksDownedBody(claimant, realm);
+                    if (!creditOffScreen ||
+                        (!banked && corpseOnScreen(world, claimant, at, realm))) {
                         onScreen_.push_back(claimant);
                     }
                 }

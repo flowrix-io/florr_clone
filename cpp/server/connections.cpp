@@ -769,7 +769,7 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
                          [](const Bounty::Share& a, const Bounty::Share& b) {
                              return a.damage > b.damage;
                          });
-        // Whether the loot rule would pay this side RIGHT NOW: the very call
+        // Whether the loot rule would pay this flower RIGHT NOW: the very call
         // the corpse's rewards make, floor, slot cap and squads included.
         selectLootRecipients(ranked, lootSlotsForRarity(tier), &squadIndex_, recipients,
                              lootDamageFloor(hp->max, tier));
@@ -779,7 +779,11 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
         // counts damage swung, so it can reach 100% before the mob dies.
         out.permille = static_cast<std::uint16_t>(
             std::lround(std::clamp(ours / hp->max, 0.0, 1.0) * 1000.0));
-        out.eligible = std::any_of(recipients.begin(), recipients.end(), onMySide);
+        // Gold is personal: the percent is the squad's, but the cap can fall
+        // inside a squad, and a squadmate being paid is not this flower being
+        // paid.
+        out.eligible = std::any_of(recipients.begin(), recipients.end(),
+                                   [&](Entity body) { return session.owns(body); });
         shares.push_back(out);
     }
     if (shares.empty()) {

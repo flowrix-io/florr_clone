@@ -5211,6 +5211,124 @@ TEST(only_the_flowers_that_can_see_the_corpse_find_its_loot_on_the_ground) {
     CHECK_EQ(toElsewhere, rows);
 }
 
+TEST(a_looter_who_is_down_when_the_mob_falls_is_paid_into_its_bag) {
+    // A boss fight kills people. One on the death screen beside the corpse
+    // cannot race for a drop, and one already back on the title screen comes
+    // back far from where the boss fell: both are paid straight to the bag.
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    loot.creditOffScreen = true;
+    std::vector<Entity> asked;
+    loot.banksDownedBody = [&](Entity body, Realm) {
+        asked.push_back(body);
+        return true;
+    };
+    EventQueue events;
+    Rng rng(11);
+
+    const std::uint16_t starfish = shipped().mobIndex("starfish");
+    const std::size_t rows = shippedTables().guaranteedForMob(starfish).size();
+    const Entity watching = makePlayer(world, kCentre + Vec2{400, 0});
+    const Entity dying = makePlayer(world, kCentre + Vec2{400, 0});
+    world.add<Dead>(dying);
+    const Entity gone = makePlayer(world, kCentre + Vec2{400, 0});
+    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, watching, {watching, dying, gone});
+    world.destroy(gone);
+    loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
+    commands.flush();
+
+    CHECK(!liveDrops(world).empty());
+    for (const Entity drop : liveDrops(world)) {
+        const DropItem& item = world.get<DropItem>(drop);
+        CHECK_EQ(item.eligible.size(), std::size_t(1));
+        CHECK_EQ(item.eligible.front().body, watching);
+    }
+    std::size_t toDying = 0;
+    std::size_t toGone = 0;
+    for (const LootSystem::Pickup& pickup : loot.pickups()) {
+        CHECK(pickup.player != watching);
+        toDying += pickup.player == dying ? 1 : 0;
+        toGone += pickup.player == gone ? 1 : 0;
+    }
+    CHECK_EQ(toDying, rows);
+    CHECK_EQ(toGone, rows);
+    // Never asked about a flower that is up.
+    CHECK(std::find(asked.begin(), asked.end(), watching) == asked.end());
+}
+
+TEST(a_down_looter_the_server_will_not_bank_keeps_its_ground_drop) {
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    loot.creditOffScreen = true;
+    loot.banksDownedBody = [](Entity, Realm) { return false; };
+    EventQueue events;
+    Rng rng(11);
+
+    const std::uint16_t starfish = shipped().mobIndex("starfish");
+    const Entity dying = makePlayer(world, kCentre + Vec2{400, 0});
+    world.add<Dead>(dying);
+    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, dying, {dying});
+    loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
+    commands.flush();
+
+    CHECK(loot.pickups().empty());
+    CHECK(!liveDrops(world).empty());
+}
+
+TEST(a_kill_pays_its_looters_when_its_top_hitter_has_left) {
+    // Finished by nobody's hit -- a poison tick, a mob -- while the biggest
+    // hitter is gone. Everyone else who earned a share is still paid.
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    EventQueue events;
+    Rng rng(11);
+
+    const std::uint16_t starfish = shipped().mobIndex("starfish");
+    const Entity top = makePlayer(world, kCentre + Vec2{400, 0});
+    const Entity helper = makePlayer(world, kCentre + Vec2{400, 0});
+    const Entity corpse =
+        makeCorpse(world, starfish, Rarity::Uncommon, kCentre, NULL_ENTITY, {top, helper});
+    world.get<Bounty>(corpse).credit(top, 50.0);
+    world.destroy(top);
+    loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
+    commands.flush();
+
+    const std::vector<Entity> drops = liveDrops(world);
+    CHECK(!drops.empty());
+    bool helperPaid = false;
+    for (const Entity drop : drops) {
+        if (claimed(world.get<DropItem>(drop).eligible, helper, 0)) helperPaid = true;
+    }
+    CHECK(helperPaid);
+}
+
+TEST(a_kill_nobody_left_can_receive_pays_nothing) {
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    EventQueue events;
+    Rng rng(11);
+
+    const std::uint16_t starfish = shipped().mobIndex("starfish");
+    const Entity top = makePlayer(world, kCentre + Vec2{400, 0});
+    const Entity helper = makePlayer(world, kCentre + Vec2{400, 0});
+    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, NULL_ENTITY, {top, helper});
+    world.destroy(top);
+    world.destroy(helper);
+    loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
+    commands.flush();
+
+    CHECK(liveDrops(world).empty());
+    CHECK(loot.pickups().empty());
+}
+
 TEST(a_killed_mob_drops_from_its_own_table) {
     World world;
     CommandBuffer commands{world};
