@@ -4151,6 +4151,7 @@ TEST(a_stacked_bubble_pop_never_outruns_what_a_tick_can_carry) {
     rig.withMovement();
     for (int i = 0; i < kLoadoutActiveSlots; ++i) rig.equip(i, "bubble", Rarity::Apex);
     rig.settleEquips();
+    rig.tick(3);   // a bubble arms 0.1 s after it is back (secondaryCooldown)
     rig.setFlags(net::InputDefend);
     rig.tick();
     // The petal's cap, written from the same movement constants it is written
@@ -4179,6 +4180,7 @@ TEST(defending_pops_a_bubble_and_pushes_the_flower) {
     rig.withMovement();
     rig.equip(0, "bubble");
     rig.settleEquips();
+    rig.tick(3);   // a bubble arms 0.1 s after it is back (secondaryCooldown)
     const Vec2 before = rig.position(rig.player);
     rig.setFlags(net::InputDefend);
     // The pop is MOMENTUM, not a jump. The ring is stepped after movement, so
@@ -4594,6 +4596,10 @@ TEST(summons_outlive_the_egg_that_broke_under_them) {
     rig.tick(100);
     CHECK_EQ(rig.petCount(), std::size_t(2));
 
+    // The hatch broke the egg (eggBreaksOnHatch); back on the ring it finds
+    // its squad out and hatches nothing.
+    CHECK(rig.tickUntil([&] { return !rig.slot(0).broken && !rig.petals(0).empty(); }));
+    CHECK_EQ(rig.petCount(), std::size_t(2));
     rig.damage(rig.petals(0).front(), 4.0);
     rig.tick();
     CHECK(rig.slot(0).broken);
@@ -4609,6 +4615,39 @@ TEST(summons_outlive_the_egg_that_broke_under_them) {
     CHECK(rig.tickUntil([&] { return !rig.slot(0).broken; }));
     rig.tick(5);
     CHECK_EQ(rig.petCount(), std::size_t(2));
+}
+
+TEST(an_egg_breaks_into_its_reload_when_it_hatches) {
+    if (!contentLoaded()) return;
+    // User's rule, 2026-12-15: the hatch uses the egg up. It reloads while the
+    // pets are out, and the pets stay.
+    Rig rig;
+    rig.equip(0, "summoner");
+    CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
+    rig.tick();
+    CHECK(rig.slot(0).broken);
+    CHECK(rig.petals(0).empty());
+    CHECK_EQ(rig.petCount(), std::size_t(2));
+    // Back on the ring with its squad still out: nothing more hatches, and it
+    // stays whole.
+    CHECK(rig.tickUntil([&] { return !rig.slot(0).broken && !rig.petals(0).empty(); }));
+    rig.tick(10);
+    CHECK(!rig.slot(0).broken);
+    CHECK_EQ(rig.petCount(), std::size_t(2));
+}
+
+TEST(only_the_best_speed_boost_on_the_bar_counts) {
+    if (!contentLoaded()) return;
+    // Powder does not stack (user's rule, 2026-12-15).
+    Rig rig;
+    rig.equip(0, "powder");
+    rig.tick();
+    const double one = rig.modifiers().speedScale;
+    CHECK(one > 1.0);
+    rig.equip(1, "powder");
+    rig.equip(2, "powder");
+    rig.tick();
+    CHECK_NEAR(rig.modifiers().speedScale, one, 1e-12);
 }
 
 TEST(a_pet_killed_in_the_field_is_resummoned) {
@@ -4672,6 +4711,8 @@ TEST(a_pet_just_inside_the_recall_distance_is_kept) {
     Rig rig;
     rig.equip(0, "summoner");
     CHECK(rig.tickUntil([&] { return rig.petCount() == 2; }));
+    // The hatch broke the egg; it is back before the pets are moved.
+    CHECK(rig.tickUntil([&] { return !rig.slot(0).broken; }));
 
     Query<Pet> pets{rig.world};
     for (const Entity pet : pets.collect()) {
@@ -5075,6 +5116,8 @@ TEST(a_lost_pet_reloads_the_egg_that_hatched_it_and_no_other) {
     rig.equip(0, "summoner");
     rig.equip(1, "summoner");
     CHECK(rig.tickUntil([&] { return rig.petCount() == 4; }));
+    // Both eggs broke on the hatch; wait for them to be back.
+    CHECK(rig.tickUntil([&] { return !rig.slot(0).broken && !rig.slot(1).broken; }));
 
     Query<Pet> pets{rig.world};
     for (const Entity pet : pets.collect()) {

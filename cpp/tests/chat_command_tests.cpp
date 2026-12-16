@@ -4584,6 +4584,37 @@ TEST(a_boss_is_credited_to_a_top_dealer_who_died_and_came_back) {
     CHECK(!sawText(client, "Super Bee has been defeated!"));
 }
 
+TEST(a_boss_finished_by_nobodys_blow_is_still_credited_to_its_top_dealer) {
+    // The killing blow resolves to no living flower -- poison left ticking by
+    // a flower that is gone, a stray petal -- yet a player did the damage.
+    // The line used to go out with no name ("has been defeated!").
+    Harness h("cmd-boss-credit-orphan-blow", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient client;
+    CHECK(loginAs(h, client, "boss", "password7"));
+    client.joinGame(1920, 1080, {}, "Boss");
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }, 200));
+
+    World& world = h.server.world();
+    const Entity body = onlyPlayer(world);
+    CHECK(body != NULL_ENTITY);
+    if (body == NULL_ENTITY) return;
+
+    CHECK(say(h, client, "/admin spawn bee super"));
+    CHECK(sawText(client, "Spawned super bee"));
+    const std::vector<Entity> supers = superBees(world);
+    CHECK(!supers.empty());
+    for (const Entity e : supers) {
+        world.get<Bounty>(e).credit(body, 1e15);
+        poisonFrom(world, e, NULL_ENTITY);
+    }
+    CHECK(h.stepUntil({&client}, [&] { return sawText(client, kBossCreditedLine); }, 120));
+    CHECK(!sawText(client, "Super Bee has been defeated!"));
+}
+
 TEST(a_boss_that_falls_while_its_top_dealer_is_on_the_title_screen_is_theirs) {
     // Between the death card and the next join the top dealer has no body at
     // all. They have not left: a boss a squadmate finishes in those seconds is

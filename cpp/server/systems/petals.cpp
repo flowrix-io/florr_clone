@@ -413,6 +413,15 @@ bool hasNonProjectileAction(const PetalConfig& config, const PetalStats& stats) 
 /// kind (dahlia both heals and clumps); the slowest wins, so a petal never acts
 /// more often than its longest declared gap. The tick floor keeps a config with
 /// a one-millisecond cooldown from becoming a per-tick emitter.
+/// An egg is used up by its hatch and goes into its reload (user's rule,
+/// 2026-12-15). Sticks are the exception: a stick keeps its sandstorms out
+/// from the ring, and the timed and rolled summoners (magic stick, magic wand)
+/// pay for theirs in mana instead.
+bool eggBreaksOnHatch(const PetalConfig& config) {
+    return config.hatchesPets() && !config.petMobRandom && config.petLifetimeMillis <= 0.0 &&
+           config.id != "stick";
+}
+
 double actionIntervalMillis(const PetalConfig& config, const PetalStats& stats, Rarity rarity) {
     double interval = 0;
     if (stats.heal > 0.0 || stats.shield > 0.0) {
@@ -1743,6 +1752,11 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
     std::array<double, kLoadoutActiveSlots> manaBonuses{};
     std::size_t manaBonusCount = 0;
 
+    // Powder does not stack (user's rule, 2026-12-15): of the speed BOOSTS on
+    // the bar only the best one counts, where a row of them used to multiply
+    // into a flower too fast to steer. A slow (soil) still applies per slot.
+    double bestSpeedBoost = 1.0;
+
     if (const Loadout* loadout = world.tryGet<Loadout>(player)) {
         // Storage grants nothing: the browser breaks out of this same sum at
         // PRIMARY_LOADOUT_SLOTS, so a stashed clover is not a worn one.
@@ -1769,7 +1783,8 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
             // Flower health ADDS across slots: seven +500% cacti are +3500%,
             // not 6^7 times the pool (which let a row of them reach trillions).
             aggregate.modifiers.maxHealthScale += mods.maxHealth - 1.0;
-            aggregate.modifiers.speedScale *= mods.speed;
+            if (mods.speed > 1.0) bestSpeedBoost = std::max(bestSpeedBoost, mods.speed);
+            else aggregate.modifiers.speedScale *= mods.speed;
             aggregate.modifiers.adminSpeed = aggregate.modifiers.adminSpeed ||
                 (equipped.rarity == Rarity::Admin && mods.speed > 1.0);
             aggregate.modifiers.damageScale *= mods.damage;
@@ -1938,6 +1953,7 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
     // High angular frequencies collapse the spring-followed petals toward
     // the hub. Bound the finished Admin ring, including stacked Faster petals.
     if (adminSpin) aggregate.spinScale = std::clamp(aggregate.spinScale, -6.0, 6.0);
+    aggregate.modifiers.speedScale *= bestSpeedBoost;
     aggregate.modifiers.aggroRangeScale = aggroCut * aggroBoost;
     // Basils stack harmonically (user's rule): best first, and the n-th best
     // adds 1/n of its bonus -- so each one more is worth having, and a bar
@@ -2969,6 +2985,9 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             }
         }
         if (config.hatchesPets()) {
+            // Read before any hatch: a hatch is a create, and may move the
+            // instance's column out from under `instance`.
+            const std::uint8_t eggSub = instance->subIndex;
             // Looked up here rather than carried down the loop: raising a
             // corpse moves a flower between archetypes, and the player's
             // columns move with it.
@@ -2987,9 +3006,14 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                     summonTimedPets(world, registry, player, slot, config, stats, rarity,
                                     world.get<PetalSlotState>(player), nowMillis);
                 }
-            } else {
-                maintainPets(world, registry, player, slot, config, stats, rarity,
-                             world.get<PetalSlotState>(player));
+            } else if (maintainPets(world, registry, player, slot, config, stats, rarity,
+                                    world.get<PetalSlotState>(player)) &&
+                       eggBreaksOnHatch(config)) {
+                // The egg is used up by the hatch (user's rule, 2026-12-15):
+                // it breaks into its ordinary reload while the pet is out,
+                // rather than sitting on the ring as one more petal. Its pets
+                // stay -- a broken egg never recalls them.
+                spendPetal(world, registry, player, petal, slot, eggSub, stats, nowMillis);
             }
         }
         if (behaviour.intervalMillis > 0.0) {
@@ -4204,7 +4228,7 @@ void PetalSystem::reloadEggForPet(World& world, const ContentRegistry& registry,
     slot.reloadReadyAtMillis = nowMillis + reload;
 }
 
-void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, Entity player,
+bool PetalSystem::maintainPets(World& world, const ContentRegistry& registry, Entity player,
                                std::uint8_t slot, const PetalConfig& config,
                                const PetalStats& stats, Rarity rarity, PetalSlotState& state) {
     PetalSlotState::Slot& slotState = state.slots[static_cast<std::size_t>(slot)];
@@ -4228,47 +4252,47 @@ void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
         // re-rolling on every loss would swap survivors out from under a fight.
         // A queen's soldiers are timed and do not hold it.
         for (const Entity pet : slotState.pets) {
-            if (!isTimedPet(world, pet)) return;
+            if (!isTimedPet(world, pet)) return false;
         }
         const Transform* owner = world.tryGet<Transform>(player);
-        if (owner == nullptr) return;
+        if (owner == nullptr) return false;
         // At the cap the roll would land nothing, so it is not paid for.
-        if (countOwnedPets(world, state) >= kMaxPetEntitiesPerPlayer) return;
+        if (countOwnedPets(world, state) >= kMaxPetEntitiesPerPlayer) return false;
         // Paid per pet rolled -- the magic wand's petManaCost is the magic
         // stick's, for each one -- and the same roll is kept until it can be
         // paid. The apex trio and the admin triple ride on the one payment,
         // as a timed summon's do.
         const int roll = slotState.pendingPetRoll > 0 ? slotState.pendingPetRoll
                                                       : config.rollPetCount(rng_);
-        if (roll <= 0) return;
+        if (roll <= 0) return false;
         if (!spendMana(world, player, stats.petManaCost * roll)) {
             slotState.pendingPetRoll = roll;
-            return;
+            return false;
         }
         slotState.pendingPetRoll = 0;
         summonRandomPets(world, registry, player, slot, petRarity,
                          roll * multiple + stats.extraPets, owner->position, state,
                          strengthBoost(rarity));
-        return;
+        return false;
     }
 
     const int wanted = std::max(0, config.petCount) * multiple + stats.extraPets;
-    if (wanted <= 0) return;
+    if (wanted <= 0) return false;
 
     // Counted per SLOT: eggs of one type stack, so a second stick hatches a
     // pair of its own beside the first one's. The reference counts per mob
     // type across the owner, which made every egg past the first dead weight;
     // the entity cap (kMaxPetEntitiesPerPlayer) is what bounds a full row.
     const int current = countPetsOfType(world, state, slot, config.petMobIndex);
-    if (current >= wanted) return;
+    if (current >= wanted) return false;
     // A squad the cap cut short stays as it is: rebuilding it would recall
     // and re-hatch the same few every tick, since the cap is what is missing,
     // not the pets.
     const int room = kMaxPetEntitiesPerPlayer - (countOwnedPets(world, state) - current);
-    if (room <= current) return;
+    if (room <= current) return false;
 
     const Transform* ownerTransform = world.tryGet<Transform>(player);
-    if (!ownerTransform) return;
+    if (!ownerTransform) return false;
     const Vec2 ownerPosition = ownerTransform->position;
 
     // A squad REPLACES its predecessor rather than joining it: the slot's
@@ -4278,6 +4302,7 @@ void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
     recallPetsOfType(world, state, slot, config.petMobIndex);
     summonPets(world, registry, player, slot, config.petMobIndex, petRarity, wanted, ownerPosition,
                state, strengthBoost(rarity));
+    return true;
 }
 
 int PetalSystem::countPetsOfType(World& world, const PetalSlotState& state, std::uint8_t slot,

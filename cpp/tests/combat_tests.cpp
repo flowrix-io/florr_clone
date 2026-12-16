@@ -1205,6 +1205,35 @@ TEST(every_bite_on_a_mob_is_its_own_stack_and_they_all_tick) {
     CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 10.0, 1e-9);
 }
 
+TEST(one_petal_holds_one_poison_stack_however_often_it_bites) {
+    // A petal that never breaks bites on every contact; held on a mob (a gas
+    // and a lentil) it used to lay a new stack each time, up to the cap. Its
+    // own next bite refreshes its stack instead -- and a second petal still
+    // adds one of its own.
+    Arena a;
+    const Entity player = a.player({1000, 1000});
+    const Entity mob = a.mob({1000, 1000}, 1e9);
+    const Entity gas = a.world.create();
+    a.world.add<PetalInstance>(gas, PetalInstance{});
+    a.world.get<PetalInstance>(gas).owner = player;
+    const Entity iris = a.world.create();
+    a.world.add<PetalInstance>(iris, PetalInstance{});
+    a.world.get<PetalInstance>(iris).owner = player;
+
+    for (int i = 0; i < 20; ++i) {
+        a.combat.applyPoison(a.world, mob, gas, 10.0, 1000.0, i * 50.0);
+    }
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), std::size_t{1});
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 10.0, 1e-9);
+    // Refreshed to the last bite's end.
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonUntilMillis, 19 * 50.0 + 1000.0, 1e-9);
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonSource, player);
+
+    a.combat.applyPoison(a.world, mob, iris, 10.0, 1000.0, 1000.0);
+    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), std::size_t{2});
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonPerSecond, 20.0, 1e-9);
+}
+
 TEST(a_mob_past_its_poison_cap_keeps_the_bites_with_the_most_damage_left) {
     Arena a;
     const Entity player = a.player({1000, 1000});

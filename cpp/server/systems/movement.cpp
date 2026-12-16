@@ -327,6 +327,7 @@ void MovementSystem::runPlayerPhase(World& world, const Terrain& terrain,
     // momentum has already carried it this tick.
     coastRingAnchors(world, terrain, dt);
     movePlayers(world, terrain, nowMillis, dt);
+    separatePlayers(world, terrain);
     // The pads act on the position the tick has already settled on, which is
     // what makes the suction able to beat a shove: the reference runs them at
     // the very end of its per-player pipeline, on the coordinates it is about
@@ -495,6 +496,42 @@ void MovementSystem::movePlayers(World& world, const Terrain& terrain,
         motion.velocity = velocity;
     });
     storeLooseDiscs(world);
+}
+
+void MovementSystem::separatePlayers(World& world, const Terrain& terrain) {
+    playerDiscs_.clear();
+    queries_->players.each([&](Entity e, PlayerTag&, Transform& transform, Motion&, Body& body,
+                               PlayerInput& input) {
+        if (input.adminPhase) return;
+        if (const Afflictions* afflictions = world.tryGet<Afflictions>(e)) {
+            if (afflictions->burrowed) return;
+        }
+        if (!std::isfinite(transform.position.x) || !std::isfinite(transform.position.y)) return;
+        const double radius = sanitizeCollisionRadius(body.radius);
+        if (!(radius > 0.0)) return;
+        playerDiscs_.push_back({&transform, radius, bodyMass(&body), transform.realm});
+    });
+    // A handful of flowers share a map at once, so every pair is tested.
+    for (std::size_t i = 0; i < playerDiscs_.size(); ++i) {
+        for (std::size_t j = i + 1; j < playerDiscs_.size(); ++j) {
+            PlayerDisc& a = playerDiscs_[i];
+            PlayerDisc& b = playerDiscs_[j];
+            if (a.realm != b.realm) continue;
+            const double reach = a.radius + b.radius;
+            const Vec2 offset = b.transform->position - a.transform->position;
+            const double gapSq = offset.lengthSq();
+            if (gapSq >= reach * reach) continue;
+            const double gap = std::sqrt(gapSq);
+            // Two flowers on the very same spot -- a splitter's halves, a pad
+            // landing -- have no line between them; part them sideways.
+            const Vec2 out = gap > 1e-9 ? offset * (1.0 / gap) : Vec2{0.0, 1.0};
+            const double push =
+                std::min((reach - gap) * kPlayerCollisionStiffness, kPlayerCollisionMaxPush);
+            softLooseContact(terrain, a.realm, a.transform->position, a.radius,
+                             b.mass / (a.mass + b.mass), b.transform->position, b.radius, true,
+                             out, push);
+        }
+    }
 }
 
 void MovementSystem::shoveLooseBodies(const Terrain& terrain, Transform& transform,

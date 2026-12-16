@@ -744,10 +744,16 @@ bool MobAiSystem::holdTarget(World& world, const Terrain& terrain, Vec2 from, Re
     // as the circle it noticed the target in. The circle is the one
     // acquireTarget() measured -- the flower's own, bulb and poo included -- so
     // nothing it can acquire is let go of on the next tick.
+    //
+    // Poo shrinks the circle a mob NOTICES a flower in, never the leash of a
+    // chase already under way (user's report, 2026-12-15): a poo that came
+    // back from its reload used to cut the leash to three quarters mid-chase,
+    // and every hostile mob after the flower let go at once. A bulb's larger
+    // circle still lengthens the leash.
     double noticed = range;
     if (!world.has<Pet>(target)) {
         if (const PlayerModifiers* mods = world.tryGet<PlayerModifiers>(target)) {
-            noticed = range * mods->aggroRangeScale + mods->aggroRadiusBonus;
+            noticed = range * std::max(1.0, mods->aggroRangeScale) + mods->aggroRadiusBonus;
         }
     }
     const double leash = std::min(noticed * kMobTargetLeashScale, kMobTargetRetainRadius);

@@ -148,6 +148,28 @@ TEST(player_accelerates_to_terminal_velocity_and_coasts_to_rest) {
     CHECK(fx.positionOf(player).x > released.x);
 }
 
+TEST(two_flowers_on_top_of_each_other_are_pushed_apart) {
+    // Player collision (user's rule, 2026-12-15): flowers are solid to one
+    // another, and an admin phasing through walls passes through them too.
+    Fixture fx;
+    const Entity a = fx.spawnPlayer({3000, 3000});
+    const Entity b = fx.spawnPlayer({3010, 3000});
+    fx.step(20);
+    const double gap = distance(fx.positionOf(a), fx.positionOf(b));
+    CHECK(gap > kPlayerBaseRadius * 2.0 - 1.0);
+    // Equal bodies give way equally, along the line between them.
+    CHECK(fx.positionOf(a).x < 3000.0);
+    CHECK(fx.positionOf(b).x > 3010.0);
+    CHECK_NEAR(fx.positionOf(a).y, 3000.0, 1e-6);
+
+    const Entity c = fx.spawnPlayer({4000, 4000});
+    const Entity d = fx.spawnPlayer({4005, 4000});
+    fx.world.get<PlayerInput>(c).adminPhase = true;
+    fx.step(5);
+    CHECK_NEAR(fx.positionOf(c).x, 4000.0, 1e-6);
+    CHECK_NEAR(fx.positionOf(d).x, 4005.0, 1e-6);
+}
+
 TEST(partial_move_strength_walks_instead_of_sprinting) {
     Fixture fx;
     const Entity player = fx.spawnPlayer({3000, 3000});

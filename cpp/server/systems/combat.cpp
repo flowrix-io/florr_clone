@@ -2018,7 +2018,29 @@ void CombatSystem::applyPoison(World& world, Entity victim, Entity source, doubl
     // damage left in it -- the new one included -- is the one that goes; past
     // the whole list's bound, the weakest of anyone's.
     afflictions.pruneStacks(nowMillis);
-    const PoisonStack bite{attribution, perSecond, untilMillis, periodic};
+    // ...but a bite is one per BITER. A petal that never breaks -- a gas held
+    // on a mob by a lentil -- bites on every contact, and laying a fresh
+    // stack each time ran one eternal gas up to its player's 64-stack cap:
+    // 30M a second from one petal, past a full row of C++ (user's report,
+    // 2026-12-15). Its next bite refreshes its own stack instead, so a ring of
+    // ten irises is still ten stacks and one gas is one.
+    // A bite named only by its player (no petal, shot or pet behind it) has no
+    // biter to key on, and stacks as every bite used to.
+    const Entity biter = source != attribution ? source : NULL_ENTITY;
+    if (biter != NULL_ENTITY) {
+        for (PoisonStack& stack : afflictions.poisonStacks) {
+            if (stack.biter != biter || stack.source != attribution ||
+                stack.elemental.damage != periodic.damage) {
+                continue;
+            }
+            stack.perSecond = std::max(stack.perSecond, perSecond);
+            stack.untilMillis = std::max(stack.untilMillis, untilMillis);
+            stack.elemental = periodic;
+            summarisePoison(afflictions, nowMillis);
+            return;
+        }
+    }
+    const PoisonStack bite{attribution, perSecond, untilMillis, periodic, biter};
     const std::size_t mine = static_cast<std::size_t>(
         std::count_if(afflictions.poisonStacks.begin(), afflictions.poisonStacks.end(),
                       [&](const PoisonStack& stack) { return stack.source == attribution; }));

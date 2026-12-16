@@ -159,19 +159,6 @@ void GameServer::bankKills() {
         const MobType* type = world_.tryGet<MobType>(death.entity);
         if (type == nullptr) continue;
 
-        // A credited killing blow is the gate, exactly as it is in the
-        // reference: a mob finished by another mob is nobody's kill and enters
-        // nobody's gallery. A pet's kill belongs to the player who summoned it,
-        // and combat has already resolved that attribution onto Dead::killer.
-        // Chat still hears about a boss that went down that way, just with
-        // nobody to credit.
-        if (death.killer == NULL_ENTITY || !world_.isAlive(death.killer) ||
-            !world_.has<PlayerTag>(death.killer)) {
-            announceBossDefeat(death.entity, *type, {});
-            reportBossDamage(death.entity, *type);
-            continue;
-        }
-
         // The gallery entry and the star bounty go to every player who earned
         // LOOT rights on the corpse, not to the finisher alone: five flowers
         // that bring down an apex are five apex kills and five lots of 250
@@ -185,6 +172,22 @@ void GameServer::bankKills() {
                 if (world_.isAlive(share.player) && !world_.has<PlayerTag>(share.player)) continue;
                 ranked.push_back(share);
             }
+        }
+
+        // A killing blow that resolves to no living flower -- poison still
+        // ticking after its player died, a petal left behind by a flower that
+        // is gone -- used to make the kill nobody's: the boss line went out
+        // with no name ("A Apex ... has been defeated!") and nobody's gallery
+        // or stars saw it, however much damage players had dealt (user's
+        // report, 2026-12-15). The ledger still knows who fought it, so the
+        // kill is theirs. Only a mob no player ever hurt -- one finished by
+        // another mob alone -- is nobody's kill.
+        const bool playerKiller = death.killer != NULL_ENTITY && world_.isAlive(death.killer) &&
+                                  world_.has<PlayerTag>(death.killer);
+        if (!playerKiller && ranked.empty()) {
+            announceBossDefeat(death.entity, *type, {});
+            reportBossDamage(death.entity, *type);
+            continue;
         }
         // Stable, because the ledger is in first-hit order and the reference's
         // sort is specified stable: on an exact damage tie the slot at the cut

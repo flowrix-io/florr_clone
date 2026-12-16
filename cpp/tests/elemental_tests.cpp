@@ -315,12 +315,12 @@ TEST(elemental_sticks_spend_mana_and_drop_only_through_the_elemental_stick_row) 
         const auto index = data.petalIndex(stick.id);
         if (index == kInvalidIndex) { CHECK(false); continue; }
         CHECK_EQ(data.petal(index).element, stick.element);
-        const double damage = stick.element == Element::Glitch ? 50.0 : 100.0 * 2 / 3;
+        const double damage = stick.element == Element::Glitch ? 37.5 : 50.0;  // 3/4 of 50 and 66.7 (2026-12-15)
         CHECK_NEAR(data.petal(index).elementalDamage.value_or(-1), damage, 1e-8);
         CHECK_NEAR(data.petal(index).elementalHit().scale, 1.0, 1e-8);
         CHECK_NEAR(data.petalStats(index, Rarity::Common).damage, damage, 1e-8);
         CHECK_NEAR(data.petalStats(index, Rarity::Rare).damage, damage * petalStrengthScale(Rarity::Rare), 1e-8);
-        CHECK_NEAR(data.petalStats(index, Rarity::Common).requiredMana, 5.0, 1e-8);
+        CHECK_NEAR(data.petalStats(index, Rarity::Common).requiredMana, 6.0, 1e-8);
         CHECK_NEAR(data.petal(index).cooldownMillis, 900.0, 1e-8);
         CHECK(petalHasOwnSource(data.petal(index)));
         // Never a `random` row's pick and never named by a row: the

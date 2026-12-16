@@ -984,6 +984,27 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Pincer: slows mobs of its rarity or lower by 80% (was 50%), still a lot less on higher rarity mobs",
         "  Jelly: pushes mobs of its rarity or lower much further, and a lot less on higher rarity mobs"
       }
+    },
+    {"December 15, 2026",
+      {
+        "C++ and C-- now deal double damage, and C-- is a bit stronger than C++. They are meant to be the top damage petals, with Sawblade next",
+        "Poison: one petal (or one shot) now keeps a single poison stack on a mob, and hitting again refreshes it instead of adding another. A Gas held on a mob by a Lentil used to stack itself 64 times (over 30M DPS from one petal)",
+        "Elemental sticks deal 3/4 of their damage and cost 6 mana instead of 5",
+        "Eggs now break and reload when their pet hatches, instead of staying on your ring while the pet is out. Sticks and Magic Sticks are unchanged",
+        "Powder no longer stacks: only your best speed petal counts",
+        "Fixed boss kills (often apex) saying \"has been defeated!\" with no name. The kill now goes to whoever did the most damage, and counts for everyone who fought it",
+        "Fixed mobs that were chasing you giving up when your Poo came back from reloading",
+        "Flowers now collide with each other",
+        "Talent changes:",
+        "  Petal Health, Flower Health, Pet Health, Healing, Absorption and Luck are cheaper: a full branch is 77 points instead of 130, and you get the difference back on what you already bought",
+        "  Magnetism: costs 2 / 4 / 6 (was 5 / 8 / 12) and adds 150 / 275 / 400 pickup range (was 50 / 100 / 150)",
+        "  Flower Health: up to x3.8 at the top tier (was x1.9)",
+        "  Healing: up to x2 (was x1.35)",
+        "Petal changes:",
+        "  C++: Damage 40 -> 80",
+        "  C--: Damage 40 -> 90, Health 30 -> 35",
+        "  Elemental sticks: Damage 15 -> 11.25, Elemental damage x0.75, Mana 5 -> 6"
+      }
     }
 };
 

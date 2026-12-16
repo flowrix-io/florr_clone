@@ -555,6 +555,10 @@ inline constexpr double kAttractedPetalMaxSpeed = 800.0;
 /// this many units for every unit pressed: a place deep inside a big mob
 /// (a third eye's wide ring) barely moves the petal, a place off to the side
 /// of it (a small turning ring) slides it easily.
+/// Flower-vs-flower collision (MovementSystem::separatePlayers): the share of
+/// an overlap taken back each tick, and the most one pair moves in one.
+inline constexpr double kPlayerCollisionStiffness = 0.5;
+inline constexpr double kPlayerCollisionMaxPush = 25.0;
 inline constexpr double kPetalMobFriction = 0.5;
 /// How fast what is left of the pull slides the petal, per second, as a
 /// share of that distance. Never faster than the ring carries it, or than

@@ -292,6 +292,10 @@ struct PoisonStack {
     double perSecond = 0;
     double untilMillis = 0;
     ElementalHit elemental;
+    /// The petal, shot or mob whose bite this is. One biter holds ONE stack on
+    /// a mob: its next bite refreshes that stack instead of adding another
+    /// (see CombatSystem::applyPoison). NULL for an unattributed field.
+    Entity biter = NULL_ENTITY;
 };
 
 // Allocated only after a target is hit by a reactive element.
