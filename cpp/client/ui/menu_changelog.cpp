@@ -962,7 +962,14 @@ constexpr ChangelogEntry kChangelog[] = {
         "While holding K or L, click a saved loadout to load it (Shift + click saves)",
         "Added mobile loadouts, hold the yellow swap button for 1 second and tap the loadout",
       }
-    }
+    },
+    {"December 15, 2026",
+      {
+        "Fixed a bug where you would not loot Apex mobs",
+        "Added gradients in skin editor",
+        "New sewer map",
+        "Added Universal mobs"
+      }}
 };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
