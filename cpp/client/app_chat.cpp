@@ -356,6 +356,7 @@ constexpr ChatCommand kChatCommands[] = {
     {"/admin list_codes", "List all generated codes", kForAdmins},
     {"/admin delete_code", "Delete a code", kForAdmins},
     {"/admin notification", "Create a notification", kForAdmins},
+    {"/admin universal", "Universal: status | list | spawn [mob|random] in Ultra zones (72h)", kForAdmins},
     {"/admin notify", "Create a notification (shorthand)", kForAdmins},
     {"/admin clear_notifications", "Clear all notifications", kForAdmins},
     {"/admin clear_notifs", "Clear notifications (shorthand)", kForAdmins},

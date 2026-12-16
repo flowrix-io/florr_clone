@@ -12,6 +12,7 @@
 #include "server/loot_eligibility.h"
 #include "server/routine_log_policy.h"
 #include "server/text.h"
+#include "server/universal_loot.h"
 #include "shared/game/config.h"
 #include "shared/net/websocket.h"
 
@@ -705,6 +706,7 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
     std::vector<Bounty::Share> ranked;
     std::vector<Entity> recipients;
     for (auto it = session.boardTracks.begin(); it != session.boardTracks.end();) {
+        const Entity trackedMob = it->mob;
         const Bounty* ledger = world_.tryGet<Bounty>(it->mob);
         const MobType* kind = world_.tryGet<MobType>(it->mob);
         const Health* hp = world_.tryGet<Health>(it->mob);
@@ -732,8 +734,24 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
         // Eternal and Apex always; Super unless the player turned it off.
         const Rarity tier = kind->rarity;
         const bool shownTier = tier == Rarity::Eternal || tier == Rarity::Apex ||
+                               tier == Rarity::Universal ||
                                (tier == Rarity::Super && session.boardSuper);
         if (!shownTier || (here != nullptr && at->realm != here->realm)) continue;
+
+        if (world_.has<UniversalEvent>(trackedMob)) {
+            recipients = universalRecipients(trackedMob);
+            const auto* eventLedger = world_.tryGet<UniversalDamageLedger>(trackedMob);
+            if (eventLedger == nullptr || eventLedger->initialMaxHealth <= 0.0) continue;
+            Share out;
+            out.netId = id->value;
+            const double ours = universalCohortDamageFor(*eventLedger, session.userId);
+            out.permille = static_cast<std::uint16_t>(std::lround(
+                std::clamp(ours / eventLedger->initialMaxHealth, 0.0, 1.0) * 1000.0));
+            out.eligible = std::any_of(recipients.begin(), recipients.end(),
+                                      [&](Entity body) { return session.owns(body); });
+            shares.push_back(out);
+            continue;
+        }
 
         // The ledger, positive damage only. A mob that hit another mob is not
         // a contender; a player who died or left still holds their share, as
@@ -751,7 +769,7 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
                          [](const Bounty::Share& a, const Bounty::Share& b) {
                              return a.damage > b.damage;
                          });
-        // Whether the loot rule would pay this side RIGHT NOW: the very call
+        // Whether the loot rule would pay this flower RIGHT NOW: the very call
         // the corpse's rewards make, floor, slot cap and squads included.
         selectLootRecipients(ranked, lootSlotsForRarity(tier), &squadIndex_, recipients,
                              lootDamageFloor(hp->max, tier));
@@ -761,7 +779,11 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
         // counts damage swung, so it can reach 100% before the mob dies.
         out.permille = static_cast<std::uint16_t>(
             std::lround(std::clamp(ours / hp->max, 0.0, 1.0) * 1000.0));
-        out.eligible = std::any_of(recipients.begin(), recipients.end(), onMySide);
+        // Gold is personal: the percent is the squad's, but the cap can fall
+        // inside a squad, and a squadmate being paid is not this flower being
+        // paid.
+        out.eligible = std::any_of(recipients.begin(), recipients.end(),
+                                   [&](Entity body) { return session.owns(body); });
         shares.push_back(out);
     }
     if (shares.empty()) {

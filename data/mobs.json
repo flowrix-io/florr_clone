@@ -2242,10 +2242,6 @@
                         {
                             "petal": "triangle",
                             "count": 10
-                        },
-                        {
-                            "petal": "ram",
-                            "count": 1
                         }
                     ],
                     "to": "sawblade"

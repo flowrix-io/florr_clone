@@ -1978,3 +1978,57 @@ TEST(a_pass_builds_every_viewer_the_bytes_it_would_build_alone) {
         passed.endPass();
     }
 }
+
+TEST(a_locked_camera_is_streamed_the_screen_it_draws) {
+    // At a side of the map the camera stops and the flower walks off its
+    // middle, so the far side of the screen is further from the flower than
+    // half a screen. All of it has to be streamed.
+    Fixture f;
+    const Vec2 drawn{kViewportWidth * 10.0, kViewportHeight * 10.0};
+    f.world.get<PlayerLocation>(f.viewer).viewport = drawn;
+    const Vec2 at = f.world.get<Transform>(f.viewer).position;
+    const Vec2 offset{drawn.x * 0.5 - 300.0, 0.0};   // locked at the left side
+    const Entity far = f.addMob(at + offset + Vec2{drawn.x * 0.5 - 50.0, 0.0});
+    const auto streams = [&](Vec2 viewOffset) {
+        Replicator::Frame frame;
+        frame.viewOffset = viewOffset;
+        frame.nowMillis = 1000;
+        ClientView seen;
+        ByteWriter out;
+        f.replicator.build(f.world, f.viewer, seen, frame, out);
+        ByteReader reader(out.data(), out.size());
+        reader.u8();
+        WorldView client;
+        CHECK(client.applySnapshot(reader));
+        return client.entities().count(netIdOf(f.world, far)) == 1;
+    };
+    CHECK(!streams(Vec2{}));
+    CHECK(streams(offset));
+}
+
+TEST(the_mana_bar_glides_to_the_pool_instead_of_jumping) {
+    Fixture f;
+    f.world.add<ManaPool>(f.viewer, ManaPool{100.0, 100.0, false});
+    WorldView client;
+    f.tick(client, 1, 1000);
+    // A bar that has just appeared starts where the pool stands.
+    client.interpolate(1000.0, 1.0 / 60.0);
+    CHECK_NEAR(client.self().manaShown, 1.0, 1e-9);
+
+    // A cast: part of the way on the first frame, there before long, and the
+    // pool itself is the server's figure throughout.
+    f.world.get<ManaPool>(f.viewer).current = 20.0;
+    f.tick(client, 2, 1040);
+    CHECK_NEAR(client.self().mana, 20.0, 1e-3);
+    client.interpolate(1040.0, 1.0 / 60.0);
+    CHECK(client.self().manaShown < 1.0);
+    CHECK(client.self().manaShown > 0.5);
+    for (int i = 0; i < 60; ++i) client.interpolate(1040.0 + i * 16.7, 1.0 / 60.0);
+    CHECK_NEAR(client.self().manaShown, 0.2, 1e-3);
+
+    // No pool, no bar.
+    f.world.get<ManaPool>(f.viewer) = ManaPool{};
+    f.tick(client, 3, 2200);
+    client.interpolate(2200.0, 1.0 / 60.0);
+    CHECK(client.self().manaShown < 0.0);
+}

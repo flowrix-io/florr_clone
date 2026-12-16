@@ -517,9 +517,7 @@ double lightningCooldownOf(const MobConfig& config) {
 /// remainder would rank whoever lands the killing blow by the sliver they took
 /// rather than by the hit they threw, and sort them under the chip damage that
 /// softened it up.
-void creditSwing(World& world, Entity victim, Entity source, double amount) {
-    Bounty* bounty = world.tryGet<Bounty>(victim);
-    if (bounty == nullptr) return;
+Entity damageCreditedPlayer(const World& world, Entity source) {
     Entity credited = CombatSystem::creditedPlayer(world, source);
     // A petal the Champion's Crown lent is entered under the crown's wearer
     // (PetalInstance::creditTo) -- the ledger alone: who the petal may hit,
@@ -530,6 +528,13 @@ void creditSwing(World& world, Entity victim, Entity source, double amount) {
             credited = petal->creditTo;
         }
     }
+    return credited;
+}
+
+void creditSwing(World& world, Entity victim, Entity source, double amount) {
+    Bounty* bounty = world.tryGet<Bounty>(victim);
+    if (bounty == nullptr) return;
+    const Entity credited = damageCreditedPlayer(world, source);
     if (credited == NULL_ENTITY) return;
     bounty->credit(credited, amount);
     // Remember the boss-tier mobs this flower is fighting, for its damage
@@ -538,7 +543,7 @@ void creditSwing(World& world, Entity victim, Entity source, double amount) {
     // recorded, and the list is capped.
     if (const MobType* tier = world.tryGet<MobType>(victim)) {
         if (tier->rarity == Rarity::Super || tier->rarity == Rarity::Eternal ||
-            tier->rarity == Rarity::Apex) {
+            tier->rarity == Rarity::Apex || tier->rarity == Rarity::Universal) {
             if (PlayerLocation* location = world.tryGet<PlayerLocation>(credited)) {
                 auto& list = location->damagedBoardMobs;
                 if (list.size() < 16 && std::find(list.begin(), list.end(), victim) == list.end()) {
@@ -1270,6 +1275,16 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
 
     creditSwing(world, victim, source, amount);
 
+    // All health references above have finished being used: the callback can
+    // add the event ledger and relocate this entity's component storage.
+    if (applied > 0.0 && onUniversalDamage) {
+        const UniversalEvent* event = world.tryGet<UniversalEvent>(victim);
+        if (event != nullptr && event->root == victim) {
+            const Entity credited = damageCreditedPlayer(world, source);
+            if (credited != NULL_ENTITY) onUniversalDamage(victim, credited, applied);
+        }
+    }
+
     // Every kind narrates itself. A poison tick and a sponge repayment reach
     // the reference's client as ordinary damage on the same two channels a
     // petal hit does -- markPoisonDamaged() and emitPlayerDamaged() -- and the
@@ -1610,6 +1625,9 @@ void CombatSystem::popBubbles(World& world, const SpatialGrid& grid,
 
 void CombatSystem::awardBounty(World& world, Entity victim) {
     if (inTrialGrounds(world, victim)) return;
+    // The event has its own reward rule, including all of its helpers. It
+    // cannot fall through to ordinary Apex XP or squad eligibility.
+    if (world.has<UniversalEvent>(victim)) return;
     const Bounty* bounty = world.tryGet<Bounty>(victim);
     if (bounty == nullptr || bounty->xp <= 0.0) return;
 
@@ -3013,7 +3031,10 @@ void CombatSystem::gatherContact(World& world, const ContentRegistry& content) {
             }
             if (configIndex != kInvalidIndex) {
                 const MobConfig& config = content.mob(configIndex);
-                const MobStats& stats = content.mobStats(configIndex, rarity);
+                const MobStats stats = hasType && rarity == Rarity::Universal &&
+                                               world.has<UniversalEvent>(e)
+                                           ? content.universalMobStats(configIndex)
+                                           : content.mobStats(configIndex, rarity);
                 source.poisonPerSecond = stats.poisonPerSecond;
                 source.poisonDurationMillis = stats.poisonDurationMillis;
                 source.rarity = rarity;
@@ -3832,7 +3853,10 @@ void CombatSystem::gatherMobLightning(World& world, const ContentRegistry& conte
         // 300-unit shock never left its own body and it could not hurt a flower
         // standing on top of it, let alone one nearby.
         striker.radius = body.radius + config.lightning.radius;
-        striker.damage = lightningDamageOf(config, content.mobStats(type.configIndex, type.rarity));
+        const MobStats stats = type.rarity == Rarity::Universal && world.has<UniversalEvent>(e)
+                                   ? content.universalMobStats(type.configIndex)
+                                   : content.mobStats(type.configIndex, type.rarity);
+        striker.damage = lightningDamageOf(config, stats);
         striker.strikeRange = body.radius + config.lightning.strikeRange;
         striker.cooldownMillis = lightningCooldownOf(config);
         striker.realm = transform.realm;

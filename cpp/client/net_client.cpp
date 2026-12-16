@@ -710,7 +710,7 @@ void NetClient::publishSkin(const std::string& name, const std::vector<SkinShape
     beginMessage(w, net::ClientMessage::PublishSkin);
     w.str(name);
     const std::size_t count = std::min(shapes.size(), static_cast<std::size_t>(kMaxSkinShapes));
-    w.u8(static_cast<std::uint8_t>(count));
+    w.u16(static_cast<std::uint16_t>(count));   // u16: kMaxSkinShapes is past a byte
     for (std::size_t i = 0; i < count; ++i) writeSkinShape(w, shapes[i]);
     w.u8(static_cast<std::uint8_t>(kind));
     if (kind != SkinKind::Skin) writeCreationStats(w, stats);
@@ -724,7 +724,7 @@ void NetClient::editSkin(const std::string& id, const std::string& name,
     w.str(id);
     w.str(name);
     const std::size_t count = std::min(shapes.size(), static_cast<std::size_t>(kMaxSkinShapes));
-    w.u8(static_cast<std::uint8_t>(count));
+    w.u16(static_cast<std::uint16_t>(count));   // u16: kMaxSkinShapes is past a byte
     for (std::size_t i = 0; i < count; ++i) writeSkinShape(w, shapes[i]);
     // Always sent, a skin's included: the server knows the kind, and keeps
     // these only for a design that has stats.

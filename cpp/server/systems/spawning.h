@@ -523,6 +523,9 @@ public:
         /// Half the reported viewport plus the spawn buffer, per axis: the box
         /// a mob has to be inside to count as seen.
         Vec2 half{kSpawnViewportHalfWidth, kSpawnViewportHalfHeight};
+        /// The middle of that box, from the flower (PlayerLocation::viewOffset).
+        Vec2 viewOffset;
+        Vec2 viewCentre() const { return position + viewOffset; }
         double luck = kNeutralSpawnLuck;
         /// The flower's own hitbox, which equipped size modifiers grow by up
         /// to several times. The spawn clearance is measured from its EDGE, so
@@ -640,6 +643,22 @@ public:
                     double nowMillis, Rng& rng, bool clockGated = true,
                     std::optional<double> facing = std::nullopt,
                     MobSpawnOptions options = {});
+
+    struct UniversalCandidate {
+        std::uint16_t mobIndex = kInvalidIndex;
+        Realm realm = Realm::Overworld;
+    };
+    /// Native mobs in regular biomes with Ultra ground, regardless of the
+    /// process's hosted mask or the mob's usual band. The controller filters
+    /// reachable realms and mobs with Eternal reward pools.
+    std::vector<UniversalCandidate> universalCandidates(const ContentRegistry& content);
+    /// The only entry point that admits a Universal mob. Chooses open ground
+    /// in the native biome's Ultra zone (the dominant difficulty tier, as on
+    /// the minimap), or fails without falling back to another band. The
+    /// controller owns permission and cooldown.
+    Entity spawnUniversalMob(World& world, const Terrain& terrain,
+                             const ContentRegistry& content, std::uint16_t mobIndex,
+                             Realm realm, double nowMillis, Rng& rng);
 
     /// Turns `mob` into an `into` where it stands: a C++ a yin yang landed on
     /// becomes a C-- (CombatSystem::conversions). The old body is destroyed,
@@ -1015,6 +1034,10 @@ private:
 
     void bind(World& world);
 
+    std::vector<std::uint16_t> universalMobTypes(const ContentRegistry& content,
+                                               const SpawnZone& zone,
+                                               const Vec2* position = nullptr);
+
     /// Pairs each position the caller handed over with the flower standing on
     /// it. The list stays the caller's -- it decides WHO the population is
     /// kept awake for -- and this only fills in what a bare coordinate cannot
@@ -1276,7 +1299,8 @@ private:
                       std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
                       double nowMillis, Rng& rng, int depth, std::uint16_t zone,
                       std::optional<double> facing = std::nullopt, bool clockGated = true,
-                      MobSpawnOptions options = {});
+                      MobSpawnOptions options = {}, bool universalEvent = false,
+                      Entity universalRoot = NULL_ENTITY);
 
     /// Lays a centipede's body out behind its head, each segment linked to the
     /// one in front. Driven from spawnMobAt so that every path to a head --
@@ -1306,7 +1330,8 @@ private:
     /// directly behind her.
     Entity spawnEscort(World& world, const Terrain& terrain, const ContentRegistry& content,
                        std::uint16_t childIndex, Rarity nestRarity, Vec2 at, Realm realm,
-                       Entity parent, double nowMillis, Rng& rng, int depth);
+                       Entity parent, double nowMillis, Rng& rng, int depth,
+                       Entity universalRoot = NULL_ENTITY);
 
     World* boundWorld_ = nullptr;
     std::optional<Query<MobTag, Transform, Body, MobType, AmbientMob>> ambient_;

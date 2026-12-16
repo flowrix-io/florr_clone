@@ -78,10 +78,12 @@ inline void collectViewBoxes(World& world, double reach, std::vector<ViewBox>& o
     players.each([&](Entity e, PlayerTag&, Transform& transform) {
         if (!std::isfinite(transform.position.x) || !std::isfinite(transform.position.y)) return;
         Vec2 viewport{kViewportWidth, kViewportHeight};
+        Vec2 centre = transform.position;
         if (const PlayerLocation* location = world.tryGet<PlayerLocation>(e)) {
             viewport = location->viewport;
+            centre += location->viewOffset;
         }
-        out.push_back({transform.position, transform.realm, streamedHalfExtent(viewport, reach)});
+        out.push_back({centre, transform.realm, streamedHalfExtent(viewport, reach)});
     });
 }
 

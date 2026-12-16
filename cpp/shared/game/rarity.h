@@ -261,6 +261,10 @@ inline constexpr double adminReachScale(Rarity r) { return r == Rarity::Admin ? 
 /// Universal is one more step of the ladder past apex: 3x, like every tier
 /// before it (user's rule, 2026-12-02; it was sqrt(2)).
 inline constexpr double kUniversalStrengthBoost = 3.0;
+/// Size and movement of controlled Universal mob encounters, relative to
+/// Apex. These do not change Universal petals, pets, or authored NPCs.
+inline constexpr double kUniversalMobSizeScale = 1.9;
+inline constexpr double kUniversalMobSpeedScale = 1.1;
 /// Admin over apex. Pinned to what it was when universal was sqrt(2) and Admin
 /// 25 times universal, so making universal stronger did not move Admin.
 inline constexpr double kAdminStrengthBoost = 1.4142135623730951 * 25.0;
@@ -493,6 +497,10 @@ inline double dropUpgradeMultiplier(Rarity mobRarity) {
 /// than the tier under it (user).
 inline constexpr double kApexEternalDropChance = 0.30;
 inline constexpr double kApexUltraDropChance = 0.20;
+/// A Universal event grades off its own table, a step past an apex's: a
+/// good deal more Eternal, far less Ultra (Super is the rest, 50%).
+inline constexpr double kUniversalEternalDropChance = 0.42;
+inline constexpr double kUniversalUltraDropChance = 0.08;
 
 /// The highest tier a mob drop ever comes at, an apex's included: apex items
 /// are made, not found. Every path that hands a drop the mob's own tier (a

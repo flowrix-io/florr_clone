@@ -264,6 +264,11 @@ public:
     /// table so the two payouts cannot disagree about who earned the kill.
     const SquadEntityIndex* squads = nullptr;
 
+    /// Universal events count actual HP removed, attributed through petals,
+    /// pets and reflected shots to their player. Called only for the event's
+    /// root; overkill, healing and rejected hits never enter this ledger.
+    std::function<void(Entity, Entity, double)> onUniversalDamage;
+
     /// The walls a mob's bump shoves a flower against. Null in a focused
     /// simulation with no map, where the shove is a plain displacement; the
     /// runtime MUST point it at the server's terrain, or a big mob walking

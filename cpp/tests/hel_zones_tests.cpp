@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdlib>
 #include <queue>
+#include <vector>
 
 using namespace flix;
 
@@ -43,32 +44,41 @@ const HelGround& helGround() { static const HelGround ground; return ground; }
 Vec2 centreOfCell(int x, int y) { return {(x + .5) * 256, (y + .5) * 256}; }
 }
 
+namespace {
+/// The ring map's size, in tiles, and the tier a band stands for.
+int helSize() { return helGround().map != nullptr ? helGround().map->width() : 0; }
+int bandTier(const MapElement& band) { return rarityIndex(dominantTierForDifficulty(band.difficulty)); }
+}
+
 TEST(hel_zones_progress_from_common_to_ultra_and_keep_super_boss_opportunities) {
+    // Hel is seven rings round an ultra pit: common outermost, each ring a
+    // tier harder, every ring cut into wedge-shaped bands.
     const auto& ground = helGround(); CHECK(ground.loaded);
-    CHECK_EQ(ground.bands.size(), std::size_t{7});
-    if (ground.bands.size() != 7) return;
-    CHECK_EQ(ground.map->width(), 64); CHECK_EQ(ground.map->height(), 64);
-    for (std::size_t i = 0; i < 7; ++i) {
-        const auto& band = *ground.bands[i];
-        CHECK_EQ(dominantTierForDifficulty(band.difficulty), clampRarity(static_cast<int>(i)));
-        CHECK_EQ(band.mobDistribution.size(), std::size_t{1});
-        if (!band.mobDistribution.empty()) CHECK_EQ(band.mobDistribution.front().name, "hel");
-        CHECK(!band.singular);
-        CHECK(!isRandomDifficulty(band.difficulty));
-        // These are rounded regions, not seven rectangular lanes.
-        CHECK(band.polygon.size() > 4);
-        CHECK(band.area() < band.bounds.w * band.bounds.h * .95);
-        CHECK(band.bounds.w > 10 * 256);
-        CHECK(band.bounds.h > 10 * 256);
-        if (i < 6) CHECK_NEAR(tierValueForDifficulty(band.difficulty), i, 1e-12);
-        if (i > 0) CHECK(band.difficulty > ground.bands[i - 1]->difficulty);
+    if (ground.bands.empty()) return;
+    CHECK_EQ(helSize(), 214); CHECK_EQ(ground.map->height(), 214);
+    std::array<int, 7> perTier{};
+    for (const MapElement* band : ground.bands) {
+        const int tier = bandTier(*band);
+        CHECK(tier >= 0 && tier < 7);
+        if (tier >= 0 && tier < 7) ++perTier[static_cast<std::size_t>(tier)];
+        CHECK_EQ(band->mobDistribution.size(), std::size_t{1});
+        if (!band->mobDistribution.empty()) CHECK_EQ(band->mobDistribution.front().name, "hel");
+        CHECK(!band->singular);
+        CHECK(!isRandomDifficulty(band->difficulty));
+        CHECK(band->polygon.size() > 4);
     }
+    for (int tier = 0; tier < 6; ++tier) CHECK_EQ(perTier[static_cast<std::size_t>(tier)], 12);
+    CHECK_EQ(perTier[6], 1);
     CHECK_NEAR(ground.bands.back()->difficulty, 100, .001);
     const TierMix upper = tierMixForDifficulty(100);
     CHECK_EQ(upper.lower, Rarity::Ultra); CHECK_EQ(upper.upper, Rarity::Super);
     CHECK(upper.upperChance > 0);
-    CHECK(ground.bands.front()->contains(centreOfCell(7, 57)));
-    CHECK(ground.bands.back()->contains(centreOfCell(60, 3)));
+    // The pit is the middle of the map; the arrival door is on common ground.
+    const double middle = helSize() * 256.0 * 0.5;
+    CHECK(ground.bands.back()->contains({middle, middle}));
+    const auto* door = ground.map->playerSpawn("hel");
+    CHECK(door != nullptr);
+    if (door != nullptr) CHECK_EQ(bandTier(*ground.bands.front()), 0);
     for (const auto& art : ground.map->artFiles()) {
         CHECK(art.find("hel_sign_") == std::string::npos);
         CHECK(art.find("hel_progress_arrow") == std::string::npos);
@@ -77,80 +87,49 @@ TEST(hel_zones_progress_from_common_to_ultra_and_keep_super_boss_opportunities) 
 
 TEST(hel_zones_every_open_cell_has_one_band_and_is_reachable_from_common) {
     const auto& ground = helGround(); CHECK(ground.loaded);
-    std::array<bool, 4096> open{}, visited{};
-    std::array<int, 4096> owners; owners.fill(-1);
-    std::array<int, 7> counts{};
+    const int n = helSize();
+    if (n <= 0) return;
+    std::vector<bool> open(static_cast<std::size_t>(n * n), false), visited(open.size(), false);
+    std::vector<int> tierOf(open.size(), -1);
     int openCount = 0;
-    for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x) {
+    for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
         const Vec2 p = centreOfCell(x, y);
         if (ground.terrain.blocked(p, ground.realm)) continue;
-        open[y * 64 + x] = true; ++openCount;
+        const std::size_t cell = static_cast<std::size_t>(y * n + x);
+        open[cell] = true; ++openCount;
         int covering = 0;
-        for (std::size_t i = 0; i < ground.bands.size(); ++i) if (ground.bands[i]->contains(p)) {
-            ++covering; owners[y * 64 + x] = static_cast<int>(i);
-            if (i < counts.size()) ++counts[i];
+        for (const MapElement* band : ground.bands) if (band->contains(p)) {
+            ++covering; tierOf[cell] = bandTier(*band);
         }
         CHECK_EQ(covering, 1);
     }
-    CHECK(openCount >= 3200);
-    std::queue<int> todo; todo.push(57 * 64 + 7); visited[todo.front()] = true;
+    CHECK(openCount > n * n / 3);
+    // Every open cell is walkable to from the arrival door, and a step from
+    // one cell to the next never skips a tier: rings meet only at their gates.
+    Rng rng{1701};
+    Vec2 arrival;
+    CHECK(ground.map->spawnAt("hel", rng, ground.terrain, arrival));
+    const int sx = static_cast<int>(arrival.x / 256.0), sy = static_cast<int>(arrival.y / 256.0);
+    std::queue<int> todo;
+    if (sx >= 0 && sx < n && sy >= 0 && sy < n && open[static_cast<std::size_t>(sy * n + sx)]) {
+        todo.push(sy * n + sx); visited[static_cast<std::size_t>(sy * n + sx)] = true;
+    }
     int reached = 0;
     while (!todo.empty()) {
         const int cell = todo.front(); todo.pop(); ++reached;
-        const int x = cell % 64, y = cell / 64;
+        const int x = cell % n, y = cell / n;
         for (auto [dx, dy] : {std::pair{1,0}, {-1,0}, {0,1}, {0,-1}}) {
             const int nx = x + dx, ny = y + dy;
-            if (nx < 0 || nx >= 64 || ny < 0 || ny >= 64) continue;
-            const int next = ny * 64 + nx;
-            if (!open[next] || visited[next]) continue;
+            if (nx < 0 || nx >= n || ny < 0 || ny >= n) continue;
+            const std::size_t next = static_cast<std::size_t>(ny * n + nx);
+            if (!open[next]) continue;
+            CHECK(std::abs(tierOf[next] - tierOf[static_cast<std::size_t>(cell)]) <= 1);
+            if (visited[next]) continue;
             if (ground.terrain.segmentBlocked(centreOfCell(x,y), centreOfCell(nx,ny), ground.realm)) continue;
-            visited[next] = true; todo.push(next);
+            visited[next] = true; todo.push(static_cast<int>(next));
         }
     }
     CHECK_EQ(reached, openCount);
-    // Only the dirt wall round the map blocks movement: every blocked cell
-    // joins the map's edge through blocked cells, so no divider or island
-    // stands inside.
-    std::array<bool, 4096> rim{};
-    for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x) {
-        const int cell = y * 64 + x;
-        if (open[cell] || (x != 0 && y != 0 && x != 63 && y != 63)) continue;
-        rim[cell] = true; todo.push(cell);
-    }
-    while (!todo.empty()) {
-        const int cell = todo.front(); todo.pop();
-        for (auto [dx, dy] : {std::pair{1,0}, {-1,0}, {0,1}, {0,-1}}) {
-            const int nx = cell % 64 + dx, ny = cell / 64 + dy;
-            if (nx < 0 || nx >= 64 || ny < 0 || ny >= 64) continue;
-            const int next = ny * 64 + nx;
-            if (open[next] || rim[next]) continue;
-            rim[next] = true; todo.push(next);
-        }
-    }
-    for (int cell = 0; cell < 4096; ++cell) CHECK(open[cell] || rim[cell]);
-    // Each rarity is a connected patch, and crossing a boundary never skips
-    // from easy ground straight into a much harder rarity.
-    for (int tier = 0; tier < 7; ++tier) {
-        CHECK(counts[tier] > 100);
-        visited.fill(false);
-        const auto first = std::find(owners.begin(), owners.end(), tier);
-        if (first == owners.end()) continue;
-        todo.push(static_cast<int>(first - owners.begin())); visited[todo.front()] = true;
-        reached = 0;
-        while (!todo.empty()) {
-            const int cell = todo.front(); todo.pop(); ++reached;
-            for (auto [dx, dy] : {std::pair{1,0}, {-1,0}, {0,1}, {0,-1}}) {
-                const int nx = cell % 64 + dx, ny = cell / 64 + dy;
-                if (nx < 0 || nx >= 64 || ny < 0 || ny >= 64) continue;
-                const int next = ny * 64 + nx;
-                if (!open[next]) continue;
-                CHECK(std::abs(owners[next] - tier) <= 1);
-                if (owners[next] != tier || visited[next]) continue;
-                visited[next] = true; todo.push(next);
-            }
-        }
-        CHECK_EQ(reached, counts[tier]);
-    }
 }
 
 TEST(hel_zones_all_arrivals_use_the_preserved_hel_door_on_common_ground) {
@@ -161,15 +140,21 @@ TEST(hel_zones_all_arrivals_use_the_preserved_hel_door_on_common_ground) {
     Rng rng{1701};
     for (int i = 0; i < 200; ++i) {
         Vec2 at;
+        // Common ground: one of the outer ring's bands, whichever it is.
+        const auto onCommon = [&](Vec2 p) {
+            return std::any_of(ground.bands.begin(), ground.bands.end(), [&](const MapElement* band) {
+                return bandTier(*band) == 0 && band->contains(p);
+            });
+        };
         CHECK(ground.map->spawnAt("hel", rng, ground.terrain, at));
-        CHECK(ground.bands.front()->contains(at));
+        CHECK(onCommon(at));
         CHECK(!ground.terrain.blocked(at, ground.realm));
         at = ground.map->defaultSpawn(rng, ground.terrain);
-        CHECK(ground.bands.front()->contains(at));
+        CHECK(onCommon(at));
     }
 }
 
-TEST(hel_zones_real_map_renders_without_signs_or_internal_walls) {
+TEST(hel_zones_real_map_renders_without_signs) {
     const auto& ground = helGround(); CHECK(ground.loaded);
     std::string error; CHECK(loadContent(testsupport::dataDir(), error));
     CHECK(testsupport::fontsReady());
@@ -177,10 +162,12 @@ TEST(hel_zones_real_map_renders_without_signs_or_internal_walls) {
     WorldRenderer renderer; renderer.setContent(&content()); renderer.setSprites(&sprites);
     renderer.setWorldMaps(&ground.maps); renderer.setTerrainCache(false);
     WorldView view; view.setRealm(ground.realm);
+    const int n = helSize();
+    const double world = n * 256.0;
     Canvas sheet = Canvas::createVirtual(1280, 1280);
-    Camera camera; camera.setViewport(1280, 1280); camera.userZoom = 1180.0 / 16384;
-    camera.snapTo({8192,8192});
-    renderer.draw(sheet, view, camera, centreOfCell(7,57), 0);
+    Camera camera; camera.setViewport(1280, 1280); camera.userZoom = 1180.0 / world;
+    camera.snapTo({world * 0.5, world * 0.5});
+    renderer.draw(sheet, view, camera, {world * 0.5, world * 0.5}, 0);
     for (const auto& warning : sprites.warnings()) {
         // Other shipped sprites may already warn; Hel adds no new art.
         std::printf("  Hel overview sprite warning: %s\n", warning.c_str());
@@ -193,11 +180,13 @@ TEST(hel_zones_real_map_renders_without_signs_or_internal_walls) {
         Canvas zones = Canvas::createVirtual(1280, 1280);
         constexpr std::array<std::uint32_t, 7> colours = {
             0x7eef6du, 0xffe65du, 0x4d82e6u, 0x861fdau, 0xde1f1fu, 0x1fdbdau, 0xff2b75u};
-        for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x) {
+        const float px = 1280.0f / static_cast<float>(n);
+        for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
             const Vec2 p = centreOfCell(x,y);
             if (ground.terrain.blocked(p, ground.realm)) continue;
-            for (std::size_t i = 0; i < ground.bands.size(); ++i) if (ground.bands[i]->contains(p)) {
-                ui::setFill(zones, colours[i]); zones.fillRect(x * 20, y * 20, 20, 20);
+            for (const MapElement* band : ground.bands) if (band->contains(p)) {
+                ui::setFill(zones, colours[static_cast<std::size_t>(bandTier(*band))]);
+                zones.fillRect(x * px, y * px, px, px);
             }
         }
         ui::setFill(zones, 0xFFFFFFu); zones.fillCircle(150, 1150, 6);

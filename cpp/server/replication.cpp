@@ -435,7 +435,9 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
     const Transform* viewerTransform = world.tryGet<Transform>(viewer);
     if (!viewerTransform) return;
 
-    const Vec2 centre = viewerTransform->position;
+    // The middle of the client's SCREEN: the viewer's flower, until the camera
+    // locks at a side of the map.
+    const Vec2 centre = viewerTransform->position + frame.viewOffset;
     // The viewer sees its own realm and nothing else. Every realm's
     // coordinates start at (0, 0), so a position alone says nothing about
     // whether an entity is anywhere near this client -- it has to be in the

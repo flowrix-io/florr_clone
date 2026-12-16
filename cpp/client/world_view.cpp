@@ -834,6 +834,17 @@ void WorldView::interpolate(double nowMillis, double dtSeconds) {
         } else {
             selfHealthBar_.step(health, shield, nowMillis, dtSeconds);
         }
+        // The mana bar glides as the green does. A bar that has just appeared
+        // (the first mana petal put on, a join) starts where the pool stands.
+        const bool hasMana = self_.maxMana > 0;
+        const double mana = hasMana ? clamp(self_.mana / self_.maxMana, 0.0, 1.0) : 0.0;
+        if (!hasMana) {
+            self_.manaShown = -1.0;
+        } else if (selfJoined || self_.manaShown < 0.0) {
+            self_.manaShown = mana;
+        } else {
+            easeToward(self_.manaShown, mana, kHealthBarEaseSeconds, dtSeconds);
+        }
     }
 
     // --- petals, after the flowers they hang off --------------------------

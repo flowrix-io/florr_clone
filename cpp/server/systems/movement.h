@@ -317,10 +317,10 @@ private:
         double radius = 0;
         double mass = 1;
         Realm realm = Realm::Overworld;
-        /// False for the moon: flowers walk through it (it is the thing their
-        /// ring orbits, and getting shoved by your own moon only got in the
-        /// way). Mobs and other loose petals still meet it.
-        bool playerSolid = true;
+        /// A moon. Flowers walk through it (it is the thing their ring orbits,
+        /// and getting shoved by your own moon only got in the way), and it is
+        /// SOLID to wild mobs rather than soft: see collideLooseBodies.
+        bool ringAnchor = false;
     };
 
     /// A homing candidate, flattened out of the ECS once per tick. Projectiles
@@ -420,10 +420,15 @@ private:
     void shoveLooseBodies(const Terrain& terrain, Transform& transform, const Body& body, bool phase = false);
     /// The loose petals against everything the world phase moved, just as
     /// softly: mobs (by mass, a stationary one never giving way), NPCs (which
-    /// never do), and each other (by mass). Runs after separation, so it sees
-    /// the mobs where they finally stand this tick.
+    /// never do), and each other (by mass). A moon and a wild mob are not
+    /// soft: half the overlap each, whole, every tick, as a pet's is. Runs
+    /// after separation, so it sees the mobs where they finally stand.
     void collideLooseBodies(World& world, const Terrain& terrain);
     void moveMobs(World& world, const Terrain& terrain, double nowMillis, double dt);
+    /// Whether this mob goes through walls where it stands: a Universal
+    /// encounter anywhere on Hel (movement.cpp).
+    bool universalPhasesWalls(const World& world, const Terrain& terrain, Entity e,
+                              const Transform& transform) const;
     void moveProjectiles(World& world, const Terrain& terrain, double dt);
 
     /// Pushes overlapping mobs apart. Runs once everything has moved, so a

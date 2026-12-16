@@ -315,6 +315,10 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // once a tick; the pointer never moves.
     loot_->squads = &squadIndex_;
     combat_->squads = &squadIndex_;
+    combat_->onUniversalDamage = [this](Entity victim, Entity credited, double applied) {
+        creditUniversalDamage(victim, credited, applied);
+    };
+    loot_->universalRecipients = [this](Entity corpse) { return universalRecipients(corpse); };
     loot_->ownerOfGoneBody = [this](Entity body) -> net::ConnectionId {
         const Session* session = creditedSession(body);
         return session != nullptr ? session->connection : 0;
@@ -330,11 +334,24 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
         return session != nullptr && !session->userId.empty() && session->lease == 0 &&
                !session->playing();
     };
+    // A looter who is down when the mob falls is paid into their bag
+    // (bankPickups finds them through creditedSession). A body still in the
+    // world is dying this tick and its session still owns it. A gone body on
+    // a server of a sharded game is left to shBankAbsentLoot, which knows
+    // whether this server may write that account's row. The ring's loot is
+    // the run's, and a run (or a hosted kit) ends with the body that was in
+    // it: a gone body's share there stays on the ground.
+    loot_->banksDownedBody = [this](Entity body, Realm realm) {
+        if (world_.isAlive(body)) return true;
+        if (shard_ || realm == Realm::Arena || realm == kAdminArenaRealm) return false;
+        const Session* session = creditedSession(body);
+        return session != nullptr && !session->userId.empty();
+    };
     // The crown's roll is the account's: a bot, a run in the arena or a hosted
     // kit has no account bag for the one crown to be in, and a flower already
     // holding it would roll for nothing (bankPickups gives no second one).
     loot_->mayFindUniversalCrown = [this](Entity body) {
-        const Session* session = sessionForEntity(body);
+        const Session* session = creditedSession(body);
         if (session == nullptr || !session->authenticated() || session->userId.empty()) {
             return false;
         }
@@ -1044,6 +1061,15 @@ void GameServer::streamEndlessTerrain() {
     }
 }
 
+void GameServer::lockCameras() {
+    Query<PlayerTag, Transform, PlayerLocation> flowers{world_};
+    flowers.each([&](Entity, PlayerTag&, Transform& transform, PlayerLocation& location) {
+        location.viewOffset =
+            terrain_->cameraCentre(transform.position, location.viewport, transform.realm) -
+            transform.position;
+    });
+}
+
 void GameServer::runSystems(double nowMillis, double dt) {
     // Order matters and is the tick's whole contract:
     //   bot intent -> players -> petals -> mob intent/movement -> projectiles
@@ -1099,6 +1125,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     // The HUMAN list is what the arena and the maze are filled for: those are
     // generated realms with no bands, ModeSpawner stocks each one whole while
     // somebody is in it, and a bot has no business keeping one populated.
+    lockCameras();
     collectViewBoxes(world_, replicator_.viewportReach, observerViews_);
     movement_->observerReach = replicator_.viewportReach;
     activePlayers_.clear();
@@ -1391,6 +1418,18 @@ void GameServer::replicate(double nowMillis) {
             if (const PlayerLocation* own = world_.tryGet<PlayerLocation>(session.entity)) {
                 frame.viewport = own->viewport;
             }
+        }
+        // Worked out here rather than read off the body: a teleport this tick
+        // may have put it on another map since lockCameras ran.
+        frame.viewOffset = Vec2{};
+        if (const Transform* at = world_.tryGet<Transform>(viewpoint)) {
+            Vec2 drawn{kViewportWidth, kViewportHeight};
+            if (frame.viewport) {
+                drawn = *frame.viewport;
+            } else if (const PlayerLocation* location = world_.tryGet<PlayerLocation>(viewpoint)) {
+                drawn = location->viewport;
+            }
+            frame.viewOffset = terrain_->cameraCentre(at->position, drawn, at->realm) - at->position;
         }
 
         const auto held = heldPickupCues_.find(session.connection);

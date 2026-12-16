@@ -12,6 +12,7 @@
 // per-rarity percentages.
 
 #include <algorithm>
+#include <optional>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -143,16 +144,23 @@ constexpr double kGardnDiggerRadius = 40.0;
 constexpr double kIconInset = kCellRim * 0.5 + 2.0;
 
 /// Every rung of the ladder is a column, apex included: a biome's apex clock
-/// puts one in the world now and then, and it is the rarest cell on the
-/// sheet. Universal is above the ladder, and no mob is ever that.
+/// puts one in the world now and then. Universal is one more, past the
+/// ladder: the controlled Universal encounters put those in the world too,
+/// and theirs is the rarest cell on the sheet (galleryRarity).
 ///
 /// The drop table stops a tier short. An apex mob's graded drop is capped at
 /// eternal (LootSystem::finishDropRarity), and no lesser mob grades past it,
 /// so an apex column there would always be empty.
-constexpr int kTierColumns = kLadderRarityCount;
+constexpr int kTierColumns = kLadderRarityCount + 1;
+/// A column's rarity: the ladder's tiers, then Universal.
+constexpr Rarity galleryRarity(int column) {
+    return column < kLadderRarityCount ? static_cast<Rarity>(column) : Rarity::Universal;
+}
 constexpr int kDropTiers = rarityIndex(kTopDropRarity) + 1;
 /// What an apex kill drops of every row (LootSystem's `copies`).
 constexpr int kApexDropCopies = 10;
+/// And a Universal encounter's: three apex batches (kUniversalDropCopies).
+constexpr int kUniversalDropCopies = 3 * kApexDropCopies;
 
 constexpr double kGridWidth = kTierColumns * kCell + (kTierColumns - 1) * kGridGap;
 constexpr double kCardWidth = kGridWidth + kPad * 2.0 + kScrollbarWidth + 4.0 + kGridSlack;
@@ -227,6 +235,9 @@ struct DropDef {
     Rarity maxMobRarity = Rarity::Apex;
     bool sameTier = false;
     bool fixedRarity = false;
+    /// A bonus row's own chance on a Universal encounter, where it names one
+    /// (`universalProbability`); its `probability` otherwise.
+    std::optional<double> universalProbability;
 };
 
 /// The staged content directory.
@@ -323,6 +334,9 @@ std::vector<std::vector<DropDef>> loadDropTables() {
             def.maxMobRarity = parseRarity(entry["maxMobRarity"].asString("apex"));
             def.sameTier = entry["sameTier"].asBool(false);
             def.fixedRarity = entry["fixedRarity"].asBool(false);
+            if (entry.contains("universalProbability")) {
+                def.universalProbability = entry["universalProbability"].asDouble(0.0);
+            }
             def.petalIndex = content().petalIndex(def.itemType);
             if (def.itemType == kElementalStickDropId) {
                 for (const std::uint16_t petal : content().petalDisplayOrder()) {
@@ -429,8 +443,13 @@ struct DropRow {
 /// tier below the mob 90% of the time. The rest are chaff, flat at two tiers
 /// down. Every graded outcome is then clamped up to the mob's rarity floor;
 /// chaff is not, which is what keeps it chaff.
+///
+/// A Universal encounter's table is an apex's -- the server rolls it at apex
+/// rules -- so it is asked for as Apex with `universal` set, which swaps in a
+/// bonus row's Universal chance.
 std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
-                                     std::array<bool, kDropTiers>& usedTiers) {
+                                     std::array<bool, kDropTiers>& usedTiers,
+                                     bool universal = false) {
     std::vector<DropRow> rows;
     const std::vector<DropDef>& fullTable = mobDropTable(mobIndex);
     if (fullTable.empty()) return rows;
@@ -517,10 +536,12 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
             if (column >= 0) perCopy[static_cast<std::size_t>(column)] += percent;
         };
         if (mobRarity == Rarity::Apex) {
-            place(Rarity::Eternal, kApexEternalDropChance * 100.0);
-            place(Rarity::Ultra, kApexUltraDropChance * 100.0);
-            place(Rarity::Super,
-                  (1.0 - kApexEternalDropChance - kApexUltraDropChance) * 100.0);
+            // A Universal grades off its own table (kUniversalEternalDropChance).
+            const double eternal = universal ? kUniversalEternalDropChance : kApexEternalDropChance;
+            const double ultra = universal ? kUniversalUltraDropChance : kApexUltraDropChance;
+            place(Rarity::Eternal, eternal * 100.0);
+            place(Rarity::Ultra, ultra * 100.0);
+            place(Rarity::Super, (1.0 - eternal - ultra) * 100.0);
         } else {
             land(tierBelow(base), down);
             land(base, same);
@@ -538,7 +559,9 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     // a tier under the mob 90% of the time.
     const auto addBonusRows = [&] {
         for (const DropDef* drop : bonusRows) {
-            const double chance = clamp(drop->probability, 0.0, 1.0);
+            const double chance = clamp(universal ? drop->universalProbability.value_or(drop->probability)
+                                                  : drop->probability,
+                                        0.0, 1.0);
             if (drop->fixedRarity) {
                 push(*drop, drop->rarity, chance * 100.0);
                 continue;
@@ -833,7 +856,9 @@ void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds
     stat("XP: " + abbreviateNumber(stats.xp), 0.0);
 
     std::array<bool, kDropTiers> usedTiers{};
-    const std::vector<DropRow> rows = computeMobDrops(mob, rarity, usedTiers);
+    const bool universal = rarity == Rarity::Universal;
+    const std::vector<DropRow> rows =
+        computeMobDrops(mob, universal ? Rarity::Apex : rarity, usedTiers, universal);
     std::vector<int> columns;
     for (int i = 0; i < kDropTiers; ++i) {
         if (usedTiers[static_cast<std::size_t>(i)]) columns.push_back(i);
@@ -908,8 +933,10 @@ void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds
                 // as an empty frame.
                 const DropCell& square = rows[r].cells[static_cast<std::size_t>(columns[i])];
                 if (square.drop == nullptr) continue;
-                const int copies = rarity == Rarity::Apex && !square.drop->fixedRarity
-                    ? kApexDropCopies : 1;
+                const int copies = square.drop->fixedRarity ? 1
+                    : rarity == Rarity::Universal               ? kUniversalDropCopies
+                    : rarity == Rarity::Apex                    ? kApexDropCopies
+                                                                : 1;
                 drawDropCard(card, sprites, cellX, rowY, clampRarity(columns[i]), square,
                              copies, timeSeconds);
             }
@@ -957,15 +984,26 @@ bool GalleryPanel::render(MenuContext& ctx) {
     const Rect view{panel.x + kPad, contentTop, panel.w - kPad * 2 - kScrollbarWidth - 4.0,
                     std::max(0.0, panel.h - kContentTop - kPad)};
 
-    const double startX = view.x + std::max(0.0, (view.w - kGridWidth) * 0.5);
+    // The Universal column stays hidden until this account has a Universal
+    // kill of any mob; the card keeps its width and the grid re-centres.
+    bool anyUniversal = false;
+    for (const std::uint16_t mobIndex : mobRows().order) {
+        if (profile.killCount(mobIndex, Rarity::Universal) > 0) {
+            anyUniversal = true;
+            break;
+        }
+    }
+    const int columns = anyUniversal ? kTierColumns : kLadderRarityCount;
+    const double gridWidth = columns * kCell + (columns - 1) * kGridGap;
+    const double startX = view.x + std::max(0.0, (view.w - gridWidth) * 0.5);
 
     std::vector<Cell> cells;
-    cells.reserve(content().mobCount() * kTierColumns);
+    cells.reserve(content().mobCount() * columns);
     double y = kContentTop;
     // Declaration order, not index order: the registry's indices are sorted.
     for (const std::uint16_t mobIndex : mobRows().order) {
-        for (int tier = 0; tier < kTierColumns; ++tier) {
-            const Rarity rarity = clampRarity(tier);
+        for (int tier = 0; tier < columns; ++tier) {
+            const Rarity rarity = galleryRarity(tier);
             Cell cell;
             cell.rect = {startX + tier * (kCell + kGridGap), y, kCell, kCell};
             cell.mobIndex = mobIndex;

@@ -5068,7 +5068,8 @@ TEST(apex_magician_elemental_sticks_grade_at_three_percent_eternal_per_copy) {
 }
 
 TEST(each_flower_paid_for_an_apex_rolls_the_universal_crown_on_its_own) {
-    // A tenth of a percent per looter, and only off an apex.
+    // Ordinary mobs roll a tenth of a percent per looter, only off an apex.
+    // Universal events have their own crown rate and eligibility path.
     CHECK_NEAR(kApexUniversalCrownChance, 0.001, 1e-12);
     const std::uint16_t crown = shipped().petalIndex(kChampionCrownPetalId);
     CHECK(crown < shipped().petalCount());
@@ -5209,6 +5210,124 @@ TEST(only_the_flowers_that_can_see_the_corpse_find_its_loot_on_the_ground) {
     }
     CHECK_EQ(toAway, rows);
     CHECK_EQ(toElsewhere, rows);
+}
+
+TEST(a_looter_who_is_down_when_the_mob_falls_is_paid_into_its_bag) {
+    // A boss fight kills people. One on the death screen beside the corpse
+    // cannot race for a drop, and one already back on the title screen comes
+    // back far from where the boss fell: both are paid straight to the bag.
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    loot.creditOffScreen = true;
+    std::vector<Entity> asked;
+    loot.banksDownedBody = [&](Entity body, Realm) {
+        asked.push_back(body);
+        return true;
+    };
+    EventQueue events;
+    Rng rng(11);
+
+    const std::uint16_t starfish = shipped().mobIndex("starfish");
+    const std::size_t rows = shippedTables().guaranteedForMob(starfish).size();
+    const Entity watching = makePlayer(world, kCentre + Vec2{400, 0});
+    const Entity dying = makePlayer(world, kCentre + Vec2{400, 0});
+    world.add<Dead>(dying);
+    const Entity gone = makePlayer(world, kCentre + Vec2{400, 0});
+    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, watching, {watching, dying, gone});
+    world.destroy(gone);
+    loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
+    commands.flush();
+
+    CHECK(!liveDrops(world).empty());
+    for (const Entity drop : liveDrops(world)) {
+        const DropItem& item = world.get<DropItem>(drop);
+        CHECK_EQ(item.eligible.size(), std::size_t(1));
+        CHECK_EQ(item.eligible.front().body, watching);
+    }
+    std::size_t toDying = 0;
+    std::size_t toGone = 0;
+    for (const LootSystem::Pickup& pickup : loot.pickups()) {
+        CHECK(pickup.player != watching);
+        toDying += pickup.player == dying ? 1 : 0;
+        toGone += pickup.player == gone ? 1 : 0;
+    }
+    CHECK_EQ(toDying, rows);
+    CHECK_EQ(toGone, rows);
+    // Never asked about a flower that is up.
+    CHECK(std::find(asked.begin(), asked.end(), watching) == asked.end());
+}
+
+TEST(a_down_looter_the_server_will_not_bank_keeps_its_ground_drop) {
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    loot.creditOffScreen = true;
+    loot.banksDownedBody = [](Entity, Realm) { return false; };
+    EventQueue events;
+    Rng rng(11);
+
+    const std::uint16_t starfish = shipped().mobIndex("starfish");
+    const Entity dying = makePlayer(world, kCentre + Vec2{400, 0});
+    world.add<Dead>(dying);
+    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, dying, {dying});
+    loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
+    commands.flush();
+
+    CHECK(loot.pickups().empty());
+    CHECK(!liveDrops(world).empty());
+}
+
+TEST(a_kill_pays_its_looters_when_its_top_hitter_has_left) {
+    // Finished by nobody's hit -- a poison tick, a mob -- while the biggest
+    // hitter is gone. Everyone else who earned a share is still paid.
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    EventQueue events;
+    Rng rng(11);
+
+    const std::uint16_t starfish = shipped().mobIndex("starfish");
+    const Entity top = makePlayer(world, kCentre + Vec2{400, 0});
+    const Entity helper = makePlayer(world, kCentre + Vec2{400, 0});
+    const Entity corpse =
+        makeCorpse(world, starfish, Rarity::Uncommon, kCentre, NULL_ENTITY, {top, helper});
+    world.get<Bounty>(corpse).credit(top, 50.0);
+    world.destroy(top);
+    loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
+    commands.flush();
+
+    const std::vector<Entity> drops = liveDrops(world);
+    CHECK(!drops.empty());
+    bool helperPaid = false;
+    for (const Entity drop : drops) {
+        if (claimed(world.get<DropItem>(drop).eligible, helper, 0)) helperPaid = true;
+    }
+    CHECK(helperPaid);
+}
+
+TEST(a_kill_nobody_left_can_receive_pays_nothing) {
+    World world;
+    CommandBuffer commands{world};
+    SpatialGrid grid;
+    ShippedLoot loot;
+    EventQueue events;
+    Rng rng(11);
+
+    const std::uint16_t starfish = shipped().mobIndex("starfish");
+    const Entity top = makePlayer(world, kCentre + Vec2{400, 0});
+    const Entity helper = makePlayer(world, kCentre + Vec2{400, 0});
+    makeCorpse(world, starfish, Rarity::Uncommon, kCentre, NULL_ENTITY, {top, helper});
+    world.destroy(top);
+    world.destroy(helper);
+    loot.run(world, grid, shipped(), rng, 1000.0, net::kTickSeconds, commands, events);
+    commands.flush();
+
+    CHECK(liveDrops(world).empty());
+    CHECK(loot.pickups().empty());
 }
 
 TEST(a_killed_mob_drops_from_its_own_table) {
@@ -7897,4 +8016,52 @@ TEST(a_neverambient_mob_never_comes_from_a_group_roll_however_hard_the_ground) {
             }
         }
     }
+}
+
+TEST(a_bands_density_property_thins_its_population) {
+    // `density` scales the population a band's area buys: at 0.5 a band stocks
+    // to half what the same outline would hold at ordinary density.
+    const Rect band{kCentre.x - 3000.0, kCentre.y - 3000.0, 6000.0, 6000.0};
+    std::string object = spawnObject(1, band.x, band.y, band.w, band.h, true, 0.0, "garden 100%");
+    object.insert(object.find("{\"name\": \"mobs\""),
+                  "{\"name\": \"density\", \"type\": \"float\", \"value\": 0.5},");
+    const std::string path = writeTiledFixture("flix_density_world.tmj", fixtureMapBody(object));
+    MapData map;
+    map.setId("density");
+    std::string error;
+    CHECK(map.loadTiled(path, error));
+    std::remove(path.c_str());
+    WorldMaps maps;
+    maps.adoptSingle(map);
+    Sim sim;
+    sim.spawner.worldMaps = &maps;
+    const std::vector<Vec2> players{kCentre};
+    for (int i = 0; i < 400; ++i) sim.tick(players);
+
+    const int full = bandTarget(band);
+    const int thinned = std::max(1, static_cast<int>(std::ceil(kTargetMobDensity * 0.5 *
+                                                               (band.w * band.h))));
+    CHECK(thinned < full);
+    CHECK(sim.populationIn(band) >= thinned * 3 / 4);
+    CHECK(sim.bandPlacedIn(band) + static_cast<int>(sim.latent().size()) <= thinned);
+}
+
+TEST(shipped_hel_thins_only_its_mythic_ring_and_ultra_pit) {
+    // Hel and its prestige twin read the same file, so both are thinned.
+    WorldMaps maps;
+    Terrain terrain;
+    std::string error;
+    CHECK(maps.load(testsupport::dataDir(), &terrain, error));
+    int thinned = 0;
+    for (const MapData& map : maps.maps()) {
+        for (const MapElement& element : map.elements()) {
+            if (!element.isSpawnBand()) continue;
+            const bool hel = map.id() == "hel" || map.id() == "prestige_hel";
+            const bool mythicOrUltra = hel && element.difficulty > 80.0;
+            const double expected = mythicOrUltra ? 0.45 : 1.0;
+            CHECK_NEAR(element.density, expected, 1e-9);
+            if (mythicOrUltra) ++thinned;
+        }
+    }
+    CHECK_EQ(thinned, 26);
 }

@@ -292,6 +292,10 @@ struct SelfState {
     /// decide whether there is a mana bar to draw at all.
     double mana = 0;
     double maxMana = 0;
+    /// How full the mana bar is DRAWN, 0..1: `interpolate` eases it toward
+    /// mana / maxMana at the health bar's own rate, with no red trail behind
+    /// it. Negative until there is a pool to draw.
+    double manaShown = -1;
     double totalXp = 0;
     int level = 1;
     /// See PlayerProgress::stars: a balance the server keeps to 2^53, so the

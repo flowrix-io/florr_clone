@@ -850,7 +850,7 @@ void App::frame(double dt) {
             minimapStaticGlow_.reset();
             endlessMinimap_.clear();
             net_.view().snapAll();
-            camera_.snapTo(arrival);
+            followCamera(arrival);
         }
     }
 
@@ -1027,8 +1027,8 @@ void App::frame(double dt) {
         // here, and only while there is a world for them to float over --
         // leaving the game clears them outright.
         net_.ageChatBubbles(dt);
-        // Pinned, not eased: the reference keeps the flower exactly on the
-        // screen centre, which is what the cursor-relative control law reads.
+        // Pinned, not eased: the flower is exactly on the screen centre until
+        // the camera locks at a side of the map (followCamera).
         // The EASE is on the flower itself, earlier in this same frame -- see
         // the interpolate() call above.
         //
@@ -1038,7 +1038,7 @@ void App::frame(double dt) {
         // The arrival the server sent is the honest position for those frames.
         const Vec2 selfDrawn =
             net_.selfPlaced() ? net_.view().selfDrawnPosition() : net_.arrival();
-        camera_.snapTo(selfDrawn);
+        followCamera(selfDrawn);
         prepareDarkness(selfDrawn);
         renderer_.setRift(net_.rift().open, net_.rift().realm, net_.rift().position,
                           net_.rift().radius);
@@ -1781,6 +1781,12 @@ void App::drawBootFade(Canvas& canvas) {
     setFill(canvas, kLoadingGrey, cover);
     canvas.fillRect(0, 0, static_cast<float>(canvas.width()), static_cast<float>(canvas.height()));
     canvas.restore();
+}
+
+void App::followCamera(Vec2 target) {
+    const double zoom = camera_.zoom() > 1e-6 ? camera_.zoom() : 1.0;
+    const Vec2 drawn{camera_.viewportWidth() / zoom, camera_.viewportHeight() / zoom};
+    camera_.snapTo(net_.terrain().cameraCentre(target, drawn, net_.view().realm()));
 }
 
 void App::beginTeleportIris() {

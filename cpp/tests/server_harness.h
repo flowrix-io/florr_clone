@@ -23,6 +23,7 @@
 #include "server/db.h"
 #include "server/game_server.h"
 #include "server/systems/loot.h"
+#include "server/systems/combat.h"
 #include "server/systems/movement.h"
 #include "server/systems/petals.h"
 #include "shared/game/waves.h"
@@ -1051,6 +1052,20 @@ struct GameServerPeer {
     static Entity sacrificeDrop(const GameServer& server) { return server.sacrificeDrop_; }
     static double sacrificeReadyMillis(const GameServer& server) {
         return server.sacrificeReadyMillis_;
+    }
+    static void setDatabaseClock(GameServer& server, Database::ClockFn clock) {
+        server.database_.setClock(clock);
+    }
+    static void creditUniversal(GameServer& server, Entity target, Entity actor, double damage) {
+        server.creditUniversalDamage(target, actor, damage);
+    }
+    static std::vector<Entity> universalRecipients(GameServer& server, Entity target) {
+        return server.universalRecipients(target);
+    }
+    static void damageAndBankKills(GameServer& server, Entity target, Entity source,
+                                    double damage, double nowMillis) {
+        server.combat_->applyDamage(server.world_, target, source, damage, nowMillis);
+        server.bankKills();
     }
 
     /// The drops picked up on the last tick that ran the loot pass, as the

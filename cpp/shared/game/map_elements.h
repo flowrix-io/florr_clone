@@ -159,6 +159,12 @@ struct MapElement {
     /// The `respawnSeconds` property; the fire ant hell's top zones breed.
     double respawnMillis = -1.0;
 
+    /// Bands only: a multiplier on the band's population, kTargetMobDensity
+    /// times its area. The `density` property; 1 (the default) is ordinary
+    /// ground, below it thinner (Hel's mythic ring and ultra pit). Never takes
+    /// a band below one mob, and does nothing to a singular band.
+    double density = 1.0;
+
     /// True when this `spawn` object owns a POPULATION: a difficulty band,
     /// stocked to a density of its own.
     ///

@@ -312,6 +312,9 @@ private:
     /// handed to the renderer, which draws no entity outside them -- florr's
     /// first stage, see client/render/darkness.h. Before the world is drawn.
     void prepareDarkness(Vec2 selfDrawn);
+    /// Points the camera at `target`, held inside the map: at a side of it the
+    /// camera stops and the flower moves across the screen instead.
+    void followCamera(Vec2 target);
     /// The dark itself, multiplied over the world: florr's second stage.
     /// Under the death wash and the vignette.
     void drawDarkness(Canvas&);

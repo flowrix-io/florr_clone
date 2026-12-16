@@ -107,7 +107,10 @@ void GameServer::announceBossSpawns() {
 
 void GameServer::bankPickups() {
     for (const LootSystem::Pickup& pickup : loot_->pickups()) {
-        Session* session = sessionForEntity(pickup.player);
+        // creditedSession, not sessionForEntity: a share paid to a looter
+        // who is between lives names the body they last played
+        // (LootSystem::banksDownedBody).
+        Session* session = creditedSession(pickup.player);
         if (!session || session->userId.empty()) continue;
         if (pickup.petalIndex >= content().petalCount()) continue;
         // The bag is read-only on a trial run. The loot system already makes
@@ -115,9 +118,9 @@ void GameServer::bankPickups() {
         if (session->inTrial() || inTrialGrounds(world_, pickup.player)) continue;
 
         // The one universal a ground pickup can be (the champion's crown off
-        // an apex): there is only ever one of each petal at universal, so a
-        // flower already holding it takes nothing more, and one that did not
-        // is now the only holder. An admin's is outside that rule, as an
+        // an Apex kill or Universal event): there is only ever one of each
+        // petal at universal, so a flower already holding it takes nothing
+        // more, and one that did not is now the only holder. An admin's is outside that rule, as an
         // admin's forge is (tracksUniversals): nobody's is taken for it.
         const bool universal = pickup.rarity == Rarity::Universal;
         // Read, not taken: taking the account's row mutably drops what it
@@ -156,6 +159,11 @@ void GameServer::bankKills() {
     for (const CombatSystem::DeathRecord& death : combat_->deaths()) {
         if (death.wasPlayer) continue;
         if (inTrialGrounds(world_, death.entity)) continue;
+        // The event's root is the one boss that fell. Its segments and
+        // summoned helpers never get separate announcements or rewards.
+        const UniversalEvent* event = world_.tryGet<UniversalEvent>(death.entity);
+        if (event != nullptr && event->root != death.entity) continue;
+        const bool universal = event != nullptr;
         const MobType* type = world_.tryGet<MobType>(death.entity);
         if (type == nullptr) continue;
 
@@ -196,6 +204,36 @@ void GameServer::bankKills() {
                          [](const Bounty::Share& a, const Bounty::Share& b) {
                              return a.damage > b.damage;
                          });
+        if (universal) {
+            // The usual boss kill line and top damage dealer credit. Whoever
+            // qualified for the event's loot (the same damage floors) gets the
+            // kill in the gallery's Universal column, once per account; no stars.
+            announceBossDefeat(death.entity, *type, ranked);
+            const std::string universalMobId = content().mob(type->configIndex).id;
+            paidAccounts.clear();
+            for (const Entity body : universalRecipients(death.entity)) {
+                Session* session = creditedSession(body);
+                if (session == nullptr || session->userId.empty()) continue;
+                if (std::find(paidAccounts.begin(), paidAccounts.end(), session->connection) !=
+                    paidAccounts.end()) {
+                    continue;
+                }
+                paidAccounts.push_back(session->connection);
+                if (shard_ && session->lease == 0) {
+                    shCreditKill(session->userId, universalMobId, Rarity::Universal, 0.0);
+                    continue;
+                }
+                if (session->eventKit) {
+                    session->eventKit->recordKill(universalMobId, Rarity::Universal);
+                } else {
+                    database_.recordKill(session->userId, universalMobId, Rarity::Universal);
+                }
+                database_.markDirty();
+                noteDue(session->killsDue, type->configIndex, Rarity::Universal);
+                session->profileDue = true;
+            }
+            continue;
+        }
         const Health* health = world_.tryGet<Health>(death.entity);
         selectLootRecipients(ranked, lootSlotsForRarity(type->rarity), &squadIndex_, recipients,
                              lootDamageFloor(health != nullptr ? health->max : 0.0, type->rarity));
@@ -297,6 +335,9 @@ std::string compactDamage(double value) {
 } // namespace
 
 bool GameServer::diedAsBoss(Entity mob, const MobType& type) const {
+    if (const UniversalEvent* event = world_.tryGet<UniversalEvent>(mob)) {
+        if (event->root != mob) return false;
+    }
     // The tiers announced on the way out are exactly the tiers announced on the
     // way in -- ONE constant, so raising kAnnouncedRarity cannot leave chat
     // mourning a boss nobody was told about. An ultra dies as quietly as it

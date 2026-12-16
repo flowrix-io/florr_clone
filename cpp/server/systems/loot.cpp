@@ -1,6 +1,7 @@
 #include "server/systems/loot.h"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 
 #include "server/loot_eligibility.h"
@@ -90,6 +91,15 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
             source.minCount = std::max(1, entry["minQuantity"].asInt(1));
             source.maxCount = std::max(source.minCount, entry["maxQuantity"].asInt(source.minCount));
             source.bonus = entry["bonus"].asBool(false);
+            if (entry.contains("universalProbability")) {
+                const Json& chance = entry["universalProbability"];
+                if (!source.bonus || !chance.isNumber() || !std::isfinite(chance.asDouble()) ||
+                    chance.asDouble() < 0.0 || chance.asDouble() > 1.0) {
+                    errorOut = path + ": drop '" + itemId + "' has an invalid Universal bonus probability";
+                    return false;
+                }
+                source.universalProbability = chance.asDouble();
+            }
             if (entry.contains("minMobRarity") &&
                 (!entry["minMobRarity"].isString() ||
                  !tryParseRarity(entry["minMobRarity"].asString(), source.minMobRarity) ||
@@ -200,6 +210,7 @@ void DropTables::resolve(const ContentRegistry& content) {
         resolved.maxMobRarity = source.maxMobRarity;
         resolved.sameTier = source.sameTier;
         resolved.fixedRarity = source.fixedRarity;
+        resolved.universalProbability = source.universalProbability;
         // A bonus row is no part of the mob's table: not a common mob's
         // independent rolls, not a row the featured draw weighs.
         (source.bonus ? bonusByMob_ : byMob_)[mobIndex].push_back(resolved);
@@ -325,6 +336,33 @@ const std::vector<DropTables::Entry>& DropTables::bonusForMob(std::uint16_t mobI
     return bonusByMob_[mobIndex];
 }
 
+std::vector<std::uint16_t> DropTables::universalPetals(std::uint16_t mobIndex) const {
+    std::vector<std::uint16_t> pool;
+    if (content_ == nullptr) return pool;
+    const auto add = [&](std::uint16_t petal) {
+        if (petal >= content_->petalCount()) return;
+        const PetalConfig& config = content_->petal(petal);
+        if (!config.isAdminPetal && petalComesAt(config, Rarity::Eternal)) pool.push_back(petal);
+    };
+    const auto row = [&](const Entry& entry) {
+        if (rarityIndex(entry.minMobRarity) > rarityIndex(Rarity::Apex) ||
+            rarityIndex(entry.maxMobRarity) < rarityIndex(Rarity::Apex) ||
+            (entry.bonus && entry.universalProbability.value_or(entry.probability) <= 0.0)) return;
+        if (entry.kind == Kind::RandomPetal) {
+            for (const auto petal : droppable_) add(petal);
+        } else if (entry.kind == Kind::ElementalStick) {
+            for (const auto petal : elementalSticks_) add(petal);
+        } else {
+            add(entry.petalIndex);
+        }
+    };
+    for (const Entry& entry : guaranteedForMob(mobIndex, Rarity::Apex)) row(entry);
+    for (const Entry& entry : bonusForMob(mobIndex)) row(entry);
+    std::sort(pool.begin(), pool.end());
+    pool.erase(std::unique(pool.begin(), pool.end()), pool.end());
+    return pool;
+}
+
 std::uint16_t DropTables::randomPetal(Rng& rng, Rarity rarity) const {
     if (droppable_.empty()) return basicPetal_;
     // A handful of draws, then the basic petal: with one petal in the pool
@@ -359,6 +397,17 @@ std::uint16_t DropTables::petalFor(const Entry& entry, Rng& rng, Rarity rarity) 
 // ---------------------------------------------------------------------------
 // Rolls
 // ---------------------------------------------------------------------------
+
+namespace {
+/// One graded copy of a Universal event: its own fixed table
+/// (kUniversalEternalDropChance), where an apex uses kApexEternalDropChance.
+Rarity finishUniversalDropRarity(Rng& rng) {
+    const double roll = rng.unit();
+    if (roll < kUniversalEternalDropChance) return Rarity::Eternal;
+    if (roll < kUniversalEternalDropChance + kUniversalUltraDropChance) return Rarity::Ultra;
+    return Rarity::Super;
+}
+} // namespace
 
 Rarity LootSystem::scaleDropRarity(Rarity authoredRarity, Rarity mobRarity, Rng& rng) {
     // Above uncommon, 90% of graded rows first become one tier below the
@@ -565,11 +614,13 @@ bool corpseOnScreen(const World& world, Entity claimant, Vec2 at, Realm realm) {
     if (transform == nullptr) return true;
     if (transform->realm != realm) return false;
     Vec2 viewport{kViewportWidth, kViewportHeight};
+    Vec2 centre = transform->position;
     if (const PlayerLocation* location = world.tryGet<PlayerLocation>(claimant)) {
         viewport = location->viewport;
+        centre += location->viewOffset;
     }
-    return std::abs(at.x - transform->position.x) <= viewport.x * 0.5 &&
-           std::abs(at.y - transform->position.y) <= viewport.y * 0.5;
+    return std::abs(at.x - centre.x) <= viewport.x * 0.5 &&
+           std::abs(at.y - centre.y) <= viewport.y * 0.5;
 }
 
 } // namespace
@@ -747,11 +798,6 @@ void LootSystem::creditDirectly(World& world, Entity player, std::uint16_t petal
 void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& rng,
                              EventQueue& events) {
     fresh_.clear();
-    // Once for the tick, not once per corpse: the conversion below asks for it
-    // on every drop of every kill.
-    const std::uint16_t magicOrb = content.petalIndex("magic_orb");
-    const std::uint16_t glitchOrb = content.petalIndex("glitch_orb");
-    const std::uint16_t crown = content.petalIndex(kChampionCrownPetalId);
     corpses_->collect(corpseList_);
     for (const Entity corpse : corpseList_) {
         // A chamber mob, or anything it made of itself -- summons, a divider's
@@ -777,6 +823,13 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
         const Health* health = world.tryGet<Health>(corpse);
         const double damageFloor = lootDamageFloor(health != nullptr ? health->max : 0.0, mobRarity);
 
+        if (const UniversalEvent* event = world.tryGet<UniversalEvent>(corpse)) {
+            const bool root = event->root == corpse;
+            world.add<LootAwarded>(corpse);
+            if (root) awardUniversal(world, content, corpse, mobIndex, at, realm, rng, events);
+            continue;
+        }
+
         // Loot slots go to the highest positive contributors, just like XP.
         ranked_.clear();
         eligible_.clear();
@@ -797,8 +850,6 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
             // Stable: contributors are stored in first-hit order and the
             // reference's sort is specified stable, so on an exact damage tie
             // the slot at the cut belongs to whoever landed their damage first.
-            // The order matters beyond the cut too -- the credit fallback below
-            // reads the top of this list.
             std::stable_sort(ranked_.begin(), ranked_.end(), [](const auto& a, const auto& b) {
                 return a.damage > b.damage;
             });
@@ -806,25 +857,24 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
                                  damageFloor);
         }
 
-        // A common mob rolls its authored rows one by one; everything above
-        // it leaves one of every drop it has, from the merged table.
-        const std::vector<DropTables::Entry>& table = mobRarity == Rarity::Common
-                                                          ? tables_.forMob(mobIndex)
-                                                          : tables_.guaranteedForMob(mobIndex, mobRarity);
-
         // Marked before a single drop is rolled: a corpse with an empty table
         // must be just as finished as one that paid out.
         world.add<LootAwarded>(corpse);
         if (eligible_.empty()) continue;
 
-        // A drop is ONE roll for the whole mob, and it needs a live player to
-        // credit it to: the killer, falling back to the biggest damage dealer
-        // when the killing blow was nobody's -- a poison tick, a mob finishing
-        // a mob, a pet whose owner left. If that player is no longer in the
-        // world the mob pays out nothing at all, which is the reference's gate.
-        const Entity credit = world.has<PlayerTag>(killer) ? killer : ranked_.front().player;
-        if (!world.has<PlayerTag>(credit) &&
-            !(creditsGoneBody && !world.isAlive(credit) && creditsGoneBody(credit))) {
+        // The kill needs somebody to pay: the killer, or failing that ANY
+        // flower that earned a share and can still receive it. The reference
+        // only tried the biggest damage dealer, so a boss finished by a poison
+        // tick or a mob while its top hitter was between lives paid every
+        // other looter nothing.
+        const auto canReceive = [&](Entity player) {
+            if (world.has<PlayerTag>(player)) return true;
+            if (world.isAlive(player)) return false;
+            return (creditsGoneBody && creditsGoneBody(player)) ||
+                   (banksDownedBody && banksDownedBody(player, realm));
+        };
+        if (!world.has<PlayerTag>(killer) &&
+            std::none_of(eligible_.begin(), eligible_.end(), canReceive)) {
             continue;
         }
 
@@ -836,126 +886,168 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
         const double dropShare = divided != nullptr ? 1.0 / divided->pieces : 1.0;
         const double tableChance = tables_.dropChanceForMob(mobIndex);
 
-        // A worn magic orb rewrites what this mob leaves behind: everything
-        // with a magic form drops as that form instead, and nothing gets past
-        // the ORB'S OWN TIER. A common orb turns every leaf this mob would
-        // have dropped into a common magic leaf and nothing else -- no
-        // ordinary leaf, and no magic leaf above common -- so the way to farm
-        // better magic petals is to carry a better orb. A worn glitch orb does
-        // exactly the same with glitch forms. Read off each flower and applied
-        // to that flower's own roll: an orb is a bonus its wearer carries, not
-        // a rule for the whole kill.
-        //
-        // Every eligible flower ROLLS the table on its own, so one lucky roll
-        // no longer hands the same rare petal to everybody who hit the mob:
-        // each flower faces the odds a shared roll gave, but separately.
-        //
-        // Rolled per flower, PLACED per outcome. Flowers whose rolls came out
-        // the same share one drop on the ground, reserved for all of them --
-        // which is what every drop was before -- and replication still hides
-        // each drop from everyone it is not reserved for. Most of what a mob
-        // leaves is chaff at a fixed tier, so most rolls agree, and a kill
-        // paid to twenty-five flowers puts barely more on the ground than a
-        // kill paid to one: the count is bounded by how many DIFFERENT
-        // outcomes came up, not by how many flowers were paid.
-        //
-        // Which row is the mob's REAL drop: above unusual a kill hands out
-        // exactly one graded item, picked out of the table by a
-        // probability-weighted draw, and every OTHER row drops flat at two
-        // tiers below the mob -- more loot per kill, at the bottom of the
-        // mob's band, where it cannot move progression. A common or unusual
-        // mob grades every row it hands out; neither has a weighted draw.
-        const bool gradeEveryRow = rarityIndex(mobRarity) <= rarityIndex(Rarity::Uncommon);
-        const int copies = mobRarity == Rarity::Apex ? 10 : 1;
-        outcomes_.clear();
-        for (std::size_t who = 0; who < eligible_.size(); ++who) {
-            const WornOrbs worn = wornOrbs(world, content, eligible_[who], magicOrb, glitchOrb);
-            const bool wearsOrb = worn.magic != kRarityCount || worn.glitch != kRarityCount;
+        rollMobRewards(world, content, mobIndex, mobRarity,
+                       mobRarity == Rarity::Apex ? kApexDropCopies : 1,
+                       dropShare, universalCrownChance, rng);
 
-            selected_.clear();
-            rollTable(table, mobRarity, rng);
-            // The table's odds of its graded drop coming at full rarity
-            // (fullRarityChance). Missed, it still drops, a rarity lower.
-            const bool fullRarity = !(tableChance < 1.0) || rng.chance(tableChance);
-            const std::size_t featured = gradeEveryRow ? 0 : pickFeatured(rng);
+        placeOutcomes(world, at, realm, rng, events);
+    }
+}
 
-            for (std::size_t row = 0; row < selected_.size(); ++row) {
-                const DropTables::Entry* entry = selected_[row];
-                const bool graded = gradeEveryRow || row == featured;
-                // The mob's tier scale is rolled ONCE per graded row, upstream
-                // of the copies: an apex batch shares one base rarity and its
-                // ten items differ only by their own upgrade rolls.
-                const Rarity base =
-                    graded ? scaleDropRarity(clampRarity(entry->rarityOffset), mobRarity, rng)
-                           : chaffDropRarity(mobRarity, rng);
-                for (int i = 0; i < copies; ++i) {
-                    if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
-                    Rarity rarity = graded ? finishDropRarity(base, mobRarity, rng) : base;
-                    // A sentinel row (`random`, `elemental_stick`) resolves
-                    // per COPY, not per row.
-                    const std::uint16_t petalIndex = tables_.petalFor(*entry, rng, rarity);
-                    // A petal that does not come at the tier this copy rolled
-                    // is not dropped at all -- not lifted to its floor, which
-                    // would turn a common spider's third eye into a legendary
-                    // one.
-                    if (!petalComesAt(content.petal(petalIndex), rarity)) continue;
-                    // A missed full-rarity roll: one rarity down, unless the
-                    // petal does not come that low, when it keeps this one.
-                    if (graded && !fullRarity && rarityIndex(rarity) > 0) {
-                        const Rarity lower = clampRarity(rarityIndex(rarity) - 1);
-                        if (petalComesAt(content.petal(petalIndex), lower)) rarity = lower;
-                    }
-                    OrbForm form{petalIndex, kRarityCount};
-                    if (wearsOrb) {
-                        form = orbFormFor(content, worn, petalIndex, rarity, content.magicFormOf(petalIndex),
-                                          content.glitchFormOf(petalIndex));
-                    }
-                    // The orb's gate. Applied AFTER the ordinary roll rather
-                    // than instead of it, so a low orb does not also flatten
-                    // the odds -- it caps what those odds can produce.
-                    if (rarityIndex(rarity) > form.cap) rarity = clampRarity(form.cap);
-                    outcomes_.push_back({form.petal, rarity, static_cast<std::uint32_t>(who)});
+void LootSystem::awardUniversal(World& world, const ContentRegistry& content, Entity corpse,
+                                std::uint16_t mobIndex, Vec2 at, Realm realm, Rng& rng, EventQueue& events) {
+    eligible_ = universalRecipients ? universalRecipients(corpse) : std::vector<Entity>{};
+    if (eligible_.empty()) return;
+    // The Apex table and rarity rolls, with three times its batch size. Event
+    // eligibility and root-only payout still belong to the event system.
+    // Same-tier bonuses stop at Eternal; the Crown keeps its separate roll.
+    rollMobRewards(world, content, mobIndex, Rarity::Apex, kUniversalDropCopies,
+                   1.0, universalEventCrownChance, rng, true);
+    placeOutcomes(world, at, realm, rng, events);
+}
+
+void LootSystem::rollMobRewards(World& world, const ContentRegistry& content,
+                                std::uint16_t mobIndex, Rarity mobRarity, int copies,
+                                double dropShare, double crownChance, Rng& rng, bool universalEvent) {
+    const Rarity bonusCap = universalEvent ? Rarity::Eternal : Rarity::Apex;
+    // A common mob rolls its authored rows one by one; everything above
+    // it leaves one of every drop it has, from the merged table.
+    const auto& table = mobRarity == Rarity::Common ? tables_.forMob(mobIndex)
+                                                   : tables_.guaranteedForMob(mobIndex, mobRarity);
+    const std::uint16_t magicOrb = content.petalIndex("magic_orb");
+    const std::uint16_t glitchOrb = content.petalIndex("glitch_orb");
+    const std::uint16_t crown = content.petalIndex(kChampionCrownPetalId);
+    // A worn magic orb rewrites what this mob leaves behind: everything
+    // with a magic form drops as that form instead, and nothing gets past
+    // the ORB'S OWN TIER. A common orb turns every leaf this mob would
+    // have dropped into a common magic leaf and nothing else -- no
+    // ordinary leaf, and no magic leaf above common -- so the way to farm
+    // better magic petals is to carry a better orb. A worn glitch orb does
+    // exactly the same with glitch forms. Read off each flower and applied
+    // to that flower's own roll: an orb is a bonus its wearer carries, not
+    // a rule for the whole kill.
+    //
+    // Every eligible flower ROLLS the table on its own, so one lucky roll
+    // no longer hands the same rare petal to everybody who hit the mob:
+    // each flower faces the odds a shared roll gave, but separately.
+    //
+    // Rolled per flower, PLACED per outcome. Flowers whose rolls came out
+    // the same share one drop on the ground, reserved for all of them --
+    // which is what every drop was before -- and replication still hides
+    // each drop from everyone it is not reserved for. Most of what a mob
+    // leaves is chaff at a fixed tier, so most rolls agree, and a kill
+    // paid to twenty-five flowers puts barely more on the ground than a
+    // kill paid to one: the count is bounded by how many DIFFERENT
+    // outcomes came up, not by how many flowers were paid.
+    //
+    // Which row is the mob's REAL drop: above unusual a kill hands out
+    // exactly one graded item, picked out of the table by a
+    // probability-weighted draw, and every OTHER row drops flat at two
+    // tiers below the mob -- more loot per kill, at the bottom of the
+    // mob's band, where it cannot move progression. A common or unusual
+    // mob grades every row it hands out; neither has a weighted draw.
+    const bool gradeEveryRow = rarityIndex(mobRarity) <= rarityIndex(Rarity::Uncommon);
+    const double tableChance = tables_.dropChanceForMob(mobIndex);
+    outcomes_.clear();
+    for (std::size_t who = 0; who < eligible_.size(); ++who) {
+        const WornOrbs worn = wornOrbs(world, content, eligible_[who], magicOrb, glitchOrb);
+        const bool wearsOrb = worn.magic != kRarityCount || worn.glitch != kRarityCount;
+
+        selected_.clear();
+        rollTable(table, mobRarity, rng);
+        // The table's odds of its graded drop coming at full rarity
+        // (fullRarityChance). Missed, it still drops, a rarity lower. A
+        // universal encounter pays at full rarity, as its own rules set it.
+        const bool fullRarity = universalEvent || !(tableChance < 1.0) || rng.chance(tableChance);
+        const std::size_t featured = gradeEveryRow ? 0 : pickFeatured(rng);
+
+        for (std::size_t row = 0; row < selected_.size(); ++row) {
+            const DropTables::Entry* entry = selected_[row];
+            const bool graded = gradeEveryRow || row == featured;
+            // The mob's tier scale is rolled ONCE per graded row, upstream
+            // of the copies: an apex batch shares one base rarity and its
+            // items differ only by their own upgrade rolls.
+            const Rarity base =
+                graded ? scaleDropRarity(clampRarity(entry->rarityOffset), mobRarity, rng)
+                       : chaffDropRarity(mobRarity, rng);
+            for (int i = 0; i < copies; ++i) {
+                if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
+                Rarity rarity = !graded       ? base
+                              : universalEvent ? finishUniversalDropRarity(rng)
+                                               : finishDropRarity(base, mobRarity, rng);
+                // A sentinel row (`random`, `elemental_stick`) resolves
+                // per COPY, not per row.
+                const std::uint16_t petalIndex = tables_.petalFor(*entry, rng, rarity);
+                // A petal that does not come at the tier this copy rolled
+                // is not dropped at all -- not lifted to its floor, which
+                // would turn a common spider's third eye into a legendary
+                // one.
+                if (!petalComesAt(content.petal(petalIndex), rarity)) continue;
+                // A missed full-rarity roll: one rarity down, unless the
+                // petal does not come that low, when it keeps this one.
+                if (graded && !fullRarity && rarityIndex(rarity) > 0) {
+                    const Rarity lower = clampRarity(rarityIndex(rarity) - 1);
+                    if (petalComesAt(content.petal(petalIndex), lower)) rarity = lower;
                 }
-            }
-
-            // Bonus rows: each its own chance, at every tier, on top of the
-            // table above -- and when one lands it is graded exactly as the
-            // featured row is, copies and all.
-            for (const DropTables::Entry& entry : tables_.bonusForMob(mobIndex)) {
-                if (rarityIndex(mobRarity) < rarityIndex(entry.minMobRarity) ||
-                    rarityIndex(mobRarity) > rarityIndex(entry.maxMobRarity)) continue;
-                if (!rng.chance(entry.probability)) continue;
-                const Rarity authored = clampRarity(entry.rarityOffset);
-                const Rarity base = entry.fixedRarity ? authored
-                    : entry.sameTier ? capDropRarity(ladderRarity(mobRarity))
-                                     : scaleDropRarity(authored, mobRarity, rng);
-                // Fixed bonuses pay one item per successful roll, including on apex kills.
-                const int bonusCopies = entry.fixedRarity ? 1 : copies;
-                for (int i = 0; i < bonusCopies; ++i) {
-                    if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
-                    const Rarity rarity = entry.sameTier || entry.fixedRarity
-                        ? base : finishDropRarity(base, mobRarity, rng);
-                    const std::uint16_t petalIndex = tables_.petalFor(entry, rng, rarity);
-                    if (petalIndex >= content.petalCount() ||
-                        !petalComesAt(content.petal(petalIndex), rarity)) {
-                        continue;
-                    }
-                    outcomes_.push_back({petalIndex, rarity, static_cast<std::uint32_t>(who)});
+                OrbForm form{petalIndex, kRarityCount};
+                if (wearsOrb) {
+                    form = orbFormFor(content, worn, petalIndex, rarity, content.magicFormOf(petalIndex),
+                                      content.glitchFormOf(petalIndex));
                 }
-            }
-
-            // The Universal Champion's Crown: an apex kill's own chance, once
-            // per flower paid, past every orb (the crown has no other form).
-            // A piece of a divided apex has its share of the chance, as of
-            // every other drop. Drawn only for an apex, so no other kill's
-            // rolls move.
-            if (mobRarity == Rarity::Apex && crown < content.petalCount() &&
-                (!mayFindUniversalCrown || mayFindUniversalCrown(eligible_[who])) &&
-                rng.chance(universalCrownChance * dropShare)) {
-                outcomes_.push_back({crown, Rarity::Universal, static_cast<std::uint32_t>(who)});
+                // The orb's gate. Applied AFTER the ordinary roll rather
+                // than instead of it, so a low orb does not also flatten
+                // the odds -- it caps what those odds can produce.
+                if (rarityIndex(rarity) > form.cap) rarity = clampRarity(form.cap);
+                outcomes_.push_back({form.petal, rarity, static_cast<std::uint32_t>(who)});
             }
         }
 
+        // Bonus rows: each its own chance, at every tier, on top of the
+        // table above -- and when one lands it is graded exactly as the
+        // featured row is, copies and all.
+        for (const DropTables::Entry& entry : tables_.bonusForMob(mobIndex)) {
+            if (rarityIndex(mobRarity) < rarityIndex(entry.minMobRarity) ||
+                rarityIndex(mobRarity) > rarityIndex(entry.maxMobRarity)) continue;
+            const double chance = universalEvent
+                ? entry.universalProbability.value_or(entry.probability) : entry.probability;
+            if (!rng.chance(chance)) continue;
+            const Rarity authored = clampRarity(entry.rarityOffset);
+            const Rarity base = entry.fixedRarity ? authored
+                : entry.sameTier ? capDropRarity(ladderRarity(mobRarity))
+                                 : scaleDropRarity(authored, mobRarity, rng);
+            // Fixed bonuses pay one item per successful roll, including on Apex
+            // and Universal kills. Event bonuses are capped before checking
+            // the petal's minimum rarity, so Apex-only items cannot slip in.
+            const int bonusCopies = entry.fixedRarity ? 1 : copies;
+            for (int i = 0; i < bonusCopies; ++i) {
+                if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
+                const Rarity rolled = entry.sameTier || entry.fixedRarity ? base
+                    : universalEvent ? finishUniversalDropRarity(rng)
+                                     : finishDropRarity(base, mobRarity, rng);
+                const Rarity rarity = clampRarity(std::min(rarityIndex(rolled), rarityIndex(bonusCap)));
+                const std::uint16_t petalIndex = tables_.petalFor(entry, rng, rarity);
+                if (petalIndex >= content.petalCount() ||
+                    !petalComesAt(content.petal(petalIndex), rarity)) {
+                    continue;
+                }
+                outcomes_.push_back({petalIndex, rarity, static_cast<std::uint32_t>(who)});
+            }
+        }
+
+        // The Universal Champion's Crown: the caller's separate chance, once
+        // per flower paid, past every orb (the crown has no other form).
+        // A piece of a divided apex has its share of the chance, as of
+        // every other drop. Universal events also use Apex loot rules here;
+        // other tiers do not roll a Crown.
+        if (mobRarity == Rarity::Apex && crown < content.petalCount() &&
+            (!mayFindUniversalCrown || mayFindUniversalCrown(eligible_[who])) &&
+            rng.chance(crownChance * dropShare)) {
+            outcomes_.push_back({crown, Rarity::Universal, static_cast<std::uint32_t>(who)});
+        }
+    }
+}
+
+void LootSystem::placeOutcomes(World& world, Vec2 at, Realm realm, Rng& rng, EventQueue& events) {
         // Equal outcomes side by side, and within one outcome each flower's
         // copies in a run of their own.
         std::sort(outcomes_.begin(), outcomes_.end(),
@@ -989,9 +1081,15 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
                 // universal crown is the exception: there is one of it, so it
                 // is only credited directly when nobody can race for it, and
                 // then to the first who rolled it.
+                // A flower that is down -- dying this tick or between lives --
+                // is paid into its bag as well, when the server allows it: it
+                // can neither race for the drop nor usually walk back to it.
                 onScreen_.clear();
                 for (const Entity claimant : claimants_) {
-                    if (!creditOffScreen || corpseOnScreen(world, claimant, at, realm)) {
+                    const bool down = !world.isAlive(claimant) || world.has<Dead>(claimant);
+                    const bool banked = down && banksDownedBody && banksDownedBody(claimant, realm);
+                    if (!creditOffScreen ||
+                        (!banked && corpseOnScreen(world, claimant, at, realm))) {
                         onScreen_.push_back(claimant);
                     }
                 }
@@ -1027,7 +1125,6 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
             }
             begin = end;
         }
-    }
 }
 
 void LootSystem::rollTable(const std::vector<DropTables::Entry>& table, Rarity mobRarity,

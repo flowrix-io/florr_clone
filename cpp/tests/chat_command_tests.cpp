@@ -14,6 +14,7 @@
 #include <cmath>
 #include <ctime>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "server_harness.h"
@@ -22,6 +23,7 @@
 #include "server/db.h"
 #include "server/systems/combat.h"
 #include "server/systems/spawning.h"
+#include "server/universal_loot.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/terrain.h"
 #include "test_data.h"
@@ -30,6 +32,22 @@ using namespace flix;
 using namespace flix::testsupport;
 
 namespace {
+
+std::int64_t universalTestWallMillis = 0;
+std::int64_t universalTestWallClock() { return universalTestWallMillis; }
+
+// Two eligible mob types, plus a native mob whose biome has no Ultra ground.
+// The command's rejection must not depend on which bands the shipped maps
+// happen to carry this week.
+std::string universalCommandDataDir(const std::string& name) {
+    const std::string door = fixtureDoor("garden", "Garden", 600, 600, 600, 600);
+    return stageDataDir(name, {
+        {"garden", fixtureMap(40, 40, door, "",
+            fixtureBand(600, 600, 9000, 9000, "bee 50% soldier_ant 50%", 100))},
+        {"desert", fixtureMap(40, 40, fixtureDoor("desert", "Desert", 600, 600, 600, 600), "",
+            fixtureBand(600, 600, 9000, 9000, "hornet 100%", 0))},
+    });
+}
 
 /// `/admin spawn <mob> <rarity> <x> <y> 1`, the console an operator uses.
 void adminSpawnAt(NetClient& client, const char* mob, const char* rarity, Vec2 at) {
@@ -587,6 +605,267 @@ TEST(triggerspawn_makes_a_named_biome_spawn_its_own_mob) {
 
     CHECK(say(h, client, "/admin triggerspawn prestige_garden apex"));
     CHECK(sawText(client, "Refused: no apex can stand in a prestige biome"));
+}
+
+TEST(universal_events_require_spawn_permissions_and_share_a_durable_72_hour_clock) {
+    Harness h("cmd-universal", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "visitor", "password7");
+        seedUser(path, "four", "password7", true, 4);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient boss, visitor, four;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(loginAs(h, visitor, "visitor", "password7"));
+    CHECK(loginAs(h, four, "four", "password7"));
+    universalTestWallMillis = h.server.database().nowMillis();
+    GameServerPeer::setDatabaseClock(h.server, universalTestWallClock);
+    CHECK(say(h, visitor, "/admin universal spawn"));
+    CHECK(sawText(visitor, "Command does not exist."));
+    CHECK(say(h, four, "/admin universal spawn"));
+    CHECK(sawText(four, "cannot spawn mobs"));
+    CHECK(h.server.database().storedTable("universalSpawn").isNull());
+    CHECK(say(h, boss, "/admin universal status"));
+    CHECK(sawText(boss, "Universal event ready."));
+    CHECK(say(h, boss, "/admin universal nonsense"));
+    CHECK(sawText(boss, "Usage: /admin universal"));
+
+    CHECK(say(h, boss, "/admin universal spawn"));
+    const Json first = h.server.database().storedTable("universalSpawn");
+    CHECK(first["placed"].asBool());
+    CHECK(!first["pending"].asBool());
+    constexpr std::int64_t cooldown = 72LL * 60 * 60 * 1000;
+    CHECK_EQ(first["readyAt"].asDouble(), static_cast<double>(universalTestWallMillis + cooldown));
+    const auto universalRoots = [&] {
+        int count = 0;
+        Query<UniversalEvent> mobs{h.server.world()};
+        mobs.each([&](Entity e, UniversalEvent& event) { count += event.root == e; });
+        return count;
+    };
+    CHECK_EQ(universalRoots(), 1);
+    CHECK_EQ(h.server.database().storedTable("notifications").size(), std::size_t(1));
+    CHECK(h.server.database().storedTable("notifications")[0]["message"].asString().find(
+              "A Universal ") == 0);
+
+    // Read the journal as a restarted server does, before the 30-second
+    // snapshot: neither a crash nor another operator grants another spawn.
+    {
+        Database reopened;
+        std::string error;
+        CHECK(reopened.load(h.dbPath, error));
+        CHECK_EQ(reopened.storedTable("universalSpawn")["readyAt"].asDouble(), first["readyAt"].asDouble());
+    }
+    CHECK(say(h, boss, "/admin universal spawn"));
+    CHECK_EQ(universalRoots(), 1);
+    CHECK_EQ(h.server.database().storedTable("universalSpawn")["requestId"].asString(), first["requestId"].asString());
+
+    universalTestWallMillis += cooldown - 1;
+    CHECK(say(h, boss, "/admin universal spawn"));
+    CHECK_EQ(universalRoots(), 1);
+    ++universalTestWallMillis;
+    CHECK(say(h, boss, "/admin universal spawn random"));
+    CHECK(h.server.database().storedTable("universalSpawn")["placed"].asBool());
+    CHECK(h.server.database().storedTable("universalSpawn")["requestId"].asString() != first["requestId"].asString());
+    CHECK_EQ(universalRoots(), 2);
+    CHECK_EQ(h.server.database().storedTable("notifications").size(), std::size_t(2));
+    GameServerPeer::setDatabaseClock(h.server, nullptr);
+}
+
+TEST(universal_spawn_accepts_mob_ids_and_display_names) {
+    const std::string dir = universalCommandDataDir("universal-choice");
+    CHECK(!dir.empty());
+    Harness h("cmd-universal-choice", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+    }, dir, 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient boss;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    universalTestWallMillis = h.server.database().nowMillis();
+    GameServerPeer::setDatabaseClock(h.server, universalTestWallClock);
+    constexpr std::int64_t cooldown = 72LL * 60 * 60 * 1000;
+    const std::vector<std::pair<std::string, std::string>> requests = {
+        {"bee", "bee"}, {"soldier_ant", "soldier_ant"}, {"SoLdIeR   AnT", "soldier_ant"},
+    };
+    int expectedRoots = 0;
+    for (const auto& request : requests) {
+        CHECK(say(h, boss, "/admin universal spawn " + request.first));
+        const Json saved = h.server.database().storedTable("universalSpawn");
+        CHECK(saved["placed"].asBool());
+        CHECK(!saved["pending"].asBool());
+        CHECK_EQ(saved["mob"].asString(), request.second);
+        CHECK_EQ(saved["readyAt"].asDouble(), static_cast<double>(universalTestWallMillis + cooldown));
+        ++expectedRoots;
+        int roots = 0;
+        int selectedRoots = 0;
+        Query<UniversalEvent, MobType> mobs{h.server.world()};
+        mobs.each([&](Entity entity, UniversalEvent& event, MobType& type) {
+            if (event.root != entity) return;
+            ++roots;
+            CHECK_EQ(type.rarity, Rarity::Universal);
+            if (content().mob(type.configIndex).id == request.second) ++selectedRoots;
+        });
+        CHECK_EQ(roots, expectedRoots);
+        CHECK_EQ(selectedRoots, request.second == "bee" ? 1 : expectedRoots - 1);
+        universalTestWallMillis += cooldown;
+    }
+    GameServerPeer::setDatabaseClock(h.server, nullptr);
+}
+
+TEST(universal_spawn_rejects_unknown_and_mobs_without_ultra_biomes_without_spending_cooldown) {
+    const std::string dir = universalCommandDataDir("universal-invalid-choice");
+    CHECK(!dir.empty());
+    Harness h("cmd-universal-invalid-choice", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+    }, dir, 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient boss;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    universalTestWallMillis = h.server.database().nowMillis();
+    GameServerPeer::setDatabaseClock(h.server, universalTestWallClock);
+    const auto unchangedAfterRefusals = [&] {
+        const std::string before = h.server.database().storedTable("universalSpawn").dump();
+        const auto unknownMark = boss.chatSequence();
+        CHECK(say(h, boss, "/admin universal spawn not_a_real_mob"));
+        CHECK(sawTextSince(boss, unknownMark, "Unknown mob"));
+        CHECK_EQ(h.server.database().storedTable("universalSpawn").dump(), before);
+        const auto noZoneMark = boss.chatSequence();
+        CHECK(say(h, boss, "/admin universal spawn hornet"));
+        CHECK(sawTextSince(boss, noZoneMark, "No reachable Ultra zone"));
+        CHECK_EQ(h.server.database().storedTable("universalSpawn").dump(), before);
+    };
+    unchangedAfterRefusals();
+    CHECK(h.server.database().storedTable("universalSpawn").isNull());
+    const auto listMark = boss.chatSequence();
+    CHECK(say(h, boss, "/admin universal list"));
+    CHECK(sawTextSince(boss, listMark, "Universal mobs available in Ultra zones:"));
+    CHECK(sawTextSince(boss, listMark, "Bee"));
+    CHECK(sawTextSince(boss, listMark, "Soldier Ant"));
+    CHECK(!sawTextSince(boss, listMark, "Hornet"));
+    CHECK(h.server.database().storedTable("universalSpawn").isNull());
+
+    CHECK(say(h, boss, "/admin universal spawn bee"));
+    CHECK(h.server.database().storedTable("universalSpawn")["placed"].asBool());
+    universalTestWallMillis += 72LL * 60 * 60 * 1000;
+    // An expired durable event row is preserved too, including its request ID
+    // and readyAt timestamp; a refusal does not start a new reservation.
+    unchangedAfterRefusals();
+    int roots = 0;
+    Query<UniversalEvent> mobs{h.server.world()};
+    mobs.each([&](Entity entity, UniversalEvent& event) { roots += event.root == entity; });
+    CHECK_EQ(roots, 1);
+    CHECK_EQ(h.server.database().storedTable("notifications").size(), std::size_t(1));
+    GameServerPeer::setDatabaseClock(h.server, nullptr);
+}
+
+TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconnect) {
+    Harness h("universal-account-credit", [](const std::string& path) {
+        seedUser(path, "alice", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient alice;
+    CHECK(loginAs(h, alice, "alice", "password7"));
+    alice.joinGame(1000, 800, "garden", "Alice");
+    CHECK(h.stepUntil({&alice}, [&] { return alice.status() == NetClient::Status::Playing; }));
+    const Entity target = h.server.world().create();
+    Health health;
+    health.current = health.max = 1000;
+    h.server.world().add<Health>(target, health);
+    h.server.world().add<UniversalEvent>(target, UniversalEvent{target});
+    Entity body = GameServerPeer::bodyOf(h.server, "alice");
+    GameServerPeer::creditUniversal(h.server, target, body, 8);
+    CHECK(GameServerPeer::split(h.server, "alice"));
+    Session* session = GameServerPeer::sessionOf(h.server, "alice");
+    CHECK(session != nullptr && session->splitOther != NULL_ENTITY);
+    if (session == nullptr || session->splitOther == NULL_ENTITY) return;
+    GameServerPeer::creditUniversal(h.server, target, session->splitOther, 8);
+    auto paid = GameServerPeer::universalRecipients(h.server, target);
+    CHECK_EQ(paid.size(), std::size_t(1));
+    CHECK(paid == std::vector<Entity>{session->entity});
+    const auto& splitLedger = h.server.world().get<UniversalDamageLedger>(target);
+    CHECK_EQ(splitLedger.cohorts.size(), std::size_t(1));
+    if (splitLedger.cohorts.empty()) return;
+    CHECK_EQ(splitLedger.cohorts.front().members.size(), std::size_t(1));
+
+    alice.leaveGame();
+    CHECK(h.stepUntil({&alice}, [&] { return GameServerPeer::bodyOf(h.server, "alice") == NULL_ENTITY; }));
+    session = GameServerPeer::sessionOf(h.server, "alice");
+    CHECK(session != nullptr && session->lastBody != NULL_ENTITY);
+    if (session == nullptr) return;
+    const Entity lastBody = session->lastBody;
+    GameServerPeer::creditUniversal(h.server, target, lastBody, 1);
+    paid = GameServerPeer::universalRecipients(h.server, target);
+    CHECK_EQ(paid.size(), std::size_t(1));
+    CHECK(paid == std::vector<Entity>{lastBody});
+
+    alice.joinGame(1000, 800, "garden", "Alice");
+    CHECK(h.stepUntil({&alice}, [&] { return GameServerPeer::bodyOf(h.server, "alice") != NULL_ENTITY; }));
+    body = GameServerPeer::bodyOf(h.server, "alice");
+    CHECK(body != lastBody);
+    paid = GameServerPeer::universalRecipients(h.server, target);
+    CHECK_EQ(paid.size(), std::size_t(1));
+    CHECK(paid == std::vector<Entity>{body});
+    alice.disconnect();
+    CHECK(h.stepUntil({}, [&] { return GameServerPeer::sessionOf(h.server, "alice") == nullptr; }));
+    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
+    NetClient reconnect;
+    CHECK(loginAs(h, reconnect, "alice", "password7"));
+    reconnect.joinGame(1000, 800, "garden", "Alice");
+    CHECK(h.stepUntil({&reconnect}, [&] { return reconnect.status() == NetClient::Status::Playing; }));
+    paid = GameServerPeer::universalRecipients(h.server, target);
+    CHECK_EQ(paid.size(), std::size_t(1));
+    CHECK(paid == std::vector<Entity>{GameServerPeer::bodyOf(h.server, "alice")});
+    const auto& ledger = h.server.world().get<UniversalDamageLedger>(target);
+    CHECK_EQ(ledger.cohorts.size(), std::size_t(1));
+    if (ledger.cohorts.empty()) return;
+    CHECK_EQ(ledger.cohorts.front().members.size(), std::size_t(1));
+    CHECK_EQ(ledger.creditedDamage, 17.0);
+}
+
+TEST(universal_real_squads_keep_their_threshold_after_leaving_and_count_dead_members) {
+    Harness h("universal-squad-credit", [](const std::string& path) {
+        seedUser(path, "lead", "password7");
+        seedUser(path, "mate", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient lead, mate;
+    CHECK(loginAs(h, lead, "lead", "password7"));
+    CHECK(loginAs(h, mate, "mate", "password7"));
+    lead.joinGame(1000, 800, "garden", "Lead");
+    mate.joinGame(1000, 800, "garden", "Mate");
+    CHECK(h.stepUntil({&lead, &mate}, [&] {
+        return lead.status() == NetClient::Status::Playing && mate.status() == NetClient::Status::Playing;
+    }));
+    const Entity target = h.server.world().create();
+    Health health;
+    health.current = health.max = 1000;
+    h.server.world().add<Health>(target, health);
+    h.server.world().add<UniversalEvent>(target, UniversalEvent{target});
+    const Entity leadBody = GameServerPeer::bodyOf(h.server, "lead");
+    const Entity mateBody = GameServerPeer::bodyOf(h.server, "mate");
+    GameServerPeer::creditUniversal(h.server, target, leadBody, 15);
+    CHECK_EQ(GameServerPeer::universalRecipients(h.server, target).size(), std::size_t(1));
+    CHECK(say(h, lead, "/squad-create public"));
+    CHECK(say(h, lead, "/squad-invite mate"));
+    h.step(3, {&lead, &mate});
+    CHECK(say(h, mate, "/squad-accept"));
+    h.step(3, {&lead, &mate});
+    CHECK(mate.squad().inSquad);
+    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
+    CHECK(say(h, mate, "/squad-leave"));
+    h.step(3, {&lead, &mate});
+    // Leaving after hitting as a group cannot regain the solo 1.5% rule.
+    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
+    CHECK(say(h, mate, "/squad-join " + lead.squad().id));
+    h.step(3, {&lead, &mate});
+    CHECK(mate.squad().inSquad);
+    h.server.world().add<Dead>(mateBody, Dead{});
+    GameServerPeer::creditUniversal(h.server, target, leadBody, 484);
+    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
+    GameServerPeer::creditUniversal(h.server, target, leadBody, 1);
+    const auto paid = GameServerPeer::universalRecipients(h.server, target);
+    CHECK_EQ(paid.size(), std::size_t(2));
+    CHECK(std::find(paid.begin(), paid.end(), leadBody) != paid.end());
+    CHECK(std::find(paid.begin(), paid.end(), mateBody) != paid.end());
 }
 
 TEST(admin_apex_lists_apex_mobs_alive_and_players_in_the_trial_grounds) {

@@ -960,10 +960,18 @@ constexpr ChangelogEntry kChangelog[] = {
         "New profile menu",
         "Clicking on a loadout slot now swaps the petal below it",
         "While holding K or L, click a saved loadout to load it (Shift + click saves)",
-        "Added mobile loadouts, hold the yellow swap button for 1 second and tap the loadout"
+        "Added mobile loadouts, hold the yellow swap button for 1 second and tap the loadout",
       }
     },
     {"December 15, 2026",
+      {
+        "Fixed a bug where you would not loot Apex mobs",
+        "Added gradients in skin editor",
+        "New sewer map",
+        "Added Universal mobs"
+      }
+    },
+    {"December 16, 2026",
       {
         "Petals now pop in when they reload, overshooting their size a little and settling, like florr.io",
         "Petals pulled toward a mob (Lentil) now fly there smoothly at up to 800 speed instead of jumping, so being closer to the mob means faster hits",
@@ -972,11 +980,15 @@ constexpr ChangelogEntry kChangelog[] = {
         "Petals are bouncier: they swing further past their spot when you attack, defend, let go, or stop moving",
         "Petals on a mob now have friction, like florr.io: they slide along its side much slower, and barely at all when your ring presses them into it (e.g. Third Eye on a big mob)",
         "Shots no longer push mobs around. Mobs push the shots instead",
+        "Poison stacks again: every petal adds its own poison to a mob (it was one poison per player for a few days)",
         "Poison: one petal (or one shot) now keeps a single poison stack on a mob, and hitting again refreshes it instead of adding another. A Gas held on a mob by a Lentil used to stack itself 64 times (over 30M DPS from one petal)",
         "Eggs now take 10s to reload (was 5s), and break into that reload when their pet hatches instead of staying on your ring while the pet is out. Sticks and Magic Sticks are unchanged",
         "Powder no longer stacks: only your best speed petal counts",
         "Hel mobs drop at their full rarity less often (Wasp and Centipede 30% of kills, Beetle 70%, Spider 75%); otherwise the drop is one rarity lower",
         "Flowers now collide with each other",
+        "The camera now stops at the sides of the map and your flower moves across the screen instead, so you don't see the black outside the map (e.g. with Antennae)",
+        "The mana bar is smooth now, like the health bar",
+        "Fixed mobs walking through Moon",
         "Fixed boss kills (often apex) saying \"has been defeated!\" with no name. The kill now goes to whoever did the most damage, and counts for everyone who fought it",
         "Fixed mobs that were chasing you giving up when your Poo came back from reloading",
         "New loading screen: just \"Loading...\" on a dark grey background",
@@ -986,6 +998,8 @@ constexpr ChangelogEntry kChangelog[] = {
         "  Flower Health: up to x3.8 at the top tier (was x1.9)",
         "  Healing: up to x2 (was x1.35)",
         "Petal changes:",
+        "  Sawblade recipe: 5 Fragment and 10 Triangle (no more RAM)",
+        "  Mjölnir spins like other petals instead of always facing outward",
         "  C++: Damage 40 -> 80. C++ and C-- are meant to be the top damage petals, with Sawblade next",
         "  C--: Damage 40 -> 90, Health 30 -> 35 (a bit stronger than C++)",
         "  Elemental sticks: Damage and elemental damage x0.75 (15 -> 11.25), Mana 5 -> 6",

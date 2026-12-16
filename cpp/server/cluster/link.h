@@ -33,7 +33,7 @@ namespace flix::cluster {
 /// Bump whenever anything below changes shape. Checked with the client
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
-inline constexpr std::uint32_t kLinkVersion = 9; // A walking flower keeps its disguise and corruption.
+inline constexpr std::uint32_t kLinkVersion = 10; // Gateway-authorized Universal event spawns.
 
 /// A frame between servers carries a whole guild table or a whole account.
 inline constexpr std::uint32_t kLinkMaxFrame = 64u << 20;
@@ -96,6 +96,7 @@ enum class ToGateway : std::uint8_t {
     CreditLoot,      ///< str user, u16 n, { str petal, u8 rarity, u32 count }* --
                      ///< drops reserved here for somebody who no longer plays
                      ///< here, for the gateway to put in their bag
+    UniversalSpawnResult, ///< str request id, u8 placed -- only the addressed host answers
 };
 
 enum class ToServer : std::uint8_t {
@@ -137,6 +138,7 @@ enum class ToServer : std::uint8_t {
     Address,         ///< str host, u16 port -- where clients that come through the
                      ///< proxy sign in, as Welcome's, since an admin set it
                      ///< (`/admin shards domain gateway`)
+    UniversalSpawn,  ///< str request id, u16 mob index, u8 realm -- gateway reserved the cooldown
 };
 
 /// The first thing a server says. In the clear, and believed only once the

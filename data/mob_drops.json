@@ -1999,6 +1999,7 @@
         "itemType": "corruption",
         "rarity": "common",
         "probability": 0.2,
+        "universalProbability": 0.15,
         "minQuantity": 1,
         "maxQuantity": 1,
         "bonus": true,

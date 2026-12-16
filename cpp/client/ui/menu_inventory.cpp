@@ -598,8 +598,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         poison.labelColor = typed ? element.color : kStatPoison;
         poison.altText = format(true);
         lines.push_back(poison);
-        // Every hit on a mob lays its own dose, and they all tick together.
-        TooltipLine stacks{"Poison stacks with every hit", 12.0};
+        // One dose per petal on a mob, all ticking together; the same petal
+        // hitting again refreshes its own (CombatSystem::applyPoison).
+        TooltipLine stacks{"Poison stacks with every petal", 12.0};
         stacks.alpha = 0.56;
         stacks.labelColor = kStatPoison;
         lines.push_back(stacks);

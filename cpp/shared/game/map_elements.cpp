@@ -679,6 +679,16 @@ void MapData::adopt(const Json& array) {
                 }
             }
 
+            if (properties.contains("density")) {
+                const double density = properties["density"].asDouble(1.0);
+                element.density = std::isfinite(density) && density > 0.0 ? density : 1.0;
+                if (!element.hasDifficulty) {
+                    contentWarning("[map] a spawn object has `density` but no "
+                                   "`difficulty`, so it owns no population; the property "
+                                   "does nothing\n");
+                }
+            }
+
             element.spawnId = properties["spawnId"].asString();
             element.label = properties["label"].asString();
             element.backdrop = properties["backdrop"].asString();

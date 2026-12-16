@@ -698,6 +698,12 @@ inline constexpr double kMobSeparationPushHeadroom = 3.0;
 inline constexpr double kLoosePetalContactStiffness = kSeparationShare;
 inline constexpr double kLoosePetalMaxPushPerTick = 2.0 * kMobSeparationMaxPushPerPair;
 
+/// The moon against a wild mob takes its whole overlap back at once, up to
+/// this much a tick (2000 a second, faster than any mob runs). The bound is
+/// only for a big moon put down on top of a mob, which would otherwise throw
+/// it hundreds of units in one tick.
+inline constexpr double kMoonMaxPushPerTick = tickrate::everyTickPerTick(100.0, 20);
+
 /// How much of an `overlap` one tick of soft contact takes back.
 inline constexpr double loosePetalContactPush(double overlap) {
     const double push = overlap * kLoosePetalContactStiffness;

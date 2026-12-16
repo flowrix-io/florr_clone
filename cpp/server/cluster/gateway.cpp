@@ -598,6 +598,9 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             }
             break;
         }
+        case ToGateway::UniversalSpawnResult:
+            gwUniversalSpawnResult(slot, reader);
+            break;
         case ToGateway::Notification: {
             const std::string type = reader.str();
             const std::string text = reader.str();

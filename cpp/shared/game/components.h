@@ -900,6 +900,10 @@ struct PlayerLocation {
     /// replicate. Clamped server-side -- a client claiming a 40000-unit
     /// viewport is asking to see the whole map.
     Vec2 viewport{kViewportWidth, kViewportHeight};
+    /// Where the middle of that screen is, measured from the flower: zero
+    /// until the camera locks at a side of the map (Terrain::cameraCentre).
+    /// Rewritten every tick (GameServer::lockCameras); never from the wire.
+    Vec2 viewOffset;
     /// Super, Eternal and Apex mobs this flower has damaged and the damage
     /// board has not picked up yet. Combat appends, GameServer::
     /// sendMobDamageBoard drains it into the session's own list.
@@ -948,6 +952,13 @@ struct MobSpawnOptions {
     bool invisible = false;
 };
 
+/// The one controlled Universal encounter and everything it summons. Only
+/// `root == entity` owns an event reward; helpers and body segments never do.
+/// These fields are server state, not client-selectable spawn options.
+struct UniversalEvent {
+    Entity root = NULL_ENTITY;
+};
+
 struct MobType {
     std::uint16_t configIndex = 0;
     Rarity rarity = Rarity::Common;
@@ -975,6 +986,10 @@ enum class CrabPhase : std::uint8_t { None = 0, Strafe, Charge };
 struct MobAi {
     AiKind kind = AiKind::Neutral;
     Entity target = NULL_ENTITY;
+    /// Set by the movement phase each tick: this mob goes through walls where
+    /// it stands (a Universal on Hel), so it sees through them, its wander
+    /// does not turn off them and a body segment is not pushed out of them.
+    bool phasesWalls = false;
     double aggroRange = 0;
     double wanderAngle = 0;
     /// A heading clock for the two movers that re-pick their heading on a
@@ -1983,6 +1998,7 @@ FLIX_COMPONENT(flix::PlayerLocation);
 FLIX_COMPONENT(flix::TeleporterState);
 FLIX_COMPONENT(flix::AuraCooldowns);
 FLIX_COMPONENT(flix::MobType);
+FLIX_COMPONENT(flix::UniversalEvent);
 FLIX_COMPONENT(flix::MobAi);
 FLIX_COMPONENT(flix::WanderTarget);
 FLIX_COMPONENT(flix::PassiveMotion);
