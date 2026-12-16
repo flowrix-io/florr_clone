@@ -147,6 +147,7 @@ enum Toggle : int {
     kRequestMobile,
     kHideOtherPetals,
     kHideOtherPets,
+    kHideOtherDamage,
     kShowMobDamageBoard,
     kShowMobDamageBoardSuper,
     kDesynchronizedCanvas,
@@ -255,6 +256,7 @@ bool* toggleValue(PanelState& st, ClientSettings& settings, int id) {
         case kRequestMobile: return &settings.requestMobile;
         case kHideOtherPetals: return &settings.render.hideOtherPetals;
         case kHideOtherPets: return &settings.render.hideOtherPets;
+        case kHideOtherDamage: return &settings.render.hideOtherDamage;
         case kShowMobDamageBoard: return &settings.showMobDamageBoard;
         case kShowMobDamageBoardSuper: return &settings.showMobDamageBoardSuper;
         case kScreenShake: return &settings.render.screenShake;
@@ -658,6 +660,7 @@ bool SettingsPanel::render(MenuContext& ctx) {
             p.checkbox(kShowHitboxes, "Show Hitboxes");
             p.checkbox(kHideOtherPetals, "Hide Other Players' Petals");
             p.checkbox(kHideOtherPets, "Hide Other Players' Pets");
+            p.checkbox(kHideOtherDamage, "Hide Other Players' Damage");
             p.checkbox(kScreenShake, "Screen Shake");
             p.checkbox(kAntennaeZoomAnimation, "Antennae Zoom Animation");
             p.checkbox(kShowSuperMessages, "Show Super Spawn/Kill Messages");

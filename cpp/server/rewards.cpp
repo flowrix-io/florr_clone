@@ -45,6 +45,9 @@ void GameServer::announceBossSpawns() {
         // replicate to the owner (and therefore keep their boss bars), but a
         // private chamber must never become global spawn news.
         if (inTrialGrounds(world_, boss.entity)) continue;
+        // Nor the admin arena: a boss an admin puts there to test is no news
+        // for the rest of the game, and no bot can walk into the arena to it.
+        if (boss.realm == kAdminArenaRealm) continue;
         // The bots hear about it too, from the same event and in the same
         // breath. Every path that can put a boss in the world queues one of
         // these -- a band stocking itself in a corner nobody has visited, a
@@ -401,6 +404,9 @@ void GameServer::reportBossDamage(Entity mob, const MobType& type) {
 void GameServer::announceBossDefeat(Entity mob, const MobType& type,
                                     const std::vector<Bounty::Share>& ranked) {
     if (!diedAsBoss(mob, type)) return;
+    // A boss killed in the admin arena dies as quietly as it spawned there.
+    const Transform* at = world_.tryGet<Transform>(mob);
+    if (at != nullptr && at->realm == kAdminArenaRealm) return;
     const std::string& name = content().mob(type.configIndex).name;
     const std::string opening = rarityBoldTag(type.rarity) + "A " + rarityLabel(type.rarity) + " " +
                                 name + " has been defeated";

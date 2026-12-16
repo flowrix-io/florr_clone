@@ -2053,25 +2053,43 @@ void CombatSystem::applyExtraPoison(World& world, Entity victim, double millis, 
     // On the pool owner, where applyPoison put the poison in the first place.
     victim = poolOwner(world, victim);
     if (!world.isAlive(victim) || !world.has<Health>(victim)) return;
-    Afflictions* afflictions = world.tryGet<Afflictions>(victim);
+    const Afflictions* afflictions = world.tryGet<Afflictions>(victim);
     if (afflictions == nullptr) return;
 
-    // A flower's one bite (see applyPoison), stretched only while it is live:
-    // a lapsed bite still holds its old rate until the tick clears it.
+    // A privet's "Extra Poison: 0.2s" is DAMAGE, not time: the hit pays out
+    // `millis` worth of the victim's live poison at once. Stretching the poison
+    // instead did nothing for a petal that reloads faster than the poison ran
+    // out, which is nearly every one: poison does not stack, so re-poisoning
+    // just restarted the clock. Every hit pays again, so privets stack.
+    const double seconds = millis / 1000.0;
+    struct Payout { Entity source; double amount; ElementalHit elemental; };
+    std::vector<Payout> payouts;
     if (world.has<PlayerTag>(victim)) {
-        if (afflictions->poisoned(nowMillis)) afflictions->poisonUntilMillis += millis;
-        return;
+        // A flower's one bite, while it is live, less its poison armour as a
+        // tick of the same bite would be.
+        if (!afflictions->poisoned(nowMillis)) return;
+        double dps = afflictions->poisonPerSecond;
+        if (const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(victim)) {
+            if (afflictions->poisonElement.damage == Element::None ||
+                afflictions->poisonElement.damage == Element::Toxo) {
+                dps = std::max(0.0, dps - modifiers->poisonArmor);
+            }
+        }
+        if (dps > 0.0) payouts.push_back({afflictions->poisonSource, dps * seconds, afflictions->poisonElement});
+    } else {
+        // Every live stack, not only the privet owner's: florr's text reads the
+        // victim's poison, not the wearer's. Each pays to whoever laid it.
+        for (const PoisonStack& stack : afflictions->poisonStacks) {
+            if (stack.perSecond <= 0.0 || stack.untilMillis <= nowMillis) continue;
+            payouts.push_back({stack.source, stack.perSecond * seconds, stack.elemental});
+        }
     }
-
-    // Every live stack, not only the privet owner's: florr's text reads the
-    // victim's poison, not the wearer's. Each keeps its own source, so the
-    // extra damage is credited to whoever laid that poison.
-    afflictions->pruneStacks(nowMillis);
-    if (afflictions->poisonStacks.empty()) return;
-    for (PoisonStack& stack : afflictions->poisonStacks) {
-        if (stack.perSecond > 0.0) stack.untilMillis += millis;
+    const DamageKind kind = world.has<PlayerTag>(victim) ? DamageKind::Periodic : DamageKind::Poison;
+    for (const Payout& payout : payouts) {
+        if (!world.isAlive(victim) || world.has<Dead>(victim)) break;
+        const Entity source = world.isAlive(payout.source) ? payout.source : NULL_ENTITY;
+        applyDamage(world, victim, source, payout.amount, nowMillis, kind, payout.elemental);
     }
-    summarisePoison(*afflictions, nowMillis);
 }
 
 void CombatSystem::applySlow(World& world, Entity victim, double factor, double durationMillis,
