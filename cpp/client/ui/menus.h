@@ -298,6 +298,11 @@ struct ClientSettings {
     /// default, and the TypeScript client kept the same flag in
     /// `localStorage.showStats`.
     bool showStats = false;
+    /// The client's own log lines (client/console_log.h) over the bottom-left
+    /// of the screen, each fading after ten seconds, as the TypeScript
+    /// client's `localStorage.showConsoleLogs` drew its console. Off by
+    /// default.
+    bool showConsoleLogs = false;
     /// Shows the grey bug button in the top strip, which is the only way into
     /// the debug panel. Off by default, exactly as `debugMenuEnabled` was.
     bool showDebugButton = false;

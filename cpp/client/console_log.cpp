@@ -1,0 +1,44 @@
+#include "client/console_log.h"
+
+#include <cstdarg>
+#include <cstdio>
+#include <deque>
+#include <mutex>
+
+namespace flix {
+
+namespace {
+
+std::mutex& consoleMutex() {
+    static std::mutex m;
+    return m;
+}
+
+std::deque<ConsoleLine>& consoleStore() {
+    static std::deque<ConsoleLine> lines;
+    return lines;
+}
+
+} // namespace
+
+void clientLog(LogLevel level, const char* format, ...) {
+    char buffer[1024];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(buffer, sizeof buffer, format, args);
+    va_end(args);
+    std::fprintf(stderr, "%s\n", buffer);
+
+    std::lock_guard<std::mutex> lock(consoleMutex());
+    std::deque<ConsoleLine>& lines = consoleStore();
+    lines.push_back(ConsoleLine{buffer, level, std::chrono::steady_clock::now()});
+    while (lines.size() > kMaxConsoleLines) lines.pop_front();
+}
+
+std::vector<ConsoleLine> consoleLines() {
+    std::lock_guard<std::mutex> lock(consoleMutex());
+    const std::deque<ConsoleLine>& lines = consoleStore();
+    return std::vector<ConsoleLine>(lines.begin(), lines.end());
+}
+
+} // namespace flix

@@ -175,6 +175,7 @@ const std::vector<const SvgDocument*>& WorldRenderer::artFor(const MapData& map)
         art_.push_back(sprites_ ? sprites_->tileArt(file) : nullptr);
     }
     artMap_ = &map;
+    boundaryArtKnown_ = false;
     return art_;
 }
 
@@ -399,13 +400,17 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
 void WorldRenderer::draw(Canvas& canvas, const WorldView& view, const Camera& camera,
                          Vec2 selfDrawn, double timeSeconds) const {
     realm_ = view.realm();
-    if (shakeOffset_.x == 0.0 && shakeOffset_.y == 0.0) {
-        draw(canvas, view.entities(), camera, selfDrawn, timeSeconds);
-        return;
-    }
+    // Anti-aliasing: every bitmap the world blits scaled -- the cached
+    // sprites, the terrain chunks -- filtered or nearest-texel, as the
+    // TypeScript client's imageSmoothingEnabled switch had it. Scoped to the
+    // world: the HUD and the panels over it keep their own smoothing.
+    canvas.save();
+    canvas.setImageSmoothingEnabled(options.antialiasing);
     // The world, the viewer's flower with it, is drawn through a camera
     // pushed by the shake; the caller's stays where the cursor expects it.
-    draw(canvas, view.entities(), shakenCamera(camera), selfDrawn, timeSeconds);
+    const bool still = shakeOffset_.x == 0.0 && shakeOffset_.y == 0.0;
+    draw(canvas, view.entities(), still ? camera : shakenCamera(camera), selfDrawn, timeSeconds);
+    canvas.restore();
 }
 
 Camera WorldRenderer::shakenCamera(const Camera& camera) const {

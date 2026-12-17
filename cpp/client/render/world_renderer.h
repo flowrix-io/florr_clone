@@ -372,7 +372,29 @@ public:
         /// Shakes the world when the viewer's own flower is hit (florr's
         /// "Screen Shake", on by default as florr has it).
         bool screenShake = true;
+        /// A killed mob balloons and fades out (DyingMob) rather than
+        /// vanishing on the tick it dies. On by default, as the TypeScript
+        /// client had it.
+        bool mobDeathAnimation = true;
+        /// Past a map's edge, its boundary wall carries on rather than the
+        /// frame going black (drawBoundaryBlocks). Off by default: it is the
+        /// one thing an antennae's wide view pays for at a map's side.
+        bool dynamicSkybox = false;
+        /// Bitmaps the world draws scaled -- the cached sprites, the terrain
+        /// chunks -- are filtered rather than taken nearest-texel. What the
+        /// TypeScript client's switch did (imageSmoothingEnabled); vector
+        /// edges are antialiased either way.
+        bool antialiasing = true;
+        /// The glint Ultra-and-up petals and drops throw. Off saves its
+        /// particles; the drop's plate and the petal itself are unchanged.
+        bool ultraParticles = true;
+        /// How often a mob's animation (legs, wings, its walk) moves on, in
+        /// frames a second; kMobAnimationUncapped or above means every frame.
+        /// The body still moves and turns every frame -- only its pose steps.
+        double mobAnimationFps = 60.0;
     };
+    /// Options::mobAnimationFps at which the mob clock is not stepped at all.
+    static constexpr double kMobAnimationUncapped = 60.0;
     Options options;
 
     /// Whether the entity is invisible or hidden by the viewer's options.
@@ -807,6 +829,11 @@ private:
     /// nothing.
     mutable const MapData* artMap_ = nullptr;
     mutable std::vector<const SvgDocument*> art_;
+    /// The wall Dynamic Skybox repeats past artMap_'s edge, once worked out
+    /// (pickBoundaryArt). Forgotten whenever artFor() resolves a map again,
+    /// which is also what an admin arena rebuilt in place does.
+    mutable bool boundaryArtKnown_ = false;
+    mutable const SvgDocument* boundaryArt_ = nullptr;
     /// The endless realm's chunks this renderer is holding -- the ones on
     /// screen and a ring round them -- by chunk key, and the art their shared
     /// tileset resolves to (every chunk embeds the same one).

@@ -511,6 +511,16 @@ constexpr double kInvisibleMobDiameter = 1.5;
 
 void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobDraw& mob,
                                 double clockSeconds) const {
+    // Mob Animation FPS: the clock the pose and the walk read moves on in
+    // steps of 1/fps, so a leg or a wing holds a frame until the next step.
+    // Position, facing, the hit flash and the death pop are not on it. A
+    // stepped clock is a fixed point of the step, so the disguise's recursion
+    // below steps nothing twice (the epsilon keeps n/fps*fps from rounding
+    // under n and losing a step there).
+    const double fps = options.mobAnimationFps;
+    if (fps > 0.0 && fps < kMobAnimationUncapped) {
+        clockSeconds = std::floor(clockSeconds * fps + 1e-6) / fps;
+    }
     const MobConfig* config = content_ ? &content_->mob(mob.typeIndex) : nullptr;
     // A disguised mob's body is the mob it passes for, picture, colour and
     // visual scale -- and none of its own ring -- at its own size and tier.

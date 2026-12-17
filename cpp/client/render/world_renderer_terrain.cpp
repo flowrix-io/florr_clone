@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -511,6 +512,142 @@ double terrainBakeMillis(std::chrono::steady_clock::time_point since) {
         .count();
 }
 
+// --- Dynamic Skybox ---------------------------------------------------------
+//
+// Past a map's edge the frame is black, unless the player has asked for the
+// map's boundary wall to carry on out there (Options::dynamicSkybox). The
+// TypeScript client's switch of the same name tiled the nearest edge's
+// texture past the world; this repeats the wall the map is walled in with,
+// which is what an author paints at the edge. Off by default because it used
+// to be always on and was taken out (944bed9f) for what it cost an antennae's
+// zoom: every frame of the ease re-baked the patches below.
+
+/// The wall a map is walled in with, to carry on past its edge: the commonest
+/// tile on its wall layers around the map's outer ring that fills its whole
+/// square opaquely and is drawn unturned -- the centre piece of the boundary
+/// wall, rather than one of its edge or corner pieces. A map whose wall art is
+/// not marked opaque gets its commonest unturned wall tile instead. Null when
+/// the map has neither; drawBoundaryBlocks then fills the outside in plain
+/// wall grey. A scan of the ring, so the caller keeps the answer (see
+/// WorldRenderer::boundaryArt_).
+const SvgDocument* pickBoundaryArt(const MapData& map,
+                                   const std::vector<const SvgDocument*>& art) {
+    const int cols = map.width();
+    const int rows = map.height();
+    // The outer two cells all round: deep enough to reach past a ring of edge
+    // pieces onto the wall's own centre tiles.
+    constexpr int kRingDepth = 2;
+    std::unordered_map<int, int> counts;
+    std::unordered_map<int, int> fallback;
+    const auto look = [&](int tx, int ty) {
+        const std::size_t index = static_cast<std::size_t>(ty) * static_cast<std::size_t>(cols) +
+                                  static_cast<std::size_t>(tx);
+        for (const TiledLayer& layer : map.layers()) {
+            if (!layer.collides || index >= layer.cells.size()) continue;
+            const TiledCell& cell = layer.cells[index];
+            if (cell.art < 0) continue;
+            const TileOrientation turn = tileOrientation(cell.flags);
+            if (turn.radians != 0.0 || turn.mirror) continue;
+            ++fallback[cell.art];
+            if ((cell.flags & kTileCoversEverything) != 0) ++counts[cell.art];
+        }
+    };
+    for (int ty = 0; ty < rows; ++ty) {
+        const bool edgeRow = ty < kRingDepth || ty >= rows - kRingDepth;
+        for (int tx = 0; tx < cols; ++tx) {
+            // The middle rows only at their two ends.
+            if (!edgeRow && tx == kRingDepth) tx = std::max(tx, cols - kRingDepth);
+            look(tx, ty);
+        }
+    }
+    const auto commonest = [](const std::unordered_map<int, int>& tally) {
+        int best = 0;
+        int index = -1;
+        for (const auto& [artIndex, count] : tally) {
+            if (count > best || (count == best && artIndex < index)) {
+                best = count;
+                index = artIndex;
+            }
+        }
+        return index;
+    };
+    int pick = commonest(counts);
+    if (pick < 0) pick = commonest(fallback);
+    if (pick < 0 || static_cast<std::size_t>(pick) >= art.size()) return nullptr;
+    return art[static_cast<std::size_t>(pick)];
+}
+
+/// Fills everything the view shows outside the map's cols x rows cells with
+/// `art`, tiled on the map's own grid (or plain wall grey without art). The
+/// tiles go down in cached patches of up to 16x16 cells, near 512 logical
+/// pixels a side, so a wide view is a few dozen blits rather than one SVG per
+/// cell. The patch's cells sit on its own fractional pitch, not on device
+/// pixels, so each is drawn a little oversized; the art is an opaque centre
+/// tile, where the overlap has nothing to double.
+void drawBoundaryBlocks(Canvas& canvas, const Camera& camera, const SvgDocument* art, int cols,
+                        int rows) {
+    constexpr double kPatchTileOverlap = 1.5;
+    if (cols <= 0 || rows <= 0) return;
+    const Rect view = camera.visibleWorld(kPatchTileOverlap);
+    const double width = cols * kTileSize;
+    const double height = rows * kTileSize;
+    const int cells = std::clamp(static_cast<int>(512.0 / (kTileSize * camera.zoom())), 1, 16);
+    const double worldSide = cells * kTileSize;
+    const double side = worldSide * camera.zoom();
+    static const int fallbackIdentity = 0;
+    const void* owner = art ? static_cast<const void*>(art) : &fallbackIdentity;
+    const auto patch = [&](Canvas& c) {
+        const float step = static_cast<float>(side / cells);
+        const float overlap = static_cast<float>(kPatchTileOverlap * camera.zoom());
+        for (int y = 0; y < cells; ++y) {
+            for (int x = 0; x < cells; ++x) {
+                if (art) {
+                    art->renderFitted(c, x * step - overlap, y * step - overlap,
+                                      step + 2 * overlap, step + 2 * overlap, 0);
+                } else {
+                    ui::setFill(c, 0x555555u);
+                    c.fillRect(x * step, y * step, step, step);
+                }
+            }
+        }
+    };
+    const auto strip = [&](double left, double top, double right, double bottom) {
+        left = std::max(left, view.left());
+        top = std::max(top, view.top());
+        right = std::min(right, view.right());
+        bottom = std::min(bottom, view.bottom());
+        if (left >= right || top >= bottom) return;
+        const Vec2 a = camera.worldToScreen({left, top});
+        const Vec2 b = camera.worldToScreen({right, bottom});
+        canvas.save();
+        canvas.beginPath();
+        canvas.rect(static_cast<float>(a.x), static_cast<float>(a.y),
+                    static_cast<float>(b.x - a.x), static_cast<float>(b.y - a.y));
+        canvas.clip();
+        for (int y = static_cast<int>(std::floor(top / worldSide));
+             y < static_cast<int>(std::ceil(bottom / worldSide)); ++y) {
+            for (int x = static_cast<int>(std::floor(left / worldSide));
+                 x < static_cast<int>(std::ceil(right / worldSide)); ++x) {
+                const Vec2 at = camera.worldToScreen({x * worldSide, y * worldSide});
+                if (!drawCachedPicture(canvas, owner, 0xB10C0000u + cells, at.x, at.y, side, side,
+                                       patch)) {
+                    canvas.save();
+                    canvas.translate(static_cast<float>(at.x), static_cast<float>(at.y));
+                    patch(canvas);
+                    canvas.restore();
+                }
+            }
+        }
+        canvas.restore();
+    };
+    // Above, below, then the two sides between them: four strips that tile
+    // the outside without overlapping.
+    strip(view.left(), view.top(), view.right(), 0);
+    strip(view.left(), height, view.right(), view.bottom());
+    strip(view.left(), 0, 0, height);
+    strip(width, 0, view.right(), height);
+}
+
 } // namespace
 
 void WorldRenderer::drawWaves(Canvas& canvas, const Camera& camera, double timeSeconds) const {
@@ -608,6 +745,10 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
         const int y1 = std::min(terrain_->tileRows(realm)-1,int(std::floor(visible.bottom()/kTileSize)));
         const auto* floorArt = sprites_ ? sprites_->tileArt(floor.floor) : nullptr;
         const auto* wallArt = sprites_ ? sprites_->tileArt(wall.wall) : nullptr;
+        if (options.dynamicSkybox) {
+            drawBoundaryBlocks(canvas, camera, wallArt, terrain_->tileCols(realm),
+                               terrain_->tileRows(realm));
+        }
         // Each cell in exactly its own box on whole device pixels, as the
         // map's are (paintTerrainCells).
         const double toPixels = devicePixelsPerUnit(canvas);
@@ -638,8 +779,8 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
         return;
     }
 
-    // Past the map's edge the frame stays black. (Its boundary wall used to be
-    // repeated out there; that went to keep the antennae zoom smooth.)
+    // Past the map's edge the frame stays black, unless Dynamic Skybox repeats
+    // the boundary wall out there (below, once the map's art is known).
     const MapData* map = mapFor(realm);
     ui::setFill(canvas, 0x000000u);
     canvas.fillRect(0, 0, static_cast<float>(camera.viewportWidth()),
@@ -664,6 +805,17 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
 
     const std::vector<const SvgDocument*>& art = artFor(*map);
     if (art.empty()) return;
+
+    // Dynamic Skybox: the boundary wall carries on past the edge instead of
+    // the black above. Painted before the map, and only outside it, so it is
+    // there whether or not the view reaches any of the map's own cells.
+    if (options.dynamicSkybox) {
+        if (!boundaryArtKnown_) {
+            boundaryArt_ = pickBoundaryArt(*map, art);
+            boundaryArtKnown_ = true;
+        }
+        drawBoundaryBlocks(canvas, camera, boundaryArt_, cols, rows);
+    }
 
     // The cells whose artwork can reach the screen, and NOT ONE MORE. A cell
     // is drawn over exactly its own square, so the view itself is the whole

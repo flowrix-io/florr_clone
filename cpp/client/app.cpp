@@ -32,6 +32,7 @@
 #include <utility>
 
 #include "client/app_internal.h"
+#include "client/console_log.h"
 #include "client/ease.h"
 #include "client/interpolation.h"
 #include "client/ui/draw.h"
@@ -173,7 +174,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
         return false;
     }
     for (const std::string& warning : sprites_.warnings()) {
-        std::fprintf(stderr, "[sprites] %s\n", warning.c_str());
+        clientLog(LogLevel::Warning, "[sprites] %s", warning.c_str());
     }
 
 
@@ -235,8 +236,8 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     // world its art and the client its exact edges, not its start.
     std::string mapWarning;
     if (!worldMaps_.load(config.dataDir, nullptr, mapWarning)) {
-        std::fprintf(stderr, "[map] %s; the spawn picker will offer the default only\n",
-                     mapWarning.c_str());
+        clientLog(LogLevel::Warning, "[map] %s; the spawn picker will offer the default only",
+                  mapWarning.c_str());
     }
     // Everything the picker can name: the generated realms that have
     // no map file, and then every pickable player spawn rectangle a map
@@ -291,8 +292,10 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
         bool offered = saved.empty();
         for (const SpawnChoice& choice : spawnChoices_) offered |= choice.id == saved;
         if (!offered) {
-            std::fprintf(stderr, "[spawn] the saved spawn point \"%s\" is not on this build's "
-                                 "maps; starting at the default\n", saved.c_str());
+            clientLog(LogLevel::Warning,
+                      "[spawn] the saved spawn point \"%s\" is not on this build's maps; "
+                      "starting at the default",
+                      saved.c_str());
             menus_.settings().spawnChoice.clear();
         }
     }
@@ -1160,6 +1163,7 @@ void App::frame(double dt) {
         // Ping and the rest live here and nowhere else: the reference has no
         // always-on latency readout, only this opt-in corner.
         if (statsVisible() && !hudHidden_) drawStatsCounters(canvas, false);
+        if (!hudHidden_) drawConsoleLogs(canvas, true);
         // Over every other layer but the wipe: the tutorial box is z-index
         // 9999, above the panels, the strip, the loadout bar and the death
         // card. Its one anchored step rings the crafting panel, which is the
@@ -1211,6 +1215,7 @@ void App::frame(double dt) {
         if ((screen_ == Screen::Login || screen_ == Screen::Lobby) && connectionLost()) {
             drawDisconnectBanner(canvas);
         }
+        drawConsoleLogs(canvas, false);
     }
 
     // After every panel and the chat have painted, so the runs a selection is

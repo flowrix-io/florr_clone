@@ -25,6 +25,7 @@
 #include "client/app.h"
 #include "client/chat_channels.h"
 #include "client/chat_format.h"
+#include "client/console_log.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1806,6 +1807,60 @@ void App::drawChatFormat(Canvas& canvas, Rect field, double time) {
         const Rect& r = layout.swatches[i];
         const std::uint32_t colour = kChatFormatColours[i];
         inlaid(canvas, r, colour, 2.0, 3.0, 1.0, hover(r) ? lighten(colour, 0.2) : colour);
+    }
+}
+
+void App::drawConsoleLogs(Canvas& canvas, bool inGame) {
+    if (!menus_.settings().showConsoleLogs) return;
+    const std::vector<ConsoleLine> lines = consoleLines();
+    if (lines.empty()) return;
+
+    // The left column between the HUD's flower block and the chat box, which
+    // is the one stretch of that side nothing else is drawn in. Off the game
+    // there is no chat to clear, only the same block's height to start under.
+    constexpr double kTop = 170.0;
+    constexpr double kLineHeight = 16.0;
+    constexpr double kTextSize = 12.0;
+    constexpr double kMaxWidth = 600.0;
+    const double bottom = canvas.height() - (inGame ? kChatPanelUp : 0.0) - 8.0;
+    const int room = static_cast<int>((bottom - kTop) / kLineHeight);
+    if (room <= 0) return;
+    const double maxWidth = std::min(kMaxWidth, canvas.width() * 0.4);
+
+    const auto now = std::chrono::steady_clock::now();
+    // Newest at the bottom; the oldest still alive go when there is no room.
+    std::vector<const ConsoleLine*> shown;
+    for (auto it = lines.rbegin(); it != lines.rend() && static_cast<int>(shown.size()) < room;
+         ++it) {
+        const double age = std::chrono::duration<double>(now - it->at).count();
+        if (age < kConsoleLineSeconds) shown.push_back(&*it);
+    }
+
+    TextStyle style;
+    style.size = kTextSize;
+    style.baseline = Baseline::Bottom;
+    double y = bottom;
+    for (const ConsoleLine* line : shown) {
+        const double age = std::chrono::duration<double>(now - line->at).count();
+        // Full strength for the first 70% of its life, then fading out.
+        const double fadeStart = kConsoleLineSeconds * 0.7;
+        const double alpha =
+            age > fadeStart ? 1.0 - (age - fadeStart) / (kConsoleLineSeconds - fadeStart) : 1.0;
+        switch (line->level) {
+            case LogLevel::Info: style.fill = 0xFFFFFFu; break;
+            case LogLevel::Warning: style.fill = 0xFFDD57u; break;
+            case LogLevel::Error: style.fill = 0xFF4444u; break;
+        }
+        std::string shownText = line->text;
+        if (textWidth(canvas, shownText, kTextSize) > maxWidth) {
+            while (!shownText.empty() &&
+                   textWidth(canvas, shownText + "...", kTextSize) > maxWidth) {
+                shownText.pop_back();
+            }
+            shownText += "...";
+        }
+        textAtAlpha(canvas, shownText, 8.0, y, style, clamp(alpha, 0.0, 1.0));
+        y -= kLineHeight;
     }
 }
 

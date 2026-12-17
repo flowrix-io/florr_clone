@@ -1,4 +1,6 @@
 #include "client/ui/menus.h"
+
+#include "client/console_log.h"
 #include "client/ui/poll_ui.h"
 #include "client/ui/market_ui.h"
 #include "shared/game/collection.h"
@@ -43,10 +45,10 @@ EM_JS(int, flix_open_external_link, (const char* url), {
 bool openExternalLink(const std::string& url) {
 #ifdef __EMSCRIPTEN__
     if (flix_open_external_link(url.c_str()) == 0) return true;
-    std::fprintf(stderr, "flowrix: browser blocked external link %s\n", url.c_str());
+    clientLog(LogLevel::Warning, "flowrix: browser blocked external link %s", url.c_str());
 #else
     if (SDL_OpenURL(url.c_str()) == 0) return true;
-    std::fprintf(stderr, "flowrix: could not open %s (%s)\n", url.c_str(), SDL_GetError());
+    clientLog(LogLevel::Warning, "flowrix: could not open %s (%s)", url.c_str(), SDL_GetError());
 #endif
     return false;
 }
@@ -640,6 +642,15 @@ bool ClientSettings::load(const std::string& path) {
         else if (key == "hideOtherPets") render.hideOtherPets = number != 0;
         else if (key == "hideOtherDamage") render.hideOtherDamage = number != 0;
         else if (key == "screenShake") render.screenShake = number != 0;
+        else if (key == "mobDeathAnim") render.mobDeathAnimation = number != 0;
+        else if (key == "dynamicSkybox") render.dynamicSkybox = number != 0;
+        else if (key == "antialiasing") render.antialiasing = number != 0;
+        else if (key == "ultraParticles") render.ultraParticles = number != 0;
+        else if (key == "mobAnimFps") {
+            render.mobAnimationFps =
+                clamp(std::atof(value.c_str()), 5.0, WorldRenderer::kMobAnimationUncapped);
+        }
+        else if (key == "consoleLogs") showConsoleLogs = number != 0;
         else if (key == "chat") showChat = number != 0;
         else if (key == "chatTabs") {
             chatChannels = static_cast<std::uint8_t>(number & kChatChannelsAll);
@@ -749,6 +760,12 @@ bool ClientSettings::save(const std::string& path) const {
          << "hideOtherPets " << (render.hideOtherPets ? 1 : 0) << '\n'
          << "hideOtherDamage " << (render.hideOtherDamage ? 1 : 0) << '\n'
          << "screenShake " << (render.screenShake ? 1 : 0) << '\n'
+         << "mobDeathAnim " << (render.mobDeathAnimation ? 1 : 0) << '\n'
+         << "dynamicSkybox " << (render.dynamicSkybox ? 1 : 0) << '\n'
+         << "antialiasing " << (render.antialiasing ? 1 : 0) << '\n'
+         << "ultraParticles " << (render.ultraParticles ? 1 : 0) << '\n'
+         << "mobAnimFps " << render.mobAnimationFps << '\n'
+         << "consoleLogs " << (showConsoleLogs ? 1 : 0) << '\n'
          << "chat " << (showChat ? 1 : 0) << '\n'
          << "chatTabs " << static_cast<int>(chatChannels) << '\n'
          << "stats " << (showStats ? 1 : 0) << '\n'

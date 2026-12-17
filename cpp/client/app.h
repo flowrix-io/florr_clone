@@ -295,6 +295,9 @@ private:
     /// title screens it is the frame counter alone: there is no world behind
     /// them for the other lines to report on.
     void drawStatsCounters(Canvas&, bool titleScreen);
+    /// The client's recent log lines (client/console_log.h) down the left
+    /// side, when Show Console Logs is on. `inGame` keeps them above the chat.
+    void drawConsoleLogs(Canvas&, bool inGame);
     /// Whether that readout is up. Two switches turn it on: the Settings
     /// panel's "Show Performance Stats", which is where a player finds it and
     /// which persists, and --stats, which is how a scripted run photographs it
