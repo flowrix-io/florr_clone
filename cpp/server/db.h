@@ -148,6 +148,10 @@ struct PlayerRecord {
     /// own shape. A preset never saved has no entry. Stored as `loadoutPresets`
     /// and only when there is at least one.
     std::map<std::string, std::vector<std::optional<StoredItem>>> loadoutPresets;
+    /// The preset the account's own ring was last loaded from or saved to,
+    /// -1 for none: the one an auto-saving switch writes the ring back into
+    /// before it loads another. Stored as `activeLoadoutPreset` when set.
+    int activeLoadoutPreset = -1;
 
     /// The maze's own progression track. XP earned inside the maze lands here
     /// and its talents are bought from here, so a maze run can neither inflate

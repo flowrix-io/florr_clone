@@ -837,6 +837,10 @@ private:
     void handleSwapLoadoutRows(Session&, net::Connection&);
     void handleSaveLoadoutPreset(Session&, net::Connection&, ByteReader&);
     void handleLoadLoadoutPreset(Session&, net::Connection&, ByteReader&);
+    /// Copies the ring into saved preset `preset` and makes it the account's
+    /// active one (PlayerRecord::activeLoadoutPreset). Refusals are the
+    /// caller's.
+    void storeLoadoutPreset(Session&, int preset);
     /// True, with the player told why, when the session's body is in the maze,
     /// which locks the loadout for the run -- or in a hosted event whose host
     /// locked it. Every loadout edit asks first.

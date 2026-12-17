@@ -344,6 +344,11 @@ struct ClientSettings {
     /// top row. Off by default -- the bar's own shape now follows the
     /// reference game's, which is bigger, tighter and captioned underneath.
     bool classicLoadoutBar = false;
+    /// Switching to a saved loadout first saves the current one back into the
+    /// preset it was loaded from (or last saved to). Off by default on a
+    /// desktop, where Shift + K/L + number saves by hand; the touch controls
+    /// have no Shift, so with them up it is always on whatever this says.
+    bool autoSaveLoadouts = false;
     /// Whether putting antennae on or taking them off zooms the view smoothly.
     /// Off, the view cuts straight to the new zoom, for a device that finds
     /// the animation heavy.
@@ -1748,6 +1753,12 @@ public:
     /// Puts a bank's presets up for this frame, as holding its key does: the
     /// touch HUD's long press. See presetBankShown_.
     void showPresetBank(int bank) { presetBankShown_ = bank; }
+    /// Whether the touch controls are up this frame. They force
+    /// autoSaveLoadouts() on.
+    void setTouchControls(bool on) { touchControls_ = on; }
+    /// Whether loading a preset saves the current loadout into the one it
+    /// leaves: the setting, or always with the touch controls up.
+    bool autoSaveLoadouts() const { return touchControls_ || settings_.autoSaveLoadouts; }
 
     /// True while the client is in a game, which is the only time the exit
     /// button is offered -- and the only time the notifications, account and
@@ -2112,6 +2123,8 @@ private:
     /// was down, which makes it a save rather than a load.
     int pendingPreset_ = -1;
     bool pendingPresetSave_ = false;
+    /// See setTouchControls.
+    bool touchControls_ = false;
     /// In game, K and L are held down to name a preset, so whatever ELSE they
     /// are bound to -- mouse controls, the leaderboard -- cannot fire on the
     /// press: it would go off on every K+1 on the way to the number. Armed on

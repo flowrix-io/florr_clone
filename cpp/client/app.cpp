@@ -719,6 +719,9 @@ void App::frame(double dt) {
     // frame takes hold of it.
     window_.setRenderScale(cappedRenderScale(window_, menus_.settings().renderScale));
     window_.setDesynchronized(menus_.settings().desynchronizedCanvas);
+    // A phone switching loadouts always saves the one it leaves: there is no
+    // Shift to save with. See MenuSystem::autoSaveLoadouts.
+    menus_.setTouchControls(touchControlsWanted());
 
 #ifdef __EMSCRIPTEN__
     // A GPU process that died took the pixels of every canvas with it, and the

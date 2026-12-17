@@ -309,10 +309,14 @@ PlayerRecord playerFromJson(const Json& value) {
             if (presets[name].isArray()) record.loadoutPresets[name] = readSlots(presets[name]);
         }
     }
+    record.activeLoadoutPreset = value["activeLoadoutPreset"].asInt(-1);
+    if (record.activeLoadoutPreset < 0 || record.activeLoadoutPreset >= kLoadoutPresetCount) {
+        record.activeLoadoutPreset = -1;
+    }
 
     collectExtras(value, {"totalXP", "stars", "casinoChips", "casinoReadyAt", "dailyStreak", "lastStreakDate", "logoutSpot", "renderFlags",
                           "equippedSkinId", "skinVotes", "favoriteSkins", "checkpoints", "inventory", "mobKills", "loadout",
-                          "loadoutInInventory", "loadoutPresets", "skills", "tp", "mazeTotalXP", "mazeSkills", "mazeTp"},
+                          "loadoutInInventory", "loadoutPresets", "activeLoadoutPreset", "skills", "tp", "mazeTotalXP", "mazeSkills", "mazeTp"},
                   record.extra);
     return record;
 }
@@ -351,6 +355,7 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
         for (const auto& [name, slots] : record.loadoutPresets) presets[name] = writeSlots(slots);
         out["loadoutPresets"] = presets;
     }
+    if (record.activeLoadoutPreset >= 0) out["activeLoadoutPreset"] = record.activeLoadoutPreset;
     if (record.mobKills.isObject() && record.mobKills.size() > 0) {
         out["mobKills"] = placeholders ? Json() : record.mobKills;
     }

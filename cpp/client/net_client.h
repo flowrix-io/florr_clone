@@ -792,7 +792,9 @@ public:
     /// stores the whole loadout on the account; loading re-equips it, and the
     /// server answers both with a Notice.
     void saveLoadoutPreset(int preset);
-    void loadLoadoutPreset(int preset);
+    /// With `autoSave`, the server first saves the loadout into the preset it
+    /// was last loaded from or saved to, when that is another one.
+    void loadLoadoutPreset(int preset, bool autoSave = false);
     /// Clicks the petal in an active loadout slot.
     ///
     /// What the browser build reaches with U + the slot's number. Only the

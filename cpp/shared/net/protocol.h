@@ -22,7 +22,11 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 122; // Skin shapes carry a gradient (kind, end colour, angle); 320 shapes a skin.
+inline constexpr std::uint16_t kProtocolVersion = 123; // LoadLoadoutPreset carries a flags byte (auto-save).
+
+/// LoadLoadoutPreset's flags byte.
+/// Save the ring into the account's active preset before loading another.
+inline constexpr std::uint8_t kLoadPresetAutoSave = 1u << 0;
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -159,12 +163,15 @@ enum class ClientMessage : std::uint8_t {
                         ///< whole Profile back.
     SaveLoadoutPreset,  ///< u8 preset -- copies the account's loadout, both rows,
                         ///< into saved preset `preset` (loadoutPresetName).
-    LoadLoadoutPreset,  ///< u8 preset -- re-equips a saved preset out of the
+    LoadLoadoutPreset,  ///< u8 preset, u8 flags (kLoadPreset*) -- re-equips a
+                        ///< saved preset out of the
                         ///< bag and the current loadout together, stepping a
                         ///< petal down a rarity at a time when the saved one is
                         ///< not there. Resolved server-side in one pass: the
                         ///< client does not know the presets, and a string of
                         ///< SetLoadouts could not move a petal between two slots.
+                        ///< With kLoadPresetAutoSave the ring is first saved
+                        ///< into the account's active preset, if another.
     Trade,              ///< u16 itemType, u8 rarity -- ONE petal handed to a
                         ///< trader NPC for one kTraderCoinPetal of the same
                         ///< tier. One trade per kTraderCooldownMillis, per

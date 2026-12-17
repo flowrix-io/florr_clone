@@ -702,6 +702,7 @@ bool ClientSettings::load(const std::string& path) {
         else if (key == "invertAttack") invertAttack = number != 0;
         else if (key == "invertDefend") invertDefend = number != 0;
         else if (key == "classicLoadout") classicLoadoutBar = number != 0;
+        else if (key == "autoSaveLoadouts") autoSaveLoadouts = number != 0;
         else if (key == "antennaeZoomAnim") antennaeZoomAnimation = number != 0;
         else if (key == "superMessages") showSuperMessages = number != 0;
         else if (key == "mobDamageBoard") showMobDamageBoard = number != 0;
@@ -768,6 +769,7 @@ bool ClientSettings::save(const std::string& path) const {
          << "invertAttack " << (invertAttack ? 1 : 0) << '\n'
          << "invertDefend " << (invertDefend ? 1 : 0) << '\n'
          << "classicLoadout " << (classicLoadoutBar ? 1 : 0) << '\n'
+         << "autoSaveLoadouts " << (autoSaveLoadouts ? 1 : 0) << '\n'
          << "antennaeZoomAnim " << (antennaeZoomAnimation ? 1 : 0) << '\n'
          << "superMessages " << (showSuperMessages ? 1 : 0) << '\n'
          << "mobDamageBoard " << (showMobDamageBoard ? 1 : 0) << '\n'
@@ -1654,7 +1656,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
             // with it, so the bar goes straight to the answer rather than
             // holding a stale guess until its grace runs out.
             expectedLoadout_.clear();
-            net.loadLoadoutPreset(preset);
+            net.loadLoadoutPreset(preset, autoSaveLoadouts());
         }
     }
 

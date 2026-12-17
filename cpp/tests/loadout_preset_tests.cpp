@@ -268,3 +268,54 @@ TEST(loading_a_preset_that_was_never_saved_empties_the_loadout) {
     CHECK_EQ(client.profile().stackCount(content().petalIndex("basic"), Rarity::Common), 1u);
     CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Loaded loadout L0."); }));
 }
+
+TEST(an_auto_saving_switch_saves_the_loadout_into_the_preset_it_leaves) {
+    Harness h("preset-auto-save", [](const std::string& path) {
+        seedKeeper(path, [](PlayerRecord& record) {
+            std::vector<std::optional<StoredItem>> k2(kLoadoutSlots);
+            k2[0] = petal("light", Rarity::Epic);
+            record.loadoutPresets["K2"] = k2;
+            record.loadout[0] = petal("rose", Rarity::Rare);
+            record.addItem(Rarity::Common, bagKey("basic"), 1);
+            record.addItem(Rarity::Epic, bagKey("light"), 1);
+        });
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient client;
+    CHECK(login(h, client));
+
+    // Nothing loaded or saved yet: there is no preset to save into, and the
+    // switch is a plain load.
+    client.loadLoadoutPreset(0, true);   // K1, never saved: empties the bar
+    CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Loaded loadout K1."); }));
+    CHECK(client.profile().presets[0].empty());
+
+    // Edit the loadout K1 is now "on", then switch away with auto-save.
+    client.setLoadoutSlot(3, content().petalIndex("basic"), Rarity::Common);
+    CHECK(h.stepUntil({&client}, [&] { return slotIs(client, 3, "basic", Rarity::Common); }));
+    client.loadLoadoutPreset(1, true);   // K2
+    CHECK(h.stepUntil({&client}, [&] {
+        return sawText(client, "Saved loadout K1. Loaded loadout K2.");
+    }));
+    CHECK(slotIs(client, 0, "light", Rarity::Epic));
+    const std::vector<Profile::Slot>& k1 = client.profile().presets[0];
+    CHECK_EQ(k1.size(), static_cast<std::size_t>(kLoadoutSlots));
+    if (k1.size() == static_cast<std::size_t>(kLoadoutSlots)) {
+        CHECK_EQ(k1[3].petalIndex, content().petalIndex("basic"));
+        CHECK(k1[0].empty());
+    }
+
+    // Without the flag nothing is saved: K2 keeps its light after an edit.
+    client.setLoadoutSlot(0, kNoPetal, Rarity::Common);
+    CHECK(h.stepUntil({&client}, [&] { return slotEmpty(client, 0); }));
+    client.loadLoadoutPreset(0);
+    CHECK(h.stepUntil({&client}, [&] { return slotIs(client, 3, "basic", Rarity::Common); }));
+    const std::vector<Profile::Slot>& k2 = client.profile().presets[1];
+    CHECK(!k2.empty() && k2[0].petalIndex == content().petalIndex("light"));
+
+    // The account remembers which preset it is on, for the next switch.
+    const PlayerRecord* record = keeperRecord(h);
+    CHECK(record != nullptr);
+    if (record != nullptr) CHECK_EQ(record->activeLoadoutPreset, 0);
+}

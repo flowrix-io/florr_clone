@@ -582,11 +582,12 @@ void NetClient::saveLoadoutPreset(int preset) {
     send(w);
 }
 
-void NetClient::loadLoadoutPreset(int preset) {
+void NetClient::loadLoadoutPreset(int preset, bool autoSave) {
     if (preset < 0 || preset >= kLoadoutPresetCount) return;
     ByteWriter w;
     beginMessage(w, net::ClientMessage::LoadLoadoutPreset);
     w.u8(static_cast<std::uint8_t>(preset));
+    w.u8(autoSave ? net::kLoadPresetAutoSave : 0u);
     send(w);
 }
 

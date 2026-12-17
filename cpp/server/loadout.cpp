@@ -188,6 +188,13 @@ void GameServer::handleSaveLoadoutPreset(Session& session, net::Connection& conn
     if (preset >= kLoadoutPresetCount) return;
     if (presetsClosed(session, connection)) return;
 
+    storeLoadoutPreset(session, preset);
+    // The profile carries the presets, and the bar's K/L row is drawn from it.
+    sendProfile(session, connection);
+    sendNotice(connection, net::NoticeSeverity::Good, "Saved loadout " + loadoutPresetName(preset) + ".");
+}
+
+void GameServer::storeLoadoutPreset(Session& session, int preset) {
     // Saving in the maze is allowed: nothing is edited, and the account's own
     // ring -- what the player will have back outside -- is what gets saved. In
     // a personal-gear event, the ring the event lent.
@@ -198,21 +205,36 @@ void GameServer::handleSaveLoadoutPreset(Session& session, net::Connection& conn
         const std::optional<StoredItem>& worn = source.loadout[i];
         if (worn && !worn->petalType.empty()) saved[i] = petalItem(worn->petalType, worn->rarity);
     }
-    const std::string name = loadoutPresetName(preset);
-    record.loadoutPresets[name] = std::move(saved);
+    record.loadoutPresets[loadoutPresetName(preset)] = std::move(saved);
+    // An event's lent ring is not the account's: the account's own ring was
+    // neither saved nor changed, so the preset it is "on" stays what it was.
+    if (!session.eventKit) record.activeLoadoutPreset = preset;
     database_.markDirty();
-    // The profile carries the presets, and the bar's K/L row is drawn from it.
-    sendProfile(session, connection);
-    sendNotice(connection, net::NoticeSeverity::Good, "Saved loadout " + name + ".");
 }
 
 void GameServer::handleLoadLoadoutPreset(Session& session, net::Connection& connection,
                                          ByteReader& reader) {
     const std::uint8_t preset = reader.u8();
+    const std::uint8_t flags = reader.u8();
     if (!reader.ok() || !session.authenticated()) return;
     if (preset >= kLoadoutPresetCount) return;
     if (presetsClosed(session, connection)) return;
     if (loadoutLockedInMaze(session, connection)) return;
+
+    // Switching away from the preset the ring was loaded from writes the ring
+    // back into it first, when the client asks (the "Automatically Save
+    // Loadouts" setting; always, with the touch controls up). Only after the
+    // refusals above: a switch that does not happen saves nothing. Never in
+    // an event -- its lent ring must not overwrite one of the account's own.
+    std::string text;
+    if ((flags & net::kLoadPresetAutoSave) != 0 && !session.eventKit) {
+        const PlayerRecord* account = database_.findProgress(session.userId);
+        const int active = account != nullptr ? account->activeLoadoutPreset : -1;
+        if (active >= 0 && active < kLoadoutPresetCount && active != preset) {
+            storeLoadoutPreset(session, active);
+            text = "Saved loadout " + loadoutPresetName(active) + ". ";
+        }
+    }
 
     PlayerRecord& permanent = database_.progress(session.userId);
     PlayerRecord& record = session.eventKit ? *session.eventKit : permanent;
@@ -225,6 +247,7 @@ void GameServer::handleLoadLoadoutPreset(Session& session, net::Connection& conn
         saved != permanent.loadoutPresets.end() ? saved->second
                                              : std::vector<std::optional<StoredItem>>(kLoadoutSlots);
     const PresetLoad result = equipPreset(record, slots);
+    if (!session.eventKit) permanent.activeLoadoutPreset = preset;
     // A personal-gear event then enforces its current bans on what came back.
     if (session.eventKit) {
         clearHostedGear(session);
@@ -232,7 +255,7 @@ void GameServer::handleLoadLoadoutPreset(Session& session, net::Connection& conn
     }
     recordEdited(session, connection);
 
-    std::string text = "Loaded loadout " + name;
+    text += "Loaded loadout " + name;
     if (result.downgraded > 0 || result.missing > 0) {
         const auto petals = [](int n) { return std::to_string(n) + (n == 1 ? " petal" : " petals"); };
         text += " (";
