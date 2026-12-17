@@ -126,6 +126,16 @@ void GameServer::handleRegister(Session& session, net::Connection& connection, B
 
     if (!spendLoginBudget(session, connection)) return;
 
+    // An admin's block on every kind of account (`/admin block_signups`),
+    // first, so a blocked address is not coached through the name rules only
+    // to be refused at the end, and spends none of its buckets.
+    const std::string addressHash = database_.accountAddressHash(addressKey(session.clientAddress));
+    if (database_.signupsBlocked(addressHash)) {
+        sendAuthResult(connection, net::AuthStatus::RateLimited, "", "",
+                       "New accounts cannot be made from this network. Log in instead.");
+        return;
+    }
+
     // The database's own rules -- the one copy, which createUser applies again
     // below -- so this answer and that one cannot disagree.
     std::string reason;
@@ -143,7 +153,6 @@ void GameServer::handleRegister(Session& session, net::Connection& connection, B
     // already bounded by the per-session budget above. Above the bcrypt hash and
     // the database write, which are the work an unlimited registration endpoint
     // hands an attacker.
-    const std::string addressHash = database_.accountAddressHash(addressKey(session.clientAddress));
     if (!spendRegistration(session, connection, addressHash)) return;
 
     const CreateResult result = database_.createUser(username, password, addressHash);
@@ -161,10 +170,11 @@ void GameServer::handleRegisterGuest(Session& session, net::Connection& connecti
     // would only move the nine thousand spam accounts to this door.
     if (!spendLoginBudget(session, connection)) return;
     const std::string addressHash = database_.accountAddressHash(addressKey(session.clientAddress));
-    // An admin's block (`/admin block_guests`), before the limits so a
-    // blocked address does not also spend their buckets. The client falls
-    // back to its login form on any guest refusal.
-    if (database_.guestCreationBlocked(addressHash)) {
+    // An admin's block (`/admin block_guests`, or `/admin block_signups`,
+    // which bars named accounts too), before the limits so a blocked address
+    // does not also spend their buckets. The client falls back to its login
+    // form on any guest refusal.
+    if (database_.guestCreationBlocked(addressHash) || database_.signupsBlocked(addressHash)) {
         sendAuthResult(connection, net::AuthStatus::RateLimited, "", "",
                        "Guest accounts cannot be made from this network. Log in instead.");
         return;

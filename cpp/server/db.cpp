@@ -1233,41 +1233,69 @@ void Database::setChatTermEdits(const ChatTermEdits& edits) {
 
 void Database::reloadChatTerms() { chatTerms_ = chatTermEdits().applied(); }
 
-bool Database::guestCreationBlocked(const std::string& addressHash) const {
+bool Database::addressBlocked(const char* table, const std::string& addressHash) const {
     if (addressHash.empty()) return false;
     // The const read: the table's cached text stays good.
-    const Json& table = otherTop_["guestBlocks"];
-    return table.isObject() && table.contains(addressHash);
+    const Json& blocks = otherTop_[table];
+    return blocks.isObject() && blocks.contains(addressHash);
 }
 
-bool Database::blockGuestCreation(const std::string& addressHash, const std::string& by) {
-    if (addressHash.empty() || guestCreationBlocked(addressHash)) return false;
+bool Database::addAddressBlock(const char* table, const std::string& addressHash,
+                               const std::string& by) {
+    if (addressHash.empty() || addressBlocked(table, addressHash)) return false;
     Json entry = Json::object();
     entry["by"] = Json(by);
     entry["at"] = millisJson(nowMillis());
-    rawTable("guestBlocks")[addressHash] = std::move(entry);
+    rawTable(table)[addressHash] = std::move(entry);
     markDirty();
     return true;
 }
 
-bool Database::unblockGuestCreation(const std::string& addressHash) {
-    if (!guestCreationBlocked(addressHash)) return false;
-    rawTable("guestBlocks").erase(addressHash);
+bool Database::removeAddressBlock(const char* table, const std::string& addressHash) {
+    if (!addressBlocked(table, addressHash)) return false;
+    rawTable(table).erase(addressHash);
     markDirty();
     return true;
 }
 
-std::vector<Database::GuestBlock> Database::guestBlocks() const {
-    std::vector<GuestBlock> blocks;
-    const Json& table = otherTop_["guestBlocks"];
-    if (!table.isObject()) return blocks;
-    for (const std::string& hash : table.keys()) {
-        const Json& entry = table[hash];
+std::vector<Database::AddressBlock> Database::addressBlocks(const char* table) const {
+    std::vector<AddressBlock> blocks;
+    const Json& stored = otherTop_[table];
+    if (!stored.isObject()) return blocks;
+    for (const std::string& hash : stored.keys()) {
+        const Json& entry = stored[hash];
         blocks.push_back({hash, entry["by"].asString(), entry["at"].asInt64()});
     }
-    std::stable_sort(blocks.begin(), blocks.end(),
-                     [](const GuestBlock& a, const GuestBlock& b) { return a.atMillis < b.atMillis; });
+    std::stable_sort(blocks.begin(), blocks.end(), [](const AddressBlock& a, const AddressBlock& b) {
+        return a.atMillis < b.atMillis;
+    });
     return blocks;
+}
+
+bool Database::guestCreationBlocked(const std::string& addressHash) const {
+    return addressBlocked("guestBlocks", addressHash);
+}
+bool Database::blockGuestCreation(const std::string& addressHash, const std::string& by) {
+    return addAddressBlock("guestBlocks", addressHash, by);
+}
+bool Database::unblockGuestCreation(const std::string& addressHash) {
+    return removeAddressBlock("guestBlocks", addressHash);
+}
+std::vector<Database::AddressBlock> Database::guestBlocks() const {
+    return addressBlocks("guestBlocks");
+}
+
+bool Database::signupsBlocked(const std::string& addressHash) const {
+    return addressBlocked("signupBlocks", addressHash);
+}
+bool Database::blockSignups(const std::string& addressHash, const std::string& by) {
+    return addAddressBlock("signupBlocks", addressHash, by);
+}
+bool Database::unblockSignups(const std::string& addressHash) {
+    return removeAddressBlock("signupBlocks", addressHash);
+}
+std::vector<Database::AddressBlock> Database::signupBlocks() const {
+    return addressBlocks("signupBlocks");
 }
 
 static std::string accountToText(const Account& account) { return accountToJson(account).dump(0); }

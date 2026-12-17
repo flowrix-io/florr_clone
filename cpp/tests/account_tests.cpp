@@ -599,6 +599,80 @@ TEST(an_admin_blocks_an_address_from_making_guests_by_one_of_its_accounts) {
     CHECK(joinAsGuest(h, third));
 }
 
+TEST(a_signup_block_is_kept_in_the_file_apart_from_guest_blocks) {
+    std::string path;
+    {
+        Fixture f;
+        path = f.file.path + ".signup-blocks";
+        CHECK(!f.db.signupsBlocked("abc"));
+        CHECK(f.db.blockSignups("abc", "boss"));
+        CHECK(!f.db.blockSignups("abc", "boss"));
+        CHECK(!f.db.blockSignups("", "boss"));
+        CHECK(!f.db.guestCreationBlocked("abc"));
+        f.db.toJson().writeFile(path, 0);
+    }
+    Database reread;
+    std::string error;
+    CHECK(reread.load(path, error));
+    CHECK(reread.signupsBlocked("abc"));
+    CHECK(reread.guestBlocks().empty());
+    CHECK_EQ(reread.signupBlocks().size(), std::size_t(1));
+    CHECK_EQ(reread.signupBlocks()[0].by, std::string("boss"));
+    CHECK(reread.unblockSignups("abc"));
+    CHECK(!reread.unblockSignups("abc"));
+    CHECK(!reread.signupsBlocked("abc"));
+    std::remove(path.c_str());
+}
+
+TEST(an_admin_blocks_an_address_from_making_any_account) {
+    Harness h("signup-block", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient first;
+    CHECK(joinAsGuest(h, first));
+    NetClient boss;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(say(h, boss, "/admin block_signups " + first.profile().username));
+    CHECK(sawText(boss, "No accounts of any kind can be made from ip hash"));
+    CHECK(h.server.database().guestBlocks().empty());
+
+    // Same (loopback) address: a guest is refused ...
+    NetClient guest;
+    CHECK(connectClient(h, guest));
+    guest.authAnswered = false;
+    guest.requestGuest();
+    CHECK(waitForAuth(h, guest));
+    CHECK_EQ(static_cast<int>(guest.authStatus), static_cast<int>(net::AuthStatus::RateLimited));
+
+    // ... and so is a named account, which a guest block lets through.
+    NetClient named;
+    CHECK(connectClient(h, named));
+    named.authAnswered = false;
+    named.requestRegister("Newcomer", "password7");
+    CHECK(waitForAuth(h, named));
+    CHECK_EQ(static_cast<int>(named.authStatus), static_cast<int>(net::AuthStatus::RateLimited));
+    CHECK(std::as_const(h.server.database()).findUser("Newcomer") == nullptr);
+
+    // Logging in to an account that already exists is not held to it.
+    NetClient again;
+    CHECK(loginAs(h, again, "boss", "password7"));
+
+    CHECK(say(h, boss, "/admin list_signup_blocks"));
+    CHECK(sawText(boss, "Blocked from making accounts (1):"));
+    CHECK(say(h, boss, "/admin unblock_signups " + first.profile().username));
+    CHECK(sawText(boss, "may make accounts again."));
+    CHECK(h.server.database().signupBlocks().empty());
+
+    NetClient after;
+    CHECK(connectClient(h, after));
+    after.authAnswered = false;
+    after.requestRegister("Newcomer", "password7");
+    CHECK(waitForAuth(h, after));
+    CHECK_EQ(static_cast<int>(after.authStatus), static_cast<int>(net::AuthStatus::Ok));
+}
+
 TEST(only_tier_1_admins_block_guests) {
     Harness h("guest-block-tier", [](const std::string& path) {
         seedUser(path, "second", "password7", true, 2);
@@ -610,7 +684,7 @@ TEST(only_tier_1_admins_block_guests) {
     NetClient second;
     CHECK(loginAs(h, second, "second", "password7"));
     CHECK(say(h, second, "/admin block_guests " + guest.profile().username));
-    CHECK(sawText(second, "Tier 2 admins cannot block guest accounts"));
+    CHECK(sawText(second, "Tier 2 admins cannot block account creation"));
     CHECK(say(h, second, "/admin list_guest_blocks"));
     CHECK(!sawText(second, "No ip hashes are blocked"));
 
