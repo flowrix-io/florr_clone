@@ -39,10 +39,7 @@
 //           panel's shape, not a claim about this client -- but a value
 //           cannot outlive the process until ClientSettings carries a field
 //           for it to be saved in, so they are remembered for the session and
-//           no longer. Number Keys Use Items is the one whose row is real and
-//           whose behaviour is not: this client has no "use the petal in a
-//           slot" path for the number keys to take, so the switch has nothing
-//           to switch yet.
+//           no longer.
 //   inert   Anti-aliasing is not switchable at runtime. The row keeps its
 //           value for parity, but nothing reads it. Render
 //           Resolution is different: it sizes the backing canvas through
@@ -140,7 +137,6 @@ enum Toggle : int {
     kShowAdminCommands,
     kShowAdminsOnLeaderboard,
     kDebugMenuEnabled,
-    kNumberKeysUseItems,
     kClassicLoadoutBar,
     kAutoSaveLoadouts,
     kUseMouseControls,
@@ -270,8 +266,7 @@ bool* toggleValue(PanelState& st, ClientSettings& settings, int id) {
         // Everything else lands in the panel's own copy, because ClientSettings
         // has no field for it: nothing outside this file could read one, and
         // nothing would write it to disk. A row moves up here the moment a
-        // field exists -- and Number Keys Use Items has no consumer yet either
-        // (see the file comment).
+        // field exists.
         default: return &st.toggles[static_cast<std::size_t>(id)];
     }
 }
@@ -650,7 +645,6 @@ bool SettingsPanel::render(MenuContext& ctx) {
             }
             p.cy += 40.0;
 
-            p.checkbox(kNumberKeysUseItems, "Number Keys Use Items (off = swap loadout)");
             p.checkbox(kAutoSaveLoadouts, "Automatically Save Loadouts (always on with touch)");
             p.checkbox(kUseMouseControls, "Use Mouse Controls (K toggles in-game)");
             p.checkbox(kInvertAttack, "Invert Attack Button (attack unless held)");
