@@ -154,6 +154,8 @@ bool App::openWindow(const AppConfig& config, std::string& errorOut) {
     // Drops what an extension or injected script adds to the page from here
     // on. Not under a boot script: its tools build their own elements as they
     // go, and it already runs with the page's whole trust.
+    window_.setTitle("flowrix.sussybite.dev");
+    window_.setTitleBar(TitleBar::System);
     window_.setDomGuard(web::bootedThrough().empty());
     return true;
 }
@@ -901,6 +903,13 @@ void App::frame(double dt) {
         if (window_.keyPressed(Key::F10)) hudHidden_ = !hudHidden_;
     } else {
         hudHidden_ = false;
+    }
+
+    // Ctrl+Shift+B (Cmd+Shift+B on a Mac) swaps the window between the
+    // system title bar and the one cpp_canvas draws itself.
+    if (window_.ctrlHeld() && window_.shiftHeld() && window_.keyPressed(Key::B)) {
+        window_.setTitleBar(window_.titleBar() == TitleBar::System ? TitleBar::Custom
+                                                                   : TitleBar::System);
     }
 
     switch (screen_) {
