@@ -201,7 +201,7 @@
         "size": 0.7,
         "cooldown": 4000,
         "price": 18,
-        "poison": 0.0233333,
+        "poison": 0.05096,
         "poisonDuration": 3000,
         "description": "Very poisonous, but takes a little while to do its work.\n-50% damage vs other flowers.",
         "color": "#000000",
@@ -381,7 +381,7 @@
     },
     "wing": {
         "name": "Wing",
-        "damage": 20,
+        "damage": 25,
         "health": 10,
         "size": 1,
         "cooldown": 3000,
@@ -765,7 +765,7 @@
     "magic_peas": {
         "element": "Electro",
         "name": "Blueberries",
-        "damage": 120,
+        "damage": 35,
         "health": 5,
         "size": 1,
         "cooldown": 50,
@@ -1616,7 +1616,7 @@
     },
     "magic_missile": {
         "name": "Magic Missile",
-        "damage": 35,
+        "damage": 14,
         "health": 2,
         "size": 1,
         "cooldown": 200,
@@ -1637,7 +1637,7 @@
     "magic_stinger": {
         "element": "Toxo",
         "name": "Magic Stinger",
-        "damage": 100,
+        "damage": 70,
         "health": 1,
         "size": 1,
         "cooldown": 1000,
