@@ -106,6 +106,10 @@ struct PlayerRecord {
     double totalXp = 0;
     double stars = 0;   ///< see PlayerProgress::stars for why it is not an int
     double casinoChips = 0;
+    /// The shop's second currency (shared/game/shop.h killCoinsForKill), paid
+    /// for eternal-and-above kills and spent on rolls. On the record only:
+    /// unlike stars it never rides on the body.
+    double killCoins = 0;
     double casinoReadyAt = 0; // UTC seconds; persists across relogs/restarts.
     int dailyStreak = 0;
     /// "YYYY-MM-DD" in UTC. A date string rather than a timestamp because the

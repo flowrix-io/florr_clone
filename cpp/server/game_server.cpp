@@ -255,6 +255,11 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // but a stream of its own -- see botRng_.
     botRng_.reseed(config.worldSeed ^ 0x80757331B07B07ull);
     sacrificeRng_.reseed(config.worldSeed ^ 0x5AC21F1CEull);
+    killCoinRng_.reseed(config.worldSeed ^ 0xC0175ull ^
+                        static_cast<std::uint64_t>(
+                            std::chrono::steady_clock::now().time_since_epoch().count()) ^
+                        static_cast<std::uint64_t>(
+                            std::chrono::system_clock::now().time_since_epoch().count()));
     terrain_ = std::make_unique<Terrain>();
     // Every map the data directory stages, in manifest order: each one gets a
     // realm, a tile grid inside `terrain_` and an annotation layer inside

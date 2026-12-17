@@ -104,6 +104,7 @@ const char* clientMessageName(std::uint8_t id) {
         case net::ClientMessage::RequestAchievements: return "requestAchievements";
         case net::ClientMessage::ClaimAchievement:    return "claimAchievement";
         case net::ClientMessage::SetNameStyle:        return "setNameStyle";
+        case net::ClientMessage::RollKillCoins:       return "rollKillCoins";
     }
     return "unknown";
 }
@@ -700,6 +701,12 @@ void NetClient::requestBuyPetal(std::uint16_t petalIndex, Rarity rarity, int off
     w.u8(static_cast<std::uint8_t>(rarity));
     w.u8(offerSlot >= 0 && offerSlot < net::kNoShopOffer ? static_cast<std::uint8_t>(offerSlot)
                                                          : net::kNoShopOffer);
+    send(w);
+}
+
+void NetClient::requestRollKillCoins() {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::RollKillCoins);
     send(w);
 }
 
@@ -1869,6 +1876,7 @@ void NetClient::handleProfile(ByteReader& reader) {
     next.totalXp = reader.f64();
     next.level = reader.u16();
     next.stars = reader.f64();
+    next.killCoins = reader.f64();
     for (std::uint8_t section = 1; section & net::kProfileAllSections; section <<= 1) {
         readProfileSection(reader, section, next);
     }
@@ -1906,6 +1914,7 @@ void NetClient::handleProfileDelta(ByteReader& reader) {
     const double totalXp = reader.f64();
     const int level = reader.u16();
     const double stars = reader.f64();
+    const double killCoins = reader.f64();
     // The sections it carries, read into a scratch profile and copied over
     // only once the whole message has decoded.
     const std::uint8_t sections = reader.u8();
@@ -1944,6 +1953,7 @@ void NetClient::handleProfileDelta(ByteReader& reader) {
     profile_.totalXp = totalXp;
     profile_.level = level;
     profile_.stars = stars;
+    profile_.killCoins = killCoins;
     if (sections & net::kProfileIdentity) {
         profile_.username = std::move(head.username);
         profile_.guest = head.guest;
@@ -2071,11 +2081,14 @@ void NetClient::handleTitanHolder(ByteReader& reader) {
 
 void NetClient::handleShopResult(ByteReader& reader) {
     ShopOutcome outcome;
-    outcome.redeem =
-        static_cast<net::ShopResultKind>(reader.u8()) == net::ShopResultKind::Redeem;
+    const auto kind = static_cast<net::ShopResultKind>(reader.u8());
+    outcome.redeem = kind == net::ShopResultKind::Redeem;
+    outcome.killCoinRoll = kind == net::ShopResultKind::KillCoinRoll;
     outcome.ok = reader.boolean();
     outcome.stars = reader.f64();
     outcome.message = reader.str();
+    outcome.petalIndex = reader.u16();
+    outcome.rarity = clampRarity(reader.u8());
     if (!reader.ok()) return;
     outcome.pending = true;
     shopOutcome_ = std::move(outcome);

@@ -18,6 +18,7 @@
 #include "server/routine_log_policy.h"
 #include "server/text.h"
 #include "shared/game/config.h"
+#include "shared/game/shop.h"
 
 namespace flix {
 
@@ -649,6 +650,9 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             PlayerRecord& record = database_.progress(user);
             record.recordKill(mob, rarity);
             record.stars += std::max(0.0, stars);
+            // Derived here from the tier rather than sent: the two servers
+            // ship together, so they agree on what a kill pays.
+            record.killCoins += killCoinsForKill(rarity);
             database_.markDirty();
             gwPassEdits();
             for (auto& entry : sessions_) {

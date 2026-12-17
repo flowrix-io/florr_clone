@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 123; // LoadLoadoutPreset carries a flags byte (auto-save).
+inline constexpr std::uint16_t kProtocolVersion = 124; // Kill coins: Profile header, RollKillCoins, ShopResult petal.
 
 /// LoadLoadoutPreset's flags byte.
 /// Save the ring into the account's active preset before loading another.
@@ -335,13 +335,18 @@ enum class ClientMessage : std::uint8_t {
                         ///< style, which must be claimed; 0xFFFF takes the
                         ///< worn style off. Answered with Achievements.
                         ///< (Version 120.)
+    RollKillCoins,      ///< (empty) -- spends kKillCoinRollCost kill coins on
+                        ///< one random petal (shared/game/shop.h
+                        ///< rollKillCoinPetal). Answered with a ShopResult of
+                        ///< kind KillCoinRoll naming the petal. (Version 124.)
 };
 
 enum class ServerMessage : std::uint8_t {
     Welcome = 1,        ///< u16 protocolVersion, u8 accepted, str reason
     AuthResult,         ///< u8 status(AuthStatus), str token, str username, str reason
     Profile,            ///< The whole account: u32 revision (see
-                        ///< ProfileDelta), f64 xp, u16 level, f64 stars, every
+                        ///< ProfileDelta), f64 xp, u16 level, f64 stars,
+                        ///< f64 killCoins (version 124), every
                         ///< ProfileSection in bit order, then u16 stacks,
                         ///< { u16 itemType, u8 rarity, u32 count }*, and the
                         ///< mob-kill ledger, u16 kills, { u16 mobIndex, u8
@@ -386,7 +391,9 @@ enum class ServerMessage : std::uint8_t {
                         ///< petalId is the day's petal (shared/game/daily_reward.h),
                         ///< empty on every login but the one that claimed today,
                         ///< and then petalRarity is meaningless.
-    ShopResult,         ///< u8 kind(ShopResultKind), u8 ok, f64 stars, str reason.
+    ShopResult,         ///< u8 kind(ShopResultKind), u8 ok, f64 stars, str reason,
+                        ///< u16 itemType, u8 rarity -- the petal a KillCoinRoll
+                        ///< landed on, kNoPetal for any other (version 124).
                         ///< The shop panel's own reply channel: a refusal is a
                         ///< modal on the card, not a line in the chat, so it
                         ///< cannot travel as a Notice.
@@ -554,8 +561,8 @@ enum class ServerMessage : std::uint8_t {
                         ///< (Version 62.)
     ProfileDelta,       ///< What changed since the last Profile or delta,
                         ///< instead of the whole account again: u32 revision,
-                        ///< f64 xp, u16 level, f64 stars (the Profile's own
-                        ///< header fields), u8 sections (ProfileSection bits),
+                        ///< f64 xp, u16 level, f64 stars, f64 killCoins (the
+                        ///< Profile's own header fields), u8 sections (ProfileSection bits),
                         ///< those sections in bit order, then u16 groups,
                         ///< { u16 itemType, u8 rarity, u8 n, { u32 count }*n }*,
                         ///< u16 kills, { u16 mobIndex, u8 rarity, u32 count }*.
@@ -781,7 +788,7 @@ enum ProfileSection : std::uint8_t {
 };
 
 /// Which shop action a ShopResult answers.
-enum class ShopResultKind : std::uint8_t { Purchase = 0, Redeem = 1 };
+enum class ShopResultKind : std::uint8_t { Purchase = 0, Redeem = 1, KillCoinRoll = 2 };
 
 enum class AuthStatus : std::uint8_t {
     Ok = 0,

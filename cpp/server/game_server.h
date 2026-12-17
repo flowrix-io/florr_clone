@@ -900,6 +900,11 @@ private:
     void handleUpgradeSkill(Session&, net::Connection&, ByteReader&);
     void handleResetSkills(Session&, net::Connection&);
     void handleBuyPetal(Session&, net::Connection&, ByteReader&);
+    /// Spends kKillCoinRollCost kill coins on one random petal (server/shop.cpp).
+    void handleRollKillCoins(Session&, net::Connection&);
+    /// killCoinsForKill(mobRarity) onto the session's account (or its event
+    /// kit), for a kill banked on this server's copy of the row.
+    void payKillCoins(Session&, Rarity mobRarity);
     void handleRedeemCode(Session&, net::Connection&, ByteReader&);
     struct HostedPoll {
         std::string id, question, author;
@@ -1676,8 +1681,10 @@ private:
     /// The shop's own reply channel. A refused purchase or code is a modal on
     /// the shop card in the reference, not a line in the chat, so it cannot
     /// travel as a Notice.
+    /// `petalIndex` and `rarity` name what a kill-coin roll landed on.
     void sendShopResult(net::Connection&, net::ShopResultKind, bool ok, double stars,
-                        const std::string& message);
+                        const std::string& message, std::uint16_t petalIndex = kNoPetal,
+                        Rarity rarity = Rarity::Common);
     /// `speakerNetId` is the flower that said it, which is what lets every
     /// client float the line over that body as well as printing it. Zero --
     /// the default -- is the server talking in its own voice, and draws no
@@ -2787,6 +2794,10 @@ private:
     /// The sacrifice clock's and placement's own stream, so dealing a wait
     /// never moves what rng_ hands every other spawn.
     Rng sacrificeRng_;
+    /// Kill-coin rolls' own stream, seeded off the clock as well as the world
+    /// seed: a roll must not be predictable from the server's config, and it
+    /// must not move what rng_ hands every other system.
+    Rng killCoinRng_;
     ByteWriter scratch_;
 
     /// One line broadcastChat sent, kept for sendChatHistory.
