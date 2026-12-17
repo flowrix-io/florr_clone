@@ -243,7 +243,7 @@ struct RemoteEntity {
     }
     /// A Petal record that is a loose body on the ground (wax): smoothed in
     /// the world rather than in its owner's frame, sized from `radius`, and
-    /// drawn on the ground layer.
+    /// drawn on the ground layer (the moon alone over the mobs).
     bool isLoosePetal() const { return (spawnFlags & net::SpawnLoosePetal) != 0; }
     bool dead() const { return (state & net::StateDead) != 0; }
 };
