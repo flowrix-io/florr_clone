@@ -3365,7 +3365,7 @@ TEST(a_dandelion_hit_locks_healing_on_what_it_touches) {
 // Privet: extra poison, spent on the hit
 // ---------------------------------------------------------------------------
 
-TEST(extra_poison_stretches_every_live_stack_and_never_poisons) {
+TEST(extra_poison_deals_every_live_stacks_damage_at_once_and_never_poisons) {
     Arena a;
     const Entity player = a.player({1000, 1000});
     const Entity other = a.player({2000, 1000});
@@ -3374,31 +3374,36 @@ TEST(extra_poison_stretches_every_live_stack_and_never_poisons) {
     a.combat.applyPoison(a.world, mob, player, 5.0, 1000.0, 0.0);
     a.combat.applyPoison(a.world, mob, other, 3.0, 2000.0, 0.0);
     a.combat.applyExtraPoison(a.world, mob, 200.0, 500.0);
-    // Both stacks, each at its own rate and still its own layer's.
+    // 0.2 s of both stacks, (5 + 3) x 0.2, landed now...
+    CHECK_NEAR(a.health(mob), 1000.0 - 1.6, 1e-9);
+    // ...and neither poison runs any longer for it.
     const Afflictions& afflictions = a.world.get<Afflictions>(mob);
     CHECK_EQ(afflictions.poisonStacks.size(), std::size_t{2});
     for (const PoisonStack& stack : afflictions.poisonStacks) {
-        CHECK_NEAR(stack.untilMillis, stack.source == player ? 1200.0 : 2200.0, 1e-9);
-        CHECK_NEAR(stack.perSecond, stack.source == player ? 5.0 : 3.0, 1e-9);
+        CHECK_NEAR(stack.untilMillis, stack.source == player ? 1000.0 : 2000.0, 1e-9);
     }
-    CHECK_NEAR(afflictions.poisonUntilMillis, 2200.0, 1e-9);
+    // Each hit pays again: privets stack.
+    a.combat.applyExtraPoison(a.world, mob, 200.0, 600.0);
+    CHECK_NEAR(a.health(mob), 1000.0 - 3.2, 1e-9);
 
-    // A lapsed stack is not brought back: there is no poison left to stretch.
+    // A lapsed stack pays nothing.
     a.combat.applyExtraPoison(a.world, mob, 200.0, 1500.0);
-    CHECK_EQ(a.world.get<Afflictions>(mob).poisonStacks.size(), std::size_t{1});
+    CHECK_NEAR(a.health(mob), 1000.0 - 3.2 - 0.6, 1e-9);
 
     // A victim nobody poisoned gains nothing, not even an Afflictions row.
     const Entity clean = a.mob({1200, 1000}, 100.0);
     a.combat.applyExtraPoison(a.world, clean, 200.0, 500.0);
     CHECK(!a.world.has<Afflictions>(clean));
+    CHECK_NEAR(a.health(clean), 100.0, 1e-9);
 
-    // A flower's single bite stretches only while it is live.
+    // A flower's single bite pays only while it is live, and lasts no longer.
     const Entity flower = a.player({3000, 1000});
     a.combat.applyPoison(a.world, flower, mob, 4.0, 1000.0, 0.0);
     a.combat.applyExtraPoison(a.world, flower, 200.0, 500.0);
-    CHECK_NEAR(a.world.get<Afflictions>(flower).poisonUntilMillis, 1200.0, 1e-9);
+    CHECK_NEAR(a.health(flower), 100.0 - 0.8, 1e-9);
+    CHECK_NEAR(a.world.get<Afflictions>(flower).poisonUntilMillis, 1000.0, 1e-9);
     a.combat.applyExtraPoison(a.world, flower, 200.0, 5000.0);
-    CHECK_NEAR(a.world.get<Afflictions>(flower).poisonUntilMillis, 1200.0, 1e-9);
+    CHECK_NEAR(a.health(flower), 100.0 - 0.8, 1e-9);
 }
 
 TEST(an_underground_flower_and_its_petals_neither_take_nor_deal_damage) {
@@ -3475,7 +3480,7 @@ TEST(a_newly_corrupted_flower_cannot_damage_other_players_but_they_can_damage_it
     CHECK(a.health(rival) < 100.0);
 }
 
-TEST(a_privet_hit_stretches_the_victims_poison_and_spends_the_petal) {
+TEST(a_privet_hit_deals_the_victims_poison_and_spends_the_petal) {
     const Fixture& f = fixture();
     CHECK(f.ok);
     if (f.privet == kInvalidIndex) return;
@@ -3490,10 +3495,13 @@ TEST(a_privet_hit_stretches_the_victims_poison_and_spends_the_petal) {
     const Entity petal = equipPetal(a, player, f.privet, Rarity::Common, {1015, 1000});
     a.world.add<Health>(petal, Health{health, health, 0.0, 0.0});
 
+    const double before = a.health(mob);
     a.step(1000.0, f.registry);
     const PetalStats stats = f.registry.petalStats(f.privet, Rarity::Common);
-    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonUntilMillis,
-               3900.0 + stats.extraPoisonMillis, 1e-9);
+    // The poison runs exactly as long as it did; the hit paid its extra
+    // poison as damage, on top of a tick's worth at most.
+    CHECK_NEAR(a.world.get<Afflictions>(mob).poisonUntilMillis, 3900.0, 1e-9);
+    CHECK(before - a.health(mob) >= 10.0 * stats.extraPoisonMillis / 1000.0 - 1e-9);
     // The landing is the whole of its life, whatever pool it had.
     CHECK(a.world.has<Dead>(petal) || a.health(petal) <= 0.0);
 }

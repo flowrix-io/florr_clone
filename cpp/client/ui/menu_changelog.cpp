@@ -988,6 +988,7 @@ constexpr ChangelogEntry kChangelog[] = {
         "Flowers now collide with each other",
         "The camera now stops at the sides of the map and your flower moves across the screen instead, so you don't see the black outside the map (e.g. with Antennae)",
         "The mana bar is smooth now, like the health bar",
+        "Holding Alt now shows a petal's exact reload time (e.g. 0.07s instead of 0.1s)",
         "Fixed mobs walking through Moon",
         "Fixed boss kills (often apex) saying \"has been defeated!\" with no name. The kill now goes to whoever did the most damage, and counts for everyone who fought it",
         "Fixed mobs that were chasing you giving up when your Poo came back from reloading",

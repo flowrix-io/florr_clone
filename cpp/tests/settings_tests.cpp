@@ -217,6 +217,30 @@ TEST(the_hide_other_petals_and_pets_switches_survive_the_settings_file) {
     std::remove(path.c_str());
 }
 
+TEST(the_hide_other_damage_switch_is_on_by_default_and_survives_the_settings_file) {
+    const std::string path = tempPath("hide_other_damage.cfg");
+    // On until the player turns it off: only your own numbers by default.
+    ClientSettings fresh;
+    CHECK(fresh.render.hideOtherDamage);
+
+    ClientSettings off;
+    off.render.hideOtherDamage = false;
+    CHECK(off.save(path));
+    ClientSettings offBack;
+    CHECK(offBack.load(path));
+    CHECK(!offBack.render.hideOtherDamage);
+    CHECK(!offBack.render.hideOtherPetals);
+
+    ClientSettings on;
+    CHECK(on.save(path));
+    ClientSettings onBack;
+    onBack.render.hideOtherDamage = false;
+    CHECK(onBack.load(path));
+    CHECK(onBack.render.hideOtherDamage);
+
+    std::remove(path.c_str());
+}
+
 TEST(the_show_admins_on_leaderboard_switch_survives_the_settings_file) {
     const std::string path = tempPath("admins_on_board.cfg");
 

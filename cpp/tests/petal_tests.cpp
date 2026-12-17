@@ -40,6 +40,7 @@ const char* const kPetalsJson = R"JSON({
   "uranium":  {"name":"Uranium","damage":4,"health":10,"size":1,"cooldown":2500,"count":1,"radiation":{"radius":160,"intervalMs":1000,"poisonDurationMs":2000,"selfPoisonScale":1},"color":"#63bf2e"},
   "sponge":   {"name":"Sponge","damage":0,"size":1,"cooldown":2000,"count":1,"spongeDamageDuration":3000,"color":"#FF96E0"},
   "root":     {"name":"Root","damage":10,"health":10,"size":1,"cooldown":1000,"count":1,"armorPerStack":12,"defendOnly":true,"color":"#B86C32"},
+  "wide_eye": {"name":"Wide Eye","damage":0,"health":null,"size":1,"cooldown":1,"count":0,"noPhysics":true,"playerModifiers":{"attackRange":120},"color":"#000000"},
   "lentil":   {"name":"Lentil","damage":1,"health":1,"size":1,"cooldown":1000,"count":1,"playerModifiers":{"petalAttractionRadius":20},"color":"#000000"},
   "peas":     {"name":"Peas","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":3,"spreadAngle":0.5,"speed":800,"distance":1000,"armDelay":0},"color":"#00FF00"},
   "armedpeas":{"name":"Armed Peas","damage":6,"health":5,"size":1,"cooldown":1000,"count":1,"projectile":{"count":3,"spreadAngle":0.5,"speed":800,"distance":1000},"color":"#00FF00"},
@@ -1017,6 +1018,45 @@ TEST(a_petal_drags_along_a_mob_its_ring_passes_and_goes_back_after) {
         // out on our bouncier step (gardn's was 1.02).
         rig.tick(ticksFor(1.0));
         CHECK_NEAR(rig.radiusOf(petal), kRestOrbit, 2.2);
+    }
+}
+
+/// A third eye's wide ring against a big mob close by: the petals' places run
+/// deep inside it, and the petals keep sliding round its edge after them
+/// instead of sitting where they landed (kPetalMobFriction).
+TEST(a_wide_ring_against_a_big_mob_does_not_leave_its_petal_stuck) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "basic");
+    rig.equip(1, "wide_eye");
+    rig.settleEquips();
+    rig.setFlags(net::InputAttack);
+    rig.settleRing();
+    const Entity petal = rig.petals(0).front();
+    const double ring = rig.radiusOf(petal);
+    // What the ring carries a petal in one tick. Under a seventh of it is a
+    // petal sitting still while its place turns away.
+    const double carried = kPetalSpinRate * ring * net::kTickSeconds;
+    for (const double radius : {ring * 0.6, ring * 1.6}) {
+        const Vec2 at = rig.position(rig.player) + Vec2{radius + 45.0, 0.0};
+        const Entity mob = addAttractor(rig, at, radius);
+        int held = 0;
+        int stuck = 0;
+        Vec2 last = rig.position(petal);
+        for (int i = 0; i < ticksFor(10.0); ++i) {
+            rig.tick();
+            const Vec2 now = rig.position(petal);
+            if (rig.world.get<PetalInstance>(petal).attractedTo == mob) {
+                ++held;
+                if (distance(now, last) < carried / 7.0) ++stuck;
+            }
+            last = now;
+        }
+        std::printf("  ring %.0f, mob %.0f: held %d, stuck %d\n", ring, radius, held, stuck);
+        CHECK(held > 20);
+        CHECK(stuck * 3 < held);
+        rig.world.destroy(mob);
+        rig.settleRing();
     }
 }
 
@@ -4151,7 +4191,7 @@ TEST(a_stacked_bubble_pop_never_outruns_what_a_tick_can_carry) {
     rig.withMovement();
     for (int i = 0; i < kLoadoutActiveSlots; ++i) rig.equip(i, "bubble", Rarity::Apex);
     rig.settleEquips();
-    rig.tick(3);   // a bubble arms 0.1 s after it is back (secondaryCooldown)
+    rig.tick(3);   // the best bubbles arm in a tick (bubbleArmMillis)
     rig.setFlags(net::InputDefend);
     rig.tick();
     // The petal's cap, written from the same movement constants it is written
@@ -4180,7 +4220,7 @@ TEST(defending_pops_a_bubble_and_pushes_the_flower) {
     rig.withMovement();
     rig.equip(0, "bubble");
     rig.settleEquips();
-    rig.tick(3);   // a bubble arms 0.1 s after it is back (secondaryCooldown)
+    rig.tick(ticksFor(bubbleArmMillis(Rarity::Common) / 1000.0) + 1);   // until it is armed
     const Vec2 before = rig.position(rig.player);
     rig.setFlags(net::InputDefend);
     // The pop is MOMENTUM, not a jump. The ring is stepped after movement, so
@@ -4215,7 +4255,7 @@ TEST(every_bubble_throws_the_flower_gardns_distance_at_every_tier) {
         rig.equip(0, "vessel");
         rig.equip(1, id, tier);
         rig.settleEquips();
-        rig.tick();
+        rig.tick(ticksFor(bubbleArmMillis(tier) / 1000.0) + 1);   // until it is armed
         rig.setFlags(net::InputDefend);
         rig.setMove(0.0);
         rig.tick();
@@ -4228,6 +4268,39 @@ TEST(every_bubble_throws_the_flower_gardns_distance_at_every_tier) {
     CHECK_NEAR(impulseOf("magic_bubble", Rarity::Common), common, 1e-9);
 }
 
+TEST(a_better_bubble_waits_less_before_it_may_pop) {
+    // The secondary reload: a tenth of a second less each tier, 0.1 s at super
+    // (the user's number), and never longer further up.
+    CHECK_NEAR(bubbleArmMillis(Rarity::Common), 800.0, 1e-9);
+    CHECK_NEAR(bubbleArmMillis(Rarity::Ultra), 200.0, 1e-9);
+    CHECK_NEAR(bubbleArmMillis(Rarity::Super), 100.0, 1e-9);
+    for (int r = 1; r < kRarityCount; ++r) {
+        const Rarity rarity = static_cast<Rarity>(r);
+        CHECK(bubbleArmMillis(rarity) > 0.0);
+        CHECK(bubbleArmMillis(rarity) <= bubbleArmMillis(static_cast<Rarity>(r - 1)));
+    }
+
+    // And the ring keeps to it: defending from the first tick, the pop comes
+    // once the wait is over and not before.
+    if (!contentLoaded()) return;
+    const auto waitOf = [](Rarity rarity) {
+        Rig rig;
+        rig.withMovement();
+        rig.equip(0, "bubble", rarity);
+        rig.setFlags(net::InputDefend);
+        int waited = 0;
+        for (int t = 0; t < ticksFor(20.0); ++t) {
+            rig.tick();
+            if (rig.velocity(rig.player).length() > 0.0) return waited * net::kTickMillis;
+            if (!rig.petals(0).empty()) ++waited;
+        }
+        return -1.0;
+    };
+    for (const Rarity rarity : {Rarity::Common, Rarity::Legendary, Rarity::Super}) {
+        CHECK_NEAR(waitOf(rarity), bubbleArmMillis(rarity), net::kTickMillis + 1e-6);
+    }
+}
+
 TEST(a_bubble_pop_never_covers_its_reach_in_one_tick) {
     if (!contentLoaded()) return;
     // The glide is the point, so it is asserted as a shape and not just as a
@@ -4237,6 +4310,7 @@ TEST(a_bubble_pop_never_covers_its_reach_in_one_tick) {
     rig.withMovement();
     rig.equip(0, "bubble");
     rig.settleEquips();
+    rig.tick(ticksFor(bubbleArmMillis(Rarity::Common) / 1000.0) + 1);   // until it is armed
     rig.setFlags(net::InputDefend);
     rig.tick();
     rig.setFlags(0);

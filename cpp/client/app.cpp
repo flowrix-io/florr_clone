@@ -148,7 +148,7 @@ bool App::openWindow(const AppConfig& config, std::string& errorOut) {
     // click somewhere else either. A bare --frames run stays visible: it is
     // the frame-cost benchmark, and presenting is part of the cost.
     const bool showWindow = config.screenshotPath.empty();
-    if (!window_.open(config.windowWidth, config.windowHeight, "florr", errorOut, showWindow)) {
+    if (!window_.open(config.windowWidth, config.windowHeight, "flowrix.sussybite.dev", errorOut, showWindow)) {
         return false;
     }
     // Drops what an extension or injected script adds to the page from here

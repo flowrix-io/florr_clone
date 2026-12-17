@@ -2839,7 +2839,8 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
         if ((config.id == "bubble" || config.id == "magic_bubble") && defending) {
             // Its secondary reload: a fresh plain bubble sits on the ring a
             // beat before it may pop.
-            if (config.id == "bubble" && nowMillis - instance->spawnedAtMillis < kBubbleArmMillis) {
+            if (config.id == "bubble" &&
+                nowMillis - instance->spawnedAtMillis < bubbleArmMillis(instance->rarity)) {
                 continue;
             }
             // The body the burst throws: the flower, or the moon its ring is

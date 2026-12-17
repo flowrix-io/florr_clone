@@ -1100,10 +1100,11 @@ struct PetalConfig {
 
     double poisonPerSecond = 0;
     double poisonDurationMillis = 0;
-    /// How much longer a hit from this petal keeps the victim's EXISTING
-    /// poison running, each live stack at its own rate: florr privet's
-    /// "Extra Poison: 0.2s", the "extra Poison damage based on the existing
-    /// Poison damage per second". A victim nobody has poisoned gains nothing.
+    /// How many milliseconds of the victim's EXISTING poison a hit from this
+    /// petal deals at once, each live stack at its own rate: privet's "Extra
+    /// Poison: 0.2s", the "extra Poison damage based on the existing Poison
+    /// damage per second". Damage, not time: the poison runs no longer. A
+    /// victim nobody has poisoned gains nothing.
     /// Flat across the ladder, as florr's is (its builder passes one constant
     /// at every tier); the privet climbs on its reload instead.
     double extraPoisonMillis = 0;

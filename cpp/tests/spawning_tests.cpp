@@ -3215,14 +3215,16 @@ TEST(a_sacrifice_summons_a_mob_of_its_band_at_its_tier_past_a_cooling_clock) {
     CHECK(onlyClock(world.sim).apexReadyMillis >= world.sim.now + kApexSpawnCooldownMinMillis);
     CHECK(onlyClock(world.sim).apexReadyMillis < world.sim.now + kApexSpawnCooldownMaxMillis);
 
-    // A universal sacrifice summons at the top of the ladder.
+    // A universal sacrifice is no apex one: it brings a Universal encounter,
+    // and only on the Ultra ground an encounter stands on -- so this super
+    // band turns it away (see universal_spawning_tests for one answered).
     SuperBand other;
     other.deal();
     const SpawnSystem::Sacrifice universal = other.sim.spawner.summonSacrifice(
         other.sim.world, other.sim.terrain, shipped(), Rarity::Universal, at, Realm::Overworld,
         other.sim.now, other.sim.rng);
-    CHECK(universal.outcome == SpawnSystem::SacrificeOutcome::Summoned);
-    CHECK(other.sim.world.get<MobType>(universal.mob).rarity == Rarity::Apex);
+    CHECK(universal.outcome == SpawnSystem::SacrificeOutcome::LowGround);
+    CHECK(universal.mob == NULL_ENTITY);
 }
 
 TEST(a_sacrifice_is_turned_away_by_low_ground_by_no_ground_and_by_a_standing_apex) {
@@ -8046,8 +8048,9 @@ TEST(a_bands_density_property_thins_its_population) {
     CHECK(sim.bandPlacedIn(band) + static_cast<int>(sim.latent().size()) <= thinned);
 }
 
-TEST(shipped_hel_thins_only_its_mythic_ring_and_ultra_pit) {
-    // Hel and its prestige twin read the same file, so both are thinned.
+TEST(shipped_hel_runs_at_1_2x_with_a_thinner_mythic_ring_and_ultra_pit) {
+    // Hel and its prestige twin read the same file: every band at 1.2x, the
+    // mythic ring and ultra pit at 0.54.
     WorldMaps maps;
     Terrain terrain;
     std::string error;
@@ -8058,7 +8061,7 @@ TEST(shipped_hel_thins_only_its_mythic_ring_and_ultra_pit) {
             if (!element.isSpawnBand()) continue;
             const bool hel = map.id() == "hel" || map.id() == "prestige_hel";
             const bool mythicOrUltra = hel && element.difficulty > 80.0;
-            const double expected = mythicOrUltra ? 0.45 : 1.0;
+            const double expected = !hel ? 1.0 : mythicOrUltra ? 0.54 : 1.2;
             CHECK_NEAR(element.density, expected, 1e-9);
             if (mythicOrUltra) ++thinned;
         }

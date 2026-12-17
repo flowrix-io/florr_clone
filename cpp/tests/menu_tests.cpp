@@ -1661,6 +1661,27 @@ TEST(an_egg_or_a_stick_card_shows_the_wait_before_its_pet_comes_out) {
     CHECK(badge("basic").find('+') == std::string::npos);
 }
 
+TEST(holding_alt_shows_a_petals_exact_reload) {
+    CHECK(ensureShippedContent());
+    const std::uint16_t index = content().petalIndex("bubble");
+    const auto badgeAt = [&](Rarity rarity, double scale) {
+        return ui::petalTooltip(index, rarity, SkillSet{}, scale, 100.0).front().badges.back();
+    };
+    for (int r = 0; r <= rarityIndex(Rarity::Universal); ++r) {
+        const Rarity rarity = static_cast<Rarity>(r);
+        const ui::TooltipBadge badge = badgeAt(rarity, 1.0);
+        std::printf("  bubble %s: %s | %s\n", rarityName(rarity), badge.shown(false).c_str(),
+                    badge.shown(true).c_str());
+        CHECK_EQ(badge.shown(false), badge.text);
+        CHECK_EQ(badge.shown(true), badge.altText);
+    }
+    // Rounded away on the header, spelled out under ALT.
+    const double reload = content().petalStats(index, Rarity::Super).reloadMillis;
+    const ui::TooltipBadge quick = badgeAt(Rarity::Super, 70.0 / reload);
+    CHECK_EQ(quick.shown(false), std::string("0.1s + 0.1s"));
+    CHECK_EQ(quick.shown(true), std::string("0.07s + 0.1s"));
+}
+
 TEST(elemental_petal_cards_show_damage_at_the_selected_rarity) {
     CHECK(ensureShippedContent());
     const auto shows = [](const char* id, Rarity rarity, const char* label) {

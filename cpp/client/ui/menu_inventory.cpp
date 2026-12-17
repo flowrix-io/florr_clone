@@ -307,6 +307,16 @@ std::string reloadSeconds(double millis) {
     return buffer;
 }
 
+/// The same to the millisecond, for ALT: "0.07s" where the header rounds to
+/// "0.1s". Never fewer than the header's one decimal.
+std::string exactReloadSeconds(double millis) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof buffer, "%.3f", millis / 1000.0);
+    std::string text = buffer;
+    while (text.back() == '0' && text[text.size() - 2] != '.') text.pop_back();
+    return text + "s";
+}
+
 /// florr's colour markup around `text`, for a TooltipLine with `markup` set.
 std::string colourMarkup(const std::string& text, std::uint32_t rgb) {
     char open[24];
@@ -369,7 +379,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             title.badges.push_back({oneDecimal(stats.requiredMana), kStatMana, TooltipIcon::Mana});
             title.badges.push_back({" +"});
         }
-        std::string reload = reloadSeconds(reloadScale.apply(stats, stats.reloadMillis));
+        const double reloadMillis = reloadScale.apply(stats, stats.reloadMillis);
+        std::string reload = reloadSeconds(reloadMillis);
+        std::string exactReload = exactReloadSeconds(reloadMillis);
         // An egg or a stick waits out a SECOND timer once it is on the ring
         // before the pet comes out (PetalSystem's actionIntervalMillis: the
         // petal's own unscaled reload times petSummonIntervalScale), so an
@@ -380,10 +392,13 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             : (stats.heal > 0.0 || stats.shield > 0.0) ? stats.healChargeMillis
             : config.hatchesPets() ? stats.reloadMillis * config.petSummonIntervalScale
             : config.projectile.present ? config.projectile.armMillis
-            : config.id == "bubble"     ? kBubbleArmMillis
+            : config.id == "bubble"     ? bubbleArmMillis(rarity)
                                    : 0.0;
-        if (charge > 0.0) reload += " + " + reloadSeconds(charge);
-        title.badges.push_back({reload, kPaper, TooltipIcon::Reload});
+        if (charge > 0.0) {
+            reload += " + " + reloadSeconds(charge);
+            exactReload += " + " + exactReloadSeconds(charge);
+        }
+        title.badges.push_back({reload, kPaper, TooltipIcon::Reload, exactReload});
     }
     lines.push_back(title);
     lines.push_back({rarityLabel(rarity), 14.0, rarityColor(rarity)});

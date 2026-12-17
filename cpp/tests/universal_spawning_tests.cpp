@@ -457,3 +457,44 @@ TEST(universal_encounter_ant_hell_keeps_each_ant_in_its_own_area) {
     }
     CHECK(checked > 0);
 }
+
+TEST(a_universal_sacrifice_brings_a_universal_encounter_and_charges_no_clock) {
+    UniversalWorld fixture;
+    const Vec2 at{30000.0, 30000.0};
+    // The boss clocks as they stand before: a Universal touches none of them.
+    CHECK(fixture.hasCandidate("bee"));  // stages the bands and their clocks
+    const auto before = fixture.spawner.bossClocks();
+    for (int i = 0; i < 20; ++i) {
+        const SpawnSystem::Sacrifice plan = fixture.spawner.summonSacrifice(
+            fixture.world, fixture.terrain, data(), Rarity::Universal, at, Realm::Overworld,
+            1000.0 + i, fixture.rng);
+        CHECK(plan.outcome == SpawnSystem::SacrificeOutcome::Summoned);
+        CHECK(plan.rarity == Rarity::Universal);
+        CHECK(plan.mob != NULL_ENTITY);
+        if (plan.mob == NULL_ENTITY) continue;
+        // A full encounter: the event's own marker, at Universal.
+        CHECK(fixture.world.has<UniversalEvent>(plan.mob));
+        CHECK(fixture.world.get<MobType>(plan.mob).rarity == Rarity::Universal);
+        CHECK(!data().mob(fixture.world.get<MobType>(plan.mob).configIndex).neverAmbient);
+        fixture.world.destroy(plan.mob);
+    }
+    const auto& after = fixture.spawner.bossClocks();
+    CHECK_EQ(after.size(), before.size());
+    for (std::size_t i = 0; i < after.size() && i < before.size(); ++i) {
+        CHECK_NEAR(after[i].eternalReadyMillis, before[i].eternalReadyMillis, 1e-9);
+        CHECK_NEAR(after[i].apexReadyMillis, before[i].apexReadyMillis, 1e-9);
+    }
+}
+
+TEST(a_universal_sacrifice_needs_ultra_ground) {
+    // Mythic ground takes an apex sacrifice, but not a Universal one.
+    UniversalWorld mythic({{83.0, "bee 50% centipede 50%"}});
+    (void)mythic.spawner.universalCandidates(data());  // stages the bands
+    const Vec2 at{30000.0, 30000.0};
+    const SpawnSystem::Sacrifice universal = mythic.spawner.planSacrifice(
+        mythic.world, data(), Rarity::Universal, at, Realm::Overworld, mythic.rng);
+    CHECK(universal.outcome == SpawnSystem::SacrificeOutcome::LowGround);
+    const SpawnSystem::Sacrifice apex = mythic.spawner.planSacrifice(
+        mythic.world, data(), Rarity::Apex, at, Realm::Overworld, mythic.rng);
+    CHECK(apex.outcome == SpawnSystem::SacrificeOutcome::Summoned);
+}

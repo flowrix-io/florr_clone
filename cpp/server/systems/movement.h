@@ -357,6 +357,8 @@ private:
         bool collidesWithOwnKind = false;
         std::uint16_t configIndex = 0;
         Team team = Team::Hostiles;
+        /// rarityMass() of the mob's tier: the lighter of a pair gives way more.
+        double mass = 1.0;
         /// The parent this mob is still climbing out of (HoleTether::emerging),
         /// NULL_ENTITY once it is clear. The pair does not push each other.
         Entity emergingFrom = NULL_ENTITY;
