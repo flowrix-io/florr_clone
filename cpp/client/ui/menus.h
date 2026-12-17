@@ -281,6 +281,13 @@ struct ClientSettings {
     /// Off by default because of that flicker. Reaches
     /// Window::setDesynchronized the way renderScale reaches setRenderScale.
     bool desynchronizedCanvas = false;
+    /// Browser only: draws the page canvas with WebGL2 rather than the
+    /// browser's 2D canvas -- what `?canvas-gpu=1` asks for. Off by default:
+    /// in this game WebGL costs several times the GPU time of the 2D canvas
+    /// (see the shell's cppCanvasGpu). Reaches Window::setAccelerated from
+    /// App::frame, and only when it changes, so the URL switch still holds
+    /// while this is off.
+    bool gpuAcceleration = false;
     bool showChat = true;
     /// Which of the chat box's channel tabs its transcript shows, one bit per
     /// tab in strip order: Local, Global, Squad, Guild, Whisper, Admin. All on

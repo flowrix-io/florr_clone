@@ -29,7 +29,10 @@
 //           the leaderboard panel sends with its request, Screen Shake ->
 //           settings.render.screenShake, Low Latency Canvas
 //           -> settings.desynchronizedCanvas, which App hands to
-//           Window::setDesynchronized (browser only; inert natively). These
+//           Window::setDesynchronized (browser only; inert natively), GPU
+//           Acceleration -> settings.gpuAcceleration, which App hands to
+//           Window::setAccelerated (browser only, so the row is not drawn
+//           natively, whose window picks its GPU from CPP_CANVAS_GPU). These
 //           are read elsewhere and persisted with the rest of ClientSettings.
 //   local   every other switch and the mob-framerate slider. The rows are
 //           drawn because the reference draws them -- the row set is the
@@ -40,10 +43,8 @@
 //           whose behaviour is not: this client has no "use the petal in a
 //           slot" path for the number keys to take, so the switch has nothing
 //           to switch yet.
-//   inert   Anti-aliasing and GPU Acceleration are not switchable at runtime.
-//           The browser build always uses its native Canvas2D backend; the
-//           desktop build owns a fixed software canvas plus SDL presentation.
-//           The rows keep their value for parity, but nothing reads it. Render
+//   inert   Anti-aliasing is not switchable at runtime. The row keeps its
+//           value for parity, but nothing reads it. Render
 //           Resolution is different: it sizes the backing canvas through
 //           Window::setRenderScale and genuinely buys frame rate.
 
@@ -234,7 +235,6 @@ struct PanelState {
     PanelState() {
         toggles[kMobDeathAnimation] = true;
         toggles[kAntialiasing] = true;
-        toggles[kGpuAcceleration] = true;
     }
 };
 
@@ -266,6 +266,7 @@ bool* toggleValue(PanelState& st, ClientSettings& settings, int id) {
         case kShowSuperMessages: return &settings.showSuperMessages;
         case kShowAdminsOnLeaderboard: return &settings.showAdminsOnLeaderboard;
         case kDesynchronizedCanvas: return &settings.desynchronizedCanvas;
+        case kGpuAcceleration: return &settings.gpuAcceleration;
         // Everything else lands in the panel's own copy, because ClientSettings
         // has no field for it: nothing outside this file could read one, and
         // nothing would write it to disk. A row moves up here the moment a
@@ -673,7 +674,9 @@ bool SettingsPanel::render(MenuContext& ctx) {
             p.checkbox(kShowMobDamageBoard, "Damage % on boss bars (Eternal, Apex & Universal)");
             p.checkbox(kShowMobDamageBoardSuper, "Damage % on Super boss bars too");
             p.checkbox(kAntialiasing, "Anti-aliasing");
+#ifdef __EMSCRIPTEN__
             p.checkbox(kGpuAcceleration, "GPU Acceleration");
+#endif
             p.checkbox(kDesynchronizedCanvas, "Low Latency Canvas (may flicker)");
             p.checkbox(kDisableUltraParticles, "Disable Ultra+ Particles");
             p.checkbox(kShowConsoleLogs, "Show Console Logs");

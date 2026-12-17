@@ -309,6 +309,12 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     // default resolution whatever the file says.
     window_.setRenderScale(cappedRenderScale(window_, menus_.settings().renderScale));
     window_.setDesynchronized(menus_.settings().desynchronizedCanvas);
+#ifdef __EMSCRIPTEN__
+    // Off is the page's default already (the shell's cppCanvasGpu), and
+    // saying it again would undo ?canvas-gpu=1.
+    gpuAccelerationApplied_ = menus_.settings().gpuAcceleration;
+    if (gpuAccelerationApplied_) window_.setAccelerated(true);
+#endif
     if (!net_.connect(config.host, config.port)) {
         errorOut = net_.lastError();
         return false;
@@ -719,6 +725,14 @@ void App::frame(double dt) {
     // frame takes hold of it.
     window_.setRenderScale(cappedRenderScale(window_, menus_.settings().renderScale));
     window_.setDesynchronized(menus_.settings().desynchronizedCanvas);
+#ifdef __EMSCRIPTEN__
+    // GPU Acceleration: what ?canvas-gpu=1 does, switched on the open page
+    // (the canvas element is swapped for a fresh one, as for the line above).
+    if (menus_.settings().gpuAcceleration != gpuAccelerationApplied_) {
+        gpuAccelerationApplied_ = menus_.settings().gpuAcceleration;
+        window_.setAccelerated(gpuAccelerationApplied_);
+    }
+#endif
     // A phone switching loadouts always saves the one it leaves: there is no
     // Shift to save with. See MenuSystem::autoSaveLoadouts.
     menus_.setTouchControls(touchControlsWanted());

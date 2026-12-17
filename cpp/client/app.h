@@ -1191,6 +1191,12 @@ private:
     /// once: it is a media query, and the answer does not change under a
     /// running page in any way that matters.
     bool coarsePointer_ = false;
+    /// The GPU Acceleration setting as last handed to Window::setAccelerated.
+    /// Handed over only when it changes: a page whose WebGL fails stays on the
+    /// 2D canvas, and asking again every frame would swap its element every
+    /// frame. It also leaves `?canvas-gpu=1` in force until the box is ticked
+    /// and unticked.
+    bool gpuAccelerationApplied_ = false;
     /// Whether the touch controls are up this frame: the setting, resolved
     /// against the device, and a game with no panel standing over them.
     bool touchControlsVisible() const;
