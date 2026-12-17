@@ -446,6 +446,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     opMark_ = canvasOps();
     ++frame_;
     radiationClouds_.clear();
+    webs_.clear();
 #ifdef __EMSCRIPTEN__
     // A new frame empties the glitch atlas. One that ran out of room last
     // frame is made bigger now, between frames, and one nothing has wanted
@@ -694,7 +695,10 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         for (const DyingPetal& dying : dyingPetals_) {
             if (layerOf(dying.entity) == kind) drawDyingPetal(dying);
         }
-        if (kind == net::EntityKind::Effect) drawRadiation(canvas, camera);
+        if (kind == net::EntityKind::Effect) {
+            drawWebs(canvas, camera);
+            drawRadiation(canvas, camera);
+        }
         chargeOps(kind == net::EntityKind::Mob || kind == net::EntityKind::Npc ? ops_.mobs
                   : kind == net::EntityKind::Petal      ? ops_.petals
                   : kind == net::EntityKind::Drop       ? ops_.items

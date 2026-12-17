@@ -76,27 +76,86 @@ void traceWeb(Path2D& path) {
 } // namespace
 
 void WorldRenderer::drawWeb(Canvas& canvas, Vec2 screen, double radius, double angle) const {
-    if (!(radius > 0.0)) return;
-    // One path for every web, at radius one, scaled to each: its strand
-    // scales with it, so the picture is the same as tracing each web at its
-    // own size. In the browser a Path2D this long is kept on the page by key
-    // (canvas.cpp emitPath), so after the first frame a web is one stroke of
-    // a path the browser already holds -- not 75 segments rebuilt and sent
-    // again, per web, per frame. Stroked rather than baked into a bitmap: a
-    // blit paints its whole square, and a frame of webs blitted cost the GPU
-    // half as much again as stroking only the strands.
+    // Queued, not stroked here: drawWebs lays every web of the frame in one
+    // batch at the end of the ground-effect pass.
+    if (radius > 0.0) webs_.push_back({screen, radius, angle});
+    (void)canvas;
+}
+
+namespace {
+
+/// A web drawn only a few dozen pixels across: the spokes and two straight
+/// rings. The full path's fifty curves cost the same to rasterize at any
+/// size, and at this size nobody can tell them from straight lines.
+void traceWebLite(Path2D& path) {
+    for (int i = 0; i < kWebSpokes; ++i) {
+        const double angle = kTau * i / kWebSpokes;
+        path.moveTo(0, 0);
+        path.lineTo(static_cast<float>(std::cos(angle)), static_cast<float>(std::sin(angle)));
+    }
+    for (const double ring : {0.4, 0.8}) {
+        path.moveTo(static_cast<float>(ring), 0);
+        for (int i = 1; i <= kWebSpokes; ++i) {
+            const double angle = kTau * i / kWebSpokes;
+            path.lineTo(static_cast<float>(std::cos(angle) * ring),
+                        static_cast<float>(std::sin(angle) * ring));
+        }
+    }
+}
+
+/// Below this many pixels across a web is not drawn at all.
+constexpr double kWebMinPixelRadius = 3.0;
+/// Below this many pixels across a web is drawn from the lite path.
+constexpr double kWebLitePixelRadius = 40.0;
+
+} // namespace
+
+void WorldRenderer::drawWebs(Canvas& canvas, const Camera& camera) const {
+    if (webs_.empty()) return;
+    const double viewW = camera.viewportWidth();
+    const double viewH = camera.viewportHeight();
+    const std::array<float, 6> base = canvas.currentTransform();
+    const double perUnit = std::hypot(base[0], base[1]);
     if (webPath_.empty()) traceWeb(webPath_);
-    const double strand = std::max(1.0, radius * kWebStrandShare);
-    canvas.save();
-    canvas.translate(static_cast<float>(screen.x), static_cast<float>(screen.y));
-    canvas.rotate(static_cast<float>(angle));
-    canvas.scale(static_cast<float>(radius), static_cast<float>(radius));
-    canvas.setGlobalAlpha(kWebAlpha);
-    ui::setStroke(canvas, 0xFFFFFFu);
-    canvas.setLineCap("round");
-    canvas.setLineWidth(static_cast<float>(strand / radius));
-    canvas.stroke(webPath_);
-    canvas.restore();
+    if (webLitePath_.empty()) traceWebLite(webLitePath_);
+
+    // One save and one set of stroke state for every web: each web after
+    // that is a transform, a width and a stroke of a path the browser
+    // already holds. The entity pass's cull keeps a margin of twice a body's
+    // radius, so webs well off the screen reach here; they are dropped on
+    // their own rim instead.
+    bool started = false;
+    for (const QueuedWeb& web : webs_) {
+        const double r = web.radius;
+        if (web.screen.x + r < 0.0 || web.screen.x - r > viewW ||
+            web.screen.y + r < 0.0 || web.screen.y - r > viewH) {
+            continue;
+        }
+        const double pixels = r * perUnit;
+        if (pixels < kWebMinPixelRadius) continue;
+        if (!started) {
+            canvas.save();
+            canvas.setGlobalAlpha(kWebAlpha);
+            ui::setStroke(canvas, 0xFFFFFFu);
+            canvas.setLineCap("round");
+            started = true;
+        }
+        const double cs = std::cos(web.angle) * r;
+        const double sn = std::sin(web.angle) * r;
+        // base x translate(screen) x rotate(angle) x scale(r)
+        const float la = static_cast<float>(cs), lb = static_cast<float>(sn);
+        const float lc = static_cast<float>(-sn), ld = static_cast<float>(cs);
+        const float le = static_cast<float>(web.screen.x), lf = static_cast<float>(web.screen.y);
+        canvas.setTransform(base[0] * la + base[2] * lb, base[1] * la + base[3] * lb,
+                            base[0] * lc + base[2] * ld, base[1] * lc + base[3] * ld,
+                            base[0] * le + base[2] * lf + base[4],
+                            base[1] * le + base[3] * lf + base[5]);
+        const double strand = std::max(1.0, r * kWebStrandShare);
+        canvas.setLineWidth(static_cast<float>(strand / r));
+        canvas.stroke(pixels < kWebLitePixelRadius ? webLitePath_ : webPath_);
+    }
+    if (started) canvas.restore();
+    webs_.clear();
 }
 
 void WorldRenderer::queueRadiation(Vec2 screen, double radius) const {

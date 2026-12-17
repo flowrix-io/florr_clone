@@ -3447,7 +3447,7 @@ TEST(a_privet_hit_deals_the_victims_poison_and_spends_the_petal) {
     CHECK(a.world.has<Dead>(petal) || a.health(petal) <= 0.0);
 }
 
-TEST(a_privets_extra_poison_and_pool_are_flat_and_only_its_reload_climbs) {
+TEST(a_privets_extra_poison_climbs_by_tier_its_pool_is_flat_and_its_reload_climbs) {
     const Fixture& f = fixture();
     CHECK(f.ok);
     if (f.privet == kInvalidIndex) return;
@@ -3455,10 +3455,15 @@ TEST(a_privets_extra_poison_and_pool_are_flat_and_only_its_reload_climbs) {
     const PetalConfig& config = f.registry.petal(f.privet);
     for (int t = 0; t < kLadderRarityCount; ++t) {
         const PetalStats s = f.registry.petalStats(f.privet, clampRarity(t));
-        CHECK_NEAR(s.extraPoisonMillis, config.extraPoisonMillis, 1e-9);
+        CHECK_NEAR(s.extraPoisonMillis, config.extraPoisonMillis * kExtraPoisonTierScale[t], 1e-9);
         CHECK_NEAR(s.health, config.health, 1e-9);
         CHECK_NEAR(s.reloadMillis, config.cooldownMillis * std::pow(0.7, std::min(t, 8)), 1e-6);
     }
+    // Small steps through super, then the big ones.
+    const auto at = [&](Rarity r) { return f.registry.petalStats(f.privet, r).extraPoisonMillis; };
+    CHECK(at(Rarity::Super) < at(Rarity::Common) * 2.0);
+    CHECK(at(Rarity::Eternal) > at(Rarity::Super) * 1.5);
+    CHECK(at(Rarity::Apex) > at(Rarity::Eternal) * 1.5);
     // A petal that states none has none.
     CHECK_NEAR(f.registry.petalStats(f.plain, Rarity::Common).extraPoisonMillis, 0.0, 1e-12);
 }

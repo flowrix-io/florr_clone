@@ -313,10 +313,19 @@ PlayerRecord playerFromJson(const Json& value) {
     if (record.activeLoadoutPreset < 0 || record.activeLoadoutPreset >= kLoadoutPresetCount) {
         record.activeLoadoutPreset = -1;
     }
+    if (value["loadoutPresetSkills"].isObject()) {
+        const Json& presets = value["loadoutPresetSkills"];
+        for (const std::string& name : presets.keys()) {
+            if (!presets[name].isObject()) continue;
+            SkillSet saved;
+            readSkills(presets[name], saved, nullptr);
+            record.loadoutPresetSkills[name] = saved;
+        }
+    }
 
     collectExtras(value, {"totalXP", "stars", "casinoChips", "casinoReadyAt", "dailyStreak", "lastStreakDate", "logoutSpot", "renderFlags",
                           "equippedSkinId", "skinVotes", "favoriteSkins", "checkpoints", "inventory", "mobKills", "loadout",
-                          "loadoutInInventory", "loadoutPresets", "activeLoadoutPreset", "skills", "tp", "mazeTotalXP", "mazeSkills", "mazeTp"},
+                          "loadoutInInventory", "loadoutPresets", "activeLoadoutPreset", "loadoutPresetSkills", "skills", "tp", "mazeTotalXP", "mazeSkills", "mazeTp"},
                   record.extra);
     return record;
 }
@@ -375,6 +384,15 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
         // because files the TypeScript build wrote carry it beside `skills`,
         // so a save diffs cleanly against an old backup instead of dropping it.
         out["tp"] = record.talentPoints();
+    }
+    if (!record.loadoutPresetSkills.empty()) {
+        Json presets = Json::object();
+        // Written even when the saved tree is empty: an empty tree saved with
+        // a preset still means "load this preset with no talents".
+        for (const auto& [name, set] : record.loadoutPresetSkills) {
+            presets[name] = writeSkills(set, Json::object());
+        }
+        out["loadoutPresetSkills"] = presets;
     }
     // The maze track, on the same terms and only when it carries anything.
     if (record.mazeTotalXp != 0) out["mazeTotalXP"] = record.mazeTotalXp;

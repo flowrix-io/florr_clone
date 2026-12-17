@@ -20,6 +20,13 @@ namespace flix {
 /// PlayerRecord::extra and round-trips like any other extra key.
 inline constexpr const char* kAchievementsKey = "achievements";
 
+/// The record key the highest tier ever crafted is kept under, as a rarity
+/// save key. Like kAchievementsKey it rides in PlayerRecord::extra.
+inline constexpr const char* kBestCraftKey = "bestCraft";
+
+/// Notes a successful craft of `made` on the record, for CraftedAtRarity.
+void recordCraft(PlayerRecord& record, Rarity made);
+
 /// Every figure an achievement goal reads, gathered in one pass over the
 /// record.
 struct AchievementStats {
@@ -40,6 +47,8 @@ struct AchievementStats {
     int trialFloorsCleared = 0;
     bool skinEquipped = false;
     int claimed = 0;
+    /// The highest tier ever crafted, or -1 for none.
+    int bestCrafted = -1;
 };
 
 AchievementStats achievementStats(const PlayerRecord& record);

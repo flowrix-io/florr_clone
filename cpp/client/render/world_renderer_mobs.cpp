@@ -508,6 +508,12 @@ double WorldRenderer::glitchFlowerReach(const MobConfig& config, const MobPose& 
 /// the second, not at all (drawMobBody).
 constexpr double kTinyMobDiameter = 7.0;
 constexpr double kInvisibleMobDiameter = 1.5;
+/// With the loadout pulling the camera far out -- an antennae's view, kFarZoom
+/// and below -- a mob under kFarTinyMobDiameter is a disc too. A Hel crowd at
+/// 10x is a thousand-odd bodies twelve-odd units across, each one a full
+/// painter otherwise: the frame time, and the lag antennae used to bring.
+constexpr double kFarZoom = 0.35;
+constexpr double kFarTinyMobDiameter = 16.0;
 
 void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobDraw& mob,
                                 double clockSeconds) const {
@@ -550,7 +556,9 @@ void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobD
     // nothing more can be made out at that size, and hundreds of full
     // painters were what made a zoomed-out crowd crawl. Under a unit and a
     // half it is not drawn at all.
-    if (diameter < kTinyMobDiameter) {
+    // The loadout's pull-out alone (antennae), not the player's own wheel.
+    const double tiny = camera.loadoutZoom <= kFarZoom ? kFarTinyMobDiameter : kTinyMobDiameter;
+    if (diameter < tiny) {
         if (diameter < kInvisibleMobDiameter) return;
         const std::uint32_t rgb =
             config != nullptr ? static_cast<std::uint32_t>(config->colorRgba >> 8) : 0x888888u;

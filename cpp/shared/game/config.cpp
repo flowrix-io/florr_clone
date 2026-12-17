@@ -2348,8 +2348,8 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     s.bodyDamage = c.bodyDamage * strength;
     s.poisonPerSecond = c.poisonPerSecond * strength;
     s.poisonDurationMillis = c.poisonDurationMillis;
-    // Flat, as florr's privet tooltip is: one constant at every tier.
-    s.extraPoisonMillis = c.extraPoisonMillis;
+    // Climbs by tier: gently through super, then big at eternal and apex.
+    s.extraPoisonMillis = c.extraPoisonMillis * extraPoisonTierScale(tier);
     // Flat, on purpose: gardn's dandelion locks healing for ten seconds at
     // every tier. See PetalConfig::noHealDurationMillis.
     s.noHealDurationMillis = c.noHealDurationMillis;

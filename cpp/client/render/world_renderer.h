@@ -576,8 +576,10 @@ private:
     void drawRift(Canvas&, const Camera&, double timeSeconds) const;
     void drawEntity(Canvas&, const RemoteEntity&, const Camera&, Vec2 at, double timeSeconds) const;
     /// A web on the ground at `screen`, `radius` user units across, turned by
-    /// `angle`, stroked from one retained path (world_renderer_ground.cpp).
+    /// `angle`. Queued; drawWebs strokes every queued web from one retained
+    /// path in a single batch (world_renderer_ground.cpp).
     void drawWeb(Canvas&, Vec2 screen, double radius, double angle) const;
+    void drawWebs(Canvas&, const Camera&) const;
     /// A radiation cloud is not drawn where the entity pass meets it: it is
     /// queued, and drawRadiation lays every queued cloud in one layer at the
     /// end of the ground-effect pass.
@@ -1138,6 +1140,15 @@ private:
     /// Every web's strands at radius one, built on first use. Geometry only,
     /// so a lost GPU context does not take it with it.
     mutable Path2D webPath_;
+    /// The same at a few dozen pixels across: spokes and two straight rings.
+    mutable Path2D webLitePath_;
+    struct QueuedWeb {
+        Vec2 screen;
+        double radius = 0.0;
+        double angle = 0.0;
+    };
+    /// This frame's webs, queued by drawEntity for drawWebs.
+    mutable std::vector<QueuedWeb> webs_;
     struct RadiationCloud {
         Vec2 screen;
         double radius = 0.0;

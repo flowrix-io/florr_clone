@@ -104,6 +104,13 @@ inline constexpr NameStyle kNameStyles[] = {
 
     // --- Secret (Universal) ---------------------------------------------------
     {"apex_500", NameEffect::Shimmer, 0x6A3CFFu, 0xFFFFFFu, 0x1A0A50u},
+
+    // --- Appended, in kAchievements' order --------------------------------------
+    {"species_50", NameEffect::Shimmer, 0x1FDBDEu, 0xFFFFFFu, 0x0A4A4Bu},
+    {"level_150", NameEffect::Shimmer, 0x5A9A2Eu, 0xE0C080u, 0x2A1A08u},
+    {"craft_ultra", NameEffect::Pulse, 0xFF2B75u, 0xFFD0E0u, 0x5A0A28u},
+    {"petal_universal", NameEffect::Shimmer, 0x777777u, 0xFFFFFFu, 0x111111u},
+    {"apex_hoard", NameEffect::Shimmer, 0xFF00FFu, 0xFFB0FFu, 0x3A003Au},
 };
 
 inline constexpr int kNameStyleCount = static_cast<int>(sizeof(kNameStyles) / sizeof(kNameStyles[0]));

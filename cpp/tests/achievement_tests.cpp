@@ -46,16 +46,19 @@ TEST(every_achievement_has_a_unique_id_a_target_and_a_real_mob) {
     // Every difficulty and more than one rarity is in use.
     std::set<int> difficulties;
     std::set<int> rarities;
+    std::set<int> secretRarities;
     for (const AchievementDef& a : kAchievements) {
         difficulties.insert(static_cast<int>(a.difficulty));
-        rarities.insert(rarityIndex(a.rarity));
+        (a.secret ? secretRarities : rarities).insert(rarityIndex(a.rarity));
     }
     CHECK_EQ(static_cast<int>(difficulties.size()), kAchievementDifficultyCount);
     // The ladder runs Common through Apex, every rung of it.
     for (int r = rarityIndex(Rarity::Common); r <= rarityIndex(Rarity::Apex); ++r) {
         CHECK(rarities.count(r) == 1);
     }
+    // Universal is the secret rung, and only the secret rung.
     CHECK(rarities.count(rarityIndex(Rarity::Universal)) == 0);
+    CHECK(secretRarities.size() == 1 && secretRarities.count(rarityIndex(Rarity::Universal)) == 1);
     CHECK(rarities.count(rarityIndex(Rarity::Admin)) == 0);
     CHECK_EQ(achievementIndex("no_such_achievement"), -1);
 }
@@ -71,7 +74,29 @@ TEST(the_panel_lists_achievements_by_rarity_then_difficulty) {
         if (before.rarity == after.rarity) CHECK(before.difficulty <= after.difficulty);
     }
     CHECK(kAchievements[order.front()].rarity == Rarity::Common);
-    CHECK(kAchievements[order.back()].rarity == Rarity::Apex);
+    CHECK(kAchievements[order.back()].rarity == Rarity::Universal);
+}
+
+TEST(the_appended_achievements_read_off_the_record) {
+    PlayerRecord record;
+    CHECK(!achievementComplete(def("craft_ultra"), achievementStats(record)));
+    recordCraft(record, Rarity::Mythic);
+    CHECK(!achievementComplete(def("craft_ultra"), achievementStats(record)));
+    recordCraft(record, Rarity::Super);
+    CHECK(achievementComplete(def("craft_ultra"), achievementStats(record)));
+    // A lower craft afterwards does not lower the best.
+    recordCraft(record, Rarity::Common);
+    CHECK(achievementComplete(def("craft_ultra"), achievementStats(record)));
+
+    record.addItem(Rarity::Apex, "petal_rose", 3);
+    CHECK_EQ(achievementProgress(def("apex_hoard"), achievementStats(record)), 3.0);
+    record.addItem(Rarity::Universal, "petal_basic", 2);
+    // Universal counts as Apex or better.
+    CHECK(achievementComplete(def("apex_hoard"), achievementStats(record)));
+    CHECK(achievementComplete(def("petal_universal"), achievementStats(record)));
+    CHECK(def("petal_universal").secret);
+    CHECK(def("apex_hoard").secret);
+    CHECK(!def("species_50").secret);
 }
 
 TEST(achievement_progress_is_read_off_the_record) {
