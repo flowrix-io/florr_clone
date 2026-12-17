@@ -561,11 +561,11 @@ inline constexpr double kPlayerCollisionMaxPush = 25.0;
 /// this many units for every unit pressed. Light (the user's call,
 /// 2026-12-16): at 0.5 a third eye's wide ring, its places deep inside a big
 /// mob, left every petal stuck where it landed while the ring turned on.
-inline constexpr double kPetalMobFriction = 0.1;
+inline constexpr double kPetalMobFriction = 0.05;
 /// How fast what is left of the pull slides the petal, per second, as a
 /// share of that distance. Never faster than the ring carries it, or than
 /// kPetalMobSlideMinSpeed when the ring is slower than that.
-inline constexpr double kPetalMobSlideRate = 8.0;
+inline constexpr double kPetalMobSlideRate = 10.0;
 inline constexpr double kPetalMobSlideMinSpeed = 100.0;
 
 /// The plain bubble's secondary reload: once it is back on the ring it waits
