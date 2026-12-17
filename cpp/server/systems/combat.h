@@ -362,10 +362,11 @@ public:
     void applyPoison(World& world, Entity victim, Entity source, double perSecond,
                      double durationMillis, double nowMillis, ElementalHit elemental = {});
 
-    /// Keeps every poison already on `victim` running `millis` longer, each
-    /// stack at its own rate and still credited to whoever laid it: florr
-    /// privet's "extra Poison damage based on the existing Poison damage per
-    /// second". Nothing to extend, nothing happens -- this never poisons.
+    /// Deals `millis` worth of every poison already on `victim` at once, each
+    /// stack at its own rate and credited to whoever laid it: privet's "extra
+    /// Poison damage based on the existing Poison damage per second". The
+    /// poison's length is untouched. Nothing live, nothing happens -- this
+    /// never poisons. Each hit pays again, so privets stack.
     void applyExtraPoison(World& world, Entity victim, double millis, double nowMillis);
 
     /// A slow never weakens while it is live: the deeper factor wins and the

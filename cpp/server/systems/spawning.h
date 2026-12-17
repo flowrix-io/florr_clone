@@ -691,7 +691,7 @@ public:
     enum class SacrificeOutcome : std::uint8_t {
         Summoned,
         NoBand,      ///< no band covers the spot: nothing lives here to answer
-        LowGround,   ///< the band cannot roll kSacrificeGroundRarity
+        LowGround,   ///< the band cannot roll kSacrificeGroundRarity (a Universal: not Ultra)
         Taken,       ///< an eternal/apex of that tier already stands in the biome
         NoMob,       ///< the band names nothing that can be summoned
         Prestige,    ///< an eternal/apex asked for in a prestige biome

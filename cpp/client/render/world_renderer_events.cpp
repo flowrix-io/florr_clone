@@ -504,6 +504,12 @@ void WorldRenderer::ingestEvents(WorldView& view) {
                     (event.flag & net::DamageOffView) != 0) {
                     break;
                 }
+                // "Hide Other Players' Damage": only the viewer's own hits,
+                // and what its own flower takes, put a number on screen.
+                if (options.hideOtherDamage && (event.flag & net::DamageByViewer) == 0) {
+                    const auto hit = view.entities().find(event.netId);
+                    if (hit == view.entities().end() || !hit->second.isSelf()) break;
+                }
                 // A flower's own damage is never throttled: you must see every
                 // hit you take. A mob's is, because a full ring lands eight
                 // hits in one tick and eight stacked numbers read as noise.

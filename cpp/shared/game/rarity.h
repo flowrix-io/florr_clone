@@ -94,6 +94,20 @@ inline constexpr std::uint32_t rarityColor(Rarity r) {
 inline constexpr Rarity kTopLadderRarity = Rarity::Apex;
 inline constexpr int kLadderRarityCount = rarityIndex(kTopLadderRarity) + 1;
 
+/// How heavy a mob of each rarity is when two mobs push each other apart: one
+/// number per tier, whatever the mob. The lighter of a pair gives way more --
+/// a Universal shoulders an ultra crowd aside, a common is barely felt by an
+/// apex -- and two of one tier still part evenly. See
+/// MovementSystem::separateMobs; knockback and flowers do not read it.
+inline constexpr std::array<double, kRarityCount> kRarityMass = {
+    1.0, 1.25, 1.5, 2.0, 2.5,  // common .. legendary
+    3.0, 4.0, 6.5, 9.0, 14.0,  // mythic .. apex
+    20.0, 20.0,                // universal, admin
+};
+inline constexpr double rarityMass(Rarity rarity) {
+    return kRarityMass[static_cast<std::size_t>(rarityIndex(rarity))];
+}
+
 /// The rung a tier reads the ladder's tables and curves at: itself, or apex
 /// for universal and Admin.
 inline constexpr Rarity ladderRarity(Rarity r) {

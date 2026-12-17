@@ -1960,3 +1960,50 @@ TEST(a_super_that_is_not_a_boss_gets_no_damage_line) {
     }
     CHECK_EQ(lines, 0);
 }
+
+TEST(a_boss_in_the_admin_arena_is_never_spawn_or_defeat_news) {
+    // An apex an admin puts in the arena says nothing to the game, living or
+    // dying; the same apex in the world is announced both times.
+    Harness h("arena-quiet-apex", {}, dataDir(), 0);
+    CHECK(h.ready);
+    if (!h.ready) return;
+    NetClient client;
+    CHECK(loginNew(h, client, "watcher", "password7"));
+    client.joinGame(1280, 720);
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; }));
+
+    World& world = h.server.world();
+    SpawnSystem& spawner = flix::testsupport::GameServerPeer::spawning(h.server);
+    const std::uint16_t hornet = content().mobIndex("hornet");
+    CHECK(hornet != kInvalidIndex);
+    if (hornet == kInvalidIndex) return;
+    const auto heard = [&](const std::string& what) {
+        int lines = 0;
+        for (const auto& line : client.chat()) {
+            if (line.text.find(what) != std::string::npos) ++lines;
+        }
+        return lines;
+    };
+    const std::string spawned = std::string(rarityLabel(Rarity::Apex)) + " Hornet has spawned";
+    const std::string defeated = std::string(rarityLabel(Rarity::Apex)) + " Hornet has been defeated";
+    const auto spawnAndKill = [&](Realm realm) {
+        const Rect bounds = h.server.terrain().realmBounds(realm);
+        const Vec2 centre{bounds.x + bounds.w * 0.5, bounds.y + bounds.h * 0.5};
+        const Entity apex = spawner.spawnMob(world, h.server.terrain(), content(), hornet,
+                                             Rarity::Apex, centre, realm, h.clock, h.probeRng,
+                                             false);
+        CHECK(apex != NULL_ENTITY);
+        if (apex == NULL_ENTITY) return;
+        h.step(static_cast<int>(1000.0 / net::kTickMillis), {&client});
+        if (!world.has<Afflictions>(apex)) world.add<Afflictions>(apex, Afflictions{});
+        world.get<Afflictions>(apex).poisonStacks.push_back({NULL_ENTITY, 1e12, 1e18});
+        CHECK(h.stepUntil({&client}, [&] { return !world.isAlive(apex); }, 120));
+        h.step(static_cast<int>(1000.0 / net::kTickMillis), {&client});
+    };
+    spawnAndKill(kAdminArenaRealm);
+    CHECK_EQ(heard(spawned), 0);
+    CHECK_EQ(heard(defeated), 0);
+    spawnAndKill(Realm::Overworld);
+    CHECK_EQ(heard(spawned), 1);
+    CHECK_EQ(heard(defeated), 1);
+}

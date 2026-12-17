@@ -200,11 +200,13 @@ void GameServer::offerSacrifice(Session& session, Entity corpse) {
         std::string why;
         switch (plan.outcome) {
             case SpawnSystem::SacrificeOutcome::LowGround:
-                why = "Your " + petalName + " cannot be used in low mob rarity areas.";
+                why = tier == Rarity::Universal
+                          ? "Your " + petalName + " can only be used in Ultra mob rarity areas."
+                          : "Your " + petalName + " cannot be used in low mob rarity areas.";
                 break;
             case SpawnSystem::SacrificeOutcome::Prestige:
                 why = "Your " + petalName +
-                      " went unanswered: no Eternal or Apex can stand in a Prestige biome.";
+                      " went unanswered: no Eternal, Apex or Universal can stand in a Prestige biome.";
                 break;
             case SpawnSystem::SacrificeOutcome::Taken:
                 why = "Your " + petalName + " went unanswered: an " +
@@ -223,8 +225,9 @@ void GameServer::offerSacrifice(Session& session, Entity corpse) {
     database_.markDirty();
     applyAccountToSession(session);
     // The biome's clock is spent from the moment the ritual begins, so a wild
-    // boss of the same tier cannot step in while the pentagram is drawn.
-    spawning_->chargeBossClock(plan.rarity, realm, clockMillis_);
+    // boss of the same tier cannot step in while the pentagram is drawn. A
+    // Universal answers to no clock: neither this nor the event's own.
+    if (plan.rarity != Rarity::Universal) spawning_->chargeBossClock(plan.rarity, realm, clockMillis_);
 
     // The ritual: drawn by every client in view, answered by the server once
     // the pentagram is complete (serviceSacrificeRituals).
@@ -253,6 +256,8 @@ void GameServer::offerSacrifice(Session& session, Entity corpse) {
 }
 
 void GameServer::announceSacrificeSummon(Entity mob, Realm realm) {
+    // The admin arena's summons are no news for the rest of the game.
+    if (realm == kAdminArenaRealm) return;
     const MobType& type = world_.get<MobType>(mob);
     const std::string& name = content().mob(type.configIndex).name;
     const std::string biome = biomeOfRealm(realm);
