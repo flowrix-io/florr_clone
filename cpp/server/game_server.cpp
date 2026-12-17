@@ -1061,6 +1061,15 @@ void GameServer::streamEndlessTerrain() {
     }
 }
 
+void GameServer::lockCameras() {
+    Query<PlayerTag, Transform, PlayerLocation> flowers{world_};
+    flowers.each([&](Entity, PlayerTag&, Transform& transform, PlayerLocation& location) {
+        location.viewOffset =
+            terrain_->cameraCentre(transform.position, location.viewport, transform.realm) -
+            transform.position;
+    });
+}
+
 void GameServer::runSystems(double nowMillis, double dt) {
     // Order matters and is the tick's whole contract:
     //   bot intent -> players -> petals -> mob intent/movement -> projectiles
@@ -1116,6 +1125,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     // The HUMAN list is what the arena and the maze are filled for: those are
     // generated realms with no bands, ModeSpawner stocks each one whole while
     // somebody is in it, and a bot has no business keeping one populated.
+    lockCameras();
     collectViewBoxes(world_, replicator_.viewportReach, observerViews_);
     movement_->observerReach = replicator_.viewportReach;
     activePlayers_.clear();
@@ -1408,6 +1418,18 @@ void GameServer::replicate(double nowMillis) {
             if (const PlayerLocation* own = world_.tryGet<PlayerLocation>(session.entity)) {
                 frame.viewport = own->viewport;
             }
+        }
+        // Worked out here rather than read off the body: a teleport this tick
+        // may have put it on another map since lockCameras ran.
+        frame.viewOffset = Vec2{};
+        if (const Transform* at = world_.tryGet<Transform>(viewpoint)) {
+            Vec2 drawn{kViewportWidth, kViewportHeight};
+            if (frame.viewport) {
+                drawn = *frame.viewport;
+            } else if (const PlayerLocation* location = world_.tryGet<PlayerLocation>(viewpoint)) {
+                drawn = location->viewport;
+            }
+            frame.viewOffset = terrain_->cameraCentre(at->position, drawn, at->realm) - at->position;
         }
 
         const auto held = heldPickupCues_.find(session.connection);

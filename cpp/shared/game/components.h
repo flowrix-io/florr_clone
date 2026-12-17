@@ -279,14 +279,23 @@ struct HitCooldowns {
 /// solo player's poison and keying on the victim alone -- which is what a
 /// single scalar does -- throws away everyone but the strongest poisoner, both
 /// in damage and in the kill credit that decides who gets loot.
+/// The most poison stacks one PLAYER keeps on one mob at once (see
+/// Afflictions). Enough for a full ring of fast poisoners; per player, so a
+/// crowd on one target never evicts anyone's bites for someone else's.
+inline constexpr std::size_t kMaxPoisonStacks = 64;
+/// And the bound on one mob's whole list, so a crowd still cannot grow a
+/// boss's list without limit.
+inline constexpr std::size_t kMaxPoisonStacksTotal = 512;
+
 struct PoisonStack {
     Entity source = NULL_ENTITY;
     double perSecond = 0;
     double untilMillis = 0;
     ElementalHit elemental;
-    /// The poisoner's connection, 0 for a bot or an environmental source. It
-    /// outlives `source`, and both of a splitter's bodies share it.
-    net::ConnectionId connection = 0;
+    /// The petal, shot or mob whose bite this is. One biter holds ONE stack on
+    /// a mob: its next bite refreshes that stack instead of adding another
+    /// (see CombatSystem::applyPoison). NULL for an unattributed field.
+    Entity biter = NULL_ENTITY;
 };
 
 // Allocated only after a target is hit by a reactive element.
@@ -331,9 +340,12 @@ struct Afflictions {
     Entity poisonSource = NULL_ENTITY;
     ElementalHit poisonElement;
 
-    /// A mob's poison: at most one stack PER POISONER, all ticking at once, so
-    /// a crowd adds up but one player's ring of irises does not (see
-    /// CombatSystem::applyPoison).
+    /// A mob's poison: one stack PER BITE, every one ticking at once, so ten
+    /// irises on a ring poison ten times as hard as one and a privet's extra
+    /// time stretches all of them (user's rule, 2026-12-02 -- a bite used to
+    /// replace its player's last one). Held to kMaxPoisonStacks; a bite that
+    /// would go past it displaces the stack with the least damage left in it,
+    /// or is dropped when it has less than that itself.
     std::vector<PoisonStack> poisonStacks;
 
     double slowFactor = 1.0;      ///< multiplies speed; 1 = unaffected
@@ -391,17 +403,16 @@ struct Afflictions {
         return nowMillis < armorShredUntilMillis ? armorShred : 0.0;
     }
 
-    /// The stack this poisoner already has here, or nullptr: by connection,
-    /// so it is one per PLAYER whichever body bit, else by source.
-    PoisonStack* stackFrom(Entity source, net::ConnectionId connection) {
+    /// The first live stack owned by `source` carrying `element`, or nullptr.
+    PoisonStack* stackFrom(Entity source, ElementalDamage element = ElementalDamage::None) {
         for (PoisonStack& s : poisonStacks) {
-            if (connection != 0 ? s.connection == connection : s.source == source) return &s;
+            if (s.source == source && s.elemental.damage == element) return &s;
         }
         return nullptr;
     }
 
     /// Drops lapsed stacks. Without this a boss accumulates one entry per
-    /// player who has ever poisoned it.
+    /// bite it has ever taken.
     void pruneStacks(double nowMillis) {
         std::size_t out = 0;
         for (std::size_t i = 0; i < poisonStacks.size(); ++i) {
@@ -889,6 +900,10 @@ struct PlayerLocation {
     /// replicate. Clamped server-side -- a client claiming a 40000-unit
     /// viewport is asking to see the whole map.
     Vec2 viewport{kViewportWidth, kViewportHeight};
+    /// Where the middle of that screen is, measured from the flower: zero
+    /// until the camera locks at a side of the map (Terrain::cameraCentre).
+    /// Rewritten every tick (GameServer::lockCameras); never from the wire.
+    Vec2 viewOffset;
     /// Super, Eternal and Apex mobs this flower has damaged and the damage
     /// board has not picked up yet. Combat appends, GameServer::
     /// sendMobDamageBoard drains it into the session's own list.

@@ -523,6 +523,9 @@ public:
         /// Half the reported viewport plus the spawn buffer, per axis: the box
         /// a mob has to be inside to count as seen.
         Vec2 half{kSpawnViewportHalfWidth, kSpawnViewportHalfHeight};
+        /// The middle of that box, from the flower (PlayerLocation::viewOffset).
+        Vec2 viewOffset;
+        Vec2 viewCentre() const { return position + viewOffset; }
         double luck = kNeutralSpawnLuck;
         /// The flower's own hitbox, which equipped size modifiers grow by up
         /// to several times. The spawn clearance is measured from its EDGE, so

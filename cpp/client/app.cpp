@@ -21,6 +21,7 @@
 #include "client/render/art_cache.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten/heap.h>
+#include <emscripten/em_asm.h>
 #endif
 #include "client/app.h"
 
@@ -849,7 +850,7 @@ void App::frame(double dt) {
             minimapStaticGlow_.reset();
             endlessMinimap_.clear();
             net_.view().snapAll();
-            camera_.snapTo(arrival);
+            followCamera(arrival);
         }
     }
 
@@ -1026,8 +1027,8 @@ void App::frame(double dt) {
         // here, and only while there is a world for them to float over --
         // leaving the game clears them outright.
         net_.ageChatBubbles(dt);
-        // Pinned, not eased: the reference keeps the flower exactly on the
-        // screen centre, which is what the cursor-relative control law reads.
+        // Pinned, not eased: the flower is exactly on the screen centre until
+        // the camera locks at a side of the map (followCamera).
         // The EASE is on the flower itself, earlier in this same frame -- see
         // the interpolate() call above.
         //
@@ -1037,7 +1038,7 @@ void App::frame(double dt) {
         // The arrival the server sent is the honest position for those frames.
         const Vec2 selfDrawn =
             net_.selfPlaced() ? net_.view().selfDrawnPosition() : net_.arrival();
-        camera_.snapTo(selfDrawn);
+        followCamera(selfDrawn);
         prepareDarkness(selfDrawn);
         renderer_.setRift(net_.rift().open, net_.rift().realm, net_.rift().position,
                           net_.rift().radius);
@@ -1216,6 +1217,15 @@ void App::frame(double dt) {
     takePhase(framePhases_.menus);
     window_.present();
     takePhase(framePhases_.present);
+#ifdef __EMSCRIPTEN__
+    // The page keeps the canvas hidden behind its "Loading..." until this, the
+    // first frame the game itself drew (client/web/shell.html): what was on
+    // the canvas before it is the window library's own loader.
+    if (!firstFrameShown_) {
+        firstFrameShown_ = true;
+        EM_ASM({ if (Module.flixFirstFrame) Module.flixFirstFrame(); });
+    }
+#endif
 
     // One heartbeat a second while the socket is up, as the reference's own
     // interval does. It is what makes the ping readout a number.
@@ -1764,10 +1774,19 @@ void App::drawBootFade(Canvas& canvas) {
     const double cover =
         std::clamp((std::exp(-kBootFadeSteepness * std::max(t, 0.0)) - floor) / (1.0 - floor), 0.0, 1.0);
     if (cover <= 0) return;
+    // From the loading page's own grey (client/web/shell.html), so the page
+    // gives way to the game without a flash of another colour.
+    constexpr std::uint32_t kLoadingGrey = 0x171717u;
     canvas.save();
-    setFill(canvas, kInk, cover);
+    setFill(canvas, kLoadingGrey, cover);
     canvas.fillRect(0, 0, static_cast<float>(canvas.width()), static_cast<float>(canvas.height()));
     canvas.restore();
+}
+
+void App::followCamera(Vec2 target) {
+    const double zoom = camera_.zoom() > 1e-6 ? camera_.zoom() : 1.0;
+    const Vec2 drawn{camera_.viewportWidth() / zoom, camera_.viewportHeight() / zoom};
+    camera_.snapTo(net_.terrain().cameraCentre(target, drawn, net_.view().realm()));
 }
 
 void App::beginTeleportIris() {

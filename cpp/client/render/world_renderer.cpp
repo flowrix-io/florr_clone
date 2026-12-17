@@ -575,6 +575,14 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         if (entity.isRingPetal()) return net::EntityKind::Mob;
         return entity.kind;
     };
+    // The moon is the loose petal that lies on nothing: it goes over every mob
+    // body, after the mob layer's own, and under the mobs' bars, the flowers,
+    // the petals orbiting it and the loot -- so none of those is lost behind
+    // something this wide.
+    const auto isMoon = [this](const RemoteEntity& entity) {
+        return entity.isLoosePetal() && content_ != nullptr &&
+               petalAnchorsRing(content_->petal(entity.typeIndex));
+    };
     const auto drawLive = [&](const RemoteEntity& entity) {
         // Every entity draws at its own interpolated position, petals
         // included: WorldView has already anchored each ring to the
@@ -678,7 +686,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         }
         for (const auto& entry : entities) {
             const RemoteEntity& entity = entry.second;
-            if (layerOf(entity) != kind) continue;
+            if (layerOf(entity) != kind || isMoon(entity)) continue;
             if (foregroundNpc(entity)) { foregroundNpcs.push_back(&entity); continue; }
             if (mobs && sacrificed(entity)) continue;
             // A ring seed's typeIndex is a PETAL index, so it must be ruled
@@ -687,7 +695,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
             drawLive(entity);
         }
         for (const DyingPetal& dying : dyingPetals_) {
-            if (layerOf(dying.entity) == kind) drawDyingPetal(dying);
+            if (layerOf(dying.entity) == kind && !isMoon(dying.entity)) drawDyingPetal(dying);
         }
         if (kind == net::EntityKind::Effect) drawRadiation(canvas, camera);
         chargeOps(kind == net::EntityKind::Mob || kind == net::EntityKind::Npc ? ops_.mobs
@@ -770,6 +778,12 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
             if (!sacrificed(entity) || layerOf(entity) != kind) continue;
             if (entity.isRingPetal() || isHole(entity.typeIndex)) continue;
             drawLive(entity);
+        }
+        for (const auto& entry : entities) {
+            if (isMoon(entry.second)) drawLive(entry.second);
+        }
+        for (const DyingPetal& dying : dyingPetals_) {
+            if (isMoon(dying.entity)) drawDyingPetal(dying);
         }
         chargeOps(ops_.mobs);
         for (const MobDraw& mob : mobLabels_) drawMobLabel(canvas, camera, mob);

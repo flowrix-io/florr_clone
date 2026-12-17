@@ -58,7 +58,8 @@ TEST(the_universal_mjolnir_is_florrs_unique_one_two_tiers_up) {
     CHECK_NEAR(stats.health, 50.0 * petalStrengthScale(Rarity::Universal), 1e-3);
     CHECK_NEAR(50.0 * petalStrengthScale(Rarity::Eternal), 328050.0, 1e-6);
     CHECK_NEAR(stats.reloadMillis, 8000.0, 1e-9);
-    CHECK(config.faceOutward);
+    // It spins with the ring like any other petal (user, 2026-12-16).
+    CHECK(!config.faceOutward);
     // Twice the body of a size-1 petal, so twice the hitbox, drawn at that
     // size; its card holds it at 1.44 of a size-1 icon (2 x 0.72).
     CHECK_NEAR(config.worldScale, 1.0, 1e-12);

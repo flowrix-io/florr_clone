@@ -394,6 +394,9 @@ public:
         /// box the admin's own client reported -- the steered player's claim is
         /// their own screen's, and it keeps culling their own stream.
         std::optional<Vec2> viewport;
+        /// The middle of that window, measured from the viewer's body: where
+        /// the client's camera is (Terrain::cameraCentre).
+        Vec2 viewOffset;
     };
 
     /// Appends a complete Snapshot payload (message id included) to `out`.

@@ -118,6 +118,21 @@ struct RemoteEntity {
     /// from, and after a respawn or teleport.
     bool needsSnap = true;
 
+    /// A petal or shot the server has erased, still drawn until playback
+    /// reaches the moment it went (WorldView::releaseLingering). Everything is
+    /// drawn a little in the past, and a petal that crosses to a mob in a few
+    /// ticks and dies there was erased while it was still drawn on its way --
+    /// its death played halfway, never at the mob. `removedAtMillis` is the
+    /// erasing snapshot's time on the render clock.
+    bool lingering = false;
+    double removedAtMillis = 0;
+
+    /// How far a petal that has just appeared on a ring has popped in, 0 to 1:
+    /// drawn at easeOutBack(pop) of its size and faded in by it, florr's
+    /// pop. 1 for everything that was not born on a ring already on screen --
+    /// a flower walking into view brings its petals with it, unpopped.
+    double pop = 1.0;
+
     double healthFraction = 1;
     /// What the health bar draws: `healthFraction` and `shieldFraction`,
     /// eased, and the red trail behind them. Stepped by interpolate().
@@ -228,7 +243,7 @@ struct RemoteEntity {
     }
     /// A Petal record that is a loose body on the ground (wax): smoothed in
     /// the world rather than in its owner's frame, sized from `radius`, and
-    /// drawn on the ground layer.
+    /// drawn on the ground layer (the moon alone over the mobs).
     bool isLoosePetal() const { return (spawnFlags & net::SpawnLoosePetal) != 0; }
     bool dead() const { return (state & net::StateDead) != 0; }
 };
@@ -277,6 +292,10 @@ struct SelfState {
     /// decide whether there is a mana bar to draw at all.
     double mana = 0;
     double maxMana = 0;
+    /// How full the mana bar is DRAWN, 0..1: `interpolate` eases it toward
+    /// mana / maxMana at the health bar's own rate, with no red trail behind
+    /// it. Negative until there is a pool to draw.
+    double manaShown = -1;
     double totalXp = 0;
     int level = 1;
     /// See PlayerProgress::stars: a balance the server keeps to 2^53, so the
@@ -466,6 +485,11 @@ private:
     std::unordered_map<std::uint32_t, std::uint32_t> ringAnchors_;
     std::vector<ViewEvent> events_;
     std::vector<RemoteEntity> removedPetals_;
+    /// Killed events for lingering petals, handed to events_ with the petal.
+    std::vector<ViewEvent> heldEvents_;
+    /// Erases every lingering petal playback has caught up with (all of them
+    /// when `all`), moving it to removedPetals_ and its held events to events_.
+    void releaseLingering(bool all, double releaseBeforeMillis);
     SelfState self_;
     Realm realm_ = Realm::Overworld;
     std::uint32_t tick_ = 0;

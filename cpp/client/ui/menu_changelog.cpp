@@ -969,7 +969,49 @@ constexpr ChangelogEntry kChangelog[] = {
         "Added gradients in skin editor",
         "New sewer map",
         "Added Universal mobs"
-      }}
+      }
+    },
+    {"December 16, 2026",
+      {
+        "Petals now pop in when they reload, overshooting their size a little and settling, like florr.io",
+        "Petals pulled toward a mob (Lentil) now fly there smoothly at up to 800 speed instead of jumping, so being closer to the mob means faster hits",
+        "A petal that dies on a mob now plays its death at the mob, not halfway there",
+        "Bubble now waits 0.1s after reloading before it can pop (shown on its card as \"1s + 0.1s\")",
+        "Petals are bouncier: they swing further past their spot when you attack, defend, let go, or stop moving",
+        "Petals on a mob now have friction, like florr.io: they slide along its side much slower, and barely at all when your ring presses them into it (e.g. Third Eye on a big mob)",
+        "Shots no longer push mobs around. Mobs push the shots instead",
+        "Poison stacks again: every petal adds its own poison to a mob (it was one poison per player for a few days)",
+        "Poison: one petal (or one shot) now keeps a single poison stack on a mob, and hitting again refreshes it instead of adding another. A Gas held on a mob by a Lentil used to stack itself 64 times (over 30M DPS from one petal)",
+        "Eggs now take 10s to reload (was 5s), and break into that reload when their pet hatches instead of staying on your ring while the pet is out. Sticks and Magic Sticks are unchanged",
+        "Powder no longer stacks: only your best speed petal counts",
+        "Hel mobs drop at their full rarity less often (Wasp and Centipede 30% of kills, Beetle 70%, Spider 75%); otherwise the drop is one rarity lower",
+        "Flowers now collide with each other",
+        "The camera now stops at the sides of the map and your flower moves across the screen instead, so you don't see the black outside the map (e.g. with Antennae)",
+        "The mana bar is smooth now, like the health bar",
+        "Fixed mobs walking through Moon",
+        "Fixed boss kills (often apex) saying \"has been defeated!\" with no name. The kill now goes to whoever did the most damage, and counts for everyone who fought it",
+        "Fixed mobs that were chasing you giving up when your Poo came back from reloading",
+        "New loading screen: just \"Loading...\" on a dark grey background",
+        "Talent changes:",
+        "  Petal Health, Flower Health, Pet Health, Healing, Absorption and Luck are cheaper: a full branch is 77 points instead of 130, and you get the difference back on what you already bought",
+        "  Magnetism: costs 2 / 4 / 6 (was 5 / 8 / 12) and adds 150 / 275 / 400 pickup range (was 50 / 100 / 150)",
+        "  Flower Health: up to x3.8 at the top tier (was x1.9)",
+        "  Healing: up to x2 (was x1.35)",
+        "Petal changes:",
+        "  Sawblade recipe: 5 Fragment and 10 Triangle (no more RAM)",
+        "  Mjölnir spins like other petals instead of always facing outward",
+        "  C++: Damage 40 -> 80. C++ and C-- are meant to be the top damage petals, with Sawblade next",
+        "  C--: Damage 40 -> 90, Health 30 -> 35 (a bit stronger than C++)",
+        "  Elemental sticks: Damage and elemental damage x0.75 (15 -> 11.25), Mana 5 -> 6",
+        "  Blueberries: Damage 120 -> 75",
+        "  Golden Leaf: Damage 16 -> 12",
+        "  Paperclip: Damage 10 -> 30, Health 10 -> 25",
+        "  Domino: Damage 1 -> 2",
+        "  Wing: Damage 20 -> 30",
+        "  Pincer: slows mobs of its rarity or lower by 80% (was 50%), still a lot less on higher rarity mobs",
+        "  Jelly: pushes mobs of its rarity or lower much further, and a lot less on higher rarity mobs"
+      }
+    }
 };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));

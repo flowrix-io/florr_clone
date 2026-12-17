@@ -3,6 +3,7 @@
 #include "client/camera.h"
 #include "client/ui/menus.h"
 #include "shared/game/config.h"
+#include "shared/game/terrain.h"
 
 #include <string>
 #include "fixture_content.h"
@@ -208,4 +209,29 @@ TEST(the_camera_multiplies_the_setting_by_what_the_loadout_asks) {
     const Vec2 centre = camera.screenToWorld({960, 540});
     CHECK_NEAR(centre.x, 1000.0, 1e-9);
     CHECK_NEAR(centre.y, 1000.0, 1e-9);
+}
+
+TEST(the_camera_locks_at_the_sides_of_a_map) {
+    Terrain terrain;
+    const Realm realm = Realm::Overworld;
+    const Rect map = terrain.realmBounds(realm);
+    CHECK(terrain.hasMap(realm));
+    const Vec2 screen{2000.0, 1000.0};
+    // In the middle of the map it is the flower's.
+    const Vec2 middle{map.x + map.w * 0.5, map.y + map.h * 0.5};
+    CHECK_NEAR(terrain.cameraCentre(middle, screen, realm).x, middle.x, 1e-9);
+    CHECK_NEAR(terrain.cameraCentre(middle, screen, realm).y, middle.y, 1e-9);
+    // Near the left side only that axis stops, with the screen's edge on it.
+    const Vec2 left = terrain.cameraCentre({map.x + 300.0, middle.y}, screen, realm);
+    CHECK_NEAR(left.x, map.x + 1000.0, 1e-9);
+    CHECK_NEAR(left.y, middle.y, 1e-9);
+    const Vec2 corner = terrain.cameraCentre({map.right() - 10.0, map.bottom() - 10.0}, screen, realm);
+    CHECK_NEAR(corner.x, map.right() - 1000.0, 1e-9);
+    CHECK_NEAR(corner.y, map.bottom() - 500.0, 1e-9);
+    // A screen wider than the map shows it centred, wherever the flower is.
+    const Vec2 wide = terrain.cameraCentre({map.x + 300.0, middle.y}, {map.w * 2.0, 1000.0}, realm);
+    CHECK_NEAR(wide.x, middle.x, 1e-9);
+    // The arena ends in a ring, not at a side: never locked.
+    const Vec2 ring{kArenaCentre.x - kArenaRadius, kArenaCentre.y};
+    CHECK_NEAR(terrain.cameraCentre(ring, screen, Realm::Arena).x, ring.x, 1e-9);
 }

@@ -21,6 +21,7 @@
 #include "client/ui/text_input.h"
 #include "shared/core/text.h"
 #include "shared/game/config.h"
+#include "shared/game/constants.h"
 #include "shared/game/hel.h"
 #include "shared/game/petal_effects.h"
 
@@ -379,6 +380,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             : (stats.heal > 0.0 || stats.shield > 0.0) ? stats.healChargeMillis
             : config.hatchesPets() ? stats.reloadMillis * config.petSummonIntervalScale
             : config.projectile.present ? config.projectile.armMillis
+            : config.id == "bubble"     ? kBubbleArmMillis
                                    : 0.0;
         if (charge > 0.0) reload += " + " + reloadSeconds(charge);
         title.badges.push_back({reload, kPaper, TooltipIcon::Reload});
@@ -596,8 +598,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         poison.labelColor = typed ? element.color : kStatPoison;
         poison.altText = format(true);
         lines.push_back(poison);
-        // One dose per player on a mob; different players' add up.
-        TooltipLine stacks{"Your poisons don't stack", 12.0};
+        // One dose per petal on a mob, all ticking together; the same petal
+        // hitting again refreshes its own (CombatSystem::applyPoison).
+        TooltipLine stacks{"Poison stacks with every petal", 12.0};
         stacks.alpha = 0.56;
         stacks.labelColor = kStatPoison;
         lines.push_back(stacks);

@@ -350,10 +350,11 @@ bool zoneInView(const Rect& bounds, Realm realm,
         // viewport test alone would wake a second map because somebody was
         // standing at the same numbers in the first.
         if (viewer.realm != realm) continue;
-        if (bounds.left() < viewer.position.x + viewer.half.x + margin &&
-            bounds.right() > viewer.position.x - viewer.half.x - margin &&
-            bounds.top() < viewer.position.y + viewer.half.y + margin &&
-            bounds.bottom() > viewer.position.y - viewer.half.y - margin) {
+        const Vec2 centre = viewer.viewCentre();
+        if (bounds.left() < centre.x + viewer.half.x + margin &&
+            bounds.right() > centre.x - viewer.half.x - margin &&
+            bounds.top() < centre.y + viewer.half.y + margin &&
+            bounds.bottom() > centre.y - viewer.half.y - margin) {
             return true;
         }
     }
@@ -1750,6 +1751,7 @@ void SpawnSystem::gatherViewers(World& world, const std::vector<RealmPoint>& pla
         if (const PlayerLocation* location = world.tryGet<PlayerLocation>(e)) {
             viewer.half = {location->viewport.x * 0.5 + kViewportBuffer,
                            location->viewport.y * 0.5 + kViewportBuffer};
+            viewer.viewOffset = location->viewOffset;
         }
         if (const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(e)) {
             viewer.luck = modifiers->luck;
@@ -1789,6 +1791,7 @@ void SpawnSystem::gatherViewers(World& world, const std::vector<RealmPoint>& pla
             if (distSq > nearestDistSq) continue;
             nearestDistSq = distSq;
             viewer.half = candidate.half;
+            viewer.viewOffset = candidate.viewOffset;
             viewer.luck = candidate.luck;
             viewer.radius = candidate.radius;
             viewer.afk = candidate.afk;
@@ -2041,7 +2044,7 @@ bool SpawnSystem::seenBy(const std::vector<Viewer>& viewers, Realm realm, Vec2 p
                          double margin) const {
     for (const Viewer& viewer : viewers) {
         if (viewer.realm != realm) continue;
-        const Vec2 offset = position - viewer.position;
+        const Vec2 offset = position - viewer.viewCentre();
         if (std::abs(offset.x) <= viewer.half.x + margin &&
             std::abs(offset.y) <= viewer.half.y + margin) {
             return true;

@@ -533,6 +533,9 @@ private:
         /// keys on the victim.
         bool hitIntervalPerVictim = false;
         double knockback = 0;
+        /// A jelly: against a mob, its shove is a distance set by its own tier
+        /// and gated by rarity (jellyMobShove) instead of `knockback` / mass.
+        bool rarityShove = false;
         double poisonPerSecond = 0;
         double poisonDurationMillis = 0;
         double slowFactor = 1.0;

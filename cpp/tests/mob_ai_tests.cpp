@@ -598,6 +598,23 @@ TEST(a_hostile_mob_lets_go_past_half_again_its_aggro_range) {
     CHECK_EQ(sim.brainOf(mob).target, NULL_ENTITY);
 }
 
+TEST(a_poo_coming_back_mid_chase_does_not_shake_a_hostile_mob) {
+    CHECK(contentReady());
+    // The poo broke, a mob noticed the flower, and the poo reloaded: the
+    // smaller circle is for noticing, so the chase goes on to the usual leash.
+    Sim sim;
+    const Entity mob = sim.spawnMob("soldier_ant", kOrigin);
+    const double range = sim.brainOf(mob).aggroRange;
+    const Entity player = sim.spawnPlayer(kOrigin + Vec2{200, 0});
+    sim.tickIntent(2);
+    CHECK_EQ(sim.brainOf(mob).target, player);
+
+    sim.world.ensure<PlayerModifiers>(player).aggroRangeScale = 0.75;
+    sim.world.get<Transform>(player).position = kOrigin + Vec2{range * 1.3, 0};
+    sim.tickIntent(5);
+    CHECK_EQ(sim.brainOf(mob).target, player);
+}
+
 TEST(a_glowing_flower_is_held_on_half_again_its_raised_circle) {
     CHECK(contentReady());
     // The leash is measured off the circle the flower was NOTICED in, so a

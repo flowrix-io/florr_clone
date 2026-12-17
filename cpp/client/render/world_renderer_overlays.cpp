@@ -228,7 +228,11 @@ void WorldRenderer::drawSelfManaBar(Canvas& canvas, const RemoteEntity& entity,
     // else now that it is off it.
     PlateBar bar = plateBar(playerSizeMultiplier(entity), camera, at, true);
     bar.top += kSelfManaDrop * selfHealthBarOpacity(entity) * bar.zoom;
-    const double fraction = clamp(selfState_->mana / selfState_->maxMana, 0.0, 1.0);
+    // The eased figure, so a cast or the regen glides rather than stepping at
+    // the snapshot rate. A state nothing has eased (a test, a tool) has none.
+    const double fraction = clamp(selfState_->manaShown >= 0.0
+                                      ? selfState_->manaShown
+                                      : selfState_->mana / selfState_->maxMana, 0.0, 1.0);
     const double fillWidth = bar.width * fraction;
 
     // Punched rather than stacked, under one alpha, exactly as the health bar
