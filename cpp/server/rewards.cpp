@@ -154,6 +154,17 @@ void GameServer::bankPickups() {
     }
 }
 
+void GameServer::payKillCoins(Session& session, Rarity mobRarity) {
+    const int coins = killCoinsForKill(mobRarity);
+    if (coins <= 0) return;
+    // progress(), not recordKill's row: the kill's journal patch carries XP,
+    // stars and the kill count, and kill coins are none of those. Taking the
+    // row this way writes it whole, once per eternal-or-better kill.
+    PlayerRecord& record =
+        session.eventKit ? *session.eventKit : database_.progress(session.userId);
+    record.killCoins += coins;
+}
+
 void GameServer::bankKills() {
     std::vector<Bounty::Share> ranked;
     std::vector<Entity> recipients;
@@ -228,6 +239,7 @@ void GameServer::bankKills() {
                 } else {
                     database_.recordKill(session->userId, universalMobId, Rarity::Universal);
                 }
+                payKillCoins(*session, Rarity::Universal);
                 database_.markDirty();
                 noteDue(session->killsDue, type->configIndex, Rarity::Universal);
                 session->profileDue = true;
@@ -294,6 +306,7 @@ void GameServer::bankKills() {
                     record.stars += stars;
                 }
             }
+            payKillCoins(*session, type->rarity);
             database_.markDirty();
 
             // Owed, not sent: see sendDueProfiles. The stars ride in every

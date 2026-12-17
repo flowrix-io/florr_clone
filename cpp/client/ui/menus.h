@@ -1407,7 +1407,7 @@ private:
 };
 
 /// The star shop: the store's ten offers, the challenges that pay the stars to
-/// buy them with, and the code redeemer. florr's premium shop window (see
+/// buy them with, the code redeemer, and the kill-coin roll. florr's premium shop window (see
 /// menu_shop.cpp), seated under the top icon row and sliding in from the left.
 class ShopPanel {
 public:
@@ -1428,7 +1428,7 @@ public:
     }
 
 private:
-    enum class Tab : std::uint8_t { Offers, Challenges, Bonus, Market, Orders };
+    enum class Tab : std::uint8_t { Offers, Challenges, Bonus, KillCoins, Market, Orders };
     Tab tab_ = Tab::Offers;
     bool marketMode_ = false;
     double open_ = 1.0;

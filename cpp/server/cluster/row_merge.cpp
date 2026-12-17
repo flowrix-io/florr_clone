@@ -19,8 +19,8 @@ namespace {
 /// rather than set. The rest -- the ring, the talents, the streak date -- are
 /// values, and the last to set one wins.
 bool isAmount(const std::string& member) {
-    static constexpr std::array<const char*, 6> kAmounts = {
-        {"totalXP", "mazeTotalXP", "stars", "casinoChips", "inventory", "mobKills"}};
+    static constexpr std::array<const char*, 7> kAmounts = {
+        {"totalXP", "mazeTotalXP", "stars", "casinoChips", "killCoins", "inventory", "mobKills"}};
     return std::any_of(kAmounts.begin(), kAmounts.end(),
                        [&](const char* name) { return member == name; });
 }

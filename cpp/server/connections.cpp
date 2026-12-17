@@ -387,6 +387,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::Assemble:
         case net::ClientMessage::Absorb:
         case net::ClientMessage::BuyPetal:
+        case net::ClientMessage::RollKillCoins:
         case net::ClientMessage::ClaimTrialReward:
         case net::ClientMessage::ClaimAchievement:
         case net::ClientMessage::UpgradeSkill:
@@ -437,7 +438,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
             case net::ClientMessage::Trade: case net::ClientMessage::TitanForge:
             case net::ClientMessage::Assemble: case net::ClientMessage::Absorb:
             case net::ClientMessage::BuyPetal: case net::ClientMessage::ClaimTrialReward:
-            case net::ClientMessage::ClaimAchievement:
+            case net::ClientMessage::ClaimAchievement: case net::ClientMessage::RollKillCoins:
                 sendNotice(connection,net::NoticeSeverity::Warning,"Economy changes are disabled during hosted events.");return;
             default:break;
         }
@@ -453,6 +454,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
             case net::ClientMessage::Assemble: case net::ClientMessage::Absorb:
             case net::ClientMessage::BuyPetal: case net::ClientMessage::ClaimTrialReward:
             case net::ClientMessage::RedeemCode: case net::ClientMessage::ClaimAchievement:
+            case net::ClientMessage::RollKillCoins:
                 sendNotice(connection, net::NoticeSeverity::Warning,
                            "Your inventory is read-only in the Trial Grounds.");
                 return;
@@ -500,6 +502,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::UpgradeSkill:  handleUpgradeSkill(*session, connection, reader); break;
         case net::ClientMessage::ResetSkills:   handleResetSkills(*session, connection); break;
         case net::ClientMessage::BuyPetal:      handleBuyPetal(*session, connection, reader); break;
+        case net::ClientMessage::RollKillCoins: handleRollKillCoins(*session, connection); break;
         case net::ClientMessage::RedeemCode:    handleRedeemCode(*session, connection, reader); break;
         case net::ClientMessage::RequestLeaderboard:
             handleLeaderboard(*session, connection, reader);
@@ -804,13 +807,16 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
 }
 
 void GameServer::sendShopResult(net::Connection& connection, net::ShopResultKind kind, bool ok,
-                                double stars, const std::string& message) {
+                                double stars, const std::string& message,
+                                std::uint16_t petalIndex, Rarity rarity) {
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::ShopResult));
     w.u8(static_cast<std::uint8_t>(kind));
     w.boolean(ok);
     w.f64(std::max(0.0, stars));
     w.str(message);
+    w.u16(petalIndex);
+    w.u8(static_cast<std::uint8_t>(rarity));
     connection.send(w);
 }
 

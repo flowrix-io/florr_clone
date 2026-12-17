@@ -63,7 +63,9 @@ enum class AdminPower {
                     ///< can write any bag, and everything that becomes petals
                     ///< in somebody's bag: the star code verbs and `sacrifice`
     SpawnMobs,      ///< `spawn` and `spawn_npc`
-    BlockGuests,    ///< `block_guests`, `unblock_guests`, `list_guest_blocks`
+    BlockGuests,    ///< `block_guests`, `unblock_guests`, `list_guest_blocks`,
+                    ///< and the same for every kind of account: `block_signups`,
+                    ///< `unblock_signups`, `list_signup_blocks`
     MuteHistory,    ///< `mute_history`: who muted and unmuted an account, when
     SkinVotes,      ///< `skin_votes` and `clear_skin_votes`: who voted on a
                     ///< skin, and taking a dislike-bomber's votes back off
@@ -113,7 +115,7 @@ inline const char* adminPowerVerb(AdminPower power) {
         case AdminPower::ManageWaves: return "manage wave rooms";
         case AdminPower::GivePetals: return "give petals";
         case AdminPower::SpawnMobs: return "spawn mobs";
-        case AdminPower::BlockGuests: return "block guest accounts";
+        case AdminPower::BlockGuests: return "block account creation";
         case AdminPower::MuteHistory: return "see who muted or unmuted a player";
         case AdminPower::SkinVotes: return "see or clear skin votes";
         case AdminPower::RenameAccounts: return "rename accounts";

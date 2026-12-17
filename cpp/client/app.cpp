@@ -905,9 +905,9 @@ void App::frame(double dt) {
         hudHidden_ = false;
     }
 
-    // Ctrl+Shift+B (Cmd+Shift+B on a Mac) swaps the window between the
+    // Ctrl+Shift+K (Cmd+Shift+K on a Mac) swaps the window between the
     // system title bar and the one cpp_canvas draws itself.
-    if (window_.ctrlHeld() && window_.shiftHeld() && window_.keyPressed(Key::B)) {
+    if (window_.ctrlHeld() && window_.shiftHeld() && window_.keyPressed(Key::K)) {
         window_.setTitleBar(window_.titleBar() == TitleBar::System ? TitleBar::Custom
                                                                    : TitleBar::System);
     }

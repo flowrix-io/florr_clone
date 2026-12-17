@@ -151,11 +151,13 @@ void writeProfileCells(ByteWriter& w, const std::vector<ShadowCell>& cells) {
 void appendBytes(ByteWriter& w, const ByteWriter& part) { w.raw(part.data(), part.size()); }
 
 /// The numbers every Profile and ProfileDelta opens with: XP and level on the
-/// track the flower is playing (the maze's, in the maze), and stars.
+/// track the flower is playing (the maze's, in the maze), stars and kill
+/// coins.
 struct Standing {
     double xp = 0;
     std::uint16_t level = 1;
     double stars = 0;
+    double killCoins = 0;
 };
 
 Standing standingOf(const Session& session, const PlayerRecord& record) {
@@ -163,6 +165,7 @@ Standing standingOf(const Session& session, const PlayerRecord& record) {
     standing.xp = session.playingIn(Realm::Maze) ? record.mazeTotalXp : record.totalXp;
     standing.level = static_cast<std::uint16_t>(levelFromTotalXp(standing.xp).level);
     standing.stars = std::max(0.0, record.stars);
+    standing.killCoins = std::max(0.0, record.killCoins);
     return standing;
 }
 
@@ -175,6 +178,7 @@ void openProfileMessage(ByteWriter& w, net::ServerMessage kind, Session& session
     w.f64(standing.xp);
     w.u16(standing.level);
     w.f64(standing.stars);
+    w.f64(standing.killCoins);
 }
 
 } // namespace

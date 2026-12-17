@@ -1320,6 +1320,10 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
                     "address; an account means the hash it was made from (tier 1 only)");
             command("unblock_guests &lt;ip hash|accounts&gt;");
             command("list_guest_blocks");
+            command("block_signups &lt;ip hash|accounts&gt; - No new accounts of any kind, "
+                    "registered or guest, from that address (tier 1 only)");
+            command("unblock_signups &lt;ip hash|accounts&gt;");
+            command("list_signup_blocks");
             command("skin_votes &lt;skin id|skin name&gt; - Who liked and disliked a skin, with "
                     "each account's level and age, newest first (tier 1 only)");
             command("clear_skin_votes &lt;accounts&gt; - Take every skin vote off those "
@@ -2116,16 +2120,45 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
         return;
     }
 
-    if (verb == "block_guests" || verb == "unblock_guests") {
+    // block_guests bars an address from making guests; block_signups from
+    // making any account at all, Register and guests both. Two tables, so
+    // lifting one leaves the other as it was.
+    if (verb == "block_guests" || verb == "unblock_guests" || verb == "block_signups" ||
+        verb == "unblock_signups") {
         if (lacks(AdminPower::BlockGuests)) return;
-        const bool blocking = verb == "block_guests";
+        const bool blocking = verb == "block_guests" || verb == "block_signups";
+        const bool everyKind = verb == "block_signups" || verb == "unblock_signups";
         if (words.size() < 2) {
             out("Usage: " + verb + " <ip hash|username> [username...] | <search>");
             return;
         }
         const auto act = [&](const std::string& hash) {
+            if (everyKind) {
+                return blocking ? database_.blockSignups(hash, session.username)
+                                : database_.unblockSignups(hash);
+            }
             return blocking ? database_.blockGuestCreation(hash, session.username)
                             : database_.unblockGuestCreation(hash);
+        };
+        const std::string madeWhat = everyKind ? "accounts" : "guests";
+        const auto actOnOne = [&](const std::string& hash) {
+            const bool changed = act(hash);
+            if (changed) {
+                audit(std::string(blocking ? "blocked" : "unblocked") + " ip hash " + hash +
+                      " from making " + madeWhat);
+            }
+            if (blocking) {
+                out(changed ? (everyKind ? "No accounts of any kind can be made from ip hash "
+                                         : "Guest accounts can no longer be made from ip hash ") +
+                                  hash + "."
+                            : "Ip hash " + hash + " is already blocked from making " + madeWhat +
+                                  ".");
+            } else {
+                out(changed ? "Ip hash " + hash + " may make " +
+                                  (everyKind ? "accounts" : "guest accounts") + " again."
+                            : "Ip hash " + hash + " was not blocked" +
+                                  (everyKind ? " from making accounts." : "."));
+            }
         };
         // An address hash as accounts carry it (createdFromHash, 24 hex
         // digits) ...
@@ -2136,13 +2169,7 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
                 return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
             });
         if (looksLikeHash) {
-            if (blocking) {
-                out(act(first) ? "Guest accounts can no longer be made from ip hash " + first + "."
-                               : "Ip hash " + first + " is already blocked from making guests.");
-            } else {
-                out(act(first) ? "Ip hash " + first + " may make guest accounts again."
-                               : "Ip hash " + first + " was not blocked.");
-            }
+            actOnOne(first);
             return;
         }
         // ... or accounts, by name or by a search, each standing for the hash
@@ -2175,22 +2202,20 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
             return;
         }
         if (hashes.size() == 1) {
-            const std::string& hash = hashes[0];
-            if (blocking) {
-                out(act(hash) ? "Guest accounts can no longer be made from ip hash " + hash + "."
-                              : "Ip hash " + hash + " is already blocked from making guests.");
-            } else {
-                out(act(hash) ? "Ip hash " + hash + " may make guest accounts again."
-                              : "Ip hash " + hash + " was not blocked.");
-            }
+            actOnOne(hashes[0]);
             return;
         }
         int changed = 0;
         for (const std::string& hash : hashes) changed += act(hash) ? 1 : 0;
+        if (changed > 0) {
+            audit(std::string(blocking ? "blocked " : "unblocked ") +
+                  plural(changed, "ip hash", "ip hashes") + " from making " + madeWhat);
+        }
         const int unchanged = static_cast<int>(hashes.size()) - changed;
         out((blocking ? "Blocked " : "Unblocked ") +
             plural(changed, "ip hash", "ip hashes") + " from " +
             plural(static_cast<int>(found.ids.size()), "account", "accounts") +
+            (everyKind ? " from making accounts of any kind" : std::string()) +
             (unchanged == 0 ? std::string(".")
                             : "; " + std::to_string(unchanged) +
                                   (blocking ? " already were." : " were not blocked.")));
@@ -2238,16 +2263,19 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
         return;
     }
 
-    if (verb == "list_guest_blocks") {
+    if (verb == "list_guest_blocks" || verb == "list_signup_blocks") {
         if (lacks(AdminPower::BlockGuests)) return;
-        const std::vector<Database::GuestBlock> blocks = database_.guestBlocks();
+        const bool everyKind = verb == "list_signup_blocks";
+        const std::vector<Database::AddressBlock> blocks =
+            everyKind ? database_.signupBlocks() : database_.guestBlocks();
+        const std::string madeWhat = everyKind ? "accounts" : "guests";
         if (blocks.empty()) {
-            out("No ip hashes are blocked from making guests.");
+            out("No ip hashes are blocked from making " + madeWhat + ".");
             return;
         }
         const std::int64_t now = database_.nowMillis();
-        out("Blocked from making guests (" + std::to_string(blocks.size()) + "):");
-        for (const Database::GuestBlock& block : blocks) {
+        out("Blocked from making " + madeWhat + " (" + std::to_string(blocks.size()) + "):");
+        for (const Database::AddressBlock& block : blocks) {
             out("  " + block.hash + " \xE2\x80\x94 by " +
                 (block.by.empty() ? std::string("Unknown") : block.by) +
                 (block.atMillis != 0 ? ", " + agoLabel(now - block.atMillis) : std::string()));

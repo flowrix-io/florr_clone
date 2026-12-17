@@ -106,6 +106,10 @@ struct PlayerRecord {
     double totalXp = 0;
     double stars = 0;   ///< see PlayerProgress::stars for why it is not an int
     double casinoChips = 0;
+    /// The shop's second currency (shared/game/shop.h killCoinsForKill), paid
+    /// for eternal-and-above kills and spent on rolls. On the record only:
+    /// unlike stars it never rides on the body.
+    double killCoins = 0;
     double casinoReadyAt = 0; // UTC seconds; persists across relogs/restarts.
     int dailyStreak = 0;
     /// "YYYY-MM-DD" in UTC. A date string rather than a timestamp because the
@@ -1184,28 +1188,50 @@ public:
     /// Reads the table into chatTerms again.
     void reloadChatTerms();
 
-    // -- guest blocks ---------------------------------------------------------
+    // -- address blocks -------------------------------------------------------
     //
     // Address hashes (accountAddressHash, the createdFromHash an account is
-    // stamped with) that may not make guest accounts: the `guestBlocks` table,
+    // stamped with) an admin has barred from making accounts, each table
     // hash -> {by, at}, kept with the unmodelled ones so it outlives a restart
-    // and the admin editor can read it. Named-account Register is not held to
-    // it, and nor are logins.
+    // and the admin editor can read it. Logins are never held to either.
+    //
+    //   guestBlocks   no guest accounts (`/admin block_guests`); named-account
+    //                 Register is not held to it.
+    //   signupBlocks  no accounts of any kind (`/admin block_signups`):
+    //                 Register and guests both.
 
-    struct GuestBlock {
+    struct AddressBlock {
         std::string hash;
         std::string by;
         std::int64_t atMillis = 0;
     };
+    using GuestBlock = AddressBlock;
+
     bool guestCreationBlocked(const std::string& addressHash) const;
     /// False when it was already blocked (the entry is left as it was).
     bool blockGuestCreation(const std::string& addressHash, const std::string& by);
     /// False when it was not blocked.
     bool unblockGuestCreation(const std::string& addressHash);
     /// Oldest first.
-    std::vector<GuestBlock> guestBlocks() const;
+    std::vector<AddressBlock> guestBlocks() const;
+
+    /// Whether `addressHash` may make no account at all. Separate from the
+    /// guest block: lifting one leaves the other as it was.
+    bool signupsBlocked(const std::string& addressHash) const;
+    /// False when it was already blocked (the entry is left as it was).
+    bool blockSignups(const std::string& addressHash, const std::string& by);
+    /// False when it was not blocked.
+    bool unblockSignups(const std::string& addressHash);
+    /// Oldest first.
+    std::vector<AddressBlock> signupBlocks() const;
 
 private:
+    // The two address-block tables share these; `table` is the table's name.
+    bool addressBlocked(const char* table, const std::string& addressHash) const;
+    bool addAddressBlock(const char* table, const std::string& addressHash, const std::string& by);
+    bool removeAddressBlock(const char* table, const std::string& addressHash);
+    std::vector<AddressBlock> addressBlocks(const char* table) const;
+
     void reset();
     bool replica_ = false;
     bool parseRoot(Json& root, std::string& errorOut);
