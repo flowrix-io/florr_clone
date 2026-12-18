@@ -257,6 +257,21 @@ TEST(universal_spawn_pool_uses_eternal_compatible_apex_drop_types) {
     CHECK(std::find(pool.begin(), pool.end(), fixture.content.petalIndex("apex_only")) == pool.end());
 }
 
+TEST(boss_ant_holes_drop_full_soldier_egg_clutches_only) {
+    ContentRegistry registry;
+    std::string error;
+    CHECK(registry.load(testsupport::dataDir(), error));
+    const auto path = testsupport::dataFile("mob_drops.json");
+    for (bool universal : {false, true}) {
+        const auto drops = rolledRewards(registry, path, registry.mobIndex("ant_hole"), universal, 19);
+        std::map<std::uint16_t, int> counts;
+        for (const auto& drop : drops) ++counts[drop.configIndex];
+        CHECK_EQ(counts[registry.petalIndex("soldier_ant_egg")], universal ? 300 : 100);
+        CHECK_EQ(counts[registry.petalIndex("soil")], universal ? 30 : 10);
+        CHECK_EQ(counts[registry.petalIndex("shovel")], universal ? 30 : 10);
+    }
+}
+
 TEST(universal_normal_batches_use_apex_rules_with_their_own_grading_and_thirty_copies) {
     RewardFixture fixture;
     CHECK(testsupport::writeText(fixture.path, R"({"event_mob":{"drops":[
