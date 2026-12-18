@@ -969,7 +969,23 @@ constexpr ChangelogEntry kChangelog[] = {
         "Added gradients in skin editor",
         "New sewer map",
         "Added Universal mobs"
-      }}
+      }
+    },
+    {"December 17, 2026",
+      {
+        "Buffed some petals",
+        "Fixed Universal mobs not giving loot to some players",
+        "Fixed some settings not working",
+        "Fixed mobile loadouts not saving",
+        "Buffed rainbow",
+        "Changed button colors in Achievements menu",
+        #ifdef __EMSCRIPTEN__
+        "Your DPS is now 1½ of what it was before" // 1½ does not render on native versions, so there is ifdef emscripten
+        #else
+        "Your DPS is now 3/2 of what it was before"
+        #endif
+      }
+    }
 };
 
 constexpr int kEntryCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
