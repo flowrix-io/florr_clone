@@ -433,7 +433,7 @@ bool AchievementsPanel::render(MenuContext& ctx) {
     canvas.clip();
 
     if (known && items.empty()) {
-        text(canvas, "Every achievement here is claimed.", view.x + listWidth * 0.5,
+        text(canvas, "All claimed!", view.x + listWidth * 0.5,
              view.y + 30.0, label(15.0, kPaper, Align::Centre));
     }
 
@@ -482,7 +482,7 @@ bool AchievementsPanel::render(MenuContext& ctx) {
         // is done -- Claim, then Wear, or Worn for the style on now.
         const bool hasButton = item.state != RowState::InProgress;
         const Rect chipAt = chipRect(card);
-        text(canvas, "Name style", chipAt.x + chipAt.w * 0.5, rewardMid(card, hasButton),
+        text(canvas, "Name color", chipAt.x + chipAt.w * 0.5, rewardMid(card, hasButton),
              label(kRewardSize, kPaper, Align::Centre));
         if (hasButton) {
             const bool isWorn = claimed && item.index == worn;
@@ -492,7 +492,7 @@ bool AchievementsPanel::render(MenuContext& ctx) {
             // style being worn: the go-ahead green.
             chipStyle.fill = waiting || (claimed && !isWorn) ? borderOf(tier) : kClaimFill;
             chipStyle.textSize = 14.0;
-            const char* caption = waiting ? "..." : (!claimed ? "Claim" : (isWorn ? "Worn" : "Wear"));
+            const char* caption = waiting ? "..." : (!claimed ? "Claim" : (isWorn ? "Using" : "Use"));
             chip(canvas, chipAt, caption, !waiting && view.contains(mouse) && chipAt.contains(mouse),
                  chipStyle);
         }
