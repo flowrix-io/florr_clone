@@ -2494,7 +2494,7 @@
     },
     "paperclip": {
         "name": "Paperclip",
-        "damage": 10,
+        "damage": 14.852,
         "health": 10,
         "size": 1,
         "cooldown": 2500,
