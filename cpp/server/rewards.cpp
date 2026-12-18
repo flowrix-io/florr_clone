@@ -217,7 +217,7 @@ void GameServer::bankKills() {
                          });
         if (universal) {
             // The usual boss kill line and top damage dealer credit. Whoever
-            // qualified for the event's loot (the same damage floors) gets the
+            // qualified for the event's loot (the same per-player damage floor) gets the
             // kill in the gallery's Universal column, once per account; no stars.
             announceBossDefeat(death.entity, *type, ranked);
             const std::string universalMobId = content().mob(type->configIndex).id;

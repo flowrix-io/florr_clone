@@ -103,7 +103,6 @@ void GameServer::sendSquadUpdate(net::Connection& connection, const Squad* squad
 }
 
 void GameServer::broadcastSquadUpdate(const Squad& squad) {
-    refreshUniversalSquad(squad);
     for (const SquadMemberId& member : squad.members) {
         if (net::Connection* peer = squadConnection(member)) sendSquadUpdate(*peer, &squad);
     }

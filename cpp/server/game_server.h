@@ -1411,8 +1411,6 @@ private:
     void rebuildSquadIndex();
     /// Account-stable participation in a controlled Universal encounter.
     UniversalParticipant universalParticipant(SquadMemberId member);
-    std::vector<UniversalParticipant> universalRoster(const Squad& squad);
-    void refreshUniversalSquad(const Squad& squad);
     void refreshUniversalParticipation(UniversalDamageLedger& ledger);
     void creditUniversalDamage(Entity victim, Entity credited, double applied);
     std::vector<Entity> universalRecipients(Entity corpse);

@@ -784,9 +784,7 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     CHECK_EQ(paid.size(), std::size_t(1));
     CHECK(paid == std::vector<Entity>{session->entity});
     const auto& splitLedger = h.server.world().get<UniversalDamageLedger>(target);
-    CHECK_EQ(splitLedger.cohorts.size(), std::size_t(1));
-    if (splitLedger.cohorts.empty()) return;
-    CHECK_EQ(splitLedger.cohorts.front().members.size(), std::size_t(1));
+    CHECK_EQ(splitLedger.members.size(), std::size_t(1));
 
     alice.leaveGame();
     CHECK(h.stepUntil({&alice}, [&] { return GameServerPeer::bodyOf(h.server, "alice") == NULL_ENTITY; }));
@@ -817,13 +815,11 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     CHECK_EQ(paid.size(), std::size_t(1));
     CHECK(paid == std::vector<Entity>{GameServerPeer::bodyOf(h.server, "alice")});
     const auto& ledger = h.server.world().get<UniversalDamageLedger>(target);
-    CHECK_EQ(ledger.cohorts.size(), std::size_t(1));
-    if (ledger.cohorts.empty()) return;
-    CHECK_EQ(ledger.cohorts.front().members.size(), std::size_t(1));
+    CHECK_EQ(ledger.members.size(), std::size_t(1));
     CHECK_EQ(ledger.creditedDamage, 17.0);
 }
 
-TEST(universal_real_squads_keep_their_threshold_after_leaving_and_count_dead_members) {
+TEST(universal_real_squads_pay_each_member_on_their_own_damage) {
     Harness h("universal-squad-credit", [](const std::string& path) {
         seedUser(path, "lead", "password7");
         seedUser(path, "mate", "password7");
@@ -852,19 +848,16 @@ TEST(universal_real_squads_keep_their_threshold_after_leaving_and_count_dead_mem
     CHECK(say(h, mate, "/squad-accept"));
     h.step(3, {&lead, &mate});
     CHECK(mate.squad().inSquad);
-    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
-    CHECK(say(h, mate, "/squad-leave"));
-    h.step(3, {&lead, &mate});
-    // Leaving after hitting as a group cannot regain the solo 1.5% rule.
-    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
-    CHECK(say(h, mate, "/squad-join " + lead.squad().id));
-    h.step(3, {&lead, &mate});
-    CHECK(mate.squad().inSquad);
-    h.server.world().add<Dead>(mateBody, Dead{});
-    GameServerPeer::creditUniversal(h.server, target, leadBody, 484);
-    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
-    GameServerPeer::creditUniversal(h.server, target, leadBody, 1);
-    const auto paid = GameServerPeer::universalRecipients(h.server, target);
+    // Squadding up neither raises the floor nor carries a member who has
+    // not dealt 1.5% (15 of 1000) themselves.
+    auto paid = GameServerPeer::universalRecipients(h.server, target);
+    CHECK(paid == std::vector<Entity>{leadBody});
+    GameServerPeer::creditUniversal(h.server, target, leadBody, 500);
+    CHECK(GameServerPeer::universalRecipients(h.server, target) == std::vector<Entity>{leadBody});
+    GameServerPeer::creditUniversal(h.server, target, mateBody, 14);
+    CHECK(GameServerPeer::universalRecipients(h.server, target) == std::vector<Entity>{leadBody});
+    GameServerPeer::creditUniversal(h.server, target, mateBody, 1);
+    paid = GameServerPeer::universalRecipients(h.server, target);
     CHECK_EQ(paid.size(), std::size_t(2));
     CHECK(std::find(paid.begin(), paid.end(), leadBody) != paid.end());
     CHECK(std::find(paid.begin(), paid.end(), mateBody) != paid.end());
