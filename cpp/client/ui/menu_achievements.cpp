@@ -3,8 +3,9 @@
 // It wears what the other cards under the top icon row wear: panelCard in its
 // own red (kAchievementsSkin) with the close button in its corner, here under
 // the list panels' centred title. Along the foot: how many are claimed, as a
-// bar on the red's darker shade, the "Hide claimed" toggle, and the boxed
-// "Claim all" button -- nothing on it grey.
+// bar on the red's darker shade, the shared "Hide claimed" toggleBox, and the
+// "Claim all" button. Every button on the panel is ui::button, filled from the
+// theme's tokens (kContinue, kAccent, kControlMid, or the rim it sits on).
 //
 // The body is grouped by rarity, Common up to Apex, under the Inventory's
 // headings (the tier's name in its colour between two rules). Each task is a
@@ -12,7 +13,7 @@
 // petal tiles are: the name -- drawn in the name style the task pays, so the
 // list is its own preview -- what to do, a progress bar in the rim's shade,
 // and down the right what it pays over its button: Claim once the task is
-// done, then Wear to put that style on the nameplate, or Worn for the one on
+// done, then Use to put that style on the nameplate, or Using for the one on
 // it now, which takes it off again. Nothing on a card is see-through.
 //
 // The tasks themselves are shared/game/achievements.h's, each paying a name
@@ -33,6 +34,7 @@
 #include <string>
 #include <vector>
 
+#include "client/ease.h"
 #include "client/ui/menu_style.h"
 #include "client/ui/menu_theme.h"
 #include "client/ui/menu_widgets.h"
@@ -59,12 +61,15 @@ constexpr double kPadding = 20.0;
 /// Where the scrolling body starts: under the centred title.
 constexpr double kBodyTop = kMenuTitleTop + kMenuTitleSize + 20.0;
 
-/// The foot: the claimed bar, the toggle, and the boxed Claim all button.
+/// The foot: the claimed bar, the toggle, and the Claim all button.
 constexpr double kFootHeight = 54.0;
 constexpr double kFootBarHeight = 24.0;
 constexpr double kToggleSide = 20.0;
 constexpr double kToggleGap = 8.0;
 constexpr double kToggleTextSize = 13.0;
+/// The toggle's inner square: the Inventory's Stack toggle's rate, a quarter
+/// of the way per 60 fps frame.
+const double kToggleEaseSeconds = easeTimeConstant(0.25);
 constexpr double kFootGap = 14.0;
 constexpr double kClaimAllWidth = 120.0;
 constexpr double kClaimAllHeight = 32.0;
@@ -99,12 +104,9 @@ constexpr double kChipHeight = 26.0;
 constexpr double kChipGap = 8.0;
 constexpr double kRewardSize = 16.0;
 
-/// Claim, and the style being worn: the game's go-ahead green.
-constexpr std::uint32_t kClaimFill = 0x72D862u;
-
 /// How often an open panel asks the server again.
 constexpr double kRefreshSeconds = 3.0;
-/// How long a clicked Claim, Wear or Worn waits for the answer, so a double
+/// How long a clicked Claim, Use or Using waits for the answer, so a double
 /// click does not send two.
 constexpr double kClaimPendingSeconds = 2.0;
 
@@ -253,7 +255,7 @@ bool AchievementsPanel::render(MenuContext& ctx) {
     };
 
     // The row whose style is worn, or -1 for the plain name; and whether a
-    // Wear or Worn click is still waiting for the server to agree.
+    // Use or Using click is still waiting for the server to agree.
     int worn = -1;
     if (known) {
         for (int i = 0; i < kAchievementCount; ++i) {
@@ -356,7 +358,7 @@ bool AchievementsPanel::render(MenuContext& ctx) {
         ctx.net.claimAchievement(index);
         claimClickedAt()[static_cast<std::size_t>(index)] = now;
     };
-    // Wear a claimed row's style, or take it off if it is the one worn.
+    // Use a claimed row's style, or take it off if it is the one worn.
     const auto wear = [&](int index) {
         wearAsked_ = index == worn ? -1 : index;
         wearAskedAt_ = now;
@@ -390,17 +392,15 @@ bool AchievementsPanel::render(MenuContext& ctx) {
     panelTitle(canvas, panel, "Achievements");
     panelClose(canvas, closeRect, closeRect.contains(mouse));
 
-    // The foot's button, boxed as the game's chips are: green while there is
-    // something to claim, grey and dimmed when there is not.
+    // The foot's button: the theme's continue blue while there is something
+    // to claim, the theme's grey (kControlMid) when there is not.
     {
-        // Nothing to claim: the card's own darker red, not a grey.
-        ChipStyle style;
-        style.fill = canClaimAll ? kClaimFill : skin.border;
+        ButtonStyle style;
+        style.fill = canClaimAll ? kContinue : kControlMid;
         style.textSize = 15.0;
-        style.radius = 6.0;
-        chip(canvas, claimAllRect,
-             canClaimAll ? "Claim all (" + std::to_string(claimableTotal) + ")" : "Claim all",
-             canClaimAll && claimAllRect.contains(mouse), style);
+        button(canvas, claimAllRect,
+               canClaimAll ? "Claim all (" + std::to_string(claimableTotal) + ")" : "Claim all",
+               canClaimAll && claimAllRect.contains(mouse), false, style);
     }
 
     // How far along: claimed out of all, on the game's bar.
@@ -411,16 +411,12 @@ bool AchievementsPanel::render(MenuContext& ctx) {
                     " claimed"
               : std::string("Loading..."),
         13.0);
-    // The settings' checkbox, in the card's reds rather than the gardn grey:
-    // the darker shade for the shell, its inner square lit white when on.
+    // The shared toggle, as the Inventory's Stack and the account panel's.
     {
-        const bool hovered = toggleRow.contains(mouse);
-        fillRound(canvas, toggleBoxRect, 5.0, skin.border);
-        const std::uint32_t inner = hideClaimed_ ? kPaper : shade(skin.border, 1.2);
-        fillRound(canvas,
-                  Rect{toggleBoxRect.x + 4.0, toggleBoxRect.y + 4.0, toggleBoxRect.w - 8.0,
-                       toggleBoxRect.h - 8.0},
-                  3.0, hovered && !hideClaimed_ ? shade(skin.border, 1.4) : inner);
+        const double target = hideClaimed_ ? 1.0 : 0.0;
+        easeToward(hideLerp_, target, kToggleEaseSeconds);
+        if (std::fabs(hideLerp_ - target) < 0.01) hideLerp_ = target;
+        toggleBox(canvas, toggleBoxRect, hideLerp_);
     }
     text(canvas, hideLabel, toggleBoxRect.right() + kToggleGap, toggleRow.y + kFootBarHeight * 0.5,
          label(kToggleTextSize));
@@ -479,7 +475,7 @@ bool AchievementsPanel::render(MenuContext& ctx) {
             withSeparators(progress) + " / " + withSeparators(def.target), kBarTextSize);
 
         // The right-hand column: what it pays, and its button once the task
-        // is done -- Claim, then Wear, or Worn for the style on now.
+        // is done -- Claim, then Use, or Using for the style on now.
         const bool hasButton = item.state != RowState::InProgress;
         const Rect chipAt = chipRect(card);
         text(canvas, "Name color", chipAt.x + chipAt.w * 0.5, rewardMid(card, hasButton),
@@ -487,14 +483,15 @@ bool AchievementsPanel::render(MenuContext& ctx) {
         if (hasButton) {
             const bool isWorn = claimed && item.index == worn;
             const bool waiting = claimed ? wearWaiting : pending(item.index);
-            ChipStyle chipStyle;
-            // Waiting on the server, or Wear: the tier's rim. Claim and the
-            // style being worn: the go-ahead green.
-            chipStyle.fill = waiting || (claimed && !isWorn) ? borderOf(tier) : kClaimFill;
-            chipStyle.textSize = 14.0;
+            ButtonStyle style;
+            // Waiting on the server: the tier's rim. Claim, and Use, which
+            // equips the name colour: the theme's continue blue. Using, the
+            // colour worn now (pressing it takes it off): kAccent, on.
+            style.fill = waiting ? borderOf(tier) : (isWorn ? kAccent : kContinue);
+            style.textSize = 14.0;
             const char* caption = waiting ? "..." : (!claimed ? "Claim" : (isWorn ? "Using" : "Use"));
-            chip(canvas, chipAt, caption, !waiting && view.contains(mouse) && chipAt.contains(mouse),
-                 chipStyle);
+            button(canvas, chipAt, caption,
+                   !waiting && view.contains(mouse) && chipAt.contains(mouse), false, style);
         }
         canvas.restore();
     }

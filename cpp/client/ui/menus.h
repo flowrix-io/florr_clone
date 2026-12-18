@@ -1611,7 +1611,9 @@ private:
     double requestedAt_ = -1.0;
     /// The foot's checkbox: leave claimed cards out of the list.
     bool hideClaimed_ = false;
-    /// The last Wear or Worn click: the row asked to wear (-1 to take the
+    /// The checkbox's inner square, eased toward hideClaimed_ (ui::toggleBox).
+    double hideLerp_ = 0.0;
+    /// The last Use or Using click: the row asked to wear (-1 to take the
     /// style off), and when. Its buttons wait for the answer, so a double
     /// click does not put a style on and straight back off.
     int wearAsked_ = -1;
