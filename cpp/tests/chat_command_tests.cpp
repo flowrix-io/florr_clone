@@ -550,7 +550,9 @@ TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
     }));
 
     world.get<Health>(player).invulnerableUntilMillis = h.clock + 30000.0;
-    CHECK(say(h, client, "/admin spawn dandelion epic invisible=true"));
+    // Mythic, so the flower it is spawned on top of cannot bite it to death
+    // (two contact bites of an admin's body) before it is looked at.
+    CHECK(say(h, client, "/admin spawn dandelion mythic invisible=true"));
     const auto dandelion = content().mobIndex("dandelion");
     Entity ringMob = NULL_ENTITY;
     mobs.each([&](Entity e, MobType& type) {

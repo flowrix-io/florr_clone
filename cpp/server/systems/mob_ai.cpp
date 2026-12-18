@@ -2610,7 +2610,7 @@ void MobAiSystem::fireRingPetal(World& world, Entity self, const PetalRingSpec& 
 }
 
 void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double nowMillis) {
-    // Once a tick: the seeds a ring owes are paid one a contact bite.
+    // Once a tick: the seeds a ring owes are paid one a go of the contact pace.
     shedClock_.advance();
 
     // Orphans first, and from the SEED's side.
@@ -2699,12 +2699,12 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
 
         if (ring->pending <= 0) continue;
 
-        // ONE seed per contact bite (kContactBitesPerSecond) however many hits
-        // landed. A ring meeting a flower is twenty contacts a second, and
-        // paying every one of them off in the tick it arrived would empty a
-        // ten-petal dandelion in a moment and put ten shots on the same pixel.
-        // On the contact clock rather than every tick, so a faster server
-        // does not shed faster.
+        // ONE seed per go of the contact pace (kContactPacePerSecond) however
+        // many hits landed. A ring meeting a flower is tens of contacts a
+        // second, and paying every one of them off in the tick it arrived
+        // would empty a ten-petal dandelion in a moment and put ten shots on
+        // the same pixel. On the pace rather than every tick, so a faster
+        // server does not shed faster.
         if (!shedClock_.bites()) continue;
 
         // The outermost live seat goes first, so a ring empties in a readable

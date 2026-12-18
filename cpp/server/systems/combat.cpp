@@ -2369,6 +2369,7 @@ void CombatSystem::beginTick(World& world, double nowMillis, double dt, EventQue
     divisions_.clear();
     ++tick_;
     contactClock_.advance();
+    paceClock_.advance();
 
     // Standing damage first, so a mob that was already dying from poison is
     // dead before the petals that poisoned it swing again -- and its bounty is
@@ -3405,10 +3406,11 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                 // Every mob touching the flower recoils, the one-bump rule
                 // notwithstanding: that rule stops a pile stacking shoves on
                 // the FLOWER, and each mob in the pile still hit it.
-                // On the contact clock, as the bite is: it is gardn's kick per
-                // 20 Hz tick of contact, and a mob still overlapping on the
-                // next tick of a faster server would otherwise take it again.
-                if (source.gardnRecoil && contactClock_.bites()) {
+                // On the contact pace (kContactPacePerSecond): it is gardn's
+                // kick per 20 Hz tick of contact, and a mob still overlapping
+                // on the next tick of a faster server would otherwise take it
+                // again.
+                if (source.gardnRecoil && paceClock_.bites() > 0) {
                     recoilOffFlower(world, source.attacker, victim, offset);
                 }
                 if (source.yieldsToFlower) {
@@ -3450,7 +3452,6 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                                   source.reflectionDamageCap, transform->position, false)) {
                 break; // the mirror is now reloading
             }
-            if (!canHit(world, victim, source.attacker, nowMillis)) continue;
 
             // Almost nothing is throttled in the reference, and the throttle
             // that survives is not keyed the way a hit ledger usually is.
@@ -3468,268 +3469,299 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                                         : std::max(0.0, source.hitIntervalMillis);
             // Unthrottled contact bites on the contact clock, not on every
             // tick (kContactBitesPerSecond), so neither the damage a second
-            // nor what a petal pays back for it moves with the tick rate. A
-            // throttled source is paced in milliseconds already.
-            if (interval <= 0.0 && !contactClock_.bites()) continue;
-            const bool perVictim = !source.isPetal || source.hitIntervalPerVictim;
-            // Read, do not create: an attacker that has never landed a hit
-            // should not pay an archetype move just for being near something.
-            const HitCooldowns* armed =
-                interval > 0.0 ? world.tryGet<HitCooldowns>(source.attacker) : nullptr;
-            if (armed != nullptr &&
-                !(perVictim ? armed->ready(victim, nowMillis) : armed->globalReady(nowMillis))) {
-                continue;
-            }
-
-            // A claw's bonus is decided here, per victim, off the health the
-            // victim has BEFORE this hit.
-            const bool copiesBody = source.damageFromMobBody &&
-                                    (world.has<MobTag>(victim) || world.has<NpcTag>(victim));
-            // Prism returns the same rarity-dependent share of a body's
-            // damage as of a projectile's, before normal target defences.
-            double swing = copiesBody ? mirroredBodyDamage(world, victim) *
-                                           source.reflectionDamageMultiplier
-                                     : swingDamage(world, source.damage, source.critDamage, victim);
-            // ...and no more than the Prism's damage cap for its tier.
-            if (copiesBody && source.reflectionDamageCap > 0.0) {
-                swing = std::min(swing, source.reflectionDamageCap);
-            }
-            // The first Icosahedron hit keeps its normal damage; each bounce
-            // retains 75% of the previous hit, using the petal's current stats.
-            if (const auto* petal = world.tryGet<PetalInstance>(source.attacker)) {
-                if (petal->ricochet.enabled && petal->ricochet.active) {
-                    swing *= std::pow(0.75, petal->ricochet.hits);
+            // nor what a petal pays back for it moves with the tick rate: as
+            // many whole bites as the clock owes this tick, each at its own
+            // time, so the victim's post-hit window judges each where it fell.
+            // A throttled source is paced in milliseconds already, and swings
+            // once a tick at most.
+            const int bites = interval > 0.0 ? 1 : contactClock_.bites();
+            bool bodyLanded = false;
+            for (int bite = 0; bite < bites; ++bite) {
+                // Where in the tick this bite fell. It times the hit itself --
+                // the victim's shield, the window the hit opens, the dodge --
+                // and nothing else: riders, ledgers and the ricochet keep the
+                // tick's own time, which every cooldown they answer to was
+                // judged at.
+                const double biteMillis =
+                    interval > 0.0 ? nowMillis : nowMillis - contactClock_.agoMillis(bite);
+                // A petal its last bite broke bites no more.
+                if (bite > 0 &&
+                    (!world.isAlive(source.attacker) || world.has<Dead>(source.attacker))) {
+                    break;
                 }
-            }
-            // A plank's 20x, against the things that are not bodies: a shot,
-            // a petal, a seat on a mob's ring.
-            if (source.shotDamageScale != 1.0 &&
-                (world.has<ProjectileTag>(victim) || world.has<PetalInstance>(victim) ||
-                 world.has<MobRingPetal>(victim))) {
-                swing *= source.shotDamageScale;
-            }
-            // A disc's cut, on the one kind of hit it is for: a body colliding
-            // with the flower. florr's "mobs and flowers" -- but no flower's
-            // body hurts another here (see above), so a mob, a seat on its
-            // ring or a hostile NPC is every collision there is. A petal, a
-            // shot, a field or a shock goes past it whole.
-            if (mobTouchesPlayer) swing *= collisionDamageTakenScale(world, victim);
-            // A paperclip's bonus, on a mob of the group it is for.
-            if (source.bonusGroup != kInvalidIndex) {
-                if (const MobType* type = world.tryGet<MobType>(victim)) {
-                    const auto& groups = content.mob(type->configIndex).groups;
-                    if (std::any_of(groups.begin(), groups.end(), [&](const MobGroupMember& m) {
-                            return m.group == source.bonusGroup;
-                        })) {
-                        swing *= source.bonusGroupScale;
+                if (!canHit(world, victim, source.attacker, biteMillis)) continue;
+                const bool perVictim = !source.isPetal || source.hitIntervalPerVictim;
+                // Read, do not create: an attacker that has never landed a hit
+                // should not pay an archetype move just for being near something.
+                const HitCooldowns* armed =
+                    interval > 0.0 ? world.tryGet<HitCooldowns>(source.attacker) : nullptr;
+                if (armed != nullptr && !(perVictim ? armed->ready(victim, nowMillis)
+                                                    : armed->globalReady(nowMillis))) {
+                    continue;
+                }
+
+                // A claw's bonus is decided here, per victim, off the health the
+                // victim has BEFORE this hit.
+                const bool copiesBody = source.damageFromMobBody &&
+                                        (world.has<MobTag>(victim) || world.has<NpcTag>(victim));
+                // Prism returns the same rarity-dependent share of a body's
+                // damage as of a projectile's, before normal target defences.
+                double swing = copiesBody ? mirroredBodyDamage(world, victim) *
+                                               source.reflectionDamageMultiplier
+                                         : swingDamage(world, source.damage, source.critDamage,
+                                                       victim);
+                // ...and no more than the Prism's damage cap for its tier.
+                if (copiesBody && source.reflectionDamageCap > 0.0) {
+                    swing = std::min(swing, source.reflectionDamageCap);
+                }
+                // The first Icosahedron hit keeps its normal damage; each bounce
+                // retains 75% of the previous hit, using the petal's current stats.
+                if (const auto* petal = world.tryGet<PetalInstance>(source.attacker)) {
+                    if (petal->ricochet.enabled && petal->ricochet.active) {
+                        swing *= std::pow(0.75, petal->ricochet.hits);
                     }
                 }
-            }
-            // Before the dice and the glitch roll, which a second exchange
-            // (kPetalContactExchanges, below) rolls afresh.
-            const double steadySwing = swing;
-            swing = rollDiceDamage(swing, source.diceChance);
-            if (source.hitKind == DamageKind::Glitch) swing = rollGlitchDamage(swing);
-            DamageResult hit =
-                applyDamage(world, victim, source.attacker, swing, nowMillis, source.hitKind,
-                            source.elemental);
-            // A swing of NOTHING is still a swing. canHit() has already vouched
-            // for this victim one line above -- alive, not a corpse, not
-            // invulnerable, on the other side -- so the only refusal
-            // applyDamage can add here is a damage figure of zero, and several
-            // petals carry one deliberately: iris and blue_iris are pure
-            // poison, bubble and bomb pure utility. The reference never looks
-            // at the number; it applies every rider and charges the petal its
-            // own health BELOW damageMob(), so a zero-damage petal poisons,
-            // shoves and wears out exactly like any other. Read as a refusal,
-            // those four petals landed nothing at all and never broke.
-            //
-            // It can still MISS. applyDamage refuses a zero before it rolls
-            // evasion, so the roll for one is made here -- an iris is an attack
-            // like any other, and a fly that could not side-step the one petal
-            // that needs no damage to kill it would not be evasive at all.
-            const bool zeroSwing = source.isPetal && swing == 0.0;
-            if (zeroSwing && hit.refused && rollDodge(world, victim, nowMillis)) {
-                hit.dodged = true;
-            }
-            // A miss lands nothing, costs the petal nothing -- it touched
-            // nothing -- and still spends the pacing below, as a swing does.
-            const bool landed = !hit.dodged && (!hit.refused || zeroSwing);
-            // Petal knockback is set after the hit using its own stat and the
-            // victim's mass, exactly like playerState.ts. Mob contact already
-            // bounced the flower above (bounceOffMob).
-            //
-            // Every rider sits BELOW the reference's already-dead `continue`
-            // and inside its not-invulnerable branch, so a refused hit lands
-            // none of them: it credits the ledger and nothing else.
-            if (landed && !hit.killed) {
-                if (source.isPetal) {
-                    applyKnockback(world, victim, offset, source.knockback);
+                // A plank's 20x, against the things that are not bodies: a shot,
+                // a petal, a seat on a mob's ring.
+                if (source.shotDamageScale != 1.0 &&
+                    (world.has<ProjectileTag>(victim) || world.has<PetalInstance>(victim) ||
+                     world.has<MobRingPetal>(victim))) {
+                    swing *= source.shotDamageScale;
                 }
-                applyPoison(world, victim, source.attacker, source.poisonPerSecond,
-                            source.poisonDurationMillis, nowMillis,
-                            source.elemental);
-                // After the bite above, so a petal carrying both stretches
-                // its own poison too.
-                applyExtraPoison(world, victim, source.extraPoisonMillis, nowMillis);
-                applySlow(world, victim, source.slowFactor, source.slowDurationMillis,
-                          source.rarity, nowMillis);
-                applyNoHeal(world, victim, source.noHealDurationMillis, nowMillis);
-                // A rider like the other two, and for the same reason it has to
-                // be: armour can absorb a bur's own damage whole, and a strip
-                // that only landed when the damage did would be a petal that
-                // cannot counter the one thing it exists to counter. `landed`
-                // covers that -- a swing of nothing is still a swing.
-                applyArmorShred(world, victim, source.armorReduction, nowMillis);
-            }
-
-            // A yin yang turns a C++ it lands on into a C--. Queued, never
-            // done here: the swap destroys this victim and creates another
-            // while this loop is still walking the broadphase's answer. Not
-            // a pet, whose owner and slot the spawner knows nothing of; not
-            // a killing blow, which leaves a corpse and its loot instead.
-            if (landed && !hit.killed && source.convertsFrom != kInvalidIndex &&
-                source.convertsInto != kInvalidIndex && !world.has<Pet>(victim)) {
-                const MobType* type = world.tryGet<MobType>(victim);
-                const bool queued =
-                    std::any_of(conversions_.begin(), conversions_.end(),
-                                [&](const MobConversion& c) { return c.mob == victim; });
-                if (type != nullptr && type->configIndex == source.convertsFrom && !queued) {
-                    conversions_.push_back({victim, source.convertsInto});
-                }
-            }
-
-            // A divider splits what it lands on, up to its own tier: queued for
-            // the same reason, and a miss divides nothing. The spawner refuses
-            // whatever cannot come apart, and the petal breaks only on what does.
-            if (landed && !hit.killed && source.dividesInto > 0 && world.has<MobTag>(victim) &&
-                !world.has<Pet>(victim) && !world.has<DividedMob>(victim)) {
-                const MobType* type = world.tryGet<MobType>(victim);
-                const auto* petal = world.tryGet<PetalInstance>(source.attacker);
-                if (type != nullptr && petal != nullptr &&
-                    dividerReaches(source.rarity, type->rarity)) {
-                    divisions_.push_back(
-                        {victim, source.dividesInto, source.attacker, source.owner, petal->slot});
-                }
-            }
-
-            // Fang: the flower drinks a fraction of what the hit actually took
-            // off -- the health bar's loss, not the swing, so armour and
-            // overkill cost it exactly what they cost the hit. A killing blow
-            // still took something, and still feeds.
-            if (source.lifesteal > 0.0 && hit.applied > 0.0) {
-                stealLife(world, source.owner, hit.applied * source.lifesteal, nowMillis);
-            }
-
-            // Record the bounce only after a real hit, and re-fetch after damage
-            // may have moved an ECS row. Clearing the target prevents a second
-            // hit in this same candidate loop (or on a previously visited mob).
-            if (landed && source.isPetal && world.has<MobTag>(victim)) {
-                if (auto* petal = world.tryGet<PetalInstance>(source.attacker)) {
-                    petal->ricochet.landed(victim, nowMillis);
-                    if (petal->ricochet.active && petal->ricochet.hits == 1) {
-                        petal->ricochet.target = ricochetTarget(world, source.attacker, nowMillis);
-                        petal->ricochet.protectSecondHit =
-                            petal->ricochet.target != NULL_ENTITY;
-                    }
-                    // Arming the next target now protects the first contact,
-                    // but movement must get a tick before the next bounce lands.
-                    ricochetHit = petal->ricochet.enabled && petal->ricochet.active;
-                }
-            }
-
-            // The petal pays for the hit out of its own health, at the mob's
-            // full damage stat, in the same block and on the same tick as the
-            // damage it dealt. This IS the reload cycle: a ring that hits
-            // thirty times a second and never bleeds is unbreakable, and the
-            // break/reload rhythm is most of what paces the fight.
-            //
-            // Exempt for a petal that names a `damageCooldown` -- glass and
-            // infinity never break on contact. Recoil rather than Direct, but
-            // a blow as far as armour goes: a bone shrugs off the part of the
-            // bite its armour covers. The petal flashes for what it lost, and
-            // carries no number: a petal is on neither of the reference's two
-            // damage-report channels (see flashStruck).
-            //
-            // A hostile NPC charges it too, at its mob's damage: a dummy that
-            // let a ring hit for free would flatter every build tested on it.
-            // (A players'-side NPC never gets here -- canHit refused it.)
-            //
-            // Not a loose petal: the mobs it touches bite it already (the
-            // looseVictim rule above), and charging the same contact twice
-            // would halve the moon's life for nothing the player did.
-            //
-            // A privet pays everything it has left, so a mob with no bite --
-            // or one it out-tiers -- cannot keep it out stretching the same
-            // poison every tick. Its landing is the whole of its life.
-            if (landed && source.isPetal && !source.isLoose && source.hitIntervalMillis <= 0.0 &&
-                (world.has<MobTag>(victim) || world.has<NpcTag>(victim))) {
-                double recoil = contactDamageOf(world, victim);
-                if (source.spentOnHit) {
-                    if (const Health* own = world.tryGet<Health>(source.attacker)) {
-                        recoil = std::max(recoil, own->current);
+                // A disc's cut, on the one kind of hit it is for: a body colliding
+                // with the flower. florr's "mobs and flowers" -- but no flower's
+                // body hurts another here (see above), so a mob, a seat on its
+                // ring or a hostile NPC is every collision there is. A petal, a
+                // shot, a field or a shock goes past it whole.
+                if (mobTouchesPlayer) swing *= collisionDamageTakenScale(world, victim);
+                // A paperclip's bonus, on a mob of the group it is for.
+                if (source.bonusGroup != kInvalidIndex) {
+                    if (const MobType* type = world.tryGet<MobType>(victim)) {
+                        const auto& groups = content.mob(type->configIndex).groups;
+                        if (std::any_of(groups.begin(), groups.end(), [&](const MobGroupMember& m) {
+                                return m.group == source.bonusGroup;
+                            })) {
+                            swing *= source.bonusGroupScale;
+                        }
                     }
                 }
-                applyDamage(world, source.attacker, victim, recoil, nowMillis, DamageKind::Recoil);
-
-                // Contact runs at kPetalContactExchanges times the contact
-                // clock (kContactBitesPerSecond), not the tick: a
-                // petal that came through the exchange above trades again,
-                // straight away -- its damage for the mob's bite. One that
-                // broke on the first is untouched; one with the health for
-                // many hits lands them, and breaks, that much sooner. Damage
-                // only: the riders above (poison, slow, knockback) are
-                // refreshed by the first exchange and would only stack here.
-                // Not for a ricochet, whose bounce counts hits; a yin yang or
-                // divider, whose queued change wants the victim as it is; a
-                // claw, whose crit was decided off the health before the
-                // first; or a zero swing, which would only break sooner.
-                const bool exchangesAgain =
-                    !hit.killed && !zeroSwing && !source.spentOnHit && !copiesBody &&
-                    source.critDamage <= 0.0 && source.convertsFrom == kInvalidIndex &&
-                    source.dividesInto <= 0;
-                const auto* ricochet = world.tryGet<PetalInstance>(source.attacker);
-                for (int exchange = 1; exchangesAgain && exchange < kPetalContactExchanges &&
-                                       !(ricochet != nullptr && ricochet->ricochet.enabled);
-                     ++exchange) {
-                    if (!world.isAlive(source.attacker) || world.has<Dead>(source.attacker)) break;
-                    if (!world.isAlive(victim) || world.has<Dead>(victim)) break;
-                    if (!canHit(world, victim, source.attacker, nowMillis)) break;
-                    double again = rollDiceDamage(steadySwing, source.diceChance);
-                    if (source.hitKind == DamageKind::Glitch) again = rollGlitchDamage(again);
-                    const DamageResult next = applyDamage(world, victim, source.attacker, again,
-                                                          nowMillis, source.hitKind,
-                                                          source.elemental);
-                    if (next.dodged || next.refused) break;
-                    if (source.lifesteal > 0.0 && next.applied > 0.0) {
-                        stealLife(world, source.owner, next.applied * source.lifesteal, nowMillis);
-                    }
-                    if (next.killed) break;
-                    applyDamage(world, source.attacker, victim, contactDamageOf(world, victim),
-                                nowMillis, DamageKind::Recoil);
+                // Before the dice and the glitch roll, which a second exchange
+                // (kPetalContactExchanges, below) rolls afresh.
+                const double steadySwing = swing;
+                swing = rollDiceDamage(swing, source.diceChance);
+                if (source.hitKind == DamageKind::Glitch) swing = rollGlitchDamage(swing);
+                DamageResult hit =
+                    applyDamage(world, victim, source.attacker, swing, biteMillis, source.hitKind,
+                                source.elemental);
+                // A swing of NOTHING is still a swing. canHit() has already vouched
+                // for this victim one line above -- alive, not a corpse, not
+                // invulnerable, on the other side -- so the only refusal
+                // applyDamage can add here is a damage figure of zero, and several
+                // petals carry one deliberately: iris and blue_iris are pure
+                // poison, bubble and bomb pure utility. The reference never looks
+                // at the number; it applies every rider and charges the petal its
+                // own health BELOW damageMob(), so a zero-damage petal poisons,
+                // shoves and wears out exactly like any other. Read as a refusal,
+                // those four petals landed nothing at all and never broke.
+                //
+                // It can still MISS. applyDamage refuses a zero before it rolls
+                // evasion, so the roll for one is made here -- an iris is an attack
+                // like any other, and a fly that could not side-step the one petal
+                // that needs no damage to kill it would not be evasive at all.
+                const bool zeroSwing = source.isPetal && swing == 0.0;
+                if (zeroSwing && hit.refused && rollDodge(world, victim, biteMillis)) {
+                    hit.dodged = true;
                 }
-            }
+                // A miss lands nothing, costs the petal nothing -- it touched
+                // nothing -- and still spends the pacing below, as a swing does.
+                const bool landed = !hit.dodged && (!hit.refused || zeroSwing);
+                // Petal knockback is set after the hit using its own stat and the
+                // victim's mass, exactly like playerState.ts. Mob contact already
+                // bounced the flower above (bounceOffMob).
+                //
+                // Every rider sits BELOW the reference's already-dead `continue`
+                // and inside its not-invulnerable branch, so a refused hit lands
+                // none of them: it credits the ledger and nothing else.
+                if (landed && !hit.killed) {
+                    if (source.isPetal) {
+                        applyKnockback(world, victim, offset, source.knockback);
+                    }
+                    applyPoison(world, victim, source.attacker, source.poisonPerSecond,
+                                source.poisonDurationMillis, nowMillis,
+                                source.elemental);
+                    // After the bite above, so a petal carrying both stretches
+                    // its own poison too.
+                    applyExtraPoison(world, victim, source.extraPoisonMillis, nowMillis);
+                    applySlow(world, victim, source.slowFactor, source.slowDurationMillis,
+                              source.rarity, nowMillis);
+                    applyNoHeal(world, victim, source.noHealDurationMillis, nowMillis);
+                    // A rider like the other two, and for the same reason it has to
+                    // be: armour can absorb a bur's own damage whole, and a strip
+                    // that only landed when the damage did would be a petal that
+                    // cannot counter the one thing it exists to counter. `landed`
+                    // covers that -- a swing of nothing is still a swing.
+                    applyArmorShred(world, victim, source.armorReduction, nowMillis);
+                }
 
-            // Re-fetched, never cached across the calls above: adding Dead or
-            // Knockback to the victim relocates archetype rows, and the
-            // attacker's own row may be one of the ones that moved.
-            if (interval > 0.0) {
-                HitCooldowns& cooldowns = world.ensure<HitCooldowns>(source.attacker);
-                if (!perVictim) cooldowns.armGlobal(nowMillis + interval);
-                // ready() above passed, so this only stamps -- into a spent
-                // slot where there is one, keeping a glass's list as short as
-                // the clump it is in.
-                else (void)cooldowns.tryArm(victim, nowMillis, nowMillis + interval);
-            }
+                // A yin yang turns a C++ it lands on into a C--. Queued, never
+                // done here: the swap destroys this victim and creates another
+                // while this loop is still walking the broadphase's answer. Not
+                // a pet, whose owner and slot the spawner knows nothing of; not
+                // a killing blow, which leaves a corpse and its loot instead.
+                if (landed && !hit.killed && source.convertsFrom != kInvalidIndex &&
+                    source.convertsInto != kInvalidIndex && !world.has<Pet>(victim)) {
+                    const MobType* type = world.tryGet<MobType>(victim);
+                    const bool queued =
+                        std::any_of(conversions_.begin(), conversions_.end(),
+                                    [&](const MobConversion& c) { return c.mob == victim; });
+                    if (type != nullptr && type->configIndex == source.convertsFrom && !queued) {
+                        conversions_.push_back({victim, source.convertsInto});
+                    }
+                }
 
-            // The other half of the one-per-tick contact rule, for the
-            // direction mobContactedPlayers_ cannot see. resolvePlayerMobContact
-            // breaks out of its candidate loop on the first LIVE mob it
-            // collides with, so a flower's body lands one hit per tick however
-            // many mobs it is wedged between -- a corpse it is also touching
-            // costs it nothing, because that candidate is skipped rather than
-            // ending the loop, which is what canHit() refusing above does.
-            if (source.isPlayerBody && !hit.refused) break;
+                // A divider splits what it lands on, up to its own tier: queued for
+                // the same reason, and a miss divides nothing. The spawner refuses
+                // whatever cannot come apart, and the petal breaks only on what does.
+                if (landed && !hit.killed && source.dividesInto > 0 && world.has<MobTag>(victim) &&
+                    !world.has<Pet>(victim) && !world.has<DividedMob>(victim)) {
+                    const MobType* type = world.tryGet<MobType>(victim);
+                    const auto* petal = world.tryGet<PetalInstance>(source.attacker);
+                    if (type != nullptr && petal != nullptr &&
+                        dividerReaches(source.rarity, type->rarity)) {
+                        divisions_.push_back({victim, source.dividesInto, source.attacker,
+                                              source.owner, petal->slot});
+                    }
+                }
+
+                // Fang: the flower drinks a fraction of what the hit actually took
+                // off -- the health bar's loss, not the swing, so armour and
+                // overkill cost it exactly what they cost the hit. A killing blow
+                // still took something, and still feeds.
+                if (source.lifesteal > 0.0 && hit.applied > 0.0) {
+                    stealLife(world, source.owner, hit.applied * source.lifesteal, nowMillis);
+                }
+
+                // Record the bounce only after a real hit, and re-fetch after damage
+                // may have moved an ECS row. Clearing the target prevents a second
+                // hit in this same candidate loop (or on a previously visited mob).
+                if (landed && source.isPetal && world.has<MobTag>(victim)) {
+                    if (auto* petal = world.tryGet<PetalInstance>(source.attacker)) {
+                        petal->ricochet.landed(victim, nowMillis);
+                        if (petal->ricochet.active && petal->ricochet.hits == 1) {
+                            petal->ricochet.target =
+                                ricochetTarget(world, source.attacker, nowMillis);
+                            petal->ricochet.protectSecondHit =
+                                petal->ricochet.target != NULL_ENTITY;
+                        }
+                        // Arming the next target now protects the first contact,
+                        // but movement must get a tick before the next bounce lands.
+                        ricochetHit = petal->ricochet.enabled && petal->ricochet.active;
+                    }
+                }
+
+                // The petal pays for the hit out of its own health, at the mob's
+                // full damage stat, in the same block and on the same tick as the
+                // damage it dealt. This IS the reload cycle: a ring that hits
+                // thirty times a second and never bleeds is unbreakable, and the
+                // break/reload rhythm is most of what paces the fight.
+                //
+                // Exempt for a petal that names a `damageCooldown` -- glass and
+                // infinity never break on contact. Recoil rather than Direct, but
+                // a blow as far as armour goes: a bone shrugs off the part of the
+                // bite its armour covers. The petal flashes for what it lost, and
+                // carries no number: a petal is on neither of the reference's two
+                // damage-report channels (see flashStruck).
+                //
+                // A hostile NPC charges it too, at its mob's damage: a dummy that
+                // let a ring hit for free would flatter every build tested on it.
+                // (A players'-side NPC never gets here -- canHit refused it.)
+                //
+                // Not a loose petal: the mobs it touches bite it already (the
+                // looseVictim rule above), and charging the same contact twice
+                // would halve the moon's life for nothing the player did.
+                //
+                // A privet pays everything it has left, so a mob with no bite --
+                // or one it out-tiers -- cannot keep it out stretching the same
+                // poison every tick. Its landing is the whole of its life.
+                if (landed && source.isPetal && !source.isLoose &&
+                    source.hitIntervalMillis <= 0.0 &&
+                    (world.has<MobTag>(victim) || world.has<NpcTag>(victim))) {
+                    double recoil = contactDamageOf(world, victim);
+                    if (source.spentOnHit) {
+                        if (const Health* own = world.tryGet<Health>(source.attacker)) {
+                            recoil = std::max(recoil, own->current);
+                        }
+                    }
+                    applyDamage(world, source.attacker, victim, recoil, biteMillis,
+                                DamageKind::Recoil);
+
+                    // Contact runs at kPetalContactExchanges times the contact
+                    // clock (kContactBitesPerSecond), not the tick: a
+                    // petal that came through the exchange above trades again,
+                    // straight away -- its damage for the mob's bite. One that
+                    // broke on the first is untouched; one with the health for
+                    // many hits lands them, and breaks, that much sooner. Damage
+                    // only: the riders above (poison, slow, knockback) are
+                    // refreshed by the first exchange and would only stack here.
+                    // Not for a ricochet, whose bounce counts hits; a yin yang or
+                    // divider, whose queued change wants the victim as it is; a
+                    // claw, whose crit was decided off the health before the
+                    // first; or a zero swing, which would only break sooner.
+                    const bool exchangesAgain =
+                        !hit.killed && !zeroSwing && !source.spentOnHit && !copiesBody &&
+                        source.critDamage <= 0.0 && source.convertsFrom == kInvalidIndex &&
+                        source.dividesInto <= 0;
+                    const auto* ricochet = world.tryGet<PetalInstance>(source.attacker);
+                    for (int exchange = 1; exchangesAgain && exchange < kPetalContactExchanges &&
+                                           !(ricochet != nullptr && ricochet->ricochet.enabled);
+                         ++exchange) {
+                        if (!world.isAlive(source.attacker) || world.has<Dead>(source.attacker)) {
+                            break;
+                        }
+                        if (!world.isAlive(victim) || world.has<Dead>(victim)) break;
+                        if (!canHit(world, victim, source.attacker, biteMillis)) break;
+                        double again = rollDiceDamage(steadySwing, source.diceChance);
+                        if (source.hitKind == DamageKind::Glitch) again = rollGlitchDamage(again);
+                        const DamageResult next = applyDamage(world, victim, source.attacker, again,
+                                                              biteMillis, source.hitKind,
+                                                              source.elemental);
+                        if (next.dodged || next.refused) break;
+                        if (source.lifesteal > 0.0 && next.applied > 0.0) {
+                            stealLife(world, source.owner, next.applied * source.lifesteal,
+                                      nowMillis);
+                        }
+                        if (next.killed) break;
+                        applyDamage(world, source.attacker, victim, contactDamageOf(world, victim),
+                                    biteMillis, DamageKind::Recoil);
+                    }
+                }
+
+                // Re-fetched, never cached across the calls above: adding Dead or
+                // Knockback to the victim relocates archetype rows, and the
+                // attacker's own row may be one of the ones that moved.
+                if (interval > 0.0) {
+                    HitCooldowns& cooldowns = world.ensure<HitCooldowns>(source.attacker);
+                    if (!perVictim) cooldowns.armGlobal(nowMillis + interval);
+                    // ready() above passed, so this only stamps -- into a spent
+                    // slot where there is one, keeping a glass's list as short as
+                    // the clump it is in.
+                    else (void)cooldowns.tryArm(victim, nowMillis, nowMillis + interval);
+                }
+
+                // The other half of the one-per-bite contact rule, for the
+                // direction mobContactedPlayers_ cannot see.
+                // resolvePlayerMobContact breaks out of its candidate loop on
+                // the first LIVE mob it collides with, so a flower's body lands
+                // one hit per bite however many mobs it is wedged between --
+                // every bite of the tick on that one mob, as it would at a tick
+                // a bite. A corpse it is also touching costs it nothing,
+                // because that candidate is skipped rather than ending the
+                // loop, which is what canHit() refusing above does.
+                if (source.isPlayerBody && !hit.refused) bodyLanded = true;
+                // A ricochet waits a tick for movement before its next bounce.
+                if (ricochetHit) break;
+            }
+            if (bodyLanded) break;
         }
     }
 }
@@ -4256,8 +4288,10 @@ void CombatSystem::tickProjectiles(World& world, const SpatialGrid& grid,
                 // passing through on the contact clock, as a petal resting on
                 // it does, and not on every tick: the damage, push and poison
                 // it lands a second would otherwise move with the tick rate.
-                // A body it has only just reached it hits at once.
-                if (reloadInterval <= 0.0 && !contactClock_.bites() &&
+                // A body it has only just reached it hits at once. Once a tick
+                // at most, though the clock may owe the tick two bites: a shot
+                // is through a body in a tick or two.
+                if (reloadInterval <= 0.0 && contactClock_.bites() == 0 &&
                     ledger->knows(impact.victim)) {
                     continue;
                 }

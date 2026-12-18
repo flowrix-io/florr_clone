@@ -390,47 +390,81 @@ inline constexpr double kDefaultPetalReloadMillis = 10000.0;
 inline constexpr double kPetalHitIntervalMillis = 0.0;
 
 /// How many times a second unthrottled contact bites: a petal resting on a
-/// mob, a mob resting on a flower, a flower's body, a pet and a wild mob, a
-/// shot still passing through a body, and the few things that repeat at the
-/// pace of those (a dandelion shedding seeds, a glitch healing pets).
+/// mob, a mob resting on a flower, a flower's body, a pet and a wild mob, and
+/// a shot still passing through a body (once a tick at most, see
+/// CombatSystem::tickProjectiles).
 ///
 /// None of those has an interval of its own -- each lands once per chance it
 /// gets, and the petal pays the mob's damage back on the same one -- so if the
 /// chances came once a tick, every DPS in the game, and every petal's life
 /// against a mob, would move with net::kTicksPerSecond. They come on this
-/// clock instead (ContactClock), which counts ticks, not wall time: at 20 Hz
-/// it is every tick, as it always was; at 60 it is every third, and each bite
-/// is still whole, so a petal that breaks on its first touch still lands that
-/// touch in full. The bumps and shoves of the same contact are physics and
-/// still run every tick (restated by tickrate::).
+/// clock instead (ContactClock), which counts ticks, not wall time, and lands
+/// as many whole bites on a tick as the time since the last one owes: at a
+/// 20 Hz tick that is one, one, two, one, two... -- 30 a second -- and at 60
+/// it is one every other tick. Each bite is whole, so a petal that breaks on
+/// its first touch still lands that touch in full, and each has its own place
+/// in time (ContactClock::agoMillis), so a window stated in bites
+/// (kPostHitInvulnerabilityMillis) still refuses the bite it is meant to when
+/// two of them land on the same tick. The bumps and shoves of the same contact
+/// are physics and still run every tick (restated by tickrate::).
 ///
-/// The game was balanced at 20 Hz; this is that rate, not the tick rate.
-inline constexpr int kContactBitesPerSecond = 20;
+/// The game's DPS is balanced at 30 bites a second, the TypeScript server's
+/// tick rate (the user's call, 2026-12-17); this is that rate, not the tick
+/// rate.
+inline constexpr int kContactBitesPerSecond = 30;
 inline constexpr double kContactBiteMillis = 1000.0 / kContactBitesPerSecond;
-// A tick can give contact one chance to bite, not two: below this the clock
-// would owe some ticks a second bite, and a double bite would stack past
-// every window stated in bites (kPostHitInvulnerabilityMillis). Lower the
-// clock with the rate if the rate ever has to go under it.
-static_assert(net::kTicksPerSecond >= kContactBitesPerSecond,
-              "the tick rate must be at least the contact clock's (kContactBitesPerSecond)");
 
-/// The contact clock: advance() once a tick, then bites() says whether
-/// unthrottled contact lands on this one. Counts ticks rather than reading the
-/// wall clock, so at 20 Hz it bites on every tick with no jitter to skip one,
-/// and at a rate that is not a multiple of 20 it still bites 20 times in every
-/// second -- 30 Hz bites on two ticks in three. The credit starts a whole bite
-/// in, so the first tick bites at any rate.
-struct ContactClock {
-    int credit = net::kTicksPerSecond - kContactBitesPerSecond;
-    bool biting = true;
+/// The pace of the things contact sets off that are not its damage: gardn's
+/// recoil kick off a flower, a dandelion shedding a seed, a glitch healing the
+/// pets it touches, and the shortest a reload or a pulse interval can be. They
+/// were tuned to gardn's 20 Hz step and stay on it, whatever kContactBitesPerSecond
+/// is.
+inline constexpr int kContactPacePerSecond = 20;
+inline constexpr double kContactPaceMillis = 1000.0 / kContactPacePerSecond;
+// The pace's users act at most once a tick, so a tick can owe them one go and
+// not two. Lower the pace with the rate if the rate ever has to go under it.
+static_assert(net::kTicksPerSecond >= kContactPacePerSecond,
+              "the tick rate must be at least the contact pace (kContactPacePerSecond)");
+
+/// A clock of `PerSecond` events counted off the tick: advance() once a tick,
+/// then bites() says how many of them fall on this one. Counts ticks rather
+/// than reading the wall clock, so there is no jitter to skip one: at a rate
+/// that divides the tick rate's multiples it lands them evenly, and at one
+/// that does not it still lands exactly PerSecond in every second -- 20 at a
+/// 30 Hz tick bites on two ticks in three, 30 at a 20 Hz tick bites one, one,
+/// two. The credit starts a whole event in, so the first tick bites once at
+/// any rate.
+///
+/// The credit is kept in units of 1 / (kTicksPerSecond * PerSecond) s: a tick
+/// adds PerSecond of them, an event spends kTicksPerSecond.
+template <int PerSecond>
+struct TickClock {
+    static_assert(PerSecond > 0, "a clock needs a rate");
+
+    int credit = net::kTicksPerSecond - PerSecond;
+    int count = 1;
 
     void advance() {
-        credit += kContactBitesPerSecond;
-        biting = credit >= net::kTicksPerSecond;
-        if (biting) credit -= net::kTicksPerSecond;
+        credit += PerSecond;
+        count = credit / net::kTicksPerSecond;
+        credit -= count * net::kTicksPerSecond;
     }
-    bool bites() const { return biting; }
+    /// How many events land on this tick: 0, 1, or more where PerSecond is
+    /// above the tick rate.
+    int bites() const { return count; }
+    /// How long before this tick's own time its `k`th event (0 first, up to
+    /// bites() - 1) fell: what is left of the credit since the last, plus a
+    /// whole event for each one after it. Always less than a tick.
+    double agoMillis(int k) const {
+        const int units = credit + (count - 1 - k) * net::kTicksPerSecond;
+        return units * 1000.0 / (static_cast<double>(net::kTicksPerSecond) * PerSecond);
+    }
 };
+
+/// The damage clock (kContactBitesPerSecond).
+using ContactClock = TickClock<kContactBitesPerSecond>;
+/// The clock of what contact sets off besides damage (kContactPacePerSecond).
+using ContactPaceClock = TickClock<kContactPacePerSecond>;
 
 /// How many times a ring petal trades hits with a mob it is touching, per
 /// contact bite (kContactBitesPerSecond, above) -- not per tick, so the trades

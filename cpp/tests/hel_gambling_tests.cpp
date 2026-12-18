@@ -123,10 +123,14 @@ TEST(hel_domino_roll_is_stable_between_reloads_and_blank_ends_really_deal_zero) 
         CHECK_EQ(rig.world.get<PetalSlotState>(rig.owner).slots[0].gamblingRoll, roll);
         const Entity target = rig.mob();
         if (damage == 0) rig.world.get<ContactDamage>(target).amount = 3;
-        // Contact trades kPetalContactExchanges times a tick (the petal has
-        // the health to come through the first), so a swing lands that often.
-        CHECK_NEAR(rig.swing(target), damage * kPetalContactExchanges, 1e-7);
-        if (damage == 0) CHECK_EQ(rig.world.get<Health>(rig.petal()).current, 13);
+        // Contact trades kPetalContactExchanges times a contact bite (the
+        // petal has the health to come through the first), so a swing lands
+        // that often for each of the tick's bites. A zero swing trades once a
+        // bite, and pays the mob's 3 for each.
+        const double dealt = rig.swing(target);
+        const int bites = rig.combat.contactBites();
+        CHECK_NEAR(dealt, damage * kPetalContactExchanges * bites, 1e-7);
+        if (damage == 0) CHECK_EQ(rig.world.get<Health>(rig.petal()).current, 16 - 3 * bites);
         rig.world.destroy(target);
         rig.reload();
     }
@@ -149,7 +153,9 @@ TEST(hel_card_redraw_changes_damage_and_health_together_without_healing_between_
         CHECK_EQ(rig.world.get<Health>(rig.petal()).max, expectedHp);
         CHECK_EQ(rig.world.get<Health>(rig.petal()).current, expectedHp);
         const Entity target = rig.mob();
-        CHECK_NEAR(rig.swing(target), 5.0 * (suit + 1) * kPetalContactExchanges, 1e-7);
+        const double dealt = rig.swing(target);
+        CHECK_NEAR(dealt, 5.0 * (suit + 1) * kPetalContactExchanges * rig.combat.contactBites(),
+                   1e-7);
         rig.world.destroy(target);
         rig.world.get<Health>(rig.petal()).current -= 3;
         rig.step();
