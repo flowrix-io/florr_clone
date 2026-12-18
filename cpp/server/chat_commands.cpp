@@ -1316,6 +1316,10 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
             command("notification &lt;type&gt; &lt;message&gt;");
             command("clear_notifications");
             command("delete_guests");
+            if (adminTier(session) == kOwnerAdminTier) {
+                command("wipe_ip &lt;ip hash|username&gt; [--confirm] - Delete every account made "
+                        "from that address; refused if any of them is an admin (owner only)");
+            }
             command("block_guests &lt;ip hash|accounts&gt; - No new guest accounts from that "
                     "address; an account means the hash it was made from (tier 1 only)");
             command("unblock_guests &lt;ip hash|accounts&gt;");
@@ -2117,6 +2121,159 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
         if (!doomed.empty()) skinTalliesStale_ = true;
         out("Deleted " + std::to_string(doomed.size()) +
             " guest account(s) and their player data.");
+        return;
+    }
+
+    // Every account one address made, gone for good: the owner's alone, and
+    // refused whole if any of them is an admin's. A spammer's alts come from
+    // one place; so can a school, which is why it lists before it deletes.
+    if (verb == "wipe_ip") {
+        // The owner's rank is the database's `"owner": true` and nothing
+        // else: no tier reaches it and no grant lends it (admin_tiers.h).
+        if (adminTier(session) != kOwnerAdminTier) {
+            out("Only the server owner can wipe an ip hash's accounts.");
+            return;
+        }
+        const bool confirmed = words.size() == 3 && lowerCase(words[2]) == "--confirm";
+        if (words.size() < 2 || words.size() > 3 || (words.size() == 3 && !confirmed)) {
+            out("Usage: wipe_ip <ip hash|username> [--confirm]");
+            return;
+        }
+        // An address hash as accounts carry it (createdFromHash, 24 hex
+        // digits), or an account standing for the hash it was made from, as
+        // block_signups reads one: admins see names, not hashes.
+        std::string hash = lowerCase(words[1]);
+        const bool looksLikeHash =
+            hash.size() == 24 && std::all_of(hash.begin(), hash.end(), [](char c) {
+                return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+            });
+        if (!looksLikeHash) {
+            const Account* named = std::as_const(database_).findUser(words[1]);
+            if (named == nullptr) {
+                out("No account named " + words[1] + ", and that is not an ip hash.");
+                return;
+            }
+            if (named->createdFromHash.empty()) {
+                out(named->username + " has no recorded ip hash.");
+                return;
+            }
+            hash = named->createdFromHash;
+        }
+
+        // Every account, not the creator index: the editor can restamp an
+        // account's createdFromHash, and what the file says now is what this
+        // deletes by. Names and ids, never row pointers: the deletes below
+        // move the table.
+        struct Doomed {
+            std::string username;
+            std::string id;
+        };
+        std::vector<Doomed> doomed;
+        std::vector<std::string> admins;
+        int online = 0;
+        for (const std::string& name : database_.usernames()) {
+            const Account* account = std::as_const(database_).findUser(name);
+            if (account == nullptr || account->createdFromHash != hash) continue;
+            // The flag, banned or not: an admin ban leaves the account an
+            // admin's, and the owner's rank is read only beside the flag.
+            if (account->admin || account->adminTier == kOwnerAdminTier) {
+                admins.push_back(account->username + " (" + adminTierLabel(account->adminTier) +
+                                 ")");
+            }
+            if (sessionForUser(account->username) != nullptr) ++online;
+            doomed.push_back({account->username, account->id});
+        }
+        if (doomed.empty()) {
+            out("No accounts were made from ip hash " + hash + ".");
+            return;
+        }
+        const std::string count = plural(static_cast<int>(doomed.size()), "account", "accounts");
+        if (!admins.empty()) {
+            std::string who;
+            for (const std::string& name : admins) who += (who.empty() ? "" : ", ") + name;
+            out("Refused: ip hash " + hash + " made " + count + ", and " +
+                plural(static_cast<int>(admins.size()), "is an admin account",
+                       "are admin accounts") +
+                ": " + who + ". Nothing was deleted.");
+            return;
+        }
+        if (!confirmed) {
+            constexpr std::size_t kShown = 20;
+            std::string who;
+            for (std::size_t i = 0; i < doomed.size() && i < kShown; ++i) {
+                who += (i == 0 ? "" : ", ") + doomed[i].username;
+            }
+            if (doomed.size() > kShown) {
+                who += ", and " + std::to_string(doomed.size() - kShown) + " more";
+            }
+            out("Ip hash " + hash + " made " + count + ": " + who + "." +
+                (online > 0 ? " " + std::to_string(online) + " of them online now." : ""));
+            out("Nothing was deleted. To delete " +
+                (doomed.size() == 1 ? std::string("it") : "all " + std::to_string(doomed.size())) +
+                " and their player data for good, send: /admin wipe_ip " + hash + " --confirm");
+            return;
+        }
+
+        // Off the server first: signing out saves a live body into the row,
+        // which must happen before the row goes, not after.
+        int signedOut = 0;
+        for (const Doomed& gone : doomed) {
+            signedOut += adminDbSignOutConnections(
+                gone.id, "This account was deleted by the server owner.");
+        }
+        // What names or ids them outside their own rows. A guild seat and a
+        // pending guild invite are by name, and a name freed here can be
+        // registered again by anyone.
+        for (const Doomed& gone : doomed) {
+            const std::string guildName = guildNameForUser(gone.username);
+            if (!guildName.empty()) {
+                removeFromGuild(guildName, gone.username,
+                                gone.username + " is no longer in the guild.");
+            }
+            guildInvites_.erase(lowerCase(gone.username));
+        }
+        // Market listings and orders hold their escrow for an owner id that
+        // will resolve to nobody: left, they would sit on the board for good
+        // as entries nobody can take.
+        std::vector<std::string> listings;
+        {
+            const Json& market = database_.storedTable("petalMarket");
+            if (market.isObject()) {
+                for (const std::string& id : market.keys()) {
+                    const std::string owner = market[id]["owner"].asString();
+                    for (const Doomed& gone : doomed) {
+                        if (gone.id == owner) {
+                            listings.push_back(id);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (!listings.empty()) {
+            Json& market = database_.rawTable("petalMarket");
+            for (const std::string& id : listings) market.erase(id);
+            database_.markDirty();
+        }
+        int deleted = 0;
+        for (const Doomed& gone : doomed) deleted += database_.eraseUser(gone.username) ? 1 : 0;
+        // Their skin votes went with their rows (as delete_guests says).
+        skinTalliesStale_ = true;
+        // Soon, not at the next periodic save: a deletion this size is one the
+        // owner meant, and a crash must not bring the accounts back.
+        database_.maybeSave(monotonicMillis());
+        std::string who;
+        for (const Doomed& gone : doomed) who += (who.empty() ? "" : ", ") + gone.username;
+        audit("wiped ip hash " + hash + ": deleted " + std::to_string(deleted) + " account(s) (" +
+              who + ")");
+        out("Deleted " + plural(deleted, "account", "accounts") + " made from ip hash " + hash +
+            ", and their player data. Signed out " +
+            plural(signedOut, "connection", "connections") +
+            (listings.empty() ? std::string()
+                              : ", and took " + plural(static_cast<int>(listings.size()),
+                                                       "market entry", "market entries") +
+                                    " off the market") +
+            ".");
         return;
     }
 

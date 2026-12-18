@@ -434,16 +434,20 @@ void GameServer::handleGuildLeave(Session& session, net::Connection& connection)
     const std::string guildName = guildOf(session, connection);
     if (guildName.empty()) return;
 
-    Json& guilds = database_.rawTable("guilds");
-    Json& guild = guilds[guildName];
-    const int at = guildMemberIndex(guild, session.username);
-    if (at >= 0) removeGuildMember(guild, at);
-    removeGuildOfficer(guild, session.username);
-
     // The client is told it has no guild before anything else, so the panel
     // flips to the no-guild view on the same frame the confirmation lands.
     sendNoGuild(connection);
     sendNotice(connection, net::NoticeSeverity::Info, "You have left the guild.");
+    removeFromGuild(guildName, session.username, session.username + " has left the guild.");
+}
+
+void GameServer::removeFromGuild(const std::string& guildName, const std::string& username,
+                                 const std::string& line) {
+    Json& guilds = database_.rawTable("guilds");
+    Json& guild = guilds[guildName];
+    const int at = guildMemberIndex(guild, username);
+    if (at >= 0) removeGuildMember(guild, at);
+    removeGuildOfficer(guild, username);
 
     if (guild["memberUsernames"].size() == 0) {
         // The last member out disbands it rather than leaving an empty guild
@@ -454,7 +458,7 @@ void GameServer::handleGuildLeave(Session& session, net::Connection& connection)
     }
 
     std::string promoted;
-    if (isGuildLeader(guild, session.username)) {
+    if (isGuildLeader(guild, username)) {
         // The first officer inherits the guild if there is one; otherwise
         // the first member does, as before.
         const Json& readOnly = guild;
@@ -466,7 +470,7 @@ void GameServer::handleGuildLeave(Session& session, net::Connection& connection)
     }
     database_.markDirty();
 
-    sendGuildSystem(guild, session.username + " has left the guild.");
+    sendGuildSystem(guild, line);
     if (!promoted.empty()) sendGuildSystem(guild, promoted + " is now the guild leader.");
     broadcastGuildRoster(guild);
 }

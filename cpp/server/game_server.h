@@ -1731,6 +1731,14 @@ private:
     /// than indexed: membership lives on the guild, not on the account, and a
     /// derived index would be a second thing to keep true.
     std::string guildNameForUser(const std::string& username) const;
+    /// Takes `username` off `guildName`'s roster and officer list, as leaving
+    /// does: the last member out disbands it, and a leader's going hands it to
+    /// the first officer, else the first member. The guild is told `line`.
+    /// Used for an account that is going away for good, too (`wipe_ip`): the
+    /// roster names members, and a name freed by a deletion must not hand its
+    /// next owner a seat, or the leadership, in somebody's guild.
+    void removeFromGuild(const std::string& guildName, const std::string& username,
+                         const std::string& line);
     /// The guild the session's account is in, or "" once the player has been
     /// told they are in none.
     std::string guildOf(const Session&, net::Connection&);
