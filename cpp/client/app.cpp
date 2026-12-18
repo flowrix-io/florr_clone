@@ -948,7 +948,13 @@ void App::frame(double dt) {
     const bool altHeld = window_.keyDown(Key::LeftAlt) || window_.keyDown(Key::RightAlt);
     renderer_.options.rarityGlow = altHeld;
     renderer_.options.handles = altHeld;
-    camera_.userZoom = menus_.settings().zoom;
+    // The setting starts from the reference's camera, not from 1:1: gardn
+    // draws the world at 0.9 (kDefaultCameraZoom), so a 1920x1080 frame
+    // shows kViewportWidth x kViewportHeight of world -- the extent the
+    // server streams and spawns against. Everything downstream that reads
+    // userZoom (the zoom-cache hints below, the viewport each input frame
+    // reports) takes it with the base already folded in.
+    camera_.userZoom = menus_.settings().zoom * kDefaultCameraZoom;
     // The petals' share of the zoom, read off the account's own loadout. It is
     // not on the wire, as in the browser: the server works the same figure
     // out only to bound the viewport a client may claim (claimableViewport).

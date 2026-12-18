@@ -101,9 +101,21 @@ inline constexpr double kWorldBoundaryThreshold = 100.0;
 // render one: spawn density, the unseen-despawn keep-alive box and the AI's
 // level-of-detail radius are all expressed in multiples of it. A client that
 // reports its own viewport uses that instead; these are the fallbacks.
+//
+// It is the world a 1920x1080 screen shows at gardn's camera: BASE_FOV 0.9
+// (~/gardn Shared/StaticData.cc; ~/florrcustom-public draws a living flower
+// at the same 0.9). The client's camera starts from kDefaultCameraZoom for
+// the same reason (App::frame). At 1.0 the world was drawn 1/0.9 larger than
+// the reference, and a flower at the reference's own 312.5 units a second
+// crossed the screen 11% faster.
+//
+// Whole numbers, as a client reports them: the viewport crosses the wire as
+// a u16, so 1920 / 0.9 arrives as 2133, and a fractional default would sit a
+// third of a unit off every claim made at it.
 
-inline constexpr double kViewportWidth = 1920.0;
-inline constexpr double kViewportHeight = 1080.0;
+inline constexpr double kDefaultCameraZoom = 0.9;
+inline constexpr double kViewportWidth = 2133.0;   // round(1920 / 0.9)
+inline constexpr double kViewportHeight = 1200.0;  // 1080 / 0.9
 
 /// Extra margin around a viewport before an entity stops counting as "seen".
 inline constexpr double kViewportBuffer = 500.0;

@@ -429,7 +429,12 @@ void App::startGame() {
                                   : (config_.autoSpawn.empty() ? menus_.settings().spawnChoice
                                                                : config_.autoSpawn);
     const bool prestige = config_.autoPrestige || (config_.autoSpawn.empty() && prestigeOn());
-    net_.joinGame(window_.width(), window_.height(), where, playerName_, prestige);
+    // In world units, as every input frame reports it (sendInputFrame): the
+    // camera's base zoom alone shows more than the design frame's 1920x1080.
+    const double zoom = camera_.zoom() > 1e-6 ? camera_.zoom() : 1.0;
+    net_.joinGame(static_cast<int>(std::min(65535.0, std::round(window_.width() / zoom))),
+                  static_cast<int>(std::min(65535.0, std::round(window_.height() / zoom))), where,
+                  playerName_, prestige);
     trialStartFloor_ = 0;
     joinStartedSeconds_ = timeSeconds_;
     // The lobby is about to give way to the loading screen, which has no
