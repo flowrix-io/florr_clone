@@ -1203,6 +1203,9 @@ void App::frame(double dt) {
             // Under the panels, as the game's HUD puts it: a player picking a
             // door is still somebody an announcement is for.
             drawAdminAnnouncement(canvas);
+            // Part of the lobby, under the panels and the strip: a menu that
+            // opens over the corner covers it rather than the other way round.
+            drawDailyStreak(canvas, timeSeconds_);
             if (trialPickerOpen_) {
                 // A route picker is a real modal. Painting it after the menu
                 // system would only fix the visible overlap: the loadout bar
@@ -1213,8 +1216,6 @@ void App::frame(double dt) {
                 // The same menus, on the title screen. The panels read the account
                 // rather than the world, so there is nothing for them to miss here.
                 menus_.render(canvas, window_, net_, sprites_, renderer_, timeSeconds_, dt);
-                // Over the panels, as the reference's own always-on-top widget is.
-                drawDailyStreak(canvas, timeSeconds_);
             }
         }
         else if (screen_ == Screen::Replaced) drawSessionReplaced(canvas, timeSeconds_);
