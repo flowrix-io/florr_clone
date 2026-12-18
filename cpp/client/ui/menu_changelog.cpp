@@ -980,10 +980,12 @@ constexpr ChangelogEntry kChangelog[] = {
         "Buffed rainbow",
         "Changed button colors in Achievements menu",
         #ifdef __EMSCRIPTEN__
-        "Your DPS is now 1½ of what it was before" // 1½ does not render on native versions, so there is ifdef emscripten
+        "Your DPS is now 1½ of what it was before", // 1½ does not render on native versions, so there is ifdef emscripten
         #else
-        "Your DPS is now 3/2 of what it was before"
+        "Your DPS is now 3/2 of what it was before",
         #endif
+        "Added \"Hide Other Players' Damage\" setting",
+        "Fixed privet"
       }
     }
 };
