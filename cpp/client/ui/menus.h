@@ -1407,13 +1407,24 @@ private:
 };
 
 /// The star shop: the store's ten offers, the challenges that pay the stars to
-/// buy them with, the code redeemer, and the kill-coin roll. florr's premium shop window (see
+/// buy them with, and the code redeemer. florr's premium shop window (see
 /// menu_shop.cpp), seated under the top icon row and sliding in from the left.
+///
+/// The same window is the menu of two NPCs, opened by the craft key at them:
+/// Mr. Bee's market (its Market and Orders tabs), and the Bounty Keeper's
+/// kill-coin roll (NpcService::KillCoins), which is not one of the shop's own
+/// tabs.
 class ShopPanel {
 public:
     bool render(MenuContext&);
     void reset();
-    void openMarket(bool orders=false){marketMode_=true;tab_=orders?Tab::Orders:Tab::Market;}
+    void openMarket(bool orders=false){mode_=Mode::Market;tab_=orders?Tab::Orders:Tab::Market;}
+    /// The Bounty Keeper's window: the kill-coin roll and nothing else.
+    void openKillCoins() {
+        mode_ = Mode::KillCoins;
+        tab_ = Tab::KillCoins;
+    }
+    bool killCoinsOpen() const { return mode_ == Mode::KillCoins; }
     static double preferredWidth();
     /// Fixed: the title row, the tab strip, the header and two rows of offer
     /// cards come to this, and the other two tabs are laid out inside it.
@@ -1428,9 +1439,12 @@ public:
     }
 
 private:
-    enum class Tab : std::uint8_t { Offers, Challenges, Bonus, KillCoins, Market, Orders };
+    /// Grouped by the window that shows them: the shop's three, Mr. Bee's
+    /// two, the Bounty Keeper's one.
+    enum class Tab : std::uint8_t { Offers, Challenges, Bonus, Market, Orders, KillCoins };
+    enum class Mode : std::uint8_t { Shop, Market, KillCoins };
     Tab tab_ = Tab::Offers;
-    bool marketMode_ = false;
+    Mode mode_ = Mode::Shop;
     double open_ = 1.0;
     bool closing_ = false;
 };

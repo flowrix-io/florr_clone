@@ -836,6 +836,18 @@ void MenuSystem::toggle(MenuId id) {
         id=MenuId::Shop;
         if(open_==id){shop_.reset();shop_.openMarket();return;}
     }
+    // At the Bounty Keeper the craft key is its kill-coin window, which is the
+    // shop's card showing the roll alone. Pressed again it closes; pressed
+    // over the ordinary shop it turns that into the Bounty Keeper's.
+    const bool killCoinNpc = id == MenuId::Crafting && nearbyNpc_ == NpcService::KillCoins;
+    if (killCoinNpc) {
+        id = MenuId::Shop;
+        if (open_ == id && !shop_.killCoinsOpen()) {
+            shop_.reset();
+            shop_.openKillCoins();
+            return;
+        }
+    }
     // Opening a second menu closes the first. They share an anchor, so two at
     // once would be one menu with another hidden behind it.
     const bool opening = open_ != id;
@@ -864,7 +876,11 @@ void MenuSystem::toggle(MenuId id) {
             break;
         case MenuId::Talents:     talents_.reset(); break;
         case MenuId::Gallery:     gallery_.reset(); break;
-        case MenuId::Shop:        shop_.reset(); if(marketNpc)shop_.openMarket(); break;
+        case MenuId::Shop:
+            shop_.reset();
+            if (marketNpc) shop_.openMarket();
+            if (killCoinNpc) shop_.openKillCoins();
+            break;
         case MenuId::Skins:       skins_.reset(); break;
         case MenuId::Leaderboard: leaderboard_.reset(); break;
         case MenuId::Settings:    settings_panel_.reset(); break;
@@ -1340,6 +1356,8 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
             face = kTitanSkin.fill;
         } else if (slot.menu == MenuId::Crafting && nearbyNpc_ == NpcService::Market) {
             face = 0xFFCA50u;
+        } else if (slot.menu == MenuId::Crafting && nearbyNpc_ == NpcService::KillCoins) {
+            face = kKillCoinsSkin.fill;
         } else if (slot.menu == MenuId::Crafting && nearbyNpc_ == NpcService::Assembler) {
             face = kAssemblerSkin.fill;
         }
@@ -2933,6 +2951,7 @@ Vec2 craftWindowSize(NpcService npc, bool absorb, const Profile& profile) {
         case NpcService::Titan:  return TitanPanel::size(profile);
         case NpcService::Assembler: return AssemblerPanel::size();
         case NpcService::Market: return {746,541};
+        case NpcService::KillCoins: return {ShopPanel::preferredWidth(), ShopPanel::preferredHeight()};
         case NpcService::Casino:
         case NpcService::None:   break;
     }

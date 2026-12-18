@@ -33,7 +33,13 @@ namespace flix::cluster {
 /// Bump whenever anything below changes shape. Checked with the client
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
-inline constexpr std::uint32_t kLinkVersion = 10; // Gateway-authorized Universal event spawns.
+inline constexpr std::uint32_t kLinkVersion = 11; // FenceAck/FromClient carry NPC access flags.
+
+/// Which NPCs a fence or a carried request found the body standing at: the
+/// gateway answers the requests those NPCs gate (the market, the kill-coin
+/// roll) and has no body of its own to measure.
+inline constexpr std::uint8_t kAtMarket = 1u << 0;
+inline constexpr std::uint8_t kAtKillCoins = 1u << 1;
 
 /// A frame between servers carries a whole guild table or a whole account.
 inline constexpr std::uint32_t kLinkMaxFrame = 64u << 20;
@@ -68,7 +74,7 @@ enum class ToGateway : std::uint8_t {
                      ///< u32 profileRevision, f64 oracleWait, f64 traderWait, u8 onward,
                      ///< FlowerState -- when onward, for the gateway to find a server
     ClientState,     ///< u32 client, ClientState
-    FenceAck,        ///< u32 client, u32 fence, u8 atMarket
+    FenceAck,        ///< u32 client, u32 fence, u8 access (kAtMarket | kAtKillCoins)
     Released,        ///< str biome, blob drops
     Stats,           ///< ServerStats
     Chat,            ///< u8 channel, str author, str text, u32 speakerNetId
@@ -80,9 +86,9 @@ enum class ToGateway : std::uint8_t {
     TempAdminEnded,  ///< u32 client
     SquadMoved,      ///< u32 client, SquadState -- the squad left with that client
     Heartbeat,
-    FromClient,      ///< u32 client, u8 atMarket, bytes -- what a client at this
+    FromClient,      ///< u32 client, u8 access, bytes -- what a client at this
                      ///< server's port asked that is the gateway's to answer, behind
-                     ///< everything it asked before; `atMarket` as FenceAck's
+                     ///< everything it asked before; `access` as FenceAck's
     Attached,        ///< u32 client -- a redirected client has arrived at this port
     CopyAck,         ///< u64 seq -- that much of the database copy is on disk here
     Recovered,       ///< u64 seq, u16 n, { str user, blob base, blob row }* -- rows

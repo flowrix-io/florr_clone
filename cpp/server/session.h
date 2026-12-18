@@ -356,6 +356,8 @@ struct Session {
         bool pastFence = false;
         /// The last fence found the body standing at Mr. Bee.
         bool atMarket = false;
+        /// ...and at the kill-coin NPC (NpcService::KillCoins).
+        bool atKillCoins = false;
         /// The server whose squads this client is in, or was last invited by.
         int squadSlot = 0;
         bool inSquad = false;
@@ -386,6 +388,7 @@ struct Session {
         /// fence is already behind it, and this is what it found.
         bool viaCarrier = false;
         bool carrierAtMarket = false;
+        bool carrierAtKillCoins = false;
         /// Its socket here came through a proxy (Cloudflare): it is only ever
         /// sent to a server's proxied hostname, never to its own port.
         bool viaProxy = false;

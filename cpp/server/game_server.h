@@ -585,6 +585,9 @@ private:
     std::size_t shDoorBacklogBytes(const Session&) const;
     /// Whether the body stands where the market can be used, as a fence finds.
     bool shAtMarket(Session&);
+    /// What a fence tells the gateway about where the body stands: the
+    /// cluster::kAtMarket and kAtKillCoins bits.
+    std::uint8_t shNpcAccess(Session&);
     /// The rows the lease journal holds that the gateway never took.
     void shRecover(std::uint64_t taken);
     /// Told by the gateway to be a server of one again.

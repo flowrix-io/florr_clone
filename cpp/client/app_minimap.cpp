@@ -426,7 +426,8 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
         // and a tolerance here would paint a clipped one it never shows.
         if (dot.x <= 0 || dot.x >= box || dot.y <= 0 || dot.y >= box) continue;
         // Teleporters are green. NPCs use their mob colour, with a larger
-        // gold marker for market hosts and Hel so players can find the service.
+        // gold marker for market hosts and Hel so players can find the service,
+        // and a larger one for the Bounty Keeper.
         std::uint32_t color = 0x00FF00u;
         float radius = 3.0f;
         if (npc) {
@@ -440,6 +441,9 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
                 color = 0xFFD700u;
                 radius = 5.0f;
             }
+            // The Bounty Keeper, in its own copper, as large as those: the one
+            // place kill coins are spent has to be easy to find.
+            if (content().mob(mob).npc.service == NpcService::KillCoins) radius = 5.0f;
         }
         setFill(walls, color);
         walls.fillCircle(static_cast<float>(dot.x), static_cast<float>(dot.y), radius);

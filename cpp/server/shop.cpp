@@ -311,6 +311,18 @@ void GameServer::handleRollKillCoins(Session& session, net::Connection& connecti
         refuse("The shop is closed in the arena.");
         return;
     }
+    // Rolled at the Bounty Keeper and nowhere else. On a sharded game the
+    // body is on another server, which said at the fence whether it was
+    // standing there (Session::Elsewhere::atKillCoins).
+    if (playingElsewhere(session)) {
+        if (!session.elsewhere.atKillCoins) {
+            refuse("You are too far from the " + std::string(kKillCoinNpcName) + ".");
+            return;
+        }
+    } else if (serviceAtHand(session, NpcService::KillCoins,
+                             "the " + std::string(kKillCoinNpcName), refuse) == NULL_ENTITY) {
+        return;
+    }
     // Read first, so a refusal does not mark the row for the journal.
     const PlayerRecord* held = database_.findProgress(session.userId);
     if (held == nullptr || held->killCoins < kKillCoinRollCost) {

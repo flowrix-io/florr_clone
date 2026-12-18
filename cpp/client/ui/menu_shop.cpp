@@ -1,9 +1,13 @@
 // The star shop.
 //
-// Four tabs over one window: the store's ten rotating offers, the challenges
-// that pay the stars to buy them with, the code redeemer, and the kill-coin
-// roll -- the shop's second currency, which eternal-and-better kills pay and
-// which buys one random petal a roll (shared/game/shop.h).
+// Three tabs over one window: the store's ten rotating offers, the challenges
+// that pay the stars to buy them with, and the code redeemer.
+//
+// The window is also two NPCs' menus, each with tabs of its own in place of
+// the shop's: Mr. Bee's market, and the Bounty Keeper's kill-coin roll -- the
+// second currency, which eternal-and-better kills pay and which buys one
+// random petal a roll (shared/game/shop.h). The server rolls only for a
+// flower standing at the Bounty Keeper (NpcService::KillCoins).
 //
 // It is florr's premium shop window, measured out of florr's own client rather
 // than off screenshots: its draw (0x1008f84a0, called from the screen render)
@@ -42,6 +46,7 @@
 #include "client/ui/text_input.h"
 #include "shared/core/text.h"
 #include "shared/game/config.h"
+#include "shared/game/npc.h"
 #include "shared/game/shop.h"
 
 namespace flix {
@@ -230,9 +235,9 @@ const std::array<StarChallenge, 5> kChallenges = {{
     {Rarity::Apex, starsForKill(Rarity::Apex)},
 }};
 
-/// The Kill Coins tab: the odds row -- one swatch a ladder tier, its chance
+/// The Bounty Keeper's tab: the odds row -- one swatch a ladder tier, its chance
 /// under it -- the last roll's card, and the Roll button.
-constexpr std::uint32_t kCoinFace = 0xD9822Bu;   // copper, against the stars' gold
+constexpr std::uint32_t kCoinFace = kKillCoinsSkin.fill;   // copper, against the stars' gold
 constexpr double kOddsSwatchWidth = 66.0;
 constexpr double kOddsSwatchHeight = 44.0;
 constexpr double kOddsGap = 6.0;
@@ -557,7 +562,8 @@ double ShopPanel::preferredWidth() { return kWindowWidth; }
 double ShopPanel::preferredHeight() { return kWindowHeight; }
 
 void ShopPanel::reset() {
-    marketMode_=false;tab_=Tab::Offers;
+    mode_ = Mode::Shop;
+    tab_ = Tab::Offers;
     refreshMarketUi();
     // Whatever was typed into the code field is kept for the panel's whole
     // lifetime; closing it drops only the focus and any open dialog.
@@ -657,7 +663,10 @@ bool ShopPanel::render(MenuContext& ctx) {
     // --- window -------------------------------------------------------------
     drawFlorrPanel(canvas, panel, kWindowFill);
 
-    text(canvas, marketMode_?"Mr. Bee's Market":"Shop", panel.x + panel.w * 0.5, panel.y + kTitleMiddle, shopText(kTitleSize));
+    const char* title = mode_ == Mode::Market      ? "Mr. Bee's Market"
+                        : mode_ == Mode::KillCoins ? kKillCoinNpcName
+                                                   : "Shop";
+    text(canvas, title, panel.x + panel.w * 0.5, panel.y + kTitleMiddle, shopText(kTitleSize));
 
     const Rect closeRect{panel.right() - kCloseFromRight, panel.y + kCloseTop, kCloseSide,
                          kCloseSide};
@@ -669,11 +678,16 @@ bool ShopPanel::render(MenuContext& ctx) {
     setFill(canvas, kWindowRim);
     canvas.fillRect(static_cast<float>(panel.x), static_cast<float>(panel.y + kStripTop),
                     static_cast<float>(panel.w), static_cast<float>(kStripHeight));
-    static constexpr std::array<const char*, 6> kTabLabels{"Shop",       "Challenge", "Bonus",
-                                                           "Kill Coins", "Market",    "Orders"};
-    constexpr int kShopTabCount = static_cast<int>(Tab::Market);
-    const int tabCount = marketMode_ ? 2 : kShopTabCount;
-    const int firstTab = marketMode_ ? kShopTabCount : 0;
+    static constexpr std::array<const char*, 6> kTabLabels{"Shop",   "Challenge", "Bonus",
+                                                           "Market", "Orders",    "Kill Coins"};
+    // Which run of Tab this window shows: [firstTab, firstTab + tabCount).
+    const Tab firstOf = mode_ == Mode::Market      ? Tab::Market
+                        : mode_ == Mode::KillCoins ? Tab::KillCoins
+                                                   : Tab::Offers;
+    const int firstTab = static_cast<int>(firstOf);
+    const int tabCount = mode_ == Mode::Market      ? 2
+                         : mode_ == Mode::KillCoins ? 1
+                                                    : static_cast<int>(Tab::Market);
     const double tabsWidth = tabCount * kTabWidth + (tabCount-1) * kTabGap;
     std::array<Rect, kTabLabels.size()> tabRects{};
     for (int j = 0; j < tabCount; ++j) {

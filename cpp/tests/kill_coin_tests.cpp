@@ -1,6 +1,8 @@
 #include "test.h"
 
 #include "server_harness.h"
+#include "server/systems/npcs.h"
+#include "shared/game/npc.h"
 #include "shared/game/shop.h"
 
 #include <cstdio>
@@ -8,12 +10,19 @@
 using namespace flix;
 using flix::testsupport::awaitProfile;
 using flix::testsupport::connectClient;
+using flix::testsupport::dataDir;
+using flix::testsupport::fixtureDoor;
+using flix::testsupport::fixtureMap;
+using flix::testsupport::fixtureNpc;
 using flix::testsupport::Harness;
 using flix::testsupport::loginNew;
 using flix::testsupport::onlyPlayer;
+using flix::testsupport::removeDataDir;
+using flix::testsupport::stageDataDir;
 
-// Kill coins: the shop's second currency, paid for eternal-and-better kills
-// and spent five at a time on a roll for one random petal.
+// Kill coins: the second currency, paid for eternal-and-better kills and
+// spent five at a time on a roll for one random petal -- at the Bounty Keeper,
+// the NPC whose menu the roll is, and nowhere else.
 
 namespace {
 
@@ -35,6 +44,55 @@ bool awaitShopAnswer(Harness& h, NetClient& client, ShopOutcome& out) {
     out = client.shopOutcome();
     client.shopOutcome().pending = false;
     return true;
+}
+
+/// A 24x24 walled field with one door and the Bounty Keeper a cell and a
+/// half east of it.
+std::string keeperWorld(const std::string& name) {
+    const double cell = kTileSize;
+    const std::string map = fixtureMap(
+        24, 24, fixtureDoor("meadow", "Meadow", cell * 2, cell * 2, cell, cell, true, 0.0),
+        std::string(), std::string(), {}, {}, {},
+        fixtureNpc(cell * 3.5, cell * 2.5, "bounty_keeper", "common"));
+    return stageDataDir(name, {{"meadow", map}});
+}
+
+/// The Bounty Keeper standing in `world`, or NULL_ENTITY.
+Entity keeperIn(World& world) {
+    Entity found = NULL_ENTITY;
+    Query<NpcTag, Npc> npcs{world};
+    npcs.each([&](Entity e, NpcTag&, Npc& npc) {
+        if (npc.service == NpcService::KillCoins) found = e;
+    });
+    return found;
+}
+
+/// Puts the one flower `gap` off the Bounty Keeper's skin, wherever its
+/// cruise has taken it, and lets the server see it there.
+void standOff(Harness& h, NetClient& client, double gap) {
+    World& world = h.server.world();
+    const Entity keeper = keeperIn(world);
+    const Entity player = onlyPlayer(world);
+    if (keeper == NULL_ENTITY || player == NULL_ENTITY) return;
+    const Vec2 at = world.get<Transform>(keeper).position;
+    world.get<Transform>(player).position = at + Vec2{world.get<Body>(keeper).radius + gap, 0.0};
+    h.step(1, {&client});
+}
+
+bool ensureShippedContent() {
+    std::string error;
+    return loadContent(dataDir(), error);
+}
+
+bool joinAs(Harness& h, NetClient& client, const char* name) {
+    if (!connectClient(h, client)) return false;
+    client.requestLogin(name, "password7");
+    if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; })) {
+        return false;
+    }
+    client.joinGame(1920, 1080, {}, name);
+    return h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
+                       200);
 }
 
 } // namespace
@@ -96,17 +154,53 @@ TEST(kill_coins_round_trip_through_the_database) {
     if (record != nullptr) CHECK_EQ(record->killCoins, 42.0);
 }
 
+TEST(the_shipped_bounty_keeper_rolls_kill_coins_at_the_garden_spawn) {
+    CHECK(ensureShippedContent());
+    const std::uint16_t keeper = content().mobIndex("bounty_keeper");
+    CHECK(keeper != kInvalidIndex);
+    if (keeper == kInvalidIndex) return;
+    const MobConfig& config = content().mob(keeper);
+    CHECK(config.npc.present);
+    CHECK(config.npc.service == NpcService::KillCoins);
+    CHECK(config.npc.team == Team::Players);
+    CHECK_EQ(config.name, std::string(kKillCoinNpcName));
+
+    WorldMaps maps;
+    Terrain terrain;
+    std::string error;
+    CHECK(maps.load(dataDir(), &terrain, error));
+    NpcSystem npcs;
+    std::vector<std::string> warnings;
+    npcs.loadSites(maps, content(), warnings);
+    CHECK(warnings.empty());
+    int keepers = 0;
+    for (const NpcSystem::Site& site : npcs.sites()) {
+        if (content().mob(site.mobIndex).npc.service != NpcService::KillCoins) continue;
+        if (maps.isPrestige(site.realm)) continue;
+        ++keepers;
+        // In the garden, inside the box new flowers are put down in.
+        bool inGarden = false;
+        for (const MapData& map : maps.maps()) {
+            if (map.id() == "garden" && map.realm() == site.realm) inGarden = true;
+        }
+        CHECK(inGarden);
+        CHECK(!terrain.blocked(site.position, site.realm));
+    }
+    CHECK_EQ(keepers, 1);
+}
+
 TEST(a_kill_coin_roll_spends_five_and_gives_the_petal_it_names) {
-    Harness h("kill-coin-roll", [](const std::string& path) { seedCoins(path, "roller", 12); });
-    if (!h.ready) { CHECK(false); return; }
+    const std::string dir = keeperWorld("kill-coin-roll");
+    Harness h("kill-coin-roll", [](const std::string& path) { seedCoins(path, "roller", 12); }, dir,
+              0);
+    if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
 
     NetClient client;
-    CHECK(connectClient(h, client));
-    client.requestLogin("roller", "password7");
-    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    CHECK(joinAs(h, client, "roller"));
     CHECK(awaitProfile(h, client, [](const Profile& p) { return p.killCoins == 12; }));
 
     for (const double left : {7.0, 2.0}) {
+        standOff(h, client, 60.0);
         client.requestRollKillCoins();
         ShopOutcome answer;
         CHECK(awaitShopAnswer(h, client, answer));
@@ -120,6 +214,7 @@ TEST(a_kill_coin_roll_spends_five_and_gives_the_petal_it_names) {
     }
 
     // Two left: not enough for a third, and nothing is taken for asking.
+    standOff(h, client, 60.0);
     client.requestRollKillCoins();
     ShopOutcome refused;
     CHECK(awaitShopAnswer(h, client, refused));
@@ -128,6 +223,49 @@ TEST(a_kill_coin_roll_spends_five_and_gives_the_petal_it_names) {
     CHECK_EQ(refused.message, std::string("Not enough Kill Coins."));
     h.step(10, {&client});
     CHECK_EQ(client.profile().killCoins, 2.0);
+    removeDataDir(dir);
+}
+
+TEST(kill_coins_roll_only_for_a_flower_standing_at_the_bounty_keeper) {
+    const std::string dir = keeperWorld("kill-coin-far");
+    Harness h("kill-coin-far", [](const std::string& path) { seedCoins(path, "roamer", 10); }, dir,
+              0);
+    if (!h.ready) { CHECK(false); removeDataDir(dir); return; }
+
+    NetClient client;
+    CHECK(connectClient(h, client));
+    client.requestLogin("roamer", "password7");
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+
+    // On the title screen there is no body to be standing anywhere.
+    client.requestRollKillCoins();
+    ShopOutcome answer;
+    CHECK(awaitShopAnswer(h, client, answer));
+    CHECK(answer.killCoinRoll);
+    CHECK(!answer.ok);
+
+    client.joinGame(1920, 1080, {}, "roamer");
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; },
+                      200));
+    h.step(3, {&client});
+
+    // Just past the reach and its slack: refused, and nothing spent...
+    standOff(h, client, kNpcServiceReach + kNpcServiceSlack + 40.0);
+    client.requestRollKillCoins();
+    CHECK(awaitShopAnswer(h, client, answer));
+    CHECK(!answer.ok);
+    CHECK(answer.message.find("far") != std::string::npos);
+    CHECK(answer.message.find(kKillCoinNpcName) != std::string::npos);
+    h.step(5, {&client});
+    CHECK_EQ(client.profile().killCoins, 10.0);
+
+    // ...and just inside, rolled.
+    standOff(h, client, kNpcServiceReach + kNpcServiceSlack - 40.0);
+    client.requestRollKillCoins();
+    CHECK(awaitShopAnswer(h, client, answer));
+    CHECK(answer.ok);
+    CHECK(awaitProfile(h, client, [](const Profile& p) { return p.killCoins == 5; }));
+    removeDataDir(dir);
 }
 
 TEST(killing_an_eternal_mob_pays_kill_coins) {

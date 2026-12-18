@@ -410,7 +410,7 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             const std::uint32_t fence = reader.u32();
             if (!reader.ok()) break;
             Session* session = sessionFor(id);
-            const bool atMarket = session != nullptr && shAtMarket(*session);
+            const std::uint8_t access = session != nullptr ? shNpcAccess(*session) : 0;
             shReturnIdle();
             // Everything asked for before the fence, on the link ahead of its
             // answer: the rows, and the replies.
@@ -419,7 +419,7 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             ByteWriter w = begin(ToGateway::FenceAck);
             w.u32(id);
             w.u32(fence);
-            w.boolean(atMarket);
+            w.u8(access);
             shSend(w);
             break;
         }
@@ -1489,12 +1489,12 @@ void GameServer::shClientFrame(net::ConnectionId id, ByteReader& reader) {
         hold();
         return;
     }
-    const bool atMarket = awaits && shAtMarket(*session);
+    const std::uint8_t access = awaits ? shNpcAccess(*session) : 0;
     shSendRows();
     ByteWriter w(reader.remaining() + 8);
     w.u8(static_cast<std::uint8_t>(ToGateway::FromClient));
     w.u32(id);
-    w.boolean(atMarket);
+    w.u8(access);
     w.raw(reader.rest(), reader.remaining());
     shSend(w);
     if (awaits) session->awaitingGateway = true;
@@ -1563,6 +1563,20 @@ bool GameServer::shAtMarket(Session& session) {
     }
     return session.marketAccess && session.controlling == 0 && session.controlledBy == 0 &&
            !session.arena && !session.eventKit;
+}
+
+std::uint8_t GameServer::shNpcAccess(Session& session) {
+    std::uint8_t access = shAtMarket(session) ? cluster::kAtMarket : 0;
+    // The roll is not remembered as the market is: standing there now is the
+    // whole of it, as at the trader.
+    const bool standing = session.playing() && world_.isAlive(session.entity) &&
+                          !world_.has<Dead>(session.entity);
+    const Transform* at = standing ? world_.tryGet<Transform>(session.entity) : nullptr;
+    if (at != nullptr && npcs_->findService(world_, NpcService::KillCoins, at->position, at->realm,
+                                            kNpcServiceReach + kNpcServiceSlack) != NULL_ENTITY) {
+        access |= cluster::kAtKillCoins;
+    }
+    return access;
 }
 
 void GameServer::shRecover(std::uint64_t taken) {
