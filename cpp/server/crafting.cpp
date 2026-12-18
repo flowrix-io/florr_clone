@@ -2,6 +2,7 @@
 // trade in them -- the oracle, the trader, the assemblers and the titan, with
 // its one-of-each universals.
 
+#include "server/achievements.h"
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -152,6 +153,7 @@ void GameServer::handleCraft(Session& session, net::Connection& connection, Byte
 
     if (petalsReturned > 0) giveToInventory(record, petalIndex, rarity, petalsReturned);
     if (upgrades > 0) giveToInventory(record, petalIndex, upgradeRarity(rarity), upgrades);
+    if (upgrades > 0) recordCraft(record, upgradeRarity(rarity));
     database_.markDirty();
 
     if (upgrades > 0) announceRareCraft(session, petalIndex, upgradeRarity(rarity), upgrades);
@@ -209,6 +211,7 @@ void GameServer::handleOracleCraft(Session& session, net::Connection& connection
     }
     const Rarity made = upgradeRarity(rarity);
     giveToInventory(record, petalIndex, made, 1);
+    recordCraft(record, made);
     oracleReadyAt_[session.userId] = clockMillis_ + kOracleCooldownMillis;
     database_.markDirty();
 

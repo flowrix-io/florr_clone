@@ -116,6 +116,10 @@ AchievementStats achievementStats(const PlayerRecord& record) {
     }
     stats.petalSpecies = static_cast<int>(species.size());
 
+    if (record.extra[kBestCraftKey].isString()) {
+        stats.bestCrafted = tierOfSaveKey(record.extra[kBestCraftKey].asString());
+    }
+
     const Json& claims = record.extra[kAchievementsKey];
     if (claims.isObject()) {
         for (const std::string& id : claims.keys()) {
@@ -125,6 +129,14 @@ AchievementStats achievementStats(const PlayerRecord& record) {
         }
     }
     return stats;
+}
+
+void recordCraft(PlayerRecord& record, Rarity made) {
+    const int tier = rarityIndex(made);
+    if (tier < 0 || tier >= kRarityCount) return;
+    const Json& best = record.extra[kBestCraftKey];
+    if (best.isString() && tierOfSaveKey(best.asString()) >= tier) return;
+    record.extra[kBestCraftKey] = std::string(kRaritySaveKeys[static_cast<std::size_t>(tier)]);
 }
 
 double achievementProgress(const AchievementDef& def, const AchievementStats& stats) {
@@ -156,6 +168,9 @@ double achievementProgress(const AchievementDef& def, const AchievementStats& st
         case AchievementGoal::MazeLevel:      value = stats.mazeLevel; break;
         case AchievementGoal::SkinEquipped:   value = stats.skinEquipped ? 1 : 0; break;
         case AchievementGoal::AchievementsClaimed: value = stats.claimed; break;
+        case AchievementGoal::CraftedAtRarity:
+            value = stats.bestCrafted >= rarityIndex(def.param) ? 1 : 0;
+            break;
     }
     if (!(value > 0)) return 0;  // NaN included
     return std::min(value, def.target);

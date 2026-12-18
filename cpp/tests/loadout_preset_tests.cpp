@@ -169,7 +169,7 @@ TEST(a_saved_loadout_loads_back_out_of_the_bag_and_the_bar_alike) {
     NetClient client;
     CHECK(login(h, client));
     client.saveLoadoutPreset(0);
-    CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Saved loadout K1."); }));
+    CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Saved loadout K1 with talents."); }));
     // The profile carries it back, which is what the K row is drawn from.
     const std::vector<Profile::Slot>& k1 = client.profile().presets[0];
     CHECK_EQ(k1.size(), static_cast<std::size_t>(kLoadoutSlots));
@@ -318,4 +318,47 @@ TEST(an_auto_saving_switch_saves_the_loadout_into_the_preset_it_leaves) {
     const PlayerRecord* record = keeperRecord(h);
     CHECK(record != nullptr);
     if (record != nullptr) CHECK_EQ(record->activeLoadoutPreset, 0);
+}
+
+TEST(a_saved_loadout_saves_and_loads_the_talent_tree_with_it) {
+    Harness h("preset-talents", [](const std::string& path) {
+        seedKeeper(path, [](PlayerRecord& record) {
+            record.totalXp = 1e12;
+            record.loadout[0] = petal("rose", Rarity::Rare);
+            record.skills.set(SkillId::Damage, 3);
+            record.skills.set(SkillId::Reload, 1);
+            // A preset saved before talents rode along: loading it must
+            // leave the tree alone.
+            record.loadoutPresets["L1"] = record.loadout;
+        });
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient client;
+    CHECK(login(h, client));
+    client.saveLoadoutPreset(0);
+    CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Saved loadout K1 with talents."); }));
+
+    client.requestResetSkills();
+    CHECK(h.stepUntil({&client}, [&] { return client.profile().skills.level(SkillId::Damage) < 0; }));
+    client.requestUpgradeSkill(SkillId::Poison, 0);
+    CHECK(h.stepUntil({&client}, [&] { return client.profile().skills.level(SkillId::Poison) == 0; }));
+
+    client.loadLoadoutPreset(0);
+    CHECK(h.stepUntil({&client}, [&] { return client.profile().skills.level(SkillId::Damage) == 3; }));
+    CHECK_EQ(client.profile().skills.level(SkillId::Reload), 1);
+    CHECK_EQ(client.profile().skills.level(SkillId::Poison), -1);
+    CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Loaded loadout K1. Talents loaded."); }));
+
+    // The old-style preset: petals load, the tree stays as it is.
+    client.loadLoadoutPreset(10);
+    CHECK(h.stepUntil({&client}, [&] { return sawText(client, "Loaded loadout L1."); }));
+    CHECK_EQ(client.profile().skills.level(SkillId::Damage), 3);
+
+    const PlayerRecord* record = keeperRecord(h);
+    CHECK(record != nullptr);
+    if (record != nullptr) {
+        CHECK(record->loadoutPresetSkills.count("K1") == 1);
+        CHECK(record->loadoutPresetSkills.count("L1") == 0);
+    }
 }

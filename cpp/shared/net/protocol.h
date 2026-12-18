@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 124; // Kill coins: Profile header, RollKillCoins, ShopResult petal.
+inline constexpr std::uint16_t kProtocolVersion = 124; // Five achievements appended (Field Guide, Ancient Tree, Master Crafter, two secret). Was 123: LoadLoadoutPreset carries a flags byte (auto-save).
 
 /// LoadLoadoutPreset's flags byte.
 /// Save the ring into the account's active preset before loading another.

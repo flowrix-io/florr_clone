@@ -156,6 +156,11 @@ struct PlayerRecord {
     /// -1 for none: the one an auto-saving switch writes the ring back into
     /// before it loads another. Stored as `activeLoadoutPreset` when set.
     int activeLoadoutPreset = -1;
+    /// The talent tree saved with each preset, by the same name. A preset
+    /// saved before talents were saved with it has no entry, and loading it
+    /// leaves the tree alone. Stored as `loadoutPresetSkills` in `skills`'
+    /// own shape, and only when there is at least one.
+    std::map<std::string, SkillSet> loadoutPresetSkills;
 
     /// The maze's own progression track. XP earned inside the maze lands here
     /// and its talents are bought from here, so a maze run can neither inflate

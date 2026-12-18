@@ -841,6 +841,11 @@ private:
     /// active one (PlayerRecord::activeLoadoutPreset). Refusals are the
     /// caller's.
     void storeLoadoutPreset(Session&, int preset);
+    /// What loading a preset did to the talent tree saved with it.
+    enum class TalentLoad { NoneSaved, Unchanged, Loaded, TooFewPoints, NotHere };
+    /// Puts the tree saved with preset `name` back on the account, when one
+    /// was saved, it may be changed here, and the level can pay for it.
+    TalentLoad loadPresetTalents(Session&, PlayerRecord&, const std::string& name);
     /// True, with the player told why, when the session's body is in the maze,
     /// which locks the loadout for the run -- or in a hosted event whose host
     /// locked it. Every loadout edit asks first.

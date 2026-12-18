@@ -1105,8 +1105,9 @@ struct PetalConfig {
     /// Poison: 0.2s", the "extra Poison damage based on the existing Poison
     /// damage per second". Damage, not time: the poison runs no longer. A
     /// victim nobody has poisoned gains nothing.
-    /// Flat across the ladder, as florr's is (its builder passes one constant
-    /// at every tier); the privet climbs on its reload instead.
+    /// Scaled by tier (kExtraPoisonTierScale): a small step a rung through
+    /// super, then a big jump at eternal and again at apex. The privet's
+    /// reload climbs as well.
     double extraPoisonMillis = 0;
 
     /// How long a hit from this petal stops the victim healing. gardn's
@@ -1686,6 +1687,19 @@ inline bool petalWardsHits(const PetalConfig& config) { return config.id == "naz
 /// a flat 1-point pool, so anything that touches it breaks it, and its
 /// landing charges it the rest (CombatSystem::resolveMelee).
 inline bool petalSpentOnHit(const PetalConfig& config) { return config.id == "privet"; }
+
+/// What a petal's extra poison (privet's "Extra Poison: 0.2s") is multiplied
+/// by at each tier, Common first. Gentle through super (+10% a rung, a little
+/// more at ultra and super), then eternal and apex are the big jumps.
+/// Universal and admin read the last entry.
+inline constexpr double kExtraPoisonTierScale[] = {
+    1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.65, 1.8, 3.0, 5.0,
+};
+inline double extraPoisonTierScale(Rarity tier) {
+    constexpr int n = static_cast<int>(sizeof(kExtraPoisonTierScale) / sizeof(kExtraPoisonTierScale[0]));
+    const int i = rarityIndex(tier);
+    return kExtraPoisonTierScale[i < 0 ? 0 : (i >= n ? n - 1 : i)];
+}
 /// A shovel puts its flower underground (Burrowed) when popped. florr's
 /// slot 14 runs 15 s at common down to 2 s at tier 8, 1.625 s a tier.
 inline bool petalBurrows(const PetalConfig& config) { return config.burrowMillis > 0.0; }
