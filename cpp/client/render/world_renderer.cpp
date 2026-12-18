@@ -651,6 +651,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
                content_->mob(entity.typeIndex).npc.service==NpcService::Market;
     };
     mobLabels_.clear();
+    mobTextDraws_ = 0;
     for (const net::EntityKind kind : kOrder) {
         // A drop's glitter opens the drop layer, so it lies UNDER every drop,
         // live or dying, and over the flowers below. Drawn with the effects it

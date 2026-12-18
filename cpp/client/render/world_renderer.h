@@ -56,6 +56,8 @@ inline constexpr double kDirtClodSeconds = 0.6;
 inline constexpr std::uint32_t kDirtClodDark = 0x6B4A23u;
 inline constexpr std::uint32_t kDirtClodLight = 0x8C6A3Cu;
 inline constexpr std::uint32_t kInvulnerableHealth = 0xFAFFC9u;
+/// The most mob plate text runs drawn a frame, whatever their length.
+inline constexpr int kMaxMobTextDraws = 1000;
 /// A flower's health bar while EquipCorruptionHarmless is set. Over every
 /// other tint the bar can have.
 inline constexpr std::uint32_t kCorruptionHarmlessHealth = 0xFF0000u;
@@ -973,6 +975,9 @@ private:
     /// the browser build every bar is drawn after every body, so a mob drawn
     /// later can never cover an earlier one's name.
     mutable std::vector<MobDraw> mobLabels_;
+    /// The mob plate text runs (names, tiers, "Summon", DPS) drawn this frame,
+    /// reset with mobLabels_; drawMobLabel stops at kMaxMobTextDraws.
+    mutable int mobTextDraws_ = 0;
 
     /// Advanced by update(), so the parts of the draw and ingest paths that
     /// need a clock (the invulnerability fade, the damage-number throttle) do
