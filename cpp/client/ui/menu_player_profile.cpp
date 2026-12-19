@@ -468,6 +468,17 @@ void killIndex(Page& p, IndexHover& hover) {
         }
     }
     const int cells = static_cast<int>(order.size()) * columns;
+    // A mob gets a row only once this account has killed one at any tier; the
+    // caption still counts every mob, so it reads as progress.
+    std::vector<std::uint16_t> killed;
+    for (const std::uint16_t mob : order) {
+        for (int tier = 0; tier < kTierColumns; ++tier) {
+            if (view.killCount(mob, indexRarity(tier)) > 0) {
+                killed.push_back(mob);
+                break;
+            }
+        }
+    }
 
     const double inner = p.width - kPlatePad * 2;
     const double cell =
@@ -475,7 +486,7 @@ void killIndex(Page& p, IndexHover& hover) {
     const double gridWidth = columns * cell + (columns - 1) * kIndexGap;
     const double gridLeft = p.left + kPlatePad + std::max(0.0, (inner - gridWidth) * 0.5);
     const double height = kPlatePad * 2 + kCaptionHeight + 6.0 +
-                          static_cast<double>(order.size()) * (cell + kIndexGap) - kIndexGap;
+                          std::max(0.0, static_cast<double>(killed.size()) * (cell + kIndexGap) - kIndexGap);
 
     const double plateTop = p.y;
     if (p.visible(plateTop, height)) {
@@ -490,7 +501,7 @@ void killIndex(Page& p, IndexHover& hover) {
     }
     y += kCaptionHeight + 6.0;
 
-    for (const std::uint16_t mob : order) {
+    for (const std::uint16_t mob : killed) {
         if (p.visible(y, cell)) {
             for (int tier = 0; tier < columns; ++tier) {
                 const Rarity rarity = indexRarity(tier);
