@@ -1096,15 +1096,15 @@ bool GalleryPanel::render(MenuContext& ctx) {
         TextStyle caption = galleryStyle(13.0, kPaper);
         caption.align = Align::Centre;
         caption.baseline = Baseline::Top;
-        text(canvas, std::to_string(found) + " / " + std::to_string(total) + " found",
+        text(canvas, std::to_string(found) + " / " + std::to_string(total) + " Mobs",
              startX + gridWidth * 0.5, panel.y + kPad + kTitleHeight + kProgressTextY, caption);
         const double tabTop = contentTop - kColumnTabGap - kColumnTabH;
         for (int tier = 0; tier < columns; ++tier) {
             setFill(canvas, rarityColor(galleryRarity(tier)));
             canvas.beginPath();
-            canvas.roundRect(static_cast<float>(startX + tier * (kCell + kGridGap) + 6.0),
-                             static_cast<float>(tabTop), static_cast<float>(kCell - 12.0),
-                             static_cast<float>(kColumnTabH), static_cast<float>(kColumnTabH * 0.5));
+            canvas.rect(static_cast<float>(startX - kGridGap/2 + tier * (kCell + kGridGap)),
+                             static_cast<float>(tabTop), static_cast<float>(kCell+kGridGap),
+                             static_cast<float>(kColumnTabH));
             canvas.fill();
         }
     }
@@ -1120,26 +1120,24 @@ bool GalleryPanel::render(MenuContext& ctx) {
         TextStyle empty = galleryStyle(16.0, kPaper);
         empty.align = Align::Centre;
         empty.baseline = Baseline::Middle;
-        text(canvas, "Kill a mob to start your gallery", view.x + view.w * 0.5,
+        text(canvas, "Defeat mobs to add them to the Mob Gallery", view.x + view.w * 0.5,
              view.y + view.h * 0.4, empty);
     }
 
-    // Every other row sits on a faint stripe, so a row reads across ten
-    // columns without the eye slipping to the next one.
-    for (std::size_t i = 0; i < cells.size(); i += static_cast<std::size_t>(columns)) {
-        const std::size_t row = i / static_cast<std::size_t>(columns);
-        if (row % 2 == 1) continue;
-        const Rect& first = cells[i].rect;
-        const double top = panel.y + first.y - scroll_.offset - kRowBandPad;
-        if (top > view.bottom() || top + kCell + kRowBandPad * 2 < view.y) continue;
-        setFill(canvas, shade(kGallerySkin.fill, 0.9));
-        canvas.beginPath();
-        canvas.roundRect(static_cast<float>(startX - kRowBandPad), static_cast<float>(top),
-                         static_cast<float>(gridWidth + kRowBandPad * 2),
-                         static_cast<float>(kCell + kRowBandPad * 2),
-                         static_cast<float>(kCellRadius + kRowBandPad));
-        canvas.fill();
-    }
+    // for (std::size_t i = 0; i < cells.size(); i += static_cast<std::size_t>(columns)) {
+    //     const std::size_t row = i / static_cast<std::size_t>(columns);
+    //     if (row % 2 == 1) continue;
+    //     const Rect& first = cells[i].rect;
+    //     const double top = panel.y + first.y - scroll_.offset - kRowBandPad;
+    //     if (top > view.bottom() || top + kCell + kRowBandPad * 2 < view.y) continue;
+    //     setFill(canvas, shade(kGallerySkin.fill, 0.9));
+    //     canvas.beginPath();
+    //     canvas.roundRect(static_cast<float>(startX - kRowBandPad), static_cast<float>(top),
+    //                      static_cast<float>(gridWidth + kRowBandPad * 2),
+    //                      static_cast<float>(kCell + kRowBandPad * 2),
+    //                      static_cast<float>(kCellRadius + kRowBandPad));
+    //     canvas.fill();
+    // }
 
     for (std::size_t i = 0; i < cells.size(); ++i) {
         const Cell& cell = cells[i];
@@ -1173,15 +1171,11 @@ bool GalleryPanel::render(MenuContext& ctx) {
             canvas.setLineWidth(static_cast<float>(kCellRim));
             canvas.stroke();
         } else {
-            // A locked tier of a mob already found: a faint mark, so the hole
-            // reads as "not yet" rather than as nothing.
-            TextStyle mark = galleryStyle(22.0, kPaper);
-            mark.align = Align::Centre;
-            mark.baseline = Baseline::Middle;
-            canvas.save();
-            canvas.setGlobalAlpha(0.35f);
-            text(canvas, "?", rect.x + rect.w * 0.5, rect.y + rect.h * 0.5, mark);
-            canvas.restore();
+            // canvas.save();
+            // canvas.setGlobalAlpha(0.35f);
+            // canvas.setFillStyle(Color{255, 255, 255, 255});
+            // canvas.fillText("?", rect.x + rect.w * 0.5, rect.y + rect.h * 0.5, 22.0f);
+            // canvas.restore();
         }
         // The cell under the pointer: a light ring just inside the plate.
         if (static_cast<int>(i) == hovered) {
