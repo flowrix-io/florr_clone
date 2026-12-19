@@ -2337,6 +2337,7 @@ void NetClient::handleNotifications(ByteReader& reader) {
         NotificationEntry entry;
         entry.id = reader.str();
         entry.kind = static_cast<net::NotificationKind>(reader.u8());
+        entry.subject = reader.u16();
         entry.message = reader.str();
         entry.timestampMillis = reader.f64();
         page.push_back(std::move(entry));

@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 124; // Five achievements appended (Field Guide, Ancient Tree, Master Crafter, two secret). Was 123: LoadLoadoutPreset carries a flags byte (auto-save).
+inline constexpr std::uint16_t kProtocolVersion = 125; // A notification carries the petal or mob it is about (u16 subject), and a universal spawn is its own kind. Was 124: Five achievements appended (Field Guide, Ancient Tree, Master Crafter, two secret). Was 123: LoadLoadoutPreset carries a flags byte (auto-save).
 
 /// LoadLoadoutPreset's flags byte.
 /// Save the ring into the account's active preset before loading another.
@@ -416,8 +416,11 @@ enum class ServerMessage : std::uint8_t {
                         ///< its kind and stats: version 119.)
     SkinDeleted,        ///< str skinId -- broadcast
     Notifications,      ///< u8 more, u16 count,
-                        ///< { str id, u8 kind(NotificationKind), str message,
-                        ///<   f64 timestampMillis }*, newest first.
+                        ///< { str id, u8 kind(NotificationKind), u16 subject,
+                        ///<   str message, f64 timestampMillis }*, newest
+                        ///<   first. `subject` is a petal index for a craft
+                        ///<   kind, a mob index for UniversalSpawn, and 0xFFFF
+                        ///<   for none. (subject: version 125.)
                         ///< `more` is set when the page filled the requested
                         ///< limit, which is the TypeScript build's `hasMore`.
     GuildUpdate,        ///< u8 joined, str tag, str displayName, str description,
@@ -740,11 +743,10 @@ enum PlayerProfileViewFlags : std::uint8_t {
 // sends 0x0 with an empty stream. (Version 21: one tile stream, where there
 // used to be two. Version 63: two values, where there used to be six.)
 
-/// What a notification announces. The stripe down a card's left edge is the
-/// only thing that distinguishes them. The TypeScript build carried the first
-/// five as a string tag (`super_craft`, `unique_craft`, `apex_craft`,
-/// `star_code`, and the generic stripe for anything else); UniversalCraft is
-/// this build's own.
+/// What a notification announces: its title, and the colour of its icon. The
+/// TypeScript build carried the first five as a string tag (`super_craft`,
+/// `unique_craft`, `apex_craft`, `star_code`, and generic for anything else);
+/// UniversalCraft and UniversalSpawn (`universal_spawn`) are this build's own.
 enum class NotificationKind : std::uint8_t {
     Generic = 0,
     SuperCraft,
@@ -752,6 +754,7 @@ enum class NotificationKind : std::uint8_t {
     ApexCraft,
     StarCode,
     UniversalCraft,     ///< a universal forged at a titan (version 47)
+    UniversalSpawn,     ///< a universal mob placed in an Ultra zone (version 125)
 };
 
 /// What the Profile says about the account itself rather than its progress:

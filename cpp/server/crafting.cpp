@@ -793,7 +793,7 @@ void GameServer::announceRareCraft(const Session& session, std::uint16_t petalIn
                     : made == Rarity::Apex   ? "apex_craft"
                     : made == Rarity::Eternal ? "unique_craft"
                                              : "super_craft",
-                    plain);
+                    plain, content().petal(petalIndex).id);
 }
 
 } // namespace flix

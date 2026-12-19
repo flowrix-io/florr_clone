@@ -772,11 +772,13 @@ void GameServer::shBroadcastChat(net::ChatChannel channel, const std::string& au
     shSend(w);
 }
 
-void GameServer::shNotify(const std::string& type, const std::string& message) {
+void GameServer::shNotify(const std::string& type, const std::string& message,
+                          const std::string& subject) {
     shSendRows();
     ByteWriter w = begin(ToGateway::Notification);
     w.str(type);
     w.str(message);
+    w.str(subject);
     shSend(w);
 }
 

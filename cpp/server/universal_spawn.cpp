@@ -196,7 +196,7 @@ void GameServer::completeUniversalSpawn(const std::string& request, bool placed,
     if (placed && mob != kInvalidIndex) {
         const std::string message = "A Universal " + content().mob(mob).name + " has spawned in an Ultra zone in " +
                                     biomeLabel(biomeOfRealm(realm)) + "!";
-        addNotification("universal_spawn", message);
+        addNotification("universal_spawn", message, content().mob(mob).id);
         answer = message + " The next Universal event is available in 72 hours.";
     } else {
         answer = "No safe spawn point was found in an Ultra zone. The Universal cooldown was not spent; try again.";

@@ -622,7 +622,8 @@ private:
     void shHostedChanged();
     void shBroadcastChat(net::ChatChannel, const std::string& author, const std::string& text,
                          std::uint32_t speakerNetId);
-    void shNotify(const std::string& type, const std::string& message);
+    void shNotify(const std::string& type, const std::string& message,
+                  const std::string& subject);
     void shTitanForged(const Session&, std::uint16_t petalIndex);
     void shUniversalFound(const Session&, std::uint16_t petalIndex);
     void shAskTitanHolder(const Session&, std::uint16_t petalIndex);
@@ -1297,7 +1298,12 @@ private:
     /// are the three the browser build had, and they all come through here so
     /// that the row shape, the id format and the history cap cannot drift apart
     /// between them.
-    void addNotification(const std::string& type, const std::string& message);
+    ///
+    /// `subject` is the content id the notice is about, which the panel draws
+    /// as its icon: the petal of a craft, the mob of a universal spawn. Empty
+    /// for a notice about neither.
+    void addNotification(const std::string& type, const std::string& message,
+                         const std::string& subject = {});
     /// The global line and the feed row a super/eternal/apex craft produces,
     /// and a universal forged at a titan. Silent for every tier below, which
     /// is where the reference draws the line too -- an ultra is crafted often

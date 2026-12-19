@@ -607,7 +607,8 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
         case ToGateway::Notification: {
             const std::string type = reader.str();
             const std::string text = reader.str();
-            if (reader.ok()) addNotification(type, text);
+            const std::string subject = reader.str();
+            if (reader.ok()) addNotification(type, text, subject);
             break;
         }
         case ToGateway::TitanForged: {

@@ -7,9 +7,10 @@
 //     button in the corner;
 //   - an All / Unread tab row;
 //   - the feed: one inset row per notice, grouped under Today / Yesterday /
-//     This Week / Earlier. A row carries a round icon in the colour of what it
-//     is about (the rarity of a craft, gold for a star code), a title, how long
-//     ago it arrived, the message, and a dot while it is unread.
+//     This Week / Earlier. A row carries an icon of what it is about -- the
+//     petal a craft made, on its item tile; the mob a universal spawn placed,
+//     on a universal plate; a gold star for a star code, a bell otherwise --
+//     a title, how long ago it arrived, the message, and a dot while unread.
 //
 // The feed comes from NetClient, which asks for it a page at a time over a
 // socket opcode. What the panel owns is only whether THIS opening has already
@@ -29,9 +30,12 @@
 #include <utility>
 #include <vector>
 
+#include "client/render/sprites.h"
+#include "client/ui/item_tile.h"
 #include "client/ui/menu_theme.h"
 #include "client/ui/menu_widgets.h"
 #include "client/ui/menus.h"
+#include "client/ui/petal_hover.h"
 #include "client/ui/text.h"
 
 namespace flix {
@@ -73,10 +77,13 @@ constexpr double kGroupHeight = 26.0;
 constexpr double kRowGap = 8.0;
 constexpr double kRowPad = 10.0;
 constexpr double kRowRadius = kMenuRadius;
-constexpr double kIconRadius = 16.0;
+/// The icon's square: an item tile or a mob's plate fills it, and a round
+/// icon (a star code, a plain notice) is a disc a little inside it.
+constexpr double kIconSize = 40.0;
+constexpr double kIconRadius = 18.0;
 constexpr double kIconLeft = 12.0;
 /// The message column starts here, measured from the row's left edge.
-constexpr double kTextLeft = kIconLeft + kIconRadius * 2.0 + 12.0;
+constexpr double kTextLeft = kIconLeft + kIconSize + 12.0;
 constexpr double kTextRight = 14.0;
 constexpr double kTitleSize = 14.0;
 constexpr double kTitleLine = 20.0;
@@ -153,7 +160,8 @@ std::uint32_t kindColor(net::NotificationKind kind) {
         case net::NotificationKind::SuperCraft: return rarityColor(Rarity::Super);
         case net::NotificationKind::EternalCraft: return rarityColor(Rarity::Eternal);
         case net::NotificationKind::ApexCraft: return rarityColor(Rarity::Apex);
-        case net::NotificationKind::UniversalCraft: return rarityColor(Rarity::Universal);
+        case net::NotificationKind::UniversalCraft:
+        case net::NotificationKind::UniversalSpawn: return rarityColor(Rarity::Universal);
         case net::NotificationKind::StarCode: return kStarGold;
         case net::NotificationKind::Generic: break;
     }
@@ -163,14 +171,15 @@ std::uint32_t kindColor(net::NotificationKind kind) {
 
 const char* kindTitle(net::NotificationKind kind) {
     switch (kind) {
-        case net::NotificationKind::SuperCraft: return "Super Craft";
-        case net::NotificationKind::EternalCraft: return "Eternal Craft";
-        case net::NotificationKind::ApexCraft: return "Apex Craft";
-        case net::NotificationKind::UniversalCraft: return "Universal Craft";
+        case net::NotificationKind::SuperCraft: return "Super Crafted";
+        case net::NotificationKind::EternalCraft: return "Eternal Crafted";
+        case net::NotificationKind::ApexCraft: return "Apex Crafted";
+        case net::NotificationKind::UniversalCraft: return "Universal Forged";
+        case net::NotificationKind::UniversalSpawn: return "Universal Spawned";
         case net::NotificationKind::StarCode: return "Star Code";
         case net::NotificationKind::Generic: break;
     }
-    return "Notice";
+    return "";
 }
 
 /// A bell, drawn rather than typed: the shipped face has no glyph for one.
@@ -206,6 +215,24 @@ void fillGem(Canvas& canvas, Vec2 c, double s, std::uint32_t rgb) {
     canvas.fill();
 }
 
+/// The tier a craft notice's petal was made at, or a universal spawn's mob
+/// stands at.
+Rarity subjectRarity(net::NotificationKind kind) {
+    switch (kind) {
+        case net::NotificationKind::SuperCraft: return Rarity::Super;
+        case net::NotificationKind::EternalCraft: return Rarity::Eternal;
+        case net::NotificationKind::ApexCraft: return Rarity::Apex;
+        default: return Rarity::Universal;
+    }
+}
+
+bool isCraft(net::NotificationKind kind) {
+    return kind == net::NotificationKind::SuperCraft ||
+           kind == net::NotificationKind::EternalCraft ||
+           kind == net::NotificationKind::ApexCraft ||
+           kind == net::NotificationKind::UniversalCraft;
+}
+
 void drawKindIcon(Canvas& canvas, Vec2 centre, double radius, net::NotificationKind kind) {
     const std::uint32_t color = kindColor(kind);
     disc(canvas, centre, radius, color, borderOf(color), 3.0);
@@ -228,6 +255,51 @@ void drawKindIcon(Canvas& canvas, Vec2 centre, double radius, net::NotificationK
             fillGem(canvas, centre, glyph, ink);
             break;
     }
+}
+
+/// A row's icon in the square `box`: the crafted petal on its item tile, the
+/// spawned mob on a universal plate drawn as the Mob Gallery draws it, and
+/// otherwise -- or when this build has no such petal or mob -- the round
+/// icon of the notice's kind.
+void drawNoticeIcon(MenuContext& ctx, Rect box, const NotificationEntry& notice) {
+    Canvas& canvas = ctx.canvas;
+    const ContentRegistry& registry = content();
+    if (isCraft(notice.kind) && notice.subject < registry.petalCount()) {
+        ItemTile tile;
+        tile.petalIndex = notice.subject;
+        tile.rarity = subjectRarity(notice.kind);
+        tile.showName = false;
+        tile.timeSeconds = ctx.timeSeconds;
+        drawItemTile(canvas, ctx.sprites, box, tile);
+        return;
+    }
+    if (notice.kind == net::NotificationKind::UniversalSpawn &&
+        notice.subject < registry.mobCount()) {
+        const Rarity rarity = subjectRarity(notice.kind);
+        // The gallery's 60-unit cell, scaled down to the icon: its rim, its
+        // corner and its picture of the mob, all in proportion.
+        const double scale = box.w / kCellSize;
+        const auto f = [](double v) { return static_cast<float>(v); };
+        canvas.save();
+        canvas.beginPath();
+        canvas.roundRect(f(box.x), f(box.y), f(box.w), f(box.h), f(5.0 * scale));
+        setFill(canvas, rarityColor(rarity));
+        canvas.fill();
+        canvas.clip();
+        canvas.translate(f(box.x), f(box.y));
+        canvas.scale(f(scale), f(scale));
+        drawGalleryMob(canvas, registry, ctx.sprites, ctx.renderer, notice.subject, rarity,
+                       Rect{0.0, 0.0, kCellSize, kCellSize}, ctx.timeSeconds);
+        canvas.restore();
+        canvas.beginPath();
+        canvas.roundRect(f(box.x), f(box.y), f(box.w), f(box.h), f(5.0 * scale));
+        setStroke(canvas, shade(rarityColor(rarity), kItemTilePlateShade));
+        canvas.setLineWidth(f(4.0 * scale));
+        canvas.stroke();
+        return;
+    }
+    drawKindIcon(canvas, Vec2{box.x + box.w * 0.5, box.y + box.h * 0.5}, kIconRadius,
+                 notice.kind);
 }
 
 // --- the star in a star code's message ---------------------------------------
@@ -352,7 +424,7 @@ const char* dayLabel(Day day) {
         case Day::ThisWeek: return "This Week";
         case Day::Earlier: break;
     }
-    return "Earlier";
+    return "Much Earlier";
 }
 
 /// The Unix millisecond of the most recent local midnight: the groups are
@@ -415,7 +487,7 @@ FeedLayout layoutFeed(const std::vector<const NotificationEntry*>& shown, double
         row.notice = notice;
         row.day = day;
         row.lines = wrapMessage(notice->message, textWidth);
-        row.height = std::max(kRowPad * 2.0 + kIconRadius * 2.0,
+        row.height = std::max(kRowPad * 2.0 + kIconSize,
                               kRowPad * 2.0 + kTitleLine +
                                   static_cast<double>(row.lines.size()) * kLinePitch);
         y += row.height;
@@ -569,6 +641,10 @@ bool NotificationsPanel::render(MenuContext& ctx) {
     canvas.save();
     roundPath(canvas, view, kRowRadius);
     canvas.clip();
+    // A petal tile scrolled half out of the feed answers the pointer only for
+    // the half that is drawn. Lives to the end of the frame's render, past
+    // the restore below, which draws no tiles.
+    const PetalHoverClip hoverClip(canvas, Rect{view.x, view.y, rowWidth, view.h});
 
     const double top = view.y - scroll_.offset;
     const bool pointerInFeed = view.contains(mouse) && mouse.x < view.x + rowWidth;
@@ -616,20 +692,26 @@ bool NotificationsPanel::render(MenuContext& ctx) {
 
         const NotificationEntry& notice = *item.notice;
         const bool isRead = read.count(notice.id) != 0;
-        const bool over = pointerInFeed && box.contains(mouse);
+        // Only an unread row answers the pointer: clicking one is what marks
+        // it read, and a read row has nothing left to do.
+        const bool over = pointerInFeed && !isRead && box.contains(mouse);
         if (over) hovered = item.notice;
 
         // Unread rows sit solid in the border shade; read ones fade back into
-        // the card, and the pointer lifts whichever it is over.
+        // the card. The pointer draws a light ring just inside the row, as the
+        // Mob Gallery marks the cell under it, rather than changing the fill:
+        // a lighter row is what a READ one looks like.
+        fillRound(canvas, box, kRowRadius, kSkin.border, isRead ? 0.3 : 1.0);
         if (over) {
-            fillRound(canvas, box, kRowRadius, lighten(kSkin.border, 0.08));
-        } else {
-            fillRound(canvas, box, kRowRadius, kSkin.border, isRead ? 0.3 : 1.0);
+            setStroke(canvas, kPaper, 0.7);
+            canvas.setLineWidth(2.0f);
+            roundPath(canvas, Rect{box.x + 1.0, box.y + 1.0, box.w - 2.0, box.h - 2.0},
+                      kRowRadius - 1.0);
+            canvas.stroke();
         }
 
-        drawKindIcon(canvas,
-                     Vec2{box.x + kIconLeft + kIconRadius, box.y + kRowPad + kIconRadius},
-                     kIconRadius, notice.kind);
+        drawNoticeIcon(ctx, Rect{box.x + kIconLeft, box.y + kRowPad, kIconSize, kIconSize},
+                       notice);
 
         const double textX = box.x + kTextLeft;
         const double titleY = box.y + kRowPad + kTitleLine * 0.5;

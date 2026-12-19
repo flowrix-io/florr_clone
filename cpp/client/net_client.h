@@ -191,6 +191,10 @@ struct NotificationEntry {
     /// travels verbatim rather than being re-derived from the timestamp.
     std::string id;
     net::NotificationKind kind = net::NotificationKind::Generic;
+    /// What the notice is about, which its row draws as the icon: a petal
+    /// index for a craft, a mob index for a universal spawn, kInvalidIndex
+    /// for anything else.
+    std::uint16_t subject = kInvalidIndex;
     std::string message;
     /// Unix milliseconds, so "3 days ago" can be measured against a wall clock
     /// rather than against this process's uptime.
