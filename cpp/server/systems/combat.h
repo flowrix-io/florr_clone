@@ -365,12 +365,14 @@ public:
     void applyPoison(World& world, Entity victim, Entity source, double perSecond,
                      double durationMillis, double nowMillis, ElementalHit elemental = {});
 
-    /// Deals `millis` worth of every poison already on `victim` at once, each
-    /// stack at its own rate and credited to whoever laid it: privet's "extra
-    /// Poison damage based on the existing Poison damage per second". The
-    /// poison's length is untouched. Nothing live, nothing happens -- this
-    /// never poisons. Each hit pays again, so privets stack.
-    void applyExtraPoison(World& world, Entity victim, double millis, double nowMillis);
+    /// Deals `millis` worth of the poison `source`'s player already has on
+    /// `victim` at once, at its own rate: privet's "extra Poison damage based
+    /// on the existing Poison damage per second". Only that player's: another
+    /// flower's poison on the same mob is theirs to drip. The poison's length
+    /// is untouched. Nothing of theirs live, nothing happens -- this never
+    /// poisons. Each hit pays again, so privets stack.
+    void applyExtraPoison(World& world, Entity victim, Entity source, double millis,
+                          double nowMillis);
 
     /// A slow never weakens while it is live: the deeper factor wins and the
     /// expiry never comes closer, so a common petal grazing a mob cannot wipe

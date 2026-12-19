@@ -3350,7 +3350,7 @@ TEST(a_dandelion_hit_locks_healing_on_what_it_touches) {
 // Privet: extra poison, spent on the hit
 // ---------------------------------------------------------------------------
 
-TEST(extra_poison_deals_every_live_stacks_damage_at_once_and_never_poisons) {
+TEST(extra_poison_deals_the_wearers_own_live_poison_at_once_and_never_poisons) {
     Arena a;
     const Entity player = a.player({1000, 1000});
     const Entity other = a.player({2000, 1000});
@@ -3358,9 +3358,11 @@ TEST(extra_poison_deals_every_live_stacks_damage_at_once_and_never_poisons) {
 
     a.combat.applyPoison(a.world, mob, player, 5.0, 1000.0, 0.0);
     a.combat.applyPoison(a.world, mob, other, 3.0, 2000.0, 0.0);
-    a.combat.applyExtraPoison(a.world, mob, 200.0, 500.0);
-    // 0.2 s of both stacks, (5 + 3) x 0.2, landed now...
-    CHECK_NEAR(a.health(mob), 1000.0 - 1.6, 1e-9);
+    a.combat.applyExtraPoison(a.world, mob, player, 200.0, 500.0);
+    // 0.2 s of the wearer's own stack, 5 x 0.2, landed now. The other
+    // flower's poison is theirs: a privet that dripped it too credited them
+    // with the privet's work, and a target dummy read it as their DPS.
+    CHECK_NEAR(a.health(mob), 1000.0 - 1.0, 1e-9);
     // ...and neither poison runs any longer for it.
     const Afflictions& afflictions = a.world.get<Afflictions>(mob);
     CHECK_EQ(afflictions.poisonStacks.size(), std::size_t{2});
@@ -3368,26 +3370,32 @@ TEST(extra_poison_deals_every_live_stacks_damage_at_once_and_never_poisons) {
         CHECK_NEAR(stack.untilMillis, stack.source == player ? 1000.0 : 2000.0, 1e-9);
     }
     // Each hit pays again: privets stack.
-    a.combat.applyExtraPoison(a.world, mob, 200.0, 600.0);
-    CHECK_NEAR(a.health(mob), 1000.0 - 3.2, 1e-9);
+    a.combat.applyExtraPoison(a.world, mob, player, 200.0, 600.0);
+    CHECK_NEAR(a.health(mob), 1000.0 - 2.0, 1e-9);
 
-    // A lapsed stack pays nothing.
-    a.combat.applyExtraPoison(a.world, mob, 200.0, 1500.0);
-    CHECK_NEAR(a.health(mob), 1000.0 - 3.2 - 0.6, 1e-9);
+    // A lapsed stack pays nothing, though somebody else's is still live.
+    a.combat.applyExtraPoison(a.world, mob, player, 200.0, 1500.0);
+    CHECK_NEAR(a.health(mob), 1000.0 - 2.0, 1e-9);
+    // The other flower's privet pays its own.
+    a.combat.applyExtraPoison(a.world, mob, other, 200.0, 1500.0);
+    CHECK_NEAR(a.health(mob), 1000.0 - 2.0 - 0.6, 1e-9);
 
     // A victim nobody poisoned gains nothing, not even an Afflictions row.
     const Entity clean = a.mob({1200, 1000}, 100.0);
-    a.combat.applyExtraPoison(a.world, clean, 200.0, 500.0);
+    a.combat.applyExtraPoison(a.world, clean, player, 200.0, 500.0);
     CHECK(!a.world.has<Afflictions>(clean));
     CHECK_NEAR(a.health(clean), 100.0, 1e-9);
 
-    // A flower's single bite pays only while it is live, and lasts no longer.
+    // A flower's single bite pays only while it is live, lasts no longer, and
+    // only to a privet of whoever bit it.
     const Entity flower = a.player({3000, 1000});
     a.combat.applyPoison(a.world, flower, mob, 4.0, 1000.0, 0.0);
-    a.combat.applyExtraPoison(a.world, flower, 200.0, 500.0);
+    a.combat.applyExtraPoison(a.world, flower, player, 200.0, 500.0);
+    CHECK_NEAR(a.health(flower), 100.0, 1e-9);
+    a.combat.applyExtraPoison(a.world, flower, mob, 200.0, 500.0);
     CHECK_NEAR(a.health(flower), 100.0 - 0.8, 1e-9);
     CHECK_NEAR(a.world.get<Afflictions>(flower).poisonUntilMillis, 1000.0, 1e-9);
-    a.combat.applyExtraPoison(a.world, flower, 200.0, 5000.0);
+    a.combat.applyExtraPoison(a.world, flower, mob, 200.0, 5000.0);
     CHECK_NEAR(a.health(flower), 100.0 - 0.8, 1e-9);
 }
 

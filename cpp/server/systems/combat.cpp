@@ -2048,7 +2048,8 @@ void CombatSystem::applyPoison(World& world, Entity victim, Entity source, doubl
     summarisePoison(afflictions, nowMillis);
 }
 
-void CombatSystem::applyExtraPoison(World& world, Entity victim, double millis, double nowMillis) {
+void CombatSystem::applyExtraPoison(World& world, Entity victim, Entity source, double millis,
+                                    double nowMillis) {
     if (!std::isfinite(millis) || millis <= 0.0) return;
     // On the pool owner, where applyPoison put the poison in the first place.
     victim = poolOwner(world, victim);
@@ -2061,6 +2062,16 @@ void CombatSystem::applyExtraPoison(World& world, Entity victim, double millis, 
     // instead did nothing for a petal that reloads faster than the poison ran
     // out, which is nearly every one: poison does not stack, so re-poisoning
     // just restarted the clock. Every hit pays again, so privets stack.
+    //
+    // Only the WEARER's own poison, found the way applyPoison filed it: by
+    // the credited player's connection, else by the player. Paying every
+    // stack let one flower's privets drip everybody else's poison, credited
+    // to them -- so a target dummy read the privet's work as theirs.
+    const Entity credited = creditedPlayer(world, source);
+    const Entity attribution = credited != NULL_ENTITY ? credited : source;
+    if (attribution == NULL_ENTITY) return;
+    const PlayerAccount* account = world.tryGet<PlayerAccount>(attribution);
+    const net::ConnectionId connection = account != nullptr ? account->connection : 0;
     const double seconds = millis / 1000.0;
     struct Payout { Entity source; double amount; ElementalHit elemental; };
     std::vector<Payout> payouts;
@@ -2068,6 +2079,11 @@ void CombatSystem::applyExtraPoison(World& world, Entity victim, double millis, 
         // A flower's one bite, while it is live, less its poison armour as a
         // tick of the same bite would be.
         if (!afflictions->poisoned(nowMillis)) return;
+        const PlayerAccount* biter = world.tryGet<PlayerAccount>(afflictions->poisonSource);
+        const bool mine = connection != 0
+                              ? biter != nullptr && biter->connection == connection
+                              : afflictions->poisonSource == attribution;
+        if (!mine) return;
         double dps = afflictions->poisonPerSecond;
         if (const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(victim)) {
             if (afflictions->poisonElement.damage == Element::None ||
@@ -2077,18 +2093,20 @@ void CombatSystem::applyExtraPoison(World& world, Entity victim, double millis, 
         }
         if (dps > 0.0) payouts.push_back({afflictions->poisonSource, dps * seconds, afflictions->poisonElement});
     } else {
-        // Every live stack, not only the privet owner's: florr's text reads the
-        // victim's poison, not the wearer's. Each pays to whoever laid it.
+        // The wearer's one stack (Afflictions::stackFrom), paid to them.
         for (const PoisonStack& stack : afflictions->poisonStacks) {
-            if (stack.perSecond <= 0.0 || stack.untilMillis <= nowMillis) continue;
+            const bool mine = connection != 0 ? stack.connection == connection
+                                              : stack.source == attribution;
+            if (!mine || stack.perSecond <= 0.0 || stack.untilMillis <= nowMillis) continue;
             payouts.push_back({stack.source, stack.perSecond * seconds, stack.elemental});
+            break;
         }
     }
     const DamageKind kind = world.has<PlayerTag>(victim) ? DamageKind::Periodic : DamageKind::Poison;
     for (const Payout& payout : payouts) {
         if (!world.isAlive(victim) || world.has<Dead>(victim)) break;
-        const Entity source = world.isAlive(payout.source) ? payout.source : NULL_ENTITY;
-        applyDamage(world, victim, source, payout.amount, nowMillis, kind, payout.elemental);
+        const Entity payer = world.isAlive(payout.source) ? payout.source : NULL_ENTITY;
+        applyDamage(world, victim, payer, payout.amount, nowMillis, kind, payout.elemental);
     }
 }
 
@@ -3591,7 +3609,8 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                                 source.elemental);
                     // After the bite above, so a petal carrying both stretches
                     // its own poison too.
-                    applyExtraPoison(world, victim, source.extraPoisonMillis, nowMillis);
+                    applyExtraPoison(world, victim, source.attacker, source.extraPoisonMillis,
+                                     nowMillis);
                     applySlow(world, victim, source.slowFactor, source.slowDurationMillis,
                               source.rarity, nowMillis);
                     applyNoHeal(world, victim, source.noHealDurationMillis, nowMillis);
@@ -4364,7 +4383,8 @@ void CombatSystem::tickProjectiles(World& world, const SpatialGrid& grid,
                 applyPoison(world, impact.victim, shot.entity,
                             stats.poisonPerSecond * poisonScale, stats.poisonDurationMillis,
                             nowMillis, elemental);
-                applyExtraPoison(world, impact.victim, stats.extraPoisonMillis, nowMillis);
+                applyExtraPoison(world, impact.victim, shot.entity, stats.extraPoisonMillis,
+                                 nowMillis);
                 applySlow(world, impact.victim, stats.slowFactor, stats.slowDurationMillis,
                           rarity, nowMillis);
                 applyNoHeal(world, impact.victim, stats.noHealDurationMillis, nowMillis);
