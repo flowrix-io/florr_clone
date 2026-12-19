@@ -96,11 +96,13 @@ void HealthBarEase::step(double targetHealth, double targetShield, double nowMil
 }
 
 void WorldView::clear() {
+    ++epoch_;
     entities_.clear();
     events_.clear();
     removedPetals_.clear();
     self_ = SelfState{};
     realm_ = Realm::Overworld;
+    universalCue_.phase = 255;
     tick_ = 0;
     selfDrawnPosition_ = {};
     selfSnapPending_ = true;
@@ -108,9 +110,26 @@ void WorldView::clear() {
     selfHealthBar_ = HealthBarEase{};
     clockAnchored_ = false;
     clockOffsetMillis_ = 0;
+    serverRenderMillis_ = 0;
     latenessPeakMillis_ = 0;
     delayTargetMillis_ = kMobRenderDelayMillis;
     interpolationDelayMillis = kMobRenderDelayMillis;
+}
+
+void WorldView::setRealm(Realm realm) {
+    if (realm_ != realm) {
+        ++epoch_;
+        universalCue_.phase = 255;
+        for (auto& entry : entities_) {
+            entry.second.universalPhase = 0;
+            entry.second.universalSpawnedAtMillis = 0;
+            entry.second.universalPhaseStartedAtMillis = 0;
+        }
+        events_.erase(std::remove_if(events_.begin(), events_.end(), [](const ViewEvent& e) {
+            return e.kind == net::EventKind::UniversalPhase;
+        }), events_.end());
+    }
+    realm_ = realm;
 }
 
 void WorldView::snapAll() {
@@ -419,6 +438,27 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     }
     if (!reader.ok()) return false;
 
+    struct UniversalVisual {
+        std::uint32_t netId;
+        std::uint8_t phase;
+        double spawnedAtMillis;
+        double phaseStartedAtMillis;
+    };
+    const std::uint16_t universalCount = reader.u16();
+    if (universalCount > net::kMaxUniversalVisualRoots) return false;
+    std::vector<UniversalVisual> universals;
+    universals.reserve(universalCount);
+    for (std::uint16_t i = 0; i < universalCount; ++i) {
+        UniversalVisual visual{reader.u32(), reader.u8(), reader.f64(), reader.f64()};
+        if (visual.phase < 1 || visual.phase > 4 ||
+            !std::isfinite(visual.spawnedAtMillis) ||
+            !std::isfinite(visual.phaseStartedAtMillis) ||
+            visual.spawnedAtMillis < 0 || visual.phaseStartedAtMillis < visual.spawnedAtMillis)
+            return false;
+        universals.push_back(visual);
+    }
+    if (!reader.ok()) return false;
+
     // --- commit ------------------------------------------------------------
     tick_ = tick;
     // Mob samples are stamped on the server's own timeline, mapped onto this
@@ -557,6 +597,27 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         }
     }
 
+    for (auto& entry : entities_) {
+        entry.second.universalPhase = 0;
+        entry.second.universalSpawnedAtMillis = 0;
+        entry.second.universalPhaseStartedAtMillis = 0;
+    }
+    for (const auto& visual : universals) {
+        const auto it = entities_.find(visual.netId);
+        if (it == entities_.end() || it->second.kind != net::EntityKind::Mob ||
+            it->second.rarity != Rarity::Universal ||
+            (it->second.spawnFlags & net::SpawnIsPet)) continue;
+        it->second.universalPhase = visual.phase;
+        it->second.universalSpawnedAtMillis = visual.spawnedAtMillis;
+        it->second.universalPhaseStartedAtMillis = visual.phaseStartedAtMillis;
+    }
+    for (const auto& event : events) {
+        if (event.kind == net::EventKind::UniversalPhase &&
+            (event.flag == 0 || event.flag == 3)) {
+            universalCue_.phase = event.flag;
+            ++universalCue_.sequence;
+        }
+    }
     events_.insert(events_.end(), events.begin(), events.end());
     return true;
 }
@@ -655,6 +716,7 @@ void WorldView::interpolate(double nowMillis, double dtSeconds) {
         interpolationDelayMillis += clamp(gap, -reach, reach);
     }
     const double renderMillis = nowMillis - interpolationDelayMillis;
+    serverRenderMillis_ = renderMillis + clockOffsetMillis_;
 
     const FlowerChase chase = flowerChase(easeTimeConstantSeconds, interpolationDelayMillis);
     const double chaseMillis = nowMillis - chase.delayMillis;

@@ -226,7 +226,9 @@ std::vector<std::uint8_t> renderNumber(std::uint8_t flags) {
     hit.netId = 7;
     hit.amount = 88.0;
     hit.position = kStrikeAt;
-    hit.flag = flags;
+    // This fixture is about number color, so make it a visible hit under
+    // the default Hide Other Players' Damage setting.
+    hit.flag = flags | net::DamageByViewer;
     view.events().push_back(hit);
     renderer.ingestEvents(view);
 
@@ -292,6 +294,7 @@ TEST(a_share_too_small_to_print_is_held_until_it_adds_up) {
             share.kind = net::EventKind::Damage;
             share.netId = 7;
             share.amount = 0.1;
+            share.flag = net::DamageByViewer;
             share.position = kStrikeAt;
             view.events().push_back(share);
             renderer.ingestEvents(view);

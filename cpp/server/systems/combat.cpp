@@ -8,12 +8,15 @@
 #include <limits>
 
 #include "server/loot_eligibility.h"
+#include "server/universal_combat.h"
 #include "server/systems/movement.h"
 #include "shared/game/difficulty.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/npc.h"
 #include "shared/game/admin_arena.h"
 #include "shared/game/trials.h"
+#include "shared/game/universal_phase.h"
+#include "shared/game/universal_laser.h"
 
 namespace flix {
 
@@ -224,6 +227,132 @@ Entity combatOwner(const World& world, Entity e) {
         e = parent;
     }
     return NULL_ENTITY;
+}
+
+struct UniversalHit {
+    Entity root = NULL_ENTITY;
+    std::uint8_t phase = 0;
+    bool lethal = false;
+};
+
+UniversalHit universalHit(const World& world, Entity victim, Entity source, DamageKind kind) {
+    const bool playerOwnedLaserTarget = kind == DamageKind::UniversalLaser &&
+        CombatSystem::creditedPlayer(world, victim) != NULL_ENTITY;
+    if ((!world.has<PlayerTag>(victim) && !playerOwnedLaserTarget) || !isDirectHit(kind) ||
+        CombatSystem::creditedPlayer(world, source) != NULL_ENTITY) return {};
+    const Entity owner = combatOwner(world, source);
+    const auto* type = world.tryGet<MobType>(owner);
+    const auto* event = world.tryGet<UniversalEvent>(owner);
+    if (!type || !event) return {};
+    const Entity root = event->root;
+    const auto* boss = world.tryGet<UniversalBoss>(root);
+    const auto* rootEvent = world.tryGet<UniversalEvent>(root);
+    const auto* rootType = world.tryGet<MobType>(root);
+    const auto* rootHealth = world.tryGet<Health>(root);
+    const auto* rootAt = world.tryGet<Transform>(root);
+    const auto* victimAt = world.tryGet<Transform>(victim);
+    if (!boss || !rootEvent || rootEvent->root != root || !rootType ||
+        rootType->rarity != Rarity::Universal || !rootHealth || rootHealth->current <= 0.0 ||
+        !rootAt || !victimAt || rootAt->realm != victimAt->realm || world.has<Dead>(root)) return {};
+    if (type->rarity != Rarity::Universal) {
+        // Only the designated Apex ring gains lethal attacks in phase four.
+        // These hits share the encounter's Bandage/Second Chance save ledger.
+        const bool guardian = type->rarity == Rarity::Apex &&
+            (std::find(boss->helpers.begin(), boss->helpers.end(), owner) != boss->helpers.end() ||
+             std::find(boss->helperCohort.begin(), boss->helperCohort.end(), owner) != boss->helperCohort.end());
+        return guardian && boss->phase == 4 ? UniversalHit{root, 4, true} : UniversalHit{};
+    }
+    const auto* attack = world.tryGet<UniversalAttack>(source);
+    if (attack && attack->root != root) return {};
+    // A shot keeps the phase it was fired in; body contact uses the phase now.
+    const std::uint8_t phase = attack ? attack->phase : boss->phase;
+    if (phase < 3 || phase > 4) return {};
+    const bool domain = (kind == DamageKind::UniversalDomain || kind == DamageKind::UniversalLaser) && source == root;
+    return {root, phase, domain || phase == 4};
+}
+
+double universalBodyPhaseScale(const World& world, Entity body, bool alreadyScaled = true) {
+    const auto* type = world.tryGet<MobType>(body);
+    const auto* event = world.tryGet<UniversalEvent>(body);
+    if (!type || type->rarity != Rarity::Universal || !event) return 1.0;
+    const auto* boss = world.tryGet<UniversalBoss>(event->root);
+    return boss ? universalPhaseStats(boss->phase).bodyDamageScale /
+                      (alreadyScaled ? universalPhaseStats(1).bodyDamageScale : 1.0) : 1.0;
+}
+
+bool sameDefenseLife(const PlayerAccount& first, const PlayerAccount& second) {
+    if (!first.userId.empty() || !second.userId.empty()) {
+        return !first.userId.empty() && first.userId == second.userId;
+    }
+    return first.connection != 0 && first.connection == second.connection;
+}
+
+UniversalDefenseCharges universalDefenses(const World& world, Entity victim, Entity root) {
+    UniversalDefenseCharges saved;
+    saved.root = root;
+    const auto merge = [&](Entity body) {
+        if (const auto* history = world.tryGet<UniversalDefenses>(body)) {
+            if (const auto* state = history->find(root)) {
+                saved.secondChanceSpent |= state->secondChanceSpent;
+                saved.bandageSpent |= state->bandageSpent;
+                saved.graceUntilMillis = std::max(saved.graceUntilMillis, state->graceUntilMillis);
+            }
+        }
+        // Undead already means the bandage's one save was used, even if an
+        // ordinary mob landed that killing blow before this encounter hit.
+        saved.bandageSpent |= world.has<Undead>(body);
+    };
+    merge(victim);
+    const auto* account = world.tryGet<PlayerAccount>(victim);
+    if (!account || (account->userId.empty() && account->connection == 0)) return saved;
+    // Read-only archetype traversal also works from canHit's const World.
+    for (const auto& archetype : world.archetypes()) {
+        if (!archetype->has(componentId<PlayerTag>()) ||
+            !archetype->has(componentId<PlayerAccount>()) ||
+            archetype->has(componentId<Dead>())) continue;
+        const auto* accounts = archetype->data<PlayerAccount>();
+        for (std::size_t i = 0; i < archetype->count(); ++i) {
+            const Entity body = archetype->entities()[i];
+            if (body != victim && sameDefenseLife(*account, accounts[i])) merge(body);
+        }
+    }
+    return saved;
+}
+
+void storeUniversalDefenses(World& world, Entity victim, const UniversalDefenseCharges& state) {
+    std::vector<Entity> bodies{victim};
+    if (const auto* account = world.tryGet<PlayerAccount>(victim);
+        account && (!account->userId.empty() || account->connection != 0)) {
+        Query<PlayerTag, PlayerAccount> players{world};
+        players.without<Dead>();
+        players.each([&](Entity body, PlayerTag&, PlayerAccount& other) {
+            if (body != victim && sameDefenseLife(*account, other)) bodies.push_back(body);
+        });
+    }
+    UniversalDefenses combined;
+    const auto merge = [&](const UniversalDefenseCharges& entry) {
+        const auto* event = world.tryGet<UniversalEvent>(entry.root);
+        const auto* health = world.tryGet<Health>(entry.root);
+        if (!event || event->root != entry.root || !health || health->current <= 0.0 ||
+            !world.has<UniversalBoss>(entry.root) || world.has<Dead>(entry.root)) return;
+        for (auto& saved : combined.encounters) {
+            if (saved.root != entry.root) continue;
+            saved.secondChanceSpent |= entry.secondChanceSpent;
+            saved.bandageSpent |= entry.bandageSpent;
+            saved.graceUntilMillis = std::max(saved.graceUntilMillis, entry.graceUntilMillis);
+            return;
+        }
+        combined.encounters.push_back(entry);
+    };
+    // Merge every active encounter before moving rows. This also drops dead
+    // or reaped roots so repeat testing cannot grow a life's history forever.
+    for (Entity body : bodies) {
+        if (const auto* history = world.tryGet<UniversalDefenses>(body)) {
+            for (const auto& entry : history->encounters) merge(entry);
+        }
+    }
+    merge(state);
+    for (Entity body : bodies) world.add<UniversalDefenses>(body, combined);
 }
 
 struct TeamInfo {
@@ -770,7 +899,7 @@ bool CombatSystem::canDamage(const World& world, Entity source, Entity victim) {
     }
     // Underground (a popped shovel): the flower and everything credited to it
     // neither deal nor take damage, from anyone, until it comes back up.
-    if (burrowed(world, sourcePlayer) || burrowed(world, victimPlayer)) return false;
+    if (burrowed(world, sourcePlayer) || burrowed(world, victimPlayer, source)) return false;
     // Newly corrupted: nothing of this flower's harms another player or
     // anything of theirs, in a PvP region either. Mobs are hit as ever.
     if (victimPlayer != NULL_ENTITY && corruptionHarmless(world, sourcePlayer)) return false;
@@ -822,14 +951,22 @@ Entity CombatSystem::ricochetTarget(World& world, Entity petal, double nowMillis
     return best;
 }
 
-bool CombatSystem::canHit(const World& world, Entity victim, Entity source, double nowMillis) {
+bool CombatSystem::canHit(const World& world, Entity victim, Entity source, double nowMillis,
+                          DamageKind kind) {
     if (!world.isAlive(victim) || world.has<Dead>(victim)) return false;
     const Health* health = world.tryGet<Health>(victim);
     if (!health) return false;
     // A body already at zero is a corpse this tick has not reaped yet. Hitting
     // it again would mark it Dead a second time and pay its bounty twice.
     if (health->current <= 0.0) return false;
-    if (health->shielded(nowMillis)) return false;
+    const UniversalHit encounter = universalHit(world, victim, source, kind);
+    // God mode stays absolute. Lethal encounter attacks ignore temporary
+    // shields, but a consumed encounter save grants its own short grace.
+    if (health->invulnerableUntilMillis > nowMillis &&
+        std::isinf(health->invulnerableUntilMillis)) return false;
+    if (!encounter.lethal && health->shielded(nowMillis)) return false;
+    if (encounter.root != NULL_ENTITY &&
+        nowMillis < universalDefenses(world, victim, encounter.root).graceUntilMillis) return false;
     // Kept out of every broadphase already; this is for whatever reaches a
     // victim some other way.
     if (world.has<Intangible>(victim)) return false;
@@ -849,10 +986,58 @@ bool CombatSystem::canHit(const World& world, Entity victim, Entity source, doub
 // The one damage path
 // ---------------------------------------------------------------------------
 
+void CombatSystem::universalDomainWave(World& world, Entity root, Vec2 centre, Realm realm,
+                                       double radius, double nowMillis) {
+    if (!std::isfinite(radius) || radius <= 0.0) return;
+    std::vector<Entity> victims;
+    Query<PlayerTag, Transform, Body> players{world};
+    players.without<Dead>();
+    players.each([&](Entity player, PlayerTag&, Transform& at, Body& body) {
+        if (at.realm != realm) return;
+        const double reach = radius + std::max(0.0, body.radius);
+        if (distanceSq(at.position, centre) <= reach * reach) victims.push_back(player);
+    });
+    // A death or a saved hit adds components, so no query row survives here.
+    for (Entity victim : victims) {
+        const UniversalHit hit = universalHit(world, victim, root, DamageKind::UniversalDomain);
+        if (hit.root == root && hit.lethal) {
+            applyDamage(world, victim, root, 1.0, nowMillis, DamageKind::UniversalDomain);
+        }
+    }
+}
+
+void CombatSystem::universalLasers(World& world, Entity root, double visualScale,
+                                    double fromMillis, double nowMillis) {
+    const auto* boss = world.tryGet<UniversalBoss>(root);
+    const auto* at = world.tryGet<Transform>(root);
+    const auto* body = world.tryGet<Body>(root);
+    if (!boss || !at || !body || !isStanding(world, root) || boss->phase < 3) return;
+    const double age = nowMillis - boss->phaseStartedAtMillis;
+    if (age < kUniversalLaserWarningMillis) return;
+    const auto shape = universalLaserShape(body->radius, visualScale);
+    const double from = universalLaserAngle(boss->phase, fromMillis - boss->phaseStartedAtMillis);
+    const double to = universalLaserAngle(boss->phase, age);
+    const Vec2 centre = at->position;
+    const Realm realm = at->realm;
+    std::vector<Entity> victims;
+    Query<Transform, Body, Health> targets{world};
+    targets.without<Dead>();
+    targets.each([&](Entity e, Transform& target, Body& hitbox, Health&) {
+        if (target.realm != realm || (!world.has<PlayerTag>(e) && creditedPlayer(world, e) == NULL_ENTITY)) return;
+        if (universalLaserHits(target.position - centre, hitbox.radius, shape, from, to)) victims.push_back(e);
+    });
+    for (Entity victim : victims) applyDamage(world, victim, root, 1.0, nowMillis, DamageKind::UniversalLaser);
+}
+
 DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity source,
                                        double amount, double nowMillis, DamageKind kind,
                                        ElementalHit elemental) {
     DamageResult result;
+    const UniversalHit encounter = universalHit(world, victim, source, kind);
+    const bool execution = encounter.lethal;
+    // A lethal encounter hit is a finite health-bar loss, never an oversized
+    // damage number that mitigation can absorb or defer.
+    if (execution) amount = 1.0;
     // Non-finite damage reaches here from a config that multiplied a zero by
     // an infinity; it must cost a refused hit, not a NaN health bar that no
     // comparison can ever bring back below zero.
@@ -871,7 +1056,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     // pops where the player hit, not up at the head.
     const Entity struck = victim;
     victim = poolOwner(world, victim);
-    if (!canHit(world, victim, source, nowMillis)) {
+    if (!canHit(world, victim, source, nowMillis, kind)) {
         // One refusal still pays the ledger. Every reference path writes the
         // contribution BEFORE it tests whether the mob is already dead --
         // trackDamage() at playerState.ts:2751 and creditDamage() at
@@ -897,7 +1082,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     // petal back to its flower, but test projectile-ness on the actual source.
     const bool reactionTick = kind == DamageKind::Periodic &&
                               elemental.damage >= Element::Vaporize;
-    if (amount > 0.0 && !reactionTick && inTrialGrounds(world, victim) && !sharingColonyHit_ &&
+    if (!execution && amount > 0.0 && !reactionTick && inTrialGrounds(world, victim) && !sharingColonyHit_ &&
         !sharingRelicHit_) {
         const Entity player = creditedPlayer(world, source);
         TrialBuff* blessing = world.tryGet<TrialBuff>(player);
@@ -931,7 +1116,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     Element element = elemental.damage;
     bool bypassArmor = bypassesElementalArmor(element);
     const auto resolveElement = [&] {
-        if (sharingColonyHit_ || reactionTick ||
+        if (execution || sharingColonyHit_ || reactionTick ||
             !(world.has<MobTag>(victim) || world.has<PlayerTag>(victim) ||
               world.has<NpcTag>(victim))) return;
         // Only what petals.json says: a hit's element is its petal's
@@ -955,7 +1140,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     // cluster of twenty takes a twentieth each. Anywhere, not only in a
     // dungeon: the connection is distance and nothing else. Positive damage
     // only: a heal is not shared, and a lone termite has nobody to share with.
-    if (amount > 0.0 && !sharingColonyHit_ && world.has<ColonyMember>(victim) &&
+    if (!execution && amount > 0.0 && !sharingColonyHit_ && world.has<ColonyMember>(victim) &&
         world.tryGet<Transform>(victim) != nullptr) {
         // Only the termites CONNECTED to the struck one share: those
         // standing within reach of it -- the larger of its reach and
@@ -1002,7 +1187,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     // dodge, armour, shield and cotton. Positive damage only, and never a
     // share of a share. Nobody squadded, or no other wearer: the flower takes
     // it all, as it would without the relic.
-    if (amount > 0.0 && !sharingRelicHit_ && squads != nullptr && world.has<PlayerTag>(victim)) {
+    if (!execution && amount > 0.0 && !sharingRelicHit_ && squads != nullptr && world.has<PlayerTag>(victim)) {
         const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(victim);
         const Transform* struckAt = world.tryGet<Transform>(victim);
         const std::vector<SquadBody>* squad = squads->membersOf(victim);
@@ -1079,7 +1264,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     const bool chipDodge = evasion && evasion->chipRules;
     const bool canEvade = chipDodge ? (kind == DamageKind::Direct || kind == DamageKind::Glitch ||
                                       kind == DamageKind::Recoil) : isDirectHit(kind);
-    if (canEvade && !sharingColonyHit_ && rollDodge(world, victim, nowMillis)) {
+    if (!execution && canEvade && !sharingColonyHit_ && rollDodge(world, victim, nowMillis)) {
         result.dodged = true;
         return result;
     }
@@ -1104,7 +1289,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     //
     // Below zero the subtraction ADDS, which is what a stripped mob is for.
     // A colony's share was blunted whole, before it was split (above).
-    if (armorBlunts(kind) && !sharingColonyHit_ && !bypassArmor) {
+    if (!execution && armorBlunts(kind) && !sharingColonyHit_ && !bypassArmor) {
         const double armor = effectiveArmor(world, victim, nowMillis);
         if (armor != 0.0) amount = std::max(0.0, amount - armor);
     }
@@ -1123,7 +1308,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     //
     // Direct only, for the reason the mob's armour is: a flat subtraction
     // from each sliver of a poison drip is immunity, not a tax.
-    if (directPlayerHit && !bypassArmor) {
+    if (!execution && directPlayerHit && !bypassArmor) {
         if (ArmorStackState* armor = world.tryGet<ArmorStackState>(victim)) {
             if (armor->stacks > 0 && armor->perStack > 0.0) {
                 --armor->stacks;
@@ -1138,7 +1323,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     //
     // Direct only, for the reason armour is: three charges would be gone in a
     // tenth of a second to a sliver of poison drip.
-    if (directPlayerHit && amount > 0.0 && spendWardCharge(world, victim)) {
+    if (!execution && directPlayerHit && amount > 0.0 && spendWardCharge(world, victim)) {
         amount *= kNazarHitScale;
     }
 
@@ -1148,7 +1333,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     // subtraction had to spare poison because it never ran out, but a pool
     // that empties is a tax on a drip, not immunity to it. After the root
     // stack, so a stack's blunting is never paid for out of the shield.
-    if (world.has<PlayerTag>(victim)) {
+    if (!execution && world.has<PlayerTag>(victim)) {
         if (ShieldState* shield = world.tryGet<ShieldState>(victim)) {
             const double absorbed = std::clamp(shield->amount, 0.0, amount);
             shield->amount -= absorbed;
@@ -1174,7 +1359,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
         return result;
     }
 
-    if (directPlayerHit) {
+    if (!execution && directPlayerHit) {
         const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(victim);
         const double durationMillis = modifiers ? modifiers->spongeDamageDurationMillis : 0.0;
         if (durationMillis > 0.0) {
@@ -1197,7 +1382,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     // repayment wear it down as well. Behind the sponge on purpose -- a hit the
     // sponge defers is caught here a tick's worth at a time as it is repaid,
     // not up front.
-    if (world.has<PlayerTag>(victim)) {
+    if (!execution && world.has<PlayerTag>(victim)) {
         amount = soakIntoCotton(world, victim, source, amount, nowMillis, kind);
         if (amount <= 0.0) {
             // Caught whole. A landed hit still earns the flower the post-hit
@@ -1215,10 +1400,11 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     }
 
     Health& health = world.get<Health>(victim);
+    if (execution) amount = health.current;
     // Icosahedron gets one protected trip to a confirmed second enemy, even
     // against a mob whose contact damage exceeds its whole health pool.
     // Once the second hit lands, normal lethal recoil resumes immediately.
-    if (const auto* petal = world.tryGet<PetalInstance>(victim)) {
+    if (const auto* petal = world.tryGet<PetalInstance>(victim); petal && !execution) {
         const auto& flight = petal->ricochet;
         if (flight.enabled && flight.active && !flight.returning &&
             flight.protectSecondHit && flight.hits == 1 && nowMillis < flight.deadlineMillis) {
@@ -1267,11 +1453,15 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     //
     // `health` dangles from this call on: the lockout is a component, and
     // adding one relocates the victim's row.
-    if (fatal && trySecondChance(world, victim, nowMillis)) fatal = false;
+    if (fatal && encounter.root != NULL_ENTITY) {
+        fatal = !tryUniversalDefense(world, victim, encounter.root, nowMillis);
+    } else if (fatal && trySecondChance(world, victim, nowMillis)) {
+        fatal = false;
+    }
     // A worn bandage turns what is left of a killing blow into Undead: the
     // flower stands at 1 HP until the bandage's time is up, and dies then.
     // After Second Chance, which spares the flower outright.
-    if (fatal && tryUndead(world, victim, source, nowMillis)) fatal = false;
+    if (fatal && encounter.root == NULL_ENTITY && tryUndead(world, victim, source, nowMillis)) fatal = false;
 
     creditSwing(world, victim, source, amount);
 
@@ -1357,7 +1547,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     // Nested, as cotton's soak is. The attacker's row may move under this
     // call, which every caller already allows for: none of them carries a
     // pointer into the world across an applyDamage().
-    if (directPlayerHit && applied > 0.0) {
+    if (!execution && directPlayerHit && applied > 0.0) {
         const PlayerModifiers* modifiers = world.tryGet<PlayerModifiers>(victim);
         if (modifiers != nullptr && modifiers->damageReflection > 0.0) {
             const double share =
@@ -1748,6 +1938,41 @@ bool CombatSystem::tryUndead(World& world, Entity victim, Entity source, double 
     world.add<Undead>(victim, undead);
     world.get<Health>(victim).current = 1.0;
     return true;
+}
+
+bool CombatSystem::tryUniversalDefense(World& world, Entity victim, Entity root,
+                                       double nowMillis) {
+    if (!world.has<PlayerTag>(victim)) return false;
+    UniversalDefenseCharges saved = universalDefenses(world, victim, root);
+    bool survived = false;
+    // The existing talent still has to be ready. Once this encounter spends
+    // it, neither its cooldown nor another split body can buy a second save.
+    if (!saved.secondChanceSpent && trySecondChance(world, victim, nowMillis)) {
+        saved.secondChanceSpent = true;
+        survived = true;
+    } else if (!saved.bandageSpent) {
+        const auto* modifiers = world.tryGet<PlayerModifiers>(victim);
+        if (modifiers && modifiers->undeadMillis > 0.0) {
+            // This encounter counts fatal hits, not time spent Undead: the
+            // Bandage leaves one HP without scheduling an automatic death.
+            // Ordinary combat still uses tryUndead's existing timer.
+            world.get<Health>(victim).current = 1.0;
+            saved.bandageSpent = true;
+            survived = true;
+        }
+    }
+    if (survived) saved.graceUntilMillis = nowMillis + kUniversalSaveGraceMillis;
+    storeUniversalDefenses(world, victim, saved);
+    if (!survived) {
+        // A lethal hit can end Undead before its timer does. Preserve the
+        // usual revive lock: tickUndead no longer visits a Dead body.
+        if (const auto* undead = world.tryGet<Undead>(victim)) {
+            const double unrevivableMillis = undead->unrevivableMillis;
+            world.remove<Undead>(victim);
+            world.ensure<Unrevivable>(victim).untilMillis = nowMillis + unrevivableMillis;
+        }
+    }
+    return survived;
 }
 
 void CombatSystem::tickUndead(World& world, double nowMillis) {
@@ -2215,10 +2440,23 @@ bool CombatSystem::healingBlocked(const World& world, Entity entity, double nowM
     return afflictions != nullptr && afflictions->healBlocked(nowMillis);
 }
 
-bool CombatSystem::burrowed(const World& world, Entity player) {
+bool CombatSystem::burrowed(const World& world, Entity player, Entity attacker) {
     if (player == NULL_ENTITY) return false;
     const Afflictions* afflictions = world.tryGet<Afflictions>(player);
-    return afflictions != nullptr && afflictions->burrowed;
+    if (afflictions == nullptr || !afflictions->burrowed) return false;
+    for (int hop = 0; hop < kMaxOwnerHops && attacker != NULL_ENTITY; ++hop) {
+        if (!world.isAlive(attacker)) break;
+        const auto* event = world.tryGet<UniversalEvent>(attacker);
+        const auto* type = world.tryGet<MobType>(attacker);
+        const auto* boss = event ? world.tryGet<UniversalBoss>(event->root) : nullptr;
+        if (boss && boss->phase == 4 && type && type->rarity == Rarity::Apex &&
+            isStanding(world, event->root) &&
+            (std::find(boss->helpers.begin(), boss->helpers.end(), attacker) != boss->helpers.end() ||
+             std::find(boss->helperCohort.begin(), boss->helperCohort.end(), attacker) != boss->helperCohort.end()))
+            return false;
+        attacker = ownerOf(world, attacker);
+    }
+    return true;
 }
 
 void CombatSystem::landHeal(World& world, Entity entity, Health& health, double amount) {
@@ -3023,7 +3261,7 @@ void CombatSystem::gatherContact(World& world, const ContentRegistry& content) {
                                                world.has<UniversalEvent>(e)
                                            ? content.universalMobStats(configIndex)
                                            : content.mobStats(configIndex, rarity);
-                source.poisonPerSecond = stats.poisonPerSecond;
+                source.poisonPerSecond = stats.poisonPerSecond * universalBodyPhaseScale(world, e);
                 source.poisonDurationMillis = stats.poisonDurationMillis;
                 source.rarity = rarity;
                 source.glitchInfecting = config.glitchInfecting;
@@ -3038,7 +3276,8 @@ void CombatSystem::gatherContact(World& world, const ContentRegistry& content) {
                     // the mob is bigger than the reach -- which an ultra firefly
                     // is. See LightningSpec::radius.
                     source.lightningRadius = body.radius + config.lightning.radius;
-                    source.lightningDamage = lightningDamageOf(config, stats);
+                    source.lightningDamage = lightningDamageOf(config, stats) *
+                        universalBodyPhaseScale(world, e, config.lightning.damage <= 0.0);
                     source.lightningCooldownMillis = lightningCooldownOf(config);
                 }
             }
@@ -3544,7 +3783,11 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                 if (source.shotDamageScale != 1.0 &&
                     (world.has<ProjectileTag>(victim) || world.has<PetalInstance>(victim) ||
                      world.has<MobRingPetal>(victim))) {
-                    swing *= source.shotDamageScale;
+                    // Universal encounter ammunition resists Plank's shred
+                    // bonus. Apex guardians fire ordinary Apex ammunition.
+                    const bool universalShot = world.has<Projectile>(victim) &&
+                                               world.has<UniversalAttack>(victim);
+                    if (!universalShot) swing *= source.shotDamageScale;
                 }
                 // A disc's cut, on the one kind of hit it is for: a body colliding
                 // with the flower. florr's "mobs and flowers" -- but no flower's
@@ -3859,7 +4102,8 @@ void CombatSystem::gatherMobLightning(World& world, const ContentRegistry& conte
         const MobStats stats = type.rarity == Rarity::Universal && world.has<UniversalEvent>(e)
                                    ? content.universalMobStats(type.configIndex)
                                    : content.mobStats(type.configIndex, type.rarity);
-        striker.damage = lightningDamageOf(config, stats);
+        striker.damage = lightningDamageOf(config, stats) *
+            universalBodyPhaseScale(world, e, config.lightning.damage <= 0.0);
         striker.strikeRange = body.radius + config.lightning.strikeRange;
         striker.cooldownMillis = lightningCooldownOf(config);
         striker.realm = transform.realm;

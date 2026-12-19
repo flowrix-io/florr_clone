@@ -942,6 +942,36 @@ struct MobSpawnOptions {
 /// These fields are server state, not client-selectable spawn options.
 struct UniversalEvent {
     Entity root = NULL_ENTITY;
+    /// Geometry already applied to this Universal body, never to its Apex helpers.
+    std::uint8_t appliedPhase = 1;
+};
+
+/// Persistent state of the encounter's one root. Time is the server clock.
+struct UniversalBoss {
+    std::uint8_t phase = 1;
+    double spawnedAtMillis = 0;
+    double phaseStartedAtMillis = 0;
+    bool announced = false;
+    bool domainWavePending = false;
+    Vec2 domainWavePosition;
+    double domainWaveRadius = 0;
+    /// Primary mobs of the current surrounding cohort. They orbit the boss;
+    /// each lost guardian is replaced in its own position.
+    std::vector<Entity> helpers;
+    /// Includes their initial Apex body-chain segments, which may remain
+    /// alive after a head dies; retired when that guardian is replaced.
+    std::vector<Entity> helperCohort;
+    double helperRetryAtMillis = 0;
+    double helperOrbitAngle = 0;
+    double helperOrbitAtMillis = 0;
+    double laserCheckedAtMillis = 0;
+};
+
+/// A projectile remembers the phase in which it was fired. Reflections change
+/// its side, so combat additionally checks that it is still a hostile attack.
+struct UniversalAttack {
+    Entity root = NULL_ENTITY;
+    std::uint8_t phase = 1;
 };
 
 struct MobType {
@@ -1984,6 +2014,8 @@ FLIX_COMPONENT(flix::TeleporterState);
 FLIX_COMPONENT(flix::AuraCooldowns);
 FLIX_COMPONENT(flix::MobType);
 FLIX_COMPONENT(flix::UniversalEvent);
+FLIX_COMPONENT(flix::UniversalBoss);
+FLIX_COMPONENT(flix::UniversalAttack);
 FLIX_COMPONENT(flix::MobAi);
 FLIX_COMPONENT(flix::WanderTarget);
 FLIX_COMPONENT(flix::PassiveMotion);

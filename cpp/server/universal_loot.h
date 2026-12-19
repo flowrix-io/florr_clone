@@ -1,7 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "shared/core/entity.h"
@@ -30,20 +32,33 @@ struct UniversalContribution {
     double damage = 0.0;
 };
 
-/// Event-only damage history, one row per account. Each row is judged on its
-/// own damage: no squad pooling and no cap on how many accounts are paid
-/// beyond the one the floor implies (at 1.5%, at most 66 can reach it).
-struct UniversalDamageLedger {
-    double initialMaxHealth = 0.0;
-    double creditedDamage = 0.0;
+struct UniversalCohort {
     std::vector<UniversalContribution> members;
 };
 
-/// The share of the encounter's starting health one account must deal itself.
+/// Event-only damage history. Cohorts can join but never split: leaving a
+/// squad cannot lower the requirement for damage already dealt together.
+struct UniversalDamageLedger {
+    double initialMaxHealth = 0.0;
+    double creditedDamage = 0.0;
+    std::vector<UniversalCohort> cohorts;
+};
+
 inline constexpr double kUniversalDamageFloorPercent = 1.5;
 
-inline double universalDamageFloor(const UniversalDamageLedger& ledger) {
-    return ledger.initialMaxHealth * kUniversalDamageFloorPercent / 100.0;
+inline double universalDamageFloorPercent(std::size_t people) {
+    if (people <= 1) return kUniversalDamageFloorPercent;
+    if (people == 2) return 50.0;
+    if (people == 3) return 75.0;
+    // Four is the current squad limit. Historical cohorts may grow when
+    // players change squads; every further step halves the remaining gap to 90%.
+    return 90.0 - 7.5 * std::pow(0.5, static_cast<double>(people - 4));
+}
+
+inline double universalCohortDamage(const UniversalCohort& cohort) {
+    double damage = 0.0;
+    for (const UniversalContribution& member : cohort.members) damage += member.damage;
+    return damage;
 }
 
 namespace universal_detail {
@@ -52,49 +67,123 @@ inline bool valid(const UniversalParticipant& participant) {
     return !participant.userId.empty() || participant.owner != 0 || participant.body != NULL_ENTITY;
 }
 
+inline void add(UniversalCohort& cohort, const UniversalContribution& incoming) {
+    if (!valid(incoming.participant)) return;
+    for (UniversalContribution& member : cohort.members) {
+        if (!sameUniversalParticipant(member.participant, incoming.participant)) continue;
+        member.damage += incoming.damage;
+        // A current roster knows the player's latest body/connection. A dead
+        // member still keeps its stable account identity and damage history.
+        if (incoming.participant.body != NULL_ENTITY) member.participant.body = incoming.participant.body;
+        if (incoming.participant.owner != 0) member.participant.owner = incoming.participant.owner;
+        return;
+    }
+    cohort.members.push_back(incoming);
+}
+
+inline bool overlaps(const UniversalCohort& cohort, const std::vector<UniversalParticipant>& roster) {
+    for (const UniversalContribution& member : cohort.members) {
+        for (const UniversalParticipant& participant : roster) {
+            if (sameUniversalParticipant(member.participant, participant)) return true;
+        }
+    }
+    return false;
+}
+
+inline std::size_t merge(UniversalDamageLedger& ledger,
+                         const std::vector<UniversalParticipant>& roster, bool create) {
+    UniversalCohort merged;
+    bool touched = false;
+    for (auto it = ledger.cohorts.begin(); it != ledger.cohorts.end();) {
+        if (!overlaps(*it, roster)) {
+            ++it;
+            continue;
+        }
+        touched = true;
+        for (const UniversalContribution& member : it->members) add(merged, member);
+        it = ledger.cohorts.erase(it);
+    }
+    if (!touched && !create) return ledger.cohorts.size();
+    for (const UniversalParticipant& participant : roster) add(merged, {participant, 0.0});
+    if (merged.members.empty()) return ledger.cohorts.size();
+    ledger.cohorts.push_back(std::move(merged));
+    return ledger.cohorts.size() - 1;
+}
+
 } // namespace universal_detail
+
+/// Run on current complete squad rosters before rewards are selected, as well
+/// as when damage lands. Joining a squad after the last hit still joins its
+/// requirement; members who have left remain in the historical cohort.
+inline void refreshUniversalRoster(UniversalDamageLedger& ledger,
+                                    const std::vector<UniversalParticipant>& currentRoster) {
+    universal_detail::merge(ledger, currentRoster, false);
+}
 
 inline void recordUniversalDamage(UniversalDamageLedger& ledger,
                                   const UniversalParticipant& actor,
+                                  std::vector<UniversalParticipant> currentRoster,
                                   double applied, double initialMaxHealth) {
     if (!std::isfinite(applied) || applied <= 0.0 || !universal_detail::valid(actor)) return;
     if (!(ledger.initialMaxHealth > 0.0)) {
         if (!std::isfinite(initialMaxHealth) || initialMaxHealth <= 0.0) return;
         ledger.initialMaxHealth = initialMaxHealth;
     }
+    if (std::none_of(currentRoster.begin(), currentRoster.end(), [&](const auto& member) {
+            return sameUniversalParticipant(actor, member);
+        })) currentRoster.push_back(actor);
+    const std::size_t group = universal_detail::merge(ledger, currentRoster, true);
+    if (group >= ledger.cohorts.size()) return;
     // `applied` is HP actually removed, so overkill and hits on a corpse earn
     // nothing. Healing can make a long fight require more than one health bar.
+    universal_detail::add(ledger.cohorts[group], {actor, applied});
     ledger.creditedDamage += applied;
-    for (UniversalContribution& member : ledger.members) {
-        if (!sameUniversalParticipant(member.participant, actor)) continue;
-        member.damage += applied;
-        // The latest body/connection; a split, respawn or reconnect is still
-        // the same account and the same row.
-        if (actor.body != NULL_ENTITY) member.participant.body = actor.body;
-        if (actor.owner != 0) member.participant.owner = actor.owner;
-        return;
-    }
-    ledger.members.push_back({actor, applied});
+}
+
+/// A contributor without a squad still has the same account-stable solo row.
+inline void recordUniversalDamage(UniversalDamageLedger& ledger,
+                                  const UniversalParticipant& actor,
+                                  double applied, double initialMaxHealth) {
+    recordUniversalDamage(ledger, actor, {actor}, applied, initialMaxHealth);
+}
+
+inline double universalDamageFloor(const UniversalDamageLedger& ledger) {
+    return ledger.initialMaxHealth * kUniversalDamageFloorPercent / 100.0;
 }
 
 inline std::vector<UniversalParticipant> selectUniversalRecipients(const UniversalDamageLedger& ledger) {
     std::vector<UniversalParticipant> recipients;
     if (!(ledger.initialMaxHealth > 0.0)) return recipients;
-    const double floor = universalDamageFloor(ledger);
-    for (const UniversalContribution& member : ledger.members) {
-        // Bots deal damage but cannot bank an inventory reward. An absent
-        // human is resolved by account later.
-        if (member.damage >= floor && member.participant.owner != 0) {
-            recipients.push_back(member.participant);
+    for (const UniversalCohort& cohort : ledger.cohorts) {
+        const double floor = ledger.initialMaxHealth *
+                             universalDamageFloorPercent(cohort.members.size()) / 100.0;
+        if (universalCohortDamage(cohort) < floor) continue;
+        for (const UniversalContribution& member : cohort.members) {
+            // Bots count toward a squad's size and damage but cannot bank an
+            // inventory reward. An absent human is resolved by account later.
+            if (member.participant.owner != 0) recipients.push_back(member.participant);
         }
     }
     return recipients;
 }
 
+inline double universalCohortDamageFor(const UniversalDamageLedger& ledger, const std::string& userId) {
+    for (const UniversalCohort& cohort : ledger.cohorts) {
+        for (const UniversalContribution& member : cohort.members) {
+            if (!userId.empty() && member.participant.userId == userId) return universalCohortDamage(cohort);
+        }
+    }
+    return 0.0;
+}
+
+/// Individual contribution remains available for diagnostics; the HUD uses
+/// universalCohortDamageFor to show the share tested against the squad floor.
 inline double universalDamageFor(const UniversalDamageLedger& ledger, const std::string& userId) {
     if (userId.empty()) return 0.0;
-    for (const UniversalContribution& member : ledger.members) {
-        if (member.participant.userId == userId) return member.damage;
+    for (const auto& cohort : ledger.cohorts) {
+        for (const auto& member : cohort.members) {
+            if (member.participant.userId == userId) return member.damage;
+        }
     }
     return 0.0;
 }

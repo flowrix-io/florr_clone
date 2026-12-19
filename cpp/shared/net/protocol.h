@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 125; // A notification carries the petal or mob it is about (u16 subject), and a universal spawn is its own kind. Was 124: Five achievements appended (Field Guide, Ancient Tree, Master Crafter, two secret). Was 123: LoadLoadoutPreset carries a flags byte (auto-save).
+inline constexpr std::uint16_t kProtocolVersion = 126; // Universal phase events/snapshots plus dev's notification subjects (125).
 
 /// LoadLoadoutPreset's flags byte.
 /// Save the ring into the account's active preset before loading another.
@@ -922,6 +922,12 @@ struct InputFrame {
 //   u16 spawns, u16 updates, { spawn }*, { update }*
 //   u16 removals, { varU32 id gap }*
 //   u16 events, { event }*
+//   u16 Universal roots, { u32 netId, u8 phase, f64 spawnedAtMillis,
+//                          f64 phaseStartedAtMillis }* (version 125)
+//
+// The final list is complete for visible encounter roots, independent of the
+// update mask. Absence clears old state. It never plays a one-shot attack: only
+// UniversalPhase events do that, so entering view cannot replay an old wave.
 //
 // Every record in the spawn, update and removal lists is in ascending net id
 // order and names its entity by the GAP from the previous record's id in the
@@ -951,6 +957,8 @@ struct InputFrame {
 /// It is STREAMED STATE, not one-shot break and damage events: a dropped event
 /// would leave the wedge stuck on a slot that reloaded long ago, or the tile
 /// drained on a petal back at full health, and the client has no way to notice.
+inline constexpr std::uint16_t kMaxUniversalVisualRoots = 16;
+
 inline constexpr std::uint8_t kMaxReportedSlots = 10;
 
 /// Set on a slot entry's `slot` byte when its reload is HELD: the flower is
@@ -1294,6 +1302,10 @@ enum class EventKind : std::uint8_t {
     /// is resolved a tick later, by which time the dead are gone. `flag` is
     /// DamageGlitch for a glitch lightning's strike (green bolts), else 0.
     Lightning,
+    /// Encounter transition for everyone in the same realm, regardless of
+    /// viewport: netId is the root, flag is phase 1..4 or 0 for timeout.
+    /// Position/radius describe the phase-3 entry wave; no variable tail.
+    UniversalPhase,
 };
 
 /// How many struck mobs ride a Lightning event.

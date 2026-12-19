@@ -11,6 +11,7 @@
 #include "shared/game/prestige.h"
 #include "shared/game/waves.h"
 #include "shared/game/worldgen.h"
+#include "shared/game/universal_phase.h"
 
 namespace flix {
 namespace {
@@ -561,6 +562,12 @@ void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
     const Realm realm = at->realm;
     const Faction* faction = world.tryGet<Faction>(mob);
     const Faction side = faction != nullptr ? *faction : Faction{Team::Hostiles, false};
+    UniversalAttack universal;
+    if (const auto* event = world.tryGet<UniversalEvent>(mob); event != nullptr && rarity == Rarity::Universal) {
+        if (const auto* boss = world.tryGet<UniversalBoss>(event->root)) {
+            universal = UniversalAttack{event->root, boss->phase};
+        }
+    }
 
     for (std::size_t i = 0; i < count; ++i) {
         if (seats[i] != NULL_ENTITY || (i < reloads.size() && nowMillis < reloads[i])) continue;
@@ -570,6 +577,7 @@ void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
         const double bearing = phase + i * (kTau / static_cast<double>(count));
         const Entity e = world.create();
         world.add<MobRingPetal>(e, MobRingPetal{mob, i, seed.noHealDurationMillis});
+        if (universal.root != NULL_ENTITY) world.add<UniversalAttack>(e, universal);
         // The seed faces OUTWARD, which is gardn's kFollowRot and what puts a
         // dandelion's stem back into the body it grew from.
         world.add<Transform>(e, Transform{centre + Vec2::fromAngle(bearing, orbit), bearing, realm});
@@ -760,6 +768,23 @@ Entity SpawnSystem::spawnUniversalMob(World& world, const Terrain& terrain,
                           nowMillis, rng, 0, kInvalidIndex, facing, false, {}, true);
     }
     return NULL_ENTITY;
+}
+
+Entity SpawnSystem::spawnUniversalHelper(World& world, const Terrain& terrain,
+                                          const ContentRegistry& content, Entity root, Vec2 at,
+                                          double nowMillis, Rng& rng) {
+    const auto* event = world.tryGet<UniversalEvent>(root);
+    const auto* type = world.tryGet<MobType>(root);
+    const auto* transform = world.tryGet<Transform>(root);
+    if (event == nullptr || event->root != root || type == nullptr || transform == nullptr ||
+        type->rarity != Rarity::Universal || !world.has<UniversalBoss>(root) ||
+        world.has<Dead>(root) || census_.mobs >= mobCap) return NULL_ENTITY;
+    const std::uint16_t index = type->configIndex;
+    const Realm realm = transform->realm;
+    // Encounter guardians use the same species at Apex.
+    // Normal spawns still enforce the authored floor in spawnMobAt.
+    return spawnMobAt(world, terrain, content, index, Rarity::Apex, at, realm,
+                      nowMillis, rng, 1, kInvalidIndex, std::nullopt, false, {}, false, root, true);
 }
 
 Entity SpawnSystem::convertMob(World& world, const Terrain& terrain, const ContentRegistry& content,
@@ -1287,7 +1312,7 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
                                double nowMillis, Rng& rng, int depth, std::uint16_t zone,
                                std::optional<double> facing, bool clockGated,
                                MobSpawnOptions options, bool universalEvent,
-                               Entity universalRoot) {
+                               Entity universalRoot, bool exactEternalHelper) {
     if (mobIndex >= content.mobCount()) return NULL_ENTITY;
 
     const MobConfig& config = content.mob(mobIndex);
@@ -1296,7 +1321,9 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     // universal` or a nest's offset past the top comes out an apex. Enforced
     // here rather than at each call site so a nest, a script and the ambient
     // roll cannot disagree about it.
-    rarity = universalEvent && rarity == Rarity::Universal
+    rarity = exactEternalHelper && universalRoot != NULL_ENTITY && rarity == Rarity::Eternal
+                 ? Rarity::Eternal
+                 : universalEvent && rarity == Rarity::Universal
                  ? Rarity::Universal
                  : clampLadderRarity(std::max(rarityIndex(rarity), rarityIndex(config.minRarity)));
 
@@ -1384,6 +1411,12 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
         const Entity root = universalRoot != NULL_ENTITY ? universalRoot : e;
         world.add<UniversalEvent>(e, UniversalEvent{root});
         world.add<KeepAwake>(e);
+        if (root == e && rarity == Rarity::Universal) {
+            UniversalBoss boss;
+            boss.spawnedAtMillis = nowMillis;
+            boss.phaseStartedAtMillis = nowMillis;
+            world.add<UniversalBoss>(e, boss);
+        }
     }
     if (const double undead = mobUndeadMillis(config, rarity); undead > 0.0 && !encounter) {
         world.add<RisesUndead>(e, RisesUndead{undead});
@@ -2850,7 +2883,7 @@ bool SpawnSystem::topBossTaken(World& world, Rarity rarity, Realm realm) {
     ambient_->each([&](Entity e, MobTag&, Transform& transform, Body&, MobType& type,
                        AmbientMob&) {
         if (taken || type.rarity != rarity || !isWholeAnimal(world, e)) return;
-        if (world.has<NestQueen>(e)) return;
+        if (world.has<NestQueen>(e) || world.has<UniversalEvent>(e)) return;
         taken = isWorldRealm(transform.realm) && biomeKey(transform.realm) == key;
     });
     return taken;
@@ -2868,8 +2901,9 @@ void SpawnSystem::noteStandingBosses(World& world, const CommandBuffer& commands
                        AmbientMob& ambient) {
         if (type.rarity != Rarity::Eternal && type.rarity != Rarity::Apex) return;
         if (!isWorldRealm(transform.realm) || !isWholeAnimal(world, e)) return;
-        // A nest's queen is her nest's, not her biome's.
-        if (world.has<NestQueen>(e)) return;
+        // Queens and Universal helpers belong to their encounter, not to
+        // the biome's one ordinary Eternal/Apex slot.
+        if (world.has<NestQueen>(e) || world.has<UniversalEvent>(e)) return;
         topBosses_.push_back(TopBoss{biomeKey(transform.realm), type.rarity, ambient.spawnOrder, e});
     });
     for (BiomeBossClock& clock : bossClocks_) clock.eternalStanding = clock.apexStanding = false;

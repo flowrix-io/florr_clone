@@ -1420,6 +1420,8 @@ private:
     void rebuildSquadIndex();
     /// Account-stable participation in a controlled Universal encounter.
     UniversalParticipant universalParticipant(SquadMemberId member);
+    std::vector<UniversalParticipant> universalRoster(const Squad& squad);
+    void refreshUniversalSquad(const Squad& squad);
     void refreshUniversalParticipation(UniversalDamageLedger& ledger);
     void creditUniversalDamage(Entity victim, Entity credited, double applied);
     std::vector<Entity> universalRecipients(Entity corpse);
@@ -1807,8 +1809,14 @@ private:
     void completeUniversalSpawn(const std::string& request, bool placed, int slot);
     void gwUniversalSpawnResult(int slot, ByteReader&);
     void shUniversalSpawn(ByteReader&);
-    std::string lastUniversalSpawnRequest_;
-    bool lastUniversalSpawnPlaced_ = false;
+    /// Per authenticated gateway-link generation: interleaved bypasses must
+    /// not evict the result of another request that is still in flight.
+    std::unordered_map<std::string, bool> universalSpawnResults_;
+    void expireUniversalBosses(double nowMillis);
+    void serviceUniversalBossPhases(double nowMillis);
+    void applyUniversalBossWaves(double nowMillis);
+    void applyUniversalBossLasers(double nowMillis);
+    void positionUniversalHelpers(double nowMillis);
 
     // --- the sacrifice (server/sacrifice.cpp) -------------------------------
     /// Puts one Apex Sacrifice on the ground somewhere in Hel whenever its

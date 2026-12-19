@@ -192,6 +192,8 @@ struct WireEvent {
     /// are sent the event; every EventQueue factory sets it. A damage number
     /// on the far side of the map is bytes nobody will see.
     bool positional = false;
+    /// Encounter captions reach the whole realm, not only the viewport.
+    bool realmWide = false;
 };
 
 /// Collects the tick's events, then hands each client the ones it can see.
@@ -300,6 +302,21 @@ public:
         e.realm = realm;
         e.points = std::move(targets);
         e.positional = true;
+        events_.push_back(std::move(e));
+    }
+
+    void universalPhase(std::uint32_t netId, Vec2 at, Realm realm,
+                        std::uint8_t phase, double waveRadius) {
+        if (phase > 4) return;
+        WireEvent e;
+        e.kind = net::EventKind::UniversalPhase;
+        e.netId = netId;
+        e.position = at;
+        e.realm = realm;
+        e.flag = phase;
+        e.radius = waveRadius;
+        e.positional = true;
+        e.realmWide = true;
         events_.push_back(std::move(e));
     }
 

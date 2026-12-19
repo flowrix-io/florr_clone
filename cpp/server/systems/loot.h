@@ -231,9 +231,11 @@ private:
 inline constexpr double kApexUniversalCrownChance = 0.001;
 /// Each eligible Universal event looter's chance at the same exclusive Crown.
 inline constexpr double kUniversalEventCrownChance = 0.01;
-/// Universal event batches use the Apex loot rules with three times the copies.
+/// Universal normal rows pay 60 copies: 50 guaranteed Eternal, 10 graded.
 inline constexpr int kApexDropCopies = 10;
-inline constexpr int kUniversalDropCopies = 3 * kApexDropCopies;
+inline constexpr int kUniversalDropCopies = 60;
+inline constexpr int kUniversalBonusCopies = 100;
+inline constexpr int kUniversalGuaranteedEternalCopies = 50;
 
 /// How long a fresh drop lies on the ground before a magnet may pull it in.
 /// A flower walking over it still takes it at once.

@@ -1872,7 +1872,7 @@
         "cooldown": 2500,
         "price": 25,
         "visual_scale": 0.742,
-        "description": "Does 20x damage vs projectiles and petals.",
+        "description": "Does 20x damage vs projectiles and petals, but normal damage to Universal encounter projectiles.",
         "color": "#B86C32",
         "count": 1,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"-22.25 -10.25 44.5 20.5\"><path d=\"M20-8l0 4-4 2 4 0 0 10-17 0 0-6-2 6-21 0 0-16 6 0 8 2 0-2z\" fill=\"none\" stroke=\"#955728\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M20-8l0 4-4 2 4 0 0 10-17 0 0-6-2 6-21 0 0-16 6 0 8 2 0-2z\" fill=\"#b86c32\"/><path d=\"M-13 1a1 1 0 000 2 1 1 0 000-4 1 1 0 00-1 6\" fill=\"none\" stroke=\"#955728\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"

@@ -925,6 +925,34 @@ inline Entity onlyPlayer(World& world) {
 /// Defined here and nowhere else, so every test file that includes this one
 /// shares the one definition.
 struct GameServerPeer {
+    static void universalPhases(GameServer& server, double now) {
+        server.serviceUniversalBossPhases(now);
+    }
+    static void expireUniversals(GameServer& server, double now) {
+        server.expireUniversalBosses(now);
+    }
+    static const EventQueue& universalEvents(const GameServer& server) { return server.events_; }
+    static void seedUniversalSpawnRequest(GameServer& server, const Json& request, bool bypass) {
+        if (bypass) {
+            server.database_.rawTable("universalBypassRequests")[request["requestId"].asString()] = request;
+        } else {
+            server.database_.rawTable("universalSpawn") = request;
+        }
+        server.database_.markDirty();
+    }
+    static void completeUniversalSpawn(GameServer& server, const std::string& request,
+                                       bool placed, int slot) {
+        server.completeUniversalSpawn(request, placed, slot);
+    }
+    static void deliverUniversalSpawn(GameServer& server, const std::string& request,
+                                      std::uint16_t mob, Realm realm) {
+        ByteWriter message;
+        message.str(request);
+        message.u16(mob);
+        message.u8(static_cast<std::uint8_t>(realm));
+        ByteReader reader(message.buffer());
+        server.shUniversalSpawn(reader);
+    }
     static void enterFromShard(GameServer& server, const std::string& name,
                                net::Connection& connection, const cluster::FlowerState& state) {
         if (Session* session = sessionOf(server, name)) server.shEnter(*session, connection, state);

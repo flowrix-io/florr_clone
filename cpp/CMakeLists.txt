@@ -215,6 +215,7 @@ add_library(flix_server STATIC
   server/sacrifice.cpp
   server/universal_participation.cpp
   server/universal_spawn.cpp
+  server/universal_phases.cpp
   server/hel_petals.cpp
   server/disguise.cpp
   server/splitter.cpp

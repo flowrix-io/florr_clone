@@ -58,8 +58,7 @@ Vec2 claimableViewport(World& world, Entity body, const ContentRegistry& content
             zoom = std::min(zoom, petalCameraZoom(content, slot.configIndex, slot.rarity));
         }
     }
-    // Antennae bottoms out at 0.1; this only stops a bad figure dividing by
-    // zero or by a negative.
+    // Guard malformed loadout values without granting an encounter camera override.
     zoom = std::max(zoom, 0.05);
     const double ceilingX = std::max(kMaxViewportAxis, kViewportWidth / zoom * kViewportCeilingSlack);
     const double ceilingY = std::max(kMaxViewportAxis, kViewportHeight / zoom * kViewportCeilingSlack);

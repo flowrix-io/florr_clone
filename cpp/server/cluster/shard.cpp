@@ -258,6 +258,10 @@ void GameServer::shLinkMessage(ByteReader& frame) {
                 s.gatewayPublicPort = reader.u16();
                 s.gatewayDirectPort = reader.u16();
                 if (!reader.ok()) return;
+                // A new authenticated link cannot deliver old-link frames.
+                // The gateway does not replay pending Universal requests on
+                // reconnect, so prior-generation results can be released.
+                universalSpawnResults_.clear();
                 // Straight, it is wherever this server dials it -- unless that
                 // is this machine, which the client knows by its own name.
                 const std::string& dialled = config_.gatewayHost;

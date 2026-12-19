@@ -269,7 +269,7 @@ public:
     /// to, passed in rather than looked up so the body and the camera cannot
     /// disagree.
     void draw(Canvas&, const EntityMap&, const Camera&, Vec2 selfDrawn,
-              double timeSeconds) const;
+              double timeSeconds, double serverMillis = 0) const;
 
     /// The same, reading the entities out of a live view. Taking the map
     /// separately as well is what lets a tool or a replay render a scene it
@@ -620,6 +620,7 @@ private:
         double radius = 10;
         std::uint16_t typeIndex = 0;
         Rarity rarity = Rarity::Common;
+        std::uint8_t universalPhase = 0;
         double healthFraction = 1.0;
         /// What the plate draws, eased as florr eases it
         /// (RemoteEntity::plate): the green, the red under it, the white
@@ -845,6 +846,15 @@ private:
     mutable std::unordered_map<std::uint64_t, std::shared_ptr<const TiledMap>> endlessChunks_;
     mutable std::vector<const SvgDocument*> endlessArt_;
     std::vector<Effect> effects_;
+    struct UniversalEcho {
+        Vec2 position;
+        double radius = 0;
+        double ageSeconds = 0;
+    };
+    // Separate from combat numbers: a busy fight cannot swallow its wave cue.
+    std::vector<UniversalEcho> universalEchoes_;
+    Realm universalEchoRealm_ = Realm::Overworld;
+    std::uint32_t universalEchoEpoch_ = 0;
 
     /// Lightning arms still flashing, kept apart from the effect pool for the
     /// same reason the drop shimmer is: one strike lands two dozen of them at

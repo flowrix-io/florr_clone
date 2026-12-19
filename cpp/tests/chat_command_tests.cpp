@@ -713,6 +713,101 @@ TEST(universal_spawn_accepts_mob_ids_and_display_names) {
     GameServerPeer::setDatabaseClock(h.server, nullptr);
 }
 
+TEST(universal_bypass_requires_spawn_permission_and_preserves_the_normal_clock) {
+    const std::string dir = universalCommandDataDir("universal-bypass");
+    Harness h("cmd-universal-bypass", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "three", "password7", true, 3);
+        seedUser(path, "four", "password7", true, 4);
+        seedUser(path, "visitor", "password7");
+    }, dir, 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient boss, three, four, visitor;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(loginAs(h, three, "three", "password7"));
+    CHECK(loginAs(h, four, "four", "password7"));
+    CHECK(loginAs(h, visitor, "visitor", "password7"));
+    const auto roots = [&] {
+        int count = 0;
+        Query<UniversalEvent> events{h.server.world()};
+        events.each([&](Entity entity, UniversalEvent& event) { count += event.root == entity; });
+        return count;
+    };
+    CHECK(say(h, visitor, "/admin universal bypass"));
+    CHECK(sawText(visitor, "Command does not exist."));
+    CHECK(say(h, four, "/admin universal bypass bee"));
+    CHECK(sawText(four, "cannot spawn mobs"));
+    CHECK_EQ(roots(), 0);
+    CHECK(h.server.database().storedTable("universalBypassRequests").isNull());
+
+    // A bypass before the first normal event does not start its clock.
+    CHECK(say(h, three, "/admin universal bypass"));
+    CHECK_EQ(roots(), 1);
+    CHECK(h.server.database().storedTable("universalSpawn").isNull());
+    CHECK_EQ(h.server.database().storedTable("universalBypassRequests").size(), std::size_t{0});
+    CHECK(sawText(three, "normal Universal cooldown is unchanged"));
+
+    CHECK(say(h, boss, "/admin universal spawn bee"));
+    CHECK_EQ(roots(), 2);
+    const Json normal = h.server.database().storedTable("universalSpawn");
+    CHECK(normal["placed"].asBool());
+    int expected = 2;
+    for (const std::string choice : {"bee", "\"Soldier Ant\"", "random"}) {
+        CHECK(say(h, boss, "/admin universal bypass " + choice));
+        CHECK_EQ(roots(), ++expected);
+        CHECK_EQ(h.server.database().storedTable("universalSpawn").dump(), normal.dump());
+        CHECK_EQ(h.server.database().storedTable("universalBypassRequests").size(), std::size_t{0});
+    }
+    CHECK_EQ(h.server.database().storedTable("notifications").size(), std::size_t{5});
+    CHECK(say(h, boss, "/admin universal bypass not_a_real_mob"));
+    CHECK(sawText(boss, "Unknown mob"));
+    CHECK(say(h, boss, "/admin universal bypass hornet"));
+    CHECK(sawText(boss, "No reachable Ultra zone"));
+    CHECK(say(h, boss, "/admin universal spawn bee"));
+    CHECK(sawText(boss, "Universal cooldown:"));
+    CHECK_EQ(roots(), expected);
+    CHECK_EQ(h.server.database().storedTable("universalSpawn").dump(), normal.dump());
+    CHECK_EQ(h.server.database().storedTable("universalBypassRequests").size(), std::size_t{0});
+    Database reopened;
+    std::string error;
+    CHECK(reopened.load(h.dbPath, error));
+    CHECK_EQ(reopened.storedTable("universalSpawn").dump(), normal.dump());
+    CHECK_EQ(reopened.storedTable("universalBypassRequests").size(), std::size_t{0});
+}
+
+TEST(universal_bypass_completion_is_scoped_to_its_request_and_cleans_failed_requests) {
+    Harness h("cmd-universal-bypass-completion", {}, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    Json normal = Json::object();
+    normal["requestId"] = "normal-pending";
+    normal["pending"] = true;
+    normal["slot"] = 2;
+    normal["mob"] = "bee";
+    normal["realm"] = 0;
+    normal["readyAt"] = static_cast<double>(h.server.database().nowMillis() + 72LL * 60 * 60 * 1000);
+    GameServerPeer::seedUniversalSpawnRequest(h.server, normal, false);
+    Json bypass = normal;
+    bypass.erase("readyAt");
+    bypass["requestId"] = "bypass-pending";
+    GameServerPeer::seedUniversalSpawnRequest(h.server, bypass, true);
+
+    // Another shard cannot complete or release this request.
+    GameServerPeer::completeUniversalSpawn(h.server, "bypass-pending", false, 3);
+    CHECK_EQ(h.server.database().storedTable("universalBypassRequests").size(), std::size_t{1});
+    GameServerPeer::completeUniversalSpawn(h.server, "bypass-pending", false, 2);
+    CHECK_EQ(h.server.database().storedTable("universalBypassRequests").size(), std::size_t{0});
+    CHECK_EQ(h.server.database().storedTable("universalSpawn").dump(), normal.dump());
+    CHECK_EQ(h.server.database().storedTable("notifications").size(), std::size_t{0});
+
+    // A late/duplicate success cannot revive a failed bypass or overwrite
+    // the normal reservation that was pending alongside it.
+    GameServerPeer::completeUniversalSpawn(h.server, "bypass-pending", true, 2);
+    CHECK_EQ(h.server.database().storedTable("notifications").size(), std::size_t{0});
+    CHECK_EQ(h.server.database().storedTable("universalSpawn").dump(), normal.dump());
+    GameServerPeer::completeUniversalSpawn(h.server, "normal-pending", false, 2);
+    CHECK_EQ(h.server.database().storedTable("universalSpawn")["readyAt"].asDouble(), 0.0);
+}
+
 TEST(universal_spawn_rejects_unknown_and_mobs_without_ultra_biomes_without_spending_cooldown) {
     const std::string dir = universalCommandDataDir("universal-invalid-choice");
     CHECK(!dir.empty());
@@ -784,7 +879,7 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     CHECK_EQ(paid.size(), std::size_t(1));
     CHECK(paid == std::vector<Entity>{session->entity});
     const auto& splitLedger = h.server.world().get<UniversalDamageLedger>(target);
-    CHECK_EQ(splitLedger.members.size(), std::size_t(1));
+    CHECK_EQ(splitLedger.cohorts.front().members.size(), std::size_t(1));
 
     alice.leaveGame();
     CHECK(h.stepUntil({&alice}, [&] { return GameServerPeer::bodyOf(h.server, "alice") == NULL_ENTITY; }));
@@ -815,11 +910,11 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     CHECK_EQ(paid.size(), std::size_t(1));
     CHECK(paid == std::vector<Entity>{GameServerPeer::bodyOf(h.server, "alice")});
     const auto& ledger = h.server.world().get<UniversalDamageLedger>(target);
-    CHECK_EQ(ledger.members.size(), std::size_t(1));
+    CHECK_EQ(ledger.cohorts.front().members.size(), std::size_t(1));
     CHECK_EQ(ledger.creditedDamage, 17.0);
 }
 
-TEST(universal_real_squads_pay_each_member_on_their_own_damage) {
+TEST(universal_real_squads_keep_their_threshold_after_leaving_and_count_dead_members) {
     Harness h("universal-squad-credit", [](const std::string& path) {
         seedUser(path, "lead", "password7");
         seedUser(path, "mate", "password7");
@@ -848,16 +943,19 @@ TEST(universal_real_squads_pay_each_member_on_their_own_damage) {
     CHECK(say(h, mate, "/squad-accept"));
     h.step(3, {&lead, &mate});
     CHECK(mate.squad().inSquad);
-    // Squadding up neither raises the floor nor carries a member who has
-    // not dealt 1.5% (15 of 1000) themselves.
-    auto paid = GameServerPeer::universalRecipients(h.server, target);
-    CHECK(paid == std::vector<Entity>{leadBody});
-    GameServerPeer::creditUniversal(h.server, target, leadBody, 500);
-    CHECK(GameServerPeer::universalRecipients(h.server, target) == std::vector<Entity>{leadBody});
-    GameServerPeer::creditUniversal(h.server, target, mateBody, 14);
-    CHECK(GameServerPeer::universalRecipients(h.server, target) == std::vector<Entity>{leadBody});
-    GameServerPeer::creditUniversal(h.server, target, mateBody, 1);
-    paid = GameServerPeer::universalRecipients(h.server, target);
+    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
+    CHECK(say(h, mate, "/squad-leave"));
+    h.step(3, {&lead, &mate});
+    // Leaving after hitting as a group cannot regain the solo 1.5% rule.
+    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
+    CHECK(say(h, mate, "/squad-join " + lead.squad().id));
+    h.step(3, {&lead, &mate});
+    CHECK(mate.squad().inSquad);
+    h.server.world().add<Dead>(mateBody, Dead{});
+    GameServerPeer::creditUniversal(h.server, target, leadBody, 484);
+    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
+    GameServerPeer::creditUniversal(h.server, target, leadBody, 1);
+    const auto paid = GameServerPeer::universalRecipients(h.server, target);
     CHECK_EQ(paid.size(), std::size_t(2));
     CHECK(std::find(paid.begin(), paid.end(), leadBody) != paid.end());
     CHECK(std::find(paid.begin(), paid.end(), mateBody) != paid.end());

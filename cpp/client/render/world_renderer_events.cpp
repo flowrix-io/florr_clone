@@ -372,6 +372,11 @@ constexpr double kRitualShakePerTraced = 0.5;
 } // namespace
 
 void WorldRenderer::ingestEvents(WorldView& view) {
+    if (universalEchoRealm_ != view.realm() || view.epoch() != universalEchoEpoch_) {
+        universalEchoes_.clear();
+    }
+    universalEchoRealm_ = view.realm();
+    universalEchoEpoch_ = view.epoch();
     const auto isPlayer = [&view](std::uint32_t netId) {
         const auto it = view.entities().find(netId);
         return it != view.entities().end() && it->second.kind == net::EntityKind::Player;
@@ -468,6 +473,13 @@ void WorldRenderer::ingestEvents(WorldView& view) {
     };
 
     for (const ViewEvent& event : view.events()) {
+        if (event.kind == net::EventKind::UniversalPhase) {
+            if (event.flag == 3 && std::isfinite(event.radius) && event.radius > 0 &&
+                universalEchoes_.size() < 4) {
+                universalEchoes_.push_back({event.position, event.radius, 0.0});
+            }
+            continue;
+        }
         switch (event.kind) {
             case net::EventKind::Damage: {
                 {
@@ -857,6 +869,9 @@ void WorldRenderer::update(double dt) {
     } else {
         shakeOffset_ = {};
     }
+    for (UniversalEcho& echo : universalEchoes_) echo.ageSeconds += dt;
+    universalEchoes_.erase(std::remove_if(universalEchoes_.begin(), universalEchoes_.end(),
+        [](const UniversalEcho& echo) { return echo.ageSeconds >= 1.6; }), universalEchoes_.end());
     for (Effect& e : effects_) {
         e.ageSeconds += dt;
         for (EffectParticle& p : e.particles) {

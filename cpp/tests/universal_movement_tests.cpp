@@ -3,7 +3,9 @@
 #include "fixture_content.h"
 #include "server/systems/mob_ai.h"
 #include "server/systems/movement.h"
+#include "server/systems/spawning.h"
 #include "shared/game/map_elements.h"
+#include "shared/game/universal_phase.h"
 #include "test_data.h"
 
 using namespace flix;
@@ -58,7 +60,10 @@ struct MovementFixture {
             head.head = true;
             world.add<BodySegment>(mob, head);
         }
-        if (encounter) world.add<UniversalEvent>(mob, UniversalEvent{mob});
+        if (encounter) {
+            world.add<UniversalEvent>(mob, UniversalEvent{mob});
+            if (rarity == Rarity::Universal) world.add<UniversalBoss>(mob);
+        }
 
         if (chase) {
             const Entity player = world.create();
@@ -101,8 +106,8 @@ TEST(universal_movement_scales_chases_overrides_weaves_and_fixed_jumps) {
         const double ordinary = apex.think();
         if (!(ordinary > 0.0)) std::printf("    (%s did not begin pursuing)\n", id);
         CHECK(ordinary > 0.0);
-        CHECK_NEAR(universal.think(), ordinary * 1.1, 1e-8);
-        CHECK_NEAR(universal.move(), apex.move() * 1.1, 1e-8);
+        CHECK_NEAR(universal.think(), ordinary, 1e-8);
+        CHECK_NEAR(universal.move(), apex.move(), 1e-8);
     }
 }
 
@@ -116,7 +121,7 @@ TEST(universal_movement_scales_idle_hops_cruises_crawls_and_roaming) {
         for (int tick = 0; tick < ticksFor(2.0); ++tick) {
             const double ordinary = apex.think();
             peak = std::max(peak, ordinary);
-            CHECK_NEAR(universal.think(), ordinary * 1.1, 1e-8);
+            CHECK_NEAR(universal.think(), ordinary, 1e-8);
         }
         CHECK(peak > 0.0);
     }
@@ -130,7 +135,7 @@ TEST(universal_movement_scales_disguises_without_boosting_npcs_or_helpers) {
     MovementFixture helper{"lurker", Rarity::Apex, true, true, true};
     const double ordinary = apex.think();
     CHECK(ordinary > 0.0);
-    CHECK_NEAR(universal.think(), ordinary * 1.1, 1e-8);
+    CHECK_NEAR(universal.think(), ordinary, 1e-8);
     CHECK_NEAR(ordinaryUniversal.think(), ordinary, 1e-8);
     CHECK_NEAR(helper.think(), ordinary, 1e-8);
 
@@ -140,6 +145,218 @@ TEST(universal_movement_scales_disguises_without_boosting_npcs_or_helpers) {
     apex.world.get<Motion>(apex.mob).velocity = {};
     universal.world.get<Motion>(universal.mob).velocity = {};
     CHECK_NEAR(universal.think(), apex.think(), 1e-8);
+}
+
+TEST(universal_phase_movement_uses_apex_relative_pace_without_rewriting_the_cached_drive) {
+    loadShippedContent();
+    for (const char* species : {"bee", "ladybug", "digger"}) {
+        for (std::uint8_t phase : {2, 3, 4}) {
+            MovementFixture apex{species, Rarity::Apex, false, true};
+            MovementFixture universal{species, Rarity::Universal, true, true};
+            universal.world.get<UniversalBoss>(universal.mob).phase = phase;
+            const double speed = apex.think();
+            CHECK(speed > 0.0);
+            CHECK_NEAR(universal.think(), speed * universalPhaseStats(phase).speedScale, 1e-8);
+            CHECK_NEAR(universal.move(), apex.move() * universalPhaseStats(phase).speedScale, 1e-8);
+            CHECK_EQ(Query<Projectile>{universal.world}.count(), std::size_t(0));
+        }
+    }
+}
+
+TEST(universal_phase_volley_damage_cadence_and_spin_use_launch_phase) {
+    test::FixtureContent fixture{testsupport::tempDir("flix-universal-phase-volley"), R"({
+      "shooter":{"size":1,"health":100,"damage":10,"speed":1,
+        "ai_type":"hostile","cooldown":2000,"projectile":{
+          "petalType":"basic","count":1,"speed":300,"distance":10000}}
+    })", R"({"basic":{"size":1,"health":10,"damage":5,"cooldown":1000}})"};
+    CHECK(fixture.loaded());
+    if (!fixture.loaded()) return;
+    for (std::uint8_t phase : {1, 2, 3, 4}) {
+        MovementFixture shooter{"shooter", Rarity::Universal, true, true};
+        auto& boss = shooter.world.get<UniversalBoss>(shooter.mob);
+        boss.phase = phase;
+        boss.phaseStartedAtMillis = shooter.now - 250.0;
+        const double firstAt = shooter.now;
+        shooter.think();
+        if (phase >= 3) {
+            CHECK_EQ(Query<Projectile>{shooter.world}.count(), std::size_t(0));
+            continue;
+        }
+        Query<Projectile, UniversalAttack, Transform> shots{shooter.world};
+        int count = 0;
+        shots.each([&](Entity, Projectile& shot, UniversalAttack& attack, Transform& at) {
+            ++count;
+            CHECK_EQ(attack.root, shooter.mob);
+            CHECK_EQ(attack.phase, phase);
+            CHECK_NEAR(shot.damage, content().petalStats(content().petalIndex("basic"), Rarity::Apex).damage *
+                       universalPhaseStats(phase).projectileDamageScale, 1e-8);
+            if (phase >= 2) CHECK_NEAR(at.angle, .25 * kUniversalBossSpinRadiansPerSecond, 1e-8);
+        });
+        CHECK_EQ(count, 1);
+        // The restored pattern uses the authored volley and 3x Apex cadence.
+        const double interval = 2000.0 / 3.0;
+        shooter.now = firstAt + interval - 1;
+        shooter.think();
+        std::vector<Entity> before;
+        shots.collect(before);
+        CHECK_EQ(before.size(), std::size_t(1));
+        // A third of a millisecond is not exactly representable in binary.
+        shooter.now = firstAt + interval + 1e-6;
+        shooter.think();
+        std::vector<Entity> after;
+        shots.collect(after);
+        CHECK_EQ(after.size(), std::size_t(2));
+    }
+}
+
+TEST(universal_phase_ring_reload_uses_the_phase_reached_before_deferred_spawn) {
+    test::FixtureContent fixture{testsupport::tempDir("flix-universal-phase-ring"), R"({
+      "flower":{"size":1,"health":100,"damage":10,"speed":1,
+        "petal_ring":{"petalType":"basic","count":1,"combatOrbit":true}}
+    })", R"({"basic":{"size":1,"health":10,"damage":5,"cooldown":1000}})"};
+    CHECK(fixture.loaded());
+    if (!fixture.loaded()) return;
+    MovementFixture flower{"flower", Rarity::Universal, true};
+    flower.world.get<UniversalBoss>(flower.mob).phase = 2;
+    MobPetalRing ring;
+    ring.seats = {NULL_ENTITY};
+    ring.reloadAtMillis = {0};
+    ring.orbit = 20;
+    ring.seedRadius = 5;
+    ring.orbiting = true;
+    flower.world.add<MobPetalRing>(flower.mob, ring);
+    CommandBuffer commands{flower.world};
+    flower.ai.tickPetalRings(flower.world, commands, flower.now);
+    // World combat happens after ring AI and before this buffer flush.
+    flower.world.get<UniversalBoss>(flower.mob).phase = 3;
+    commands.flush();
+    const Entity seed = flower.world.get<MobPetalRing>(flower.mob).seats[0];
+    CHECK(seed != NULL_ENTITY);
+    if (seed == NULL_ENTITY) return;
+    CHECK_EQ(flower.world.get<UniversalAttack>(seed).phase, 3);
+    CHECK_NEAR(flower.world.get<ContactDamage>(seed).amount,
+               content().mobStats(content().mobIndex("flower"), Rarity::Apex).damage * 10.0, 1e-8);
+}
+
+TEST(universal_phase_dropped_projectiles_use_apex_damage_and_phase_drop_interval) {
+    test::FixtureContent fixture{testsupport::tempDir("flix-universal-phase-drop"), R"({
+      "dropper":{"size":1,"health":100,"damage":10,"speed":1,"ai_type":"passive",
+        "dropProjectile":{"petalType":"basic","intervalMs":2000,"lifetimeMs":10000}}
+    })", R"({"basic":{"size":1,"health":10,"damage":5,"cooldown":1000}})"};
+    CHECK(fixture.loaded());
+    if (!fixture.loaded()) return;
+    for (std::uint8_t phase : {2, 3, 4}) {
+        MovementFixture apex{"dropper", Rarity::Apex, false};
+        MovementFixture universal{"dropper", Rarity::Universal, true};
+        universal.world.get<UniversalBoss>(universal.mob).phase = phase;
+        const double firstAt = universal.now;
+        apex.think();
+        universal.think();
+        if (phase >= 3) {
+            CHECK_EQ(Query<Projectile>{universal.world}.count(), std::size_t(0));
+            CHECK_EQ(Query<Projectile>{apex.world}.count(), std::size_t(1));
+            continue;
+        }
+        Query<Projectile> apexShots{apex.world};
+        Query<Projectile, UniversalAttack> eventShots{universal.world};
+        std::vector<Entity> baseline;
+        apexShots.collect(baseline);
+        CHECK_EQ(baseline.size(), std::size_t(1));
+        if (baseline.empty()) continue;
+        const double apexDamage = apex.world.get<Projectile>(baseline[0]).damage;
+        CHECK(!apex.world.has<UniversalAttack>(baseline[0]));
+        int checked = 0;
+        eventShots.each([&](Entity shotEntity, Projectile& shot, UniversalAttack& attack) {
+            ++checked;
+            CHECK_EQ(attack.root, universal.mob);
+            CHECK_EQ(attack.phase, phase);
+            CHECK_NEAR(shot.damage, apexDamage * (phase == 2 ? 4.0 : 5.0), 1e-8);
+            CHECK_NEAR(universal.world.get<Motion>(shotEntity).velocity.length(), 0.0, 1e-12);
+            CHECK_NEAR(universal.world.get<Lifetime>(shotEntity).remainingSeconds, 10.0, 1e-12);
+        });
+        CHECK_EQ(checked, 1);
+        const double interval = 2000.0 / 3.0;
+        universal.now = firstAt + interval - 1;
+        universal.think();
+        std::vector<Entity> before;
+        eventShots.collect(before);
+        CHECK_EQ(before.size(), std::size_t(1));
+        universal.now = firstAt + interval;
+        apex.now = universal.now;
+        universal.think();
+        apex.think();
+        std::vector<Entity> after;
+        eventShots.collect(after);
+        apexShots.collect(baseline);
+        CHECK_EQ(after.size(), std::size_t(2));
+        CHECK_EQ(baseline.size(), std::size_t(1));
+        // An already dropped attack does not change when the boss advances.
+        universal.world.get<UniversalBoss>(universal.mob).phase = 4;
+        for (const Entity shot : after) {
+            CHECK_EQ(universal.world.get<UniversalAttack>(shot).phase, phase);
+            CHECK_NEAR(universal.world.get<Projectile>(shot).damage,
+                       apexDamage * (phase == 2 ? 4.0 : 5.0), 1e-8);
+        }
+    }
+}
+
+TEST(universal_phase_fired_ring_petals_use_projectile_scale_and_faster_shedding) {
+    test::FixtureContent fixture{testsupport::tempDir("flix-universal-phase-shed"), R"({
+      "flower":{"size":1,"health":100,"damage":10,"speed":1,"petal_ring":{
+        "petalType":"basic","count":20,"spin":false,"shootOnHit":true,
+        "shotSpeed":300,"shotDistance":1000}}
+    })", R"({"basic":{"size":1,"health":10,"damage":5,"cooldown":1000}})"};
+    CHECK(fixture.loaded());
+    if (!fixture.loaded()) return;
+    const auto index = content().mobIndex("flower");
+    const auto apexStats = content().mobStats(index, Rarity::Apex);
+    const auto& spec = content().mob(index).petalRing;
+    const auto fitRing = [&](MovementFixture& flower, Rarity rarity, double bodyScale) {
+        MobPetalRing ring;
+        ring.seats.resize(20, NULL_ENTITY);
+        ring.pending = 20;
+        ring.orbit = 30;
+        ring.seedRadius = 5;
+        flower.world.add<MobPetalRing>(flower.mob, ring);
+        spawnMobRingSeeds(flower.world, content(), flower.mob, spec,
+                          apexStats.damage * bodyScale, apexStats.mass, rarity, {});
+    };
+    for (std::uint8_t phase : {2, 3, 4}) {
+        MovementFixture apex{"flower", Rarity::Apex, false};
+        MovementFixture universal{"flower", Rarity::Universal, true};
+        universal.world.get<UniversalBoss>(universal.mob).phase = phase;
+        fitRing(apex, Rarity::Apex, 1.0);
+        fitRing(universal, Rarity::Universal, phase == 2 ? 4.0 : 10.0);
+        const auto seats = universal.world.get<MobPetalRing>(universal.mob).seats;
+        for (const Entity seat : seats) {
+            CHECK_NEAR(universal.world.get<ContactDamage>(seat).amount,
+                       apexStats.damage * (phase == 2 ? 4.0 : 10.0), 1e-8);
+        }
+        CommandBuffer ordinaryCommands{apex.world};
+        CommandBuffer eventCommands{universal.world};
+        apex.ai.tickPetalRings(apex.world, ordinaryCommands, apex.now);
+        universal.ai.tickPetalRings(universal.world, eventCommands, universal.now);
+        ordinaryCommands.flush();
+        eventCommands.flush();
+        Query<Projectile> apexShots{apex.world};
+        Query<Projectile, UniversalAttack> eventShots{universal.world};
+        std::vector<Entity> baseline;
+        std::vector<Entity> fired;
+        apexShots.collect(baseline);
+        eventShots.collect(fired);
+        CHECK_EQ(baseline.size(), std::size_t(1));
+        CHECK_EQ(fired.size(), phase >= 3 ? std::size_t(0) : std::size_t(3));
+        if (baseline.empty()) continue;
+        const double apexShotDamage = apex.world.get<Projectile>(baseline[0]).damage;
+        CHECK(!apex.world.has<UniversalAttack>(baseline[0]));
+        for (const Entity shot : fired) {
+            CHECK_EQ(universal.world.get<UniversalAttack>(shot).root, universal.mob);
+            CHECK_EQ(universal.world.get<UniversalAttack>(shot).phase, phase);
+            CHECK_NEAR(universal.world.get<Projectile>(shot).damage,
+                       apexShotDamage * (phase == 2 ? 4.0 : 5.0), 1e-8);
+        }
+        CHECK_EQ(universal.world.get<MobPetalRing>(universal.mob).pending, phase >= 3 ? 0 : 17);
+    }
 }
 
 TEST(universal_movement_keeps_the_boost_when_a_stated_cruise_hits_the_player_speed_cap) {
@@ -155,7 +372,7 @@ TEST(universal_movement_keeps_the_boost_when_a_stated_cruise_hits_the_player_spe
     for (int tick = 0; tick < ticksFor(2.0); ++tick) {
         const double ordinary = apex.think();
         peak = std::max(peak, ordinary);
-        CHECK_NEAR(universal.think(), ordinary * 1.1, 1e-8);
+        CHECK_NEAR(universal.think(), ordinary, 1e-8);
     }
     CHECK_NEAR(peak, kMaxWanderSpeed, 1e-8);
 }
@@ -384,5 +601,60 @@ TEST(mobs_part_by_rarity_mass_and_a_universal_shoulders_others_aside) {
     CHECK(rarityMass(Rarity::Universal) > rarityMass(Rarity::Apex));
     for (int tier = 1; tier < kLadderRarityCount; ++tier) {
         CHECK(rarityMass(static_cast<Rarity>(tier)) > rarityMass(static_cast<Rarity>(tier - 1)));
+    }
+}
+
+
+TEST(universal_late_phase_shooters_stop_projectiles_even_with_nearby_players) {
+    loadShippedContent();
+    for (const char* species : {"hornet", "wasp", "hel_wasp", "mantis", "glitch"}) {
+        for (std::uint8_t phase : {3, 4}) {
+            MovementFixture f{species, Rarity::Universal, true};
+            f.world.get<UniversalBoss>(f.mob).phase = phase;
+            auto& shape = f.world.get<Body>(f.mob);
+            shape.radius *= universalPhaseStats(phase).sizeScale;
+            const double reach = content().mob(content().mobIndex(species)).projectile.distance *
+                kMobSizeScale[rarityIndex(Rarity::Apex)] / kProjectileReachReferenceScale;
+            const Entity player = f.world.create();
+            f.world.add<PlayerTag>(player);
+            f.world.add<Transform>(player, Transform{kStart + Vec2{shape.radius + reach * .8, 0}, 0});
+            f.world.add<Body>(player, Body{kPlayerBaseRadius, 1});
+            f.world.add<Health>(player, Health{100, 100});
+            f.world.add<Faction>(player, Faction{Team::Players, false});
+            CHECK(distance(kStart, f.world.get<Transform>(player).position) > kMobTargetRetainRadius);
+            f.think();
+            CHECK_EQ(Query<Projectile>{f.world}.count(), std::size_t(0));
+            f.now += 5000;
+            f.think();
+            const auto sustained = Query<Projectile>{f.world}.count();
+            CHECK_EQ(sustained, std::size_t(0));
+            // Nothing fires into an empty or different realm once the volley is due again.
+            f.world.get<Transform>(player).realm = Realm::Maze;
+            f.now += 5000;
+            f.think();
+            CHECK_EQ(Query<Projectile>{f.world}.count(), sustained);
+        }
+    }
+}
+
+
+TEST(universal_apex_guardians_can_acquire_and_keep_shovel_players_only_in_phase_four) {
+    loadShippedContent();
+    for (std::uint8_t phase : {3, 4}) {
+        MovementFixture f{"hornet", Rarity::Apex, false, true};
+        const Entity player = f.target;
+        f.target = NULL_ENTITY;
+        f.world.get<Transform>(player).position = kStart + Vec2{500, 0};
+        f.world.ensure<Afflictions>(player).burrowed = true;
+        f.world.get<MobAi>(f.mob).target = NULL_ENTITY;
+        const Entity root = f.world.create();
+        f.world.add<Health>(root, Health{100, 100});
+        UniversalBoss boss; boss.phase = phase; boss.helpers.push_back(f.mob);
+        f.world.add<UniversalBoss>(root, boss);
+        f.world.add<UniversalEvent>(f.mob, UniversalEvent{root});
+        for (int tick = 0; tick < 3; ++tick) {
+            f.think();
+            CHECK_EQ(f.world.get<MobAi>(f.mob).target, phase == 4 ? player : NULL_ENTITY);
+        }
     }
 }

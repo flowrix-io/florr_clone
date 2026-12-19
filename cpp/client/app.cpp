@@ -1089,7 +1089,7 @@ void App::frame(double dt) {
         // chunks not baked yet; flower skins bake at a quantised size. Only
         // the world's draw, so the HUD's cached tiles keep their exact bakes.
         {
-            const double target = loadoutCameraZoom(net_.profile(), content());
+            const double target = loadoutZoomTarget;
             const bool easing = target > 0.0 && camera_.loadoutZoom != target;
             renderer_.setZoomEasingTarget(easing ? camera_.userZoom * target : 0.0);
             // Baked ahead: the other row's zoom when swapping rows would change

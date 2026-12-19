@@ -1965,3 +1965,164 @@ TEST(a_pass_builds_every_viewer_the_bytes_it_would_build_alone) {
         passed.endPass();
     }
 }
+
+TEST(universal_visual_state_round_trips_and_never_infers_a_phase_from_health) {
+    Fixture f;
+    const Entity boss = f.addMob({1100, 1000}, Rarity::Universal);
+    const Entity helper = f.addMob({1150, 1000}, Rarity::Universal);
+    const Entity npc = f.addMob({1200, 1000}, Rarity::Universal);
+    f.world.get<Replicated>(npc).kind = net::EntityKind::Npc;
+    f.world.get<Health>(helper).current = f.world.get<Health>(helper).max;
+    UniversalBoss state;
+    state.phase = 2;
+    state.spawnedAtMillis = 100;
+    state.phaseStartedAtMillis = 800;
+    f.world.add<UniversalBoss>(boss, state);
+    // Even a mistakenly attached boss component cannot turn an NPC into one.
+    f.world.add<UniversalBoss>(npc, state);
+    WorldView client;
+    f.tick(client, 1, 1000);
+    const auto id = netIdOf(f.world, boss);
+    CHECK_EQ(client.entities().at(id).universalPhase, std::uint8_t(2));
+    CHECK_NEAR(client.entities().at(id).universalSpawnedAtMillis, 100, 0.001);
+    CHECK_NEAR(client.entities().at(id).universalPhaseStartedAtMillis, 800, 0.001);
+    CHECK_EQ(client.entities().at(netIdOf(f.world, helper)).universalPhase, std::uint8_t(0));
+    CHECK_EQ(client.entities().at(netIdOf(f.world, npc)).universalPhase, std::uint8_t(0));
+    CHECK_EQ(client.universalCue().sequence, std::uint32_t(0));
+    CHECK(client.events().empty());
+
+    auto& live = f.world.get<UniversalBoss>(boss);
+    live.phase = 3;
+    live.phaseStartedAtMillis = 1050;
+    f.tick(client, 2, 1100);
+    CHECK_EQ(client.entities().at(id).universalPhase, std::uint8_t(3));
+    CHECK_NEAR(client.entities().at(id).universalPhaseStartedAtMillis, 1050, 0.001);
+    // State by itself never replays an entry wave or a caption.
+    CHECK(client.events().empty());
+    CHECK_EQ(client.universalCue().sequence, std::uint32_t(0));
+
+    // Phase four still reaches the bossbar, but has no announcement of its
+    // own and must not replace or restart any earlier phase caption.
+    live.phase = 4;
+    live.phaseStartedAtMillis = 1150;
+    f.events.universalPhase(id, {1100, 1000}, Realm::Overworld, 4, 0);
+    f.tick(client, 3, 1200);
+    CHECK_EQ(client.entities().at(id).universalPhase, std::uint8_t(4));
+    CHECK_EQ(client.universalCue().sequence, std::uint32_t(0));
+    f.events.clear();
+    f.world.remove<UniversalBoss>(boss);
+    f.tick(client, 4, 1300);
+    CHECK_EQ(client.entities().at(id).universalPhase, std::uint8_t(0));
+    CHECK_NEAR(client.entities().at(id).universalPhaseStartedAtMillis, 0, 0.001);
+}
+
+TEST(universal_phase_events_reach_the_whole_realm_but_not_another_realm) {
+    Fixture f;
+    WorldView client;
+    f.events.universalPhase(9001, {50000, 50000}, Realm::Overworld, 3, 800);
+    f.events.universalPhase(9002, {1000, 1000}, Realm::Maze, 4, 0);
+    f.events.damage(9001, 7, {50000, 50000}, Realm::Overworld);
+    f.events.damage(9003, 9, {1001, 1001}, Realm::Overworld);
+    f.tick(client, 1, 1000);
+    CHECK_EQ(client.events().size(), std::size_t(2));
+    CHECK_EQ(client.events()[0].kind, net::EventKind::UniversalPhase);
+    CHECK_EQ(client.events()[0].netId, std::uint32_t(9001));
+    CHECK_EQ(client.events()[0].flag, std::uint8_t(3));
+    CHECK_NEAR(client.events()[0].radius, 800, 0.01);
+    CHECK_EQ(client.events()[1].kind, net::EventKind::Damage);
+    CHECK_NEAR(client.events()[1].amount, 9, 0.01);
+    CHECK_EQ(client.universalCue().phase, std::uint8_t(3));
+    CHECK_EQ(client.universalCue().sequence, std::uint32_t(1));
+    client.events().clear();
+    f.events.clear();
+    f.events.universalPhase(9001, {50000, 50000}, Realm::Overworld, 4, 0);
+    f.tick(client, 2, 1100);
+    CHECK_EQ(client.universalCue().phase, std::uint8_t(3));
+    CHECK_EQ(client.universalCue().sequence, std::uint32_t(1));
+    client.events().clear();
+    f.events.clear();
+    f.events.universalPhase(9001, {50000, 50000}, Realm::Overworld, 0, 0);
+    f.tick(client, 3, 1200);
+    CHECK_EQ(client.universalCue().phase, std::uint8_t(0));
+    CHECK_EQ(client.universalCue().sequence, std::uint32_t(2));
+    client.setRealm(Realm::Maze);
+    CHECK_EQ(client.universalCue().phase, std::uint8_t(255));
+    CHECK(client.events().empty());
+}
+
+TEST(universal_visual_tail_truncation_rejects_entities_events_and_captions_together) {
+    Fixture f;
+    const Entity boss = f.addMob({1100, 1000}, Rarity::Universal);
+    UniversalBoss state;
+    state.phase = 3;
+    state.spawnedAtMillis = 100;
+    state.phaseStartedAtMillis = 800;
+    f.world.add<UniversalBoss>(boss, state);
+    f.events.universalPhase(netIdOf(f.world, boss), {1100, 1000}, Realm::Overworld, 3, 120);
+    ByteWriter out;
+    Replicator::Frame frame;
+    frame.tick = 1;
+    frame.nowMillis = 1000;
+    frame.events = &f.events;
+    f.replicator.build(f.world, f.viewer, f.view, frame, out);
+    // Cut anywhere inside the count and complete one-root record.
+    for (std::size_t cut = 1; cut <= 23; ++cut) {
+        WorldView client;
+        ByteReader reader(out.data(), out.size() - cut);
+        reader.u8();
+        CHECK(!client.applySnapshot(reader));
+        CHECK(client.entities().empty());
+        CHECK(client.events().empty());
+        CHECK_EQ(client.universalCue().sequence, std::uint32_t(0));
+        CHECK_EQ(client.tick(), std::uint32_t(0));
+    }
+}
+
+TEST(universal_phase_state_is_restated_on_reentry_without_replaying_old_events) {
+    Fixture f;
+    const Entity boss = f.addMob({1100, 1000}, Rarity::Universal);
+    UniversalBoss state;
+    state.phase = 3;
+    state.spawnedAtMillis = 100;
+    state.phaseStartedAtMillis = 200;
+    f.world.add<UniversalBoss>(boss, state);
+    const auto id = netIdOf(f.world, boss);
+    WorldView client;
+    f.tick(client, 1, 1000);
+    CHECK_EQ(client.entities().at(id).universalPhase, std::uint8_t(3));
+    f.world.get<Transform>(boss).position = {50000, 50000};
+    f.tick(client, 2, 1100);
+    CHECK(client.entities().find(id) == client.entities().end());
+    f.world.get<Transform>(boss).position = {1100, 1000};
+    f.tick(client, 3, 1200);
+    CHECK_NEAR(client.entities().at(id).universalPhaseStartedAtMillis, 200, 0.001);
+    CHECK(client.events().empty());
+    CHECK_EQ(client.universalCue().sequence, std::uint32_t(0));
+    client.setRealm(Realm::Maze);
+    CHECK_EQ(client.entities().at(id).universalPhase, std::uint8_t(0));
+}
+
+TEST(universal_laser_playback_uses_server_clock_even_with_an_unrelated_client_clock) {
+    Fixture f;
+    const Entity boss = f.addMob({1100, 1000}, Rarity::Universal);
+    UniversalBoss state;
+    state.phase = 3;
+    state.phaseStartedAtMillis = 900000;
+    f.world.add<UniversalBoss>(boss, state);
+    ByteWriter out;
+    Replicator::Frame frame;
+    frame.tick = 1;
+    frame.nowMillis = 905000;
+    frame.events = &f.events;
+    f.replicator.build(f.world, f.viewer, f.view, frame, out);
+    ByteReader reader(out.data(), out.size());
+    reader.u8();
+    WorldView client;
+    CHECK(client.applySnapshot(reader, 1234));
+    client.interpolate(1334, 0);
+    CHECK_NEAR(client.serverRenderMillis(), 905100 - client.interpolationDelayMillis, .001);
+    const double age = client.serverRenderMillis() - client.entities().at(netIdOf(f.world, boss)).universalPhaseStartedAtMillis;
+    CHECK_NEAR(age, 5100 - client.interpolationDelayMillis, .001);
+    client.clear();
+    CHECK_NEAR(client.serverRenderMillis(), 0, .001);
+}

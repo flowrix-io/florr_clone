@@ -971,7 +971,7 @@ private:
     /// off); a HOSTILE one lets go past kMobTargetLeashScale times the circle
     /// it noticed the target in, or after kMobSightGraceMillis behind a wall.
     /// Writes the wall clock into `ai`, hence not const on it.
-    bool holdTarget(World& world, const Terrain& terrain, Vec2 from, Realm realm, MobAi& ai,
+    bool holdTarget(World& world, const Terrain& terrain, Entity self, Vec2 from, Realm realm, MobAi& ai,
                     double range, double nowMillis) const;
 
     /// The player a mob turns on this tick, or NULL_ENTITY. Neutral and
