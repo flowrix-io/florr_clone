@@ -618,15 +618,24 @@ bool NotificationsPanel::render(MenuContext& ctx) {
         text(canvas, label, badge.x + badge.w * 0.5, badge.y + badge.h * 0.5, badgeText);
     }
 
-    ChipStyle markAllStyle;
-    markAllStyle.fill = kSkin.border;
-    markAllStyle.enabled = unread > 0;
-    chip(canvas, markAllRect, "Mark All Read", markAllRect.contains(mouse), markAllStyle);
+    // The theme's continue blue while there is something to mark, its grey
+    // (kControlMid) when there is not -- as the Achievements' Claim all.
+    {
+        const bool canMark = unread > 0;
+        ButtonStyle style;
+        style.fill = canMark ? kContinue : kControlMid;
+        style.outlineWidth = 3.0;
+        style.textSize = 13.0;
+        button(canvas, markAllRect, "Mark All Read", canMark && markAllRect.contains(mouse),
+               false, style);
+    }
     panelClose(canvas, closeRect, closeRect.contains(mouse));
 
+    // The showing tab is the "on" green (kAccent); the other is the regular
+    // blue button (kContinue) it switches to.
     const auto tab = [&](Rect r, const std::string& label, bool active) {
         ButtonStyle style;
-        style.fill = active ? kAccent : kSkin.border;
+        style.fill = active ? kAccent : kContinue;
         style.outlineWidth = 3.0;
         style.textSize = 14.0;
         button(canvas, r, label, !active && r.contains(mouse), false, style);
