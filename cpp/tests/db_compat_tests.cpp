@@ -805,6 +805,33 @@ TEST(legacy_consumables_load_as_their_petals) {
     CHECK_EQ(saved["inventory"]["epic"]["petal_shell"].asInt(), 7);
 }
 
+TEST(magic_eyes_saved_under_the_old_id_load_as_one_magic_third_eye_stack) {
+    // The Magic Eye was `magic_eye` until it was renamed magic_third_eye. A
+    // bag holding both showed two Magic Eye stacks; they load as one, and a
+    // slot naming the old id wears the petal under its current one -- worn
+    // copies claimed back out of the merged stack.
+    Json stored;
+    std::string error;
+    CHECK(Json::parse(R"({"loadoutInInventory": true, "inventory": {
+        "mythic": {"petal_magic_eye": 2, "petal_magic_third_eye": 3},
+        "ultra": {"petal_magic_eye": 1}},
+        "loadout": [{"type": "petal", "rarity": "mythic", "petalType": "magic_eye"}],
+        "loadoutPresets": {"K1": [{"type": "petal", "rarity": "ultra", "petalType": "magic_eye"}]}})",
+                      stored, error));
+    const PlayerRecord record = parsePlayerRecord(stored);
+    CHECK_EQ(record.itemCount(Rarity::Mythic, "petal_magic_third_eye"), 4);
+    CHECK_EQ(record.itemCount(Rarity::Ultra, "petal_magic_third_eye"), 1);
+    CHECK(!record.inventory["mythic"].contains("petal_magic_eye"));
+    CHECK(!record.inventory["ultra"].contains("petal_magic_eye"));
+    CHECK(record.loadout[0].has_value());
+    CHECK_EQ(record.loadout[0]->petalType, std::string("magic_third_eye"));
+    CHECK_EQ(record.loadoutPresets.at("K1")[0]->petalType, std::string("magic_third_eye"));
+
+    const Json saved = playerRecordJson(record);
+    CHECK(!saved["inventory"]["mythic"].contains("petal_magic_eye"));
+    CHECK_EQ(saved["loadout"][0]["petalType"].asString(), std::string("magic_third_eye"));
+}
+
 TEST(the_two_old_sponge_mobs_kills_load_as_one_sponge) {
     // sponge_1 and sponge_2 were one mob per colour; they are one `sponge`
     // now. A gallery keeps every kill it showed: summed tier by tier into

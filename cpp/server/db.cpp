@@ -23,6 +23,7 @@
 #include "shared/core/civil_date.h"
 #include "shared/core/text.h"
 #include "shared/game/checkpoints.h"
+#include "shared/game/config.h"
 #include "shared/game/constants.h"
 #include "shared/game/player_flags.h"
 
@@ -122,8 +123,10 @@ void appendExtras(const Json& extra, Json& out) {
 /// double's exact integer range for the next 200,000 years.
 Json millisJson(std::int64_t millis) { return Json(static_cast<double>(millis)); }
 
-/// The TypeScript build's consumables, as the bare keys it saved them under in
-/// an account's rarity buckets, and the petal each one became.
+/// Inventory keys that are no longer what the item is saved under, and the key
+/// each one became: the TypeScript build's consumables, as the bare keys it
+/// saved them under in an account's rarity buckets, and petals whose id was
+/// renamed.
 struct LegacyConsumable {
     const char* key;
     const char* petal;
@@ -132,12 +135,22 @@ constexpr LegacyConsumable kLegacyConsumables[] = {
     {"speed_boost", "petal_powder"},
     {"health_potion", "petal_rose"},
     {"shield", "petal_shell"},
+    // The Magic Eye was `magic_eye` until 2026-12-10. petalIndex() resolves
+    // the old id, so a bag holding both showed two Magic Eye stacks, and only
+    // the new one could be crafted, sold or equipped from.
+    {"petal_magic_eye", "petal_magic_third_eye"},
 };
 
-/// Folds those consumables into their petals: `{"epic": {"shield": 3}}`
-/// becomes `{"epic": {"petal_shell": 3}}`, added to any shells already there.
-/// Same tier, same count; the bare key goes. This build has nothing that reads
-/// one, so left alone they were dead weight a player could never see or spend.
+/// A stored slot's petal id under its current name (see kLegacyConsumables).
+std::string currentPetalType(std::string petalType) {
+    if (petalType == kLegacyMagicEyePetalId) return kMagicEyePetalId;
+    return petalType;
+}
+
+/// Folds those keys into their petals: `{"epic": {"shield": 3}}` becomes
+/// `{"epic": {"petal_shell": 3}}`, added to any shells already there. Same
+/// tier, same count; the old key goes. This build has nothing that reads one,
+/// so left alone they were dead weight a player could never see or spend.
 void convertLegacyConsumables(Json& inventory) {
     if (!inventory.isObject()) return;
     const std::vector<std::string> tiers = inventory.keys();
@@ -786,7 +799,7 @@ StoredItem StoredItem::fromJson(const Json& value) {
 
     item.type = value["type"].asString("petal");
     item.rarity = parseRarity(value["rarity"].asString("common"));
-    item.petalType = value["petalType"].asString();
+    item.petalType = currentPetalType(value["petalType"].asString());
     if (value["health"].isNumber()) {
         item.health = value["health"].asDouble();
         item.hasHealth = true;
