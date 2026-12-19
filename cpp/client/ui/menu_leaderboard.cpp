@@ -57,13 +57,13 @@ std::uint32_t rankColor(int rank) {
     }
 }
 
-/// The board's own number format: tenths of a K or an M, and nothing above.
-/// `abbreviate` is nearly this but erases a trailing ".0" and has B and T
-/// tiers, so the same total would read differently here than it did in the
-/// browser.
+/// The board's own number format: tenths of a K, M, B or T (it stopped at M,
+/// so a big total read like 28482.0M).
 std::string formatXp(double xp) {
     char buffer[32];
-    if (xp >= 1e6) std::snprintf(buffer, sizeof buffer, "%.1fM", xp / 1e6);
+    if (xp >= 1e12) std::snprintf(buffer, sizeof buffer, "%.1fT", xp / 1e12);
+    else if (xp >= 1e9) std::snprintf(buffer, sizeof buffer, "%.1fB", xp / 1e9);
+    else if (xp >= 1e6) std::snprintf(buffer, sizeof buffer, "%.1fM", xp / 1e6);
     else if (xp >= 1e3) std::snprintf(buffer, sizeof buffer, "%.1fK", xp / 1e3);
     else std::snprintf(buffer, sizeof buffer, "%.0f", xp);
     return buffer;
@@ -153,6 +153,17 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
     scroll_.offset -=
         touchScroll(ctx.window, Rect{view.x, view.y, bar.x - view.x, view.h}, scrollable);
 
+    // The player row under the pointer, if any: the body below the column
+    // header, left of the track.
+    int pointedRow = -1;
+    if (!showPolls_ && !rows.empty() && view.contains(mouse) && mouse.x < bar.x) {
+        const double along = mouse.y - view.y + scroll_.offset - kColumnHeader;
+        if (along >= 0.0) {
+            const int index = static_cast<int>(along / kRowHeight);
+            if (index < static_cast<int>(rows.size())) pointedRow = index;
+        }
+    }
+
     // Press, not release: the browser panel acts on mousedown, and a press
     // that reaches the track is one the two buttons did not take.
     BarDrag& drag = barDrag();
@@ -174,6 +185,12 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
             drag.anchorY = mouse.y;
             drag.anchorScroll = scroll_.offset;
         }
+    }
+    // A click on a player opens their profile, as /profile does: the server
+    // answers a private one with a chat line and no card.
+    if (pointedRow >= 0 && !drag.active &&
+        ctx.clicked(Rect{view.x, view.y, bar.x - view.x, view.h})) {
+        ctx.net.sendChat("/profile " + rows[static_cast<std::size_t>(pointedRow)].name);
     }
     if (!ctx.window.mouseDown(MouseButton::Left)) drag.active = false;
     if (drag.active) {
@@ -243,20 +260,30 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
         textAtAlpha(canvas, pending ? "Loading..." : "No accounts found",
                     panel.x + panel.w * 0.5, y + 20.0, empty, 0.7);
     } else {
-        const double rankX = panel.x + 15.0;
+        // The rank sits centred in a small bubble, so 1 to 50 line up.
+        const double rankX = panel.x + 32.0;
+        constexpr double kRankBubble = 13.0;   ///< radius
+        constexpr double kLevelBubbleW = 46.0;
+        constexpr double kLevelBubbleH = 22.0;
         const double nameX = panel.x + 60.0;
-        const double levelX = panel.right() - 170.0;
+        const double levelX = panel.right() - 160.0;
         const double xpX = panel.right() - 30.0;
+        const std::string& self = ctx.net.profile().username;
 
         TextStyle header;
         header.size = 14.0;
         header.baseline = Baseline::Top;
         header.strokeWidth = 0.0;
-        textAtAlpha(canvas, "#", rankX, y + 8.0, header, 0.8);
         textAtAlpha(canvas, "Player", nameX, y + 8.0, header, 0.8);
+        header.align = Align::Centre;
         textAtAlpha(canvas, "Level", levelX, y + 8.0, header, 0.8);
+        textAtAlpha(canvas, "#", rankX, y + 8.0, header, 0.8);
         header.align = Align::Right;
         textAtAlpha(canvas, "XP", xpX, y + 8.0, header, 0.8);
+        // A rule under the column names, in the frame's own colour.
+        setFill(canvas, kLeaderboardSkin.border, 0.8);
+        canvas.fillRect(static_cast<float>(panel.x + 10.0), static_cast<float>(y + kColumnHeader - 4.0),
+                        static_cast<float>(panel.w - 20.0), 2.0f);
         y += kColumnHeader;
 
         for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -264,31 +291,72 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
             y += kRowHeight;
             if (row.bottom() < view.y || row.y > view.bottom()) continue;
 
+            const bool mine = !self.empty() && rows[i].name == self;
             // Alternating bands. Both are white at low alpha rather than one
             // being the panel colour, so the stripe survives any panel hue.
-            setFill(canvas, kPaper, (i % 2 == 0) ? 0.15 : 0.08);
+            // The row under the pointer is a shade brighter: it can be
+            // clicked. Your own row is brighter again.
+            double band = (i % 2 == 0) ? 0.15 : 0.08;
+            if (static_cast<int>(i) == pointedRow) band += 0.1;
+            if (mine) band += 0.12;
+            setFill(canvas, kPaper, band);
             canvas.fillRect(static_cast<float>(row.x), static_cast<float>(row.y),
                             static_cast<float>(row.w), static_cast<float>(row.h));
 
             const int rank = static_cast<int>(i) + 1;
             const double middle = row.y + kRowHeight * 0.5;
 
+            // The bubbles are the frame's brown; a podium rank's is ringed in
+            // its medal colour.
+            setFill(canvas, kLeaderboardSkin.border, 0.6);
+            canvas.beginPath();
+            canvas.arc(static_cast<float>(rankX), static_cast<float>(middle),
+                       static_cast<float>(kRankBubble), 0.0f, static_cast<float>(2.0 * kPi));
+            canvas.fill();
+            if (rank <= 3) {
+                setStroke(canvas, rankColor(rank));
+                canvas.setLineWidth(2.0f);
+                canvas.stroke();
+            }
             TextStyle cell;
-            cell.size = 16.0;
+            cell.size = rank >= 10 ? 14.0 : 16.0;
             cell.fill = rankColor(rank);
+            cell.align = Align::Centre;
             text(canvas, std::to_string(rank), rankX, middle, cell);
 
-            cell.size = 14.0;
+            cell.align = Align::Left;
+            cell.size = 15.0;
             text(canvas, displayName(rows[i].name), nameX, middle, cell);
 
             // The level travels with the row; the panel does not re-derive it
             // from XP with a curve that could drift from the server's.
+            const double levelW = std::max(kLevelBubbleW,
+                                           textWidth(canvas, std::to_string(rows[i].level), 15.0) + 18.0);
+            setFill(canvas, kLeaderboardSkin.border, 0.6);
+            canvas.beginPath();
+            canvas.roundRect(static_cast<float>(levelX - levelW * 0.5),
+                             static_cast<float>(middle - kLevelBubbleH * 0.5),
+                             static_cast<float>(levelW), static_cast<float>(kLevelBubbleH),
+                             static_cast<float>(kLevelBubbleH * 0.5));
+            canvas.fill();
             cell.fill = kPaper;
+            cell.align = Align::Centre;
             text(canvas, std::to_string(rows[i].level), levelX, middle, cell);
 
+            // The XP's bubble is as wide as its number, plus a margin, and
+            // grows with it; its right edge stays put.
+            const std::string xp = formatXp(rows[i].totalXp);
             cell.align = Align::Right;
-            cell.size = 13.0;
-            textAtAlpha(canvas, formatXp(rows[i].totalXp), xpX, middle, cell, 0.8);
+            cell.size = 14.0;
+            const double xpW = textWidth(canvas, xp, cell.size) + 18.0;
+            setFill(canvas, kLeaderboardSkin.border, 0.6);
+            canvas.beginPath();
+            canvas.roundRect(static_cast<float>(xpX + 9.0 - xpW),
+                             static_cast<float>(middle - kLevelBubbleH * 0.5),
+                             static_cast<float>(xpW), static_cast<float>(kLevelBubbleH),
+                             static_cast<float>(kLevelBubbleH * 0.5));
+            canvas.fill();
+            textAtAlpha(canvas, xp, xpX, middle, cell, 0.9);
         }
     }
     canvas.restore();
