@@ -41,7 +41,7 @@ constexpr double kMessageSize = 14.0;
 /// that comes to.
 constexpr double kLinePitch = 18.0;
 constexpr double kCardChrome = 50.0;
-constexpr double kMinCardHeight = 70.0;
+constexpr double kMinCardHeight = 0.0;
 constexpr double kCardGap = 10.0;
 /// Text is inset this far from the card's left edge, and the same amount is
 /// taken off the right, which is where the "- 20" in the wrap width comes from.
@@ -439,7 +439,7 @@ bool NotificationsPanel::render(MenuContext& ctx) {
     if (entries.empty() && !loading) {
         TextStyle empty = faint;
         empty.align = Align::Centre;
-        textAtAlpha(canvas, "No notifications yet", panel.x + panel.w * 0.5, contentY + 20.0,
+        textAtAlpha(canvas, "Nothing here", panel.x + panel.w * 0.5, contentY + 20.0,
                     empty, 0.7);
     } else {
         // The wall clock, not the render clock: a notice carries the Unix time
@@ -454,9 +454,6 @@ bool NotificationsPanel::render(MenuContext& ctx) {
             cards.emplace_back(card, notice.id);
 
             if (card.bottom() >= view.y && card.y <= view.bottom()) {
-                setFill(canvas, kPaper, isRead ? 0.1 : 0.15);
-                roundPath(canvas, card, 8.0);
-                canvas.fill();
 
                 // A square-cornered stripe laid over the rounded card, so the
                 // colour reaches the card's true top and bottom edges.
