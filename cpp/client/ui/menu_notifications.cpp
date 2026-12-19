@@ -1,28 +1,36 @@
-// The notifications overlay: server notices, invites and claimed rewards.
+// The notifications overlay: server notices, rare crafts and redeemed codes.
 //
-// Sized and anchored like the changelog -- a fixed 600x500 under the top icon
-// row -- because in the browser build the two are the same panel with a
-// different body.
+// A fixed 600x500 card under the top icon row in the notifications blue
+// (kNotificationsSkin). Top to bottom:
 //
-// The feed comes from NetClient, which asks for it a page at a time. The
-// browser fetches GET /api/notifications; this client has no HTTP, so the same
-// query is a socket opcode with the same two parameters, and the answer lands
-// in the same shape. What the panel owns is only whether THIS opening has
-// already asked for its first page -- the entries, the in-flight flag and
-// whether an older page exists all live on the connection.
+//   - the heading, an "N new" badge beside it, Mark All Read and the close
+//     button in the corner;
+//   - an All / Unread tab row;
+//   - the feed: one inset row per notice, grouped under Today / Yesterday /
+//     This Week / Earlier. A row carries a round icon in the colour of what it
+//     is about (the rarity of a craft, gold for a star code), a title, how long
+//     ago it arrived, the message, and a dot while it is unread.
 //
-// Read marks are the one piece of state with nowhere else to go: the browser
-// keeps them in localStorage, and the nearest thing here is the settings file,
-// so ClientSettings carries them and this panel is their only writer.
+// The feed comes from NetClient, which asks for it a page at a time over a
+// socket opcode. What the panel owns is only whether THIS opening has already
+// asked for its first page, which tab is showing, and the scrollbar drag --
+// the entries, the in-flight flag and whether an older page exists all live
+// on the connection.
+//
+// Read marks are kept in the settings file (ClientSettings::readNotifications),
+// and this panel is their only writer.
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <ctime>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "client/ui/menu_theme.h"
+#include "client/ui/menu_widgets.h"
 #include "client/ui/menus.h"
 #include "client/ui/text.h"
 
@@ -32,40 +40,67 @@ using namespace flix::ui;
 
 namespace {
 
-constexpr double kPadding = 20.0;
-/// Chrome above the scrolling body: the title row and the header buttons.
-constexpr double kHeaderHeight = 40.0;
+const PanelSkin& kSkin = kNotificationsSkin;
+
+// --- header ----------------------------------------------------------------
+
+constexpr double kBadgeHeight = 22.0;
+constexpr double kMarkAllWidth = 112.0;
+constexpr double kMarkAllHeight = 25.0;
+/// The header pills stand this far left of the close button, which is where
+/// closeButtonHit's finger-sized corner stops.
+constexpr double kCloseClearance = 17.0;
+constexpr double kTabTop = 56.0;
+constexpr double kTabWidth = 104.0;
+constexpr double kTabHeight = 28.0;
+constexpr double kTabGap = 6.0;
+
+// --- feed ------------------------------------------------------------------
+
+/// Where the scrolling feed starts, from the card's top edge, and how far it
+/// is kept in from the frame on every side.
+constexpr double kFeedTop = 94.0;
+constexpr double kFeedInset = 10.0;
 constexpr double kScrollbarWidth = 10.0;
-constexpr double kMessageSize = 14.0;
-/// 14px of type on an 18px pitch, and 50px of card around however many lines
-/// that comes to.
-constexpr double kLinePitch = 18.0;
-constexpr double kCardChrome = 50.0;
-constexpr double kMinCardHeight = 0.0;
-constexpr double kCardGap = 10.0;
-/// Text is inset this far from the card's left edge, and the same amount is
-/// taken off the right, which is where the "- 20" in the wrap width comes from.
-constexpr double kTextInset = 10.0;
-/// One wheel notch is ~100px of deltaY in a browser, and this panel consumes
-/// that unscaled.
+/// ui::scrollbar's track stops this short of the bottom of its viewport.
+constexpr double kTrackBottomInset = 5.0;
+constexpr double kScrollbarGap = 6.0;
 constexpr double kWheelStep = 100.0;
-
-/// The card's own colours come from kNotificationsSkin; this is the border
-/// shade reused for the header pill, a stripe and the scrollbar thumb.
-constexpr std::uint32_t kBodyBorder = kNotificationsSkin.border;
-
-/// How close to the end a scroll has to come before the next page is asked
-/// for. In pixels of remaining scroll, as the reference measures it.
+/// How close to the end a scroll has to come before the next page is asked for.
 constexpr double kPagePrefetch = 100.0;
+
+constexpr double kGroupHeight = 26.0;
+constexpr double kRowGap = 8.0;
+constexpr double kRowPad = 10.0;
+constexpr double kRowRadius = kMenuRadius;
+constexpr double kIconRadius = 16.0;
+constexpr double kIconLeft = 12.0;
+/// The message column starts here, measured from the row's left edge.
+constexpr double kTextLeft = kIconLeft + kIconRadius * 2.0 + 12.0;
+constexpr double kTextRight = 14.0;
+constexpr double kTitleSize = 14.0;
+constexpr double kTitleLine = 20.0;
+constexpr double kMessageSize = 13.0;
+constexpr double kLinePitch = 17.0;
+constexpr double kStampSize = 12.0;
+constexpr double kUnreadDot = 4.0;
+constexpr double kFooterHeight = 34.0;
+
+/// Gold, as the shop's currency star is: a star code's icon, and the star in
+/// its message.
+constexpr std::uint32_t kStarGold = 0xFFD700u;
+constexpr double kPi = 3.14159265358979323846;
 
 /// What is genuinely the panel's own between frames.
 ///
 /// The entries are not here: they belong to the connection, and a second copy
 /// would be a second thing to keep true. `read` is a mirror of the settings
-/// file's list, kept as a set so a card's read test is a lookup rather than a
-/// scan of the whole history once per card per frame.
+/// file's list, kept as a set so a row's read test is a lookup rather than a
+/// scan of the whole history once per row per frame.
 struct FeedState {
     bool requested = false;
+    /// The Unread tab rather than All.
+    bool unreadOnly = false;
     std::set<std::string> read;
     /// How many ids the mirror was built from. This panel is the only writer
     /// of that list, so a change in its length is the only way it can differ.
@@ -73,14 +108,12 @@ struct FeedState {
 
     /// The badge's answer, and the two things it was computed from. The strip
     /// asks for it every frame and the feed changes a handful of times a
-    /// session, so the count is cached against the pair rather than recounted
-    /// against a std::set once per button per frame.
+    /// session, so the count is cached against the pair.
     int unread = 0;
     std::uint32_t countedRevision = 0;
     std::size_t countedMarks = 0;
-    /// Whether `unread` has ever been computed. Revision 0 is a real value --
-    /// it is what a client that has not yet been sent a page holds -- so the
-    /// cache cannot key on it alone.
+    /// Whether `unread` has ever been computed. Revision 0 is a real value, so
+    /// the cache cannot key on it alone.
     bool counted = false;
 };
 
@@ -90,10 +123,6 @@ FeedState& feedState() {
 }
 
 /// The read-mark lookup set, brought up to date with the settings file's list.
-///
-/// The list is the record and this is only an index over it. Rebuilt on a
-/// change in LENGTH because this panel is the only thing that ever appends to
-/// it, so there is no other way the two can come to disagree.
 const std::set<std::string>& readMarks(const std::vector<std::string>& readIds) {
     FeedState& state = feedState();
     if (state.mirrored != readIds.size()) {
@@ -104,11 +133,8 @@ const std::set<std::string>& readMarks(const std::vector<std::string>& readIds) 
     return state.read;
 }
 
-/// Thumb-drag state for the scrollbar.
-///
-/// At file scope because it lives entirely between one press and the release
-/// that ends it, and because the panel's own declaration sits in a header
-/// every panel shares.
+/// Thumb-drag state for the scrollbar: it lives between one press and the
+/// release that ends it.
 struct ThumbDrag {
     bool active = false;
     double startY = 0;
@@ -120,44 +146,103 @@ ThumbDrag& thumbDrag() {
     return drag;
 }
 
-std::uint32_t stripeColor(const NotificationEntry& notice, bool isRead) {
-    // Assignment order matters and is the reference's: unread paints gold, and
-    // then the kind overrides it unconditionally -- so a READ super craft is
-    // still green, and an unread generic notice is the only gold one.
-    std::uint32_t color = kBodyBorder;
-    if (!isRead) color = 0xFFD700u;
-    switch (notice.kind) {
-        case net::NotificationKind::SuperCraft: color = rarityColor(Rarity::Super); break;
-        case net::NotificationKind::EternalCraft: color = rarityColor(Rarity::Eternal); break;
-        case net::NotificationKind::ApexCraft: color = rarityColor(Rarity::Apex); break;
-        case net::NotificationKind::StarCode: color = 0xFFD700u; break;
-        case net::NotificationKind::UniversalCraft: color = rarityColor(Rarity::Universal); break;
+// --- what a notice is about ----------------------------------------------------
+
+std::uint32_t kindColor(net::NotificationKind kind) {
+    switch (kind) {
+        case net::NotificationKind::SuperCraft: return rarityColor(Rarity::Super);
+        case net::NotificationKind::EternalCraft: return rarityColor(Rarity::Eternal);
+        case net::NotificationKind::ApexCraft: return rarityColor(Rarity::Apex);
+        case net::NotificationKind::UniversalCraft: return rarityColor(Rarity::Universal);
+        case net::NotificationKind::StarCode: return kStarGold;
         case net::NotificationKind::Generic: break;
     }
-    return color;
+    // A plain notice is a white disc with the bell in the card's own blue.
+    return kPaper;
 }
 
-/// The star a redeemed star code's notice is written with, U+2B50.
-///
-/// The server writes the browser's exact characters into the row -- as the
-/// TypeScript server did, and rows it stored still hold them -- but the
-/// shipped face has no glyph for this one, and typing it would draw the empty
-/// box every font uses for what it cannot render. The shop has the same
-/// problem with the same character and solves it the same way: the star is a
-/// PATH, measured and painted in the run of text where it sits.
+const char* kindTitle(net::NotificationKind kind) {
+    switch (kind) {
+        case net::NotificationKind::SuperCraft: return "Super Craft";
+        case net::NotificationKind::EternalCraft: return "Eternal Craft";
+        case net::NotificationKind::ApexCraft: return "Apex Craft";
+        case net::NotificationKind::UniversalCraft: return "Universal Craft";
+        case net::NotificationKind::StarCode: return "Star Code";
+        case net::NotificationKind::Generic: break;
+    }
+    return "Notice";
+}
+
+/// A bell, drawn rather than typed: the shipped face has no glyph for one.
+/// `s` is about half its height.
+void fillBell(Canvas& canvas, Vec2 c, double s, std::uint32_t rgb) {
+    const auto f = [](double v) { return static_cast<float>(v); };
+    setFill(canvas, rgb);
+    canvas.beginPath();
+    canvas.moveTo(f(c.x - s * 0.95), f(c.y + s * 0.55));
+    canvas.lineTo(f(c.x - s * 0.7), f(c.y + s * 0.3));
+    canvas.lineTo(f(c.x - s * 0.7), f(c.y - s * 0.2));
+    canvas.arc(f(c.x), f(c.y - s * 0.2), f(s * 0.7), static_cast<float>(kPi), 0.0f);
+    canvas.lineTo(f(c.x + s * 0.7), f(c.y + s * 0.3));
+    canvas.lineTo(f(c.x + s * 0.95), f(c.y + s * 0.55));
+    canvas.closePath();
+    canvas.fill();
+    canvas.beginPath();
+    canvas.arc(f(c.x), f(c.y + s * 0.78), f(s * 0.24), 0.0f, static_cast<float>(kPi * 2.0));
+    canvas.fill();
+}
+
+/// A cut gem, for a craft: a diamond with a flat top.
+void fillGem(Canvas& canvas, Vec2 c, double s, std::uint32_t rgb) {
+    const auto f = [](double v) { return static_cast<float>(v); };
+    setFill(canvas, rgb);
+    canvas.beginPath();
+    canvas.moveTo(f(c.x - s * 0.5), f(c.y - s * 0.6));
+    canvas.lineTo(f(c.x + s * 0.5), f(c.y - s * 0.6));
+    canvas.lineTo(f(c.x + s * 0.9), f(c.y - s * 0.15));
+    canvas.lineTo(f(c.x), f(c.y + s * 0.8));
+    canvas.lineTo(f(c.x - s * 0.9), f(c.y - s * 0.15));
+    canvas.closePath();
+    canvas.fill();
+}
+
+void drawKindIcon(Canvas& canvas, Vec2 centre, double radius, net::NotificationKind kind) {
+    const std::uint32_t color = kindColor(kind);
+    disc(canvas, centre, radius, color, borderOf(color), 3.0);
+    // White on the disc unless the disc is itself near white (a notice, an
+    // eternal), where the glyph takes the disc's own border shade instead.
+    const double luma = 0.299 * ((color >> 16) & 0xFF) + 0.587 * ((color >> 8) & 0xFF) +
+                        0.114 * (color & 0xFF);
+    const std::uint32_t ink = kind == net::NotificationKind::Generic ? kSkin.fill
+                              : luma > 200.0                         ? borderOf(color)
+                                                                     : kPaper;
+    const double glyph = radius * 0.62;
+    switch (kind) {
+        case net::NotificationKind::StarCode:
+            fillStar(canvas, centre, glyph, ink);
+            break;
+        case net::NotificationKind::Generic:
+            fillBell(canvas, centre, glyph, ink);
+            break;
+        default:
+            fillGem(canvas, centre, glyph, ink);
+            break;
+    }
+}
+
+// --- the star in a star code's message ---------------------------------------
+
+/// The star a redeemed star code's notice is written with, U+2B50. The shipped
+/// face has no glyph for it, so -- as in the shop -- the star is a PATH,
+/// measured and painted in the run of text where it sits.
 const char kStar[] = "\xE2\xAD\x90";
 constexpr std::size_t kStarBytes = sizeof kStar - 1;
 /// The star's advance and its diameter, both in multiples of the type size.
-/// An emoji is about square on its line and carries a little side bearing.
 constexpr double kStarAdvance = 1.15;
 constexpr double kStarDiameter = 1.0;
-/// Gold, as the shop's currency star is: this is the same star, in a sentence.
-constexpr std::uint32_t kStarGold = 0xFFD700u;
 
 /// Calls `run` for each stretch of ordinary text in `s`, and `star` for each
-/// star between them. Measuring and painting differ only in what they do with
-/// the pieces, and a second walk of the same string is a second place for the
-/// two to fall out of step.
+/// star between them, so measuring and painting walk the string the same way.
 template <typename RunFn, typename StarFn>
 void forEachMessagePiece(const std::string& s, RunFn run, StarFn star) {
     std::size_t at = 0;
@@ -170,8 +255,6 @@ void forEachMessagePiece(const std::string& s, RunFn run, StarFn star) {
     }
 }
 
-/// measure(), with the drawn star's advance standing in for the glyph the face
-/// does not have. Every width this panel lays out against comes from here.
 double measureMessage(const std::string& s, double size) {
     if (s.find(kStar) == std::string::npos) return measure(s, size);
     double width = 0;
@@ -182,18 +265,14 @@ double measureMessage(const std::string& s, double size) {
 }
 
 /// text(), with the star drawn where the face has nothing to type. Left
-/// aligned only, which is what every card's body is.
+/// aligned, middle baseline: `y` is the line's centre.
 void messageText(Canvas& canvas, const std::string& s, double x, double y,
                  const TextStyle& style) {
     if (s.find(kStar) == std::string::npos) {
         text(canvas, s, x, y, style);
         return;
     }
-    // Middle, because that is what TextStyle defaults to and what the browser
-    // leaves ambient here -- its last header button set `textBaseline` to
-    // 'middle' and nothing set it back before the cards were drawn.
-    const double baseline =
-        y + (ascent(style.size) + descent(style.size)) * 0.5;
+    const double baseline = y + (ascent(style.size) + descent(style.size)) * 0.5;
     double pen = x;
     forEachMessagePiece(
         s,
@@ -209,97 +288,143 @@ void messageText(Canvas& canvas, const std::string& s, double x, double y,
         });
 }
 
-/// Splits one wrapped line on any newline it still contains.
-///
-/// The reference wraps on SPACES only and then joins its lines with '\n', and
-/// the caller splits that string again -- so an embedded newline the wrap
-/// never looked at still ends up starting a line, and still costs the card
-/// 18px of height. Reproducing that means splitting after the wrap, not before
-/// it: splitting first would let each fragment fill the line width on its own
-/// and give a different line count.
-void appendSplitOnNewlines(std::vector<std::string>& lines, const std::string& line) {
-    std::size_t at = 0;
-    for (;;) {
-        const std::size_t end = line.find('\n', at);
-        if (end == std::string::npos) {
-            lines.push_back(line.substr(at));
-            return;
-        }
-        lines.push_back(line.substr(at, end - at));
-        at = end + 1;
-    }
-}
+// --- wrapping ----------------------------------------------------------------
 
-/// Greedy word wrap at 14px. A first word wider than the line is emitted on
-/// its own and allowed to overflow, which is what the reference does rather
-/// than breaking mid-word.
+/// Greedy word wrap. Hard newlines always break; a single word wider than the
+/// line is left to overflow rather than being cut mid-word.
 std::vector<std::string> wrapMessage(const std::string& message, double maxWidth) {
     std::vector<std::string> lines;
-    if (message.find_first_not_of(" \t\r\n") == std::string::npos) {
-        // A blank message still occupies one line's worth of card.
-        lines.emplace_back();
-        return lines;
-    }
-    if (maxWidth <= 0 || measureMessage(message, kMessageSize) <= maxWidth) {
-        appendSplitOnNewlines(lines, message);
-        return lines;
-    }
-
-    std::vector<std::string> words;
-    for (std::size_t at = 0; at < message.size();) {
-        const std::size_t end = message.find(' ', at);
-        const std::string word =
+    std::size_t at = 0;
+    for (;;) {
+        const std::size_t end = message.find('\n', at);
+        const std::string paragraph =
             message.substr(at, end == std::string::npos ? std::string::npos : end - at);
-        if (!word.empty()) words.push_back(word);
+
+        std::string current;
+        std::size_t word = 0;
+        for (;;) {
+            const std::size_t space = paragraph.find(' ', word);
+            const std::string piece = paragraph.substr(
+                word, space == std::string::npos ? std::string::npos : space - word);
+            if (!piece.empty()) {
+                const std::string candidate = current.empty() ? piece : current + " " + piece;
+                if (current.empty() || measureMessage(candidate, kMessageSize) <= maxWidth) {
+                    current = candidate;
+                } else {
+                    lines.push_back(current);
+                    current = piece;
+                }
+            }
+            if (space == std::string::npos) break;
+            word = space + 1;
+        }
+        if (!current.empty()) lines.push_back(current);
+
         if (end == std::string::npos) break;
         at = end + 1;
     }
-    if (words.empty()) {
-        lines.emplace_back();
-        return lines;
-    }
-    if (measureMessage(words.front(), kMessageSize) > maxWidth) {
-        appendSplitOnNewlines(lines, words.front());
-        return lines;
-    }
-
-    std::string current = words.front();
-    for (std::size_t i = 1; i < words.size(); ++i) {
-        const std::string candidate = current + " " + words[i];
-        if (measureMessage(candidate, kMessageSize) <= maxWidth) {
-            current = candidate;
-        } else {
-            appendSplitOnNewlines(lines, current);
-            current = words[i];
-        }
-    }
-    appendSplitOnNewlines(lines, current);
+    if (lines.empty()) lines.emplace_back();
     return lines;
 }
 
-double cardHeight(std::size_t lineCount) {
-    return std::max(kMinCardHeight,
-                    kCardChrome + static_cast<double>(lineCount) * kLinePitch);
-}
+// --- time ----------------------------------------------------------------------
 
-double cardHeight(const std::string& message, double maxTextWidth) {
-    return cardHeight(wrapMessage(message, maxTextWidth).size());
-}
-
-/// "3 days ago" / "Just now". Plural only past one, as the reference's
-/// `days > 1 ? 's' : ''` gives.
+/// "now", "5m ago", "3h ago", "2d ago", "6w ago".
 std::string timeAgo(double stampMillis, double nowMillis) {
-    const long long seconds = static_cast<long long>((nowMillis - stampMillis) / 1000.0);
+    const long long seconds =
+        std::max(0LL, static_cast<long long>((nowMillis - stampMillis) / 1000.0));
     const long long minutes = seconds / 60;
     const long long hours = minutes / 60;
     const long long days = hours / 24;
-    const auto phrase = [](long long value, const char* unit) {
-        return std::to_string(value) + " " + unit + (value > 1 ? "s ago" : " ago");
-    };
-    if (days > 0) return phrase(days, "day");
-    if (hours > 0) return phrase(hours, "hour");
-    if (minutes > 0) return phrase(minutes, "minute");
-    return "Just now";
+    if (days >= 14) return std::to_string(days / 7) + "w ago";
+    if (days > 0) return std::to_string(days) + "d ago";
+    if (hours > 0) return std::to_string(hours) + "h ago";
+    if (minutes > 0) return std::to_string(minutes) + "m ago";
+    return "now";
+}
+
+enum class Day { Today, Yesterday, ThisWeek, Earlier };
+
+const char* dayLabel(Day day) {
+    switch (day) {
+        case Day::Today: return "Today";
+        case Day::Yesterday: return "Yesterday";
+        case Day::ThisWeek: return "This Week";
+        case Day::Earlier: break;
+    }
+    return "Earlier";
+}
+
+/// The Unix millisecond of the most recent local midnight: the groups are
+/// calendar days where the player is, not 24-hour windows.
+double localMidnightMillis(double nowMillis) {
+    std::time_t now = static_cast<std::time_t>(nowMillis / 1000.0);
+    std::tm local = *std::localtime(&now);
+    local.tm_hour = 0;
+    local.tm_min = 0;
+    local.tm_sec = 0;
+    return static_cast<double>(std::mktime(&local)) * 1000.0;
+}
+
+Day dayOf(double stampMillis, double midnightMillis) {
+    constexpr double kDayMillis = 86400.0 * 1000.0;
+    if (stampMillis >= midnightMillis) return Day::Today;
+    if (stampMillis >= midnightMillis - kDayMillis) return Day::Yesterday;
+    if (stampMillis >= midnightMillis - 6.0 * kDayMillis) return Day::ThisWeek;
+    return Day::Earlier;
+}
+
+// --- layout ------------------------------------------------------------------
+
+/// One thing in the feed, positioned from the top of the content.
+struct FeedItem {
+    double y = 0;
+    double height = 0;
+    /// Null for a group heading.
+    const NotificationEntry* notice = nullptr;
+    Day day = Day::Today;
+    std::vector<std::string> lines;
+};
+
+struct FeedLayout {
+    std::vector<FeedItem> items;
+    double contentHeight = 0;
+};
+
+FeedLayout layoutFeed(const std::vector<const NotificationEntry*>& shown, double rowWidth,
+                      double midnight, bool footer) {
+    FeedLayout layout;
+    const double textWidth = rowWidth - kTextLeft - kTextRight;
+    double y = 0;
+    bool first = true;
+    Day current = Day::Today;
+    for (const NotificationEntry* notice : shown) {
+        const Day day = dayOf(notice->timestampMillis, midnight);
+        if (first || day != current) {
+            FeedItem heading;
+            heading.y = y;
+            heading.height = kGroupHeight;
+            heading.day = day;
+            layout.items.push_back(heading);
+            y += kGroupHeight;
+            current = day;
+            first = false;
+        }
+        FeedItem row;
+        row.y = y;
+        row.notice = notice;
+        row.day = day;
+        row.lines = wrapMessage(notice->message, textWidth);
+        row.height = std::max(kRowPad * 2.0 + kIconRadius * 2.0,
+                              kRowPad * 2.0 + kTitleLine +
+                                  static_cast<double>(row.lines.size()) * kLinePitch);
+        y += row.height;
+        layout.items.push_back(std::move(row));
+        y += kRowGap;
+    }
+    if (footer) y += kFooterHeight;
+    layout.contentHeight = y;
+    return layout;
 }
 
 } // namespace
@@ -309,9 +434,9 @@ double NotificationsPanel::preferredWidth() { return 600.0; }
 void NotificationsPanel::reset() {
     scroll_ = {};
     thumbDrag() = {};
-    // The reference's show() re-fetches every time the panel opens, so an
-    // opening is what arms the first request rather than a first frame.
+    // Every opening asks again, and starts on All.
     feedState().requested = false;
+    feedState().unreadOnly = false;
 }
 
 bool NotificationsPanel::render(MenuContext& ctx) {
@@ -337,50 +462,52 @@ bool NotificationsPanel::render(MenuContext& ctx) {
         readIds.push_back(id);
         state.mirrored = readIds.size();
     };
+    const int unread = notificationsUnread(ctx.net, ctx.settings);
 
-    const double viewport = panel.h - kHeaderHeight;
-    const double wideText = panel.w - kPadding * 2 - kTextInset * 2;
-    const double narrowText = wideText - (kScrollbarWidth + 5.0);
-
-    // Measured twice, exactly as the reference measures it: a list that needs
-    // a scrollbar wraps against a narrower card, which can add lines and so
-    // change the answer the first pass gave.
-    double contentHeight = 40.0;
-    if (!entries.empty() || loading) {
-        const auto sum = [&](double textWidth) {
-            double total = 0;
-            for (const NotificationEntry& notice : entries) {
-                // The measuring pass counts the card and NOT the 10px between
-                // two of them, while the draw pass advances by both. The list
-                // therefore stops 10px per entry short of its own end. That is
-                // the reference's arithmetic and the panel is compared against
-                // it, so it is reproduced rather than corrected.
-                total += cardHeight(notice.message, textWidth);
-            }
-            if (hasMore) total += 40.0;
-            return total;
-        };
-        contentHeight = sum(wideText);
-        if (contentHeight > viewport) contentHeight = sum(narrowText);
+    std::vector<const NotificationEntry*> shown;
+    shown.reserve(entries.size());
+    for (const NotificationEntry& notice : entries) {
+        if (!state.unreadOnly || read.count(notice.id) == 0) shown.push_back(&notice);
     }
 
-    scroll_.contentHeight = contentHeight;
-    scroll_.viewHeight = viewport;
+    // --- geometry ---
+
+    const Rect closeRect = closeButtonRect(panel);
+    const Rect markAllRect{closeRect.x - kCloseClearance - kMarkAllWidth,
+                           closeRect.y + (closeRect.h - kMarkAllHeight) * 0.5, kMarkAllWidth,
+                           kMarkAllHeight};
+    const double left = panel.x + kMenuBorder + kFeedInset;
+    const Rect allTab{left, panel.y + kTabTop, kTabWidth, kTabHeight};
+    const Rect unreadTab{allTab.right() + kTabGap, allTab.y, kTabWidth, kTabHeight};
+    const Rect view{left, panel.y + kFeedTop, panel.w - (kMenuBorder + kFeedInset) * 2.0,
+                    std::max(0.0, panel.bottom() - kMenuBorder - kFeedInset -
+                                      (panel.y + kFeedTop))};
+    const Rect track{view.right() - kScrollbarWidth, view.y, kScrollbarWidth,
+                     std::max(0.0, view.h - kTrackBottomInset)};
+
+    // Laid out at full width first; a feed that needs the scrollbar is laid
+    // out again against the narrower column, which can only make it longer.
+    const double now = static_cast<double>(wallClockMillis());
+    const double midnight = localMidnightMillis(now);
+    const bool footer = hasMore && !shown.empty();
+    FeedLayout layout = layoutFeed(shown, view.w, midnight, footer);
+    const bool scrollable = layout.contentHeight > view.h;
+    if (scrollable) {
+        layout = layoutFeed(shown, view.w - kScrollbarWidth - kScrollbarGap, midnight, footer);
+    }
+    const double rowWidth = scrollable ? view.w - kScrollbarWidth - kScrollbarGap : view.w;
+
+    scroll_.contentHeight = layout.contentHeight;
+    scroll_.viewHeight = view.h;
     const double maxScroll = scroll_.maxOffset();
-    const bool scrollable = contentHeight > viewport;
 
-    const Rect track{panel.right() - kScrollbarWidth - 5.0, panel.y + kHeaderHeight,
-                     kScrollbarWidth, panel.h - kHeaderHeight - 5.0};
+    // --- scrolling ---
 
-    // The wheel is INVERTED here, as it is in the changelog: a notch DOWN
-    // walks the list back toward the newest notice.
     const bool wheeled = ctx.wheel() != 0.0f && panel.contains(mouse);
-    if (wheeled) scroll_.offset += ctx.wheel() * kWheelStep;
-    // A finger is NOT inverted: the list follows it. Everything under the
-    // heading but the thumb's track, which a finger drags the other way. Held
-    // for a list that still has pages to fetch even when this one fits, since
-    // dragging it is what asks for the next.
-    const Rect body{panel.x, panel.y + kHeaderHeight, track.x - panel.x, panel.h - kHeaderHeight};
+    if (wheeled) scroll_.offset -= ctx.wheel() * kWheelStep;
+    // Held for a feed that still has pages to fetch even when this one fits,
+    // since dragging it is what asks for the next.
+    const Rect body{view.x, view.y, rowWidth, view.h};
     const double dragged = touchScroll(ctx.window, body, scrollable || hasMore);
     scroll_.offset -= dragged;
 
@@ -391,136 +518,175 @@ bool NotificationsPanel::render(MenuContext& ctx) {
         drag.startOffset = scroll_.offset;
     }
     if (!ctx.window.mouseDown(MouseButton::Left)) drag.active = false;
-    if (drag.active) {
-        const double ratio = (mouse.y - drag.startY) / (panel.h - 45.0);
-        scroll_.offset = drag.startOffset + ratio * maxScroll;
+    if (drag.active && layout.contentHeight > 0) {
+        const double thumb = track.h * (view.h / layout.contentHeight);
+        const double travel = std::max(1.0, track.h - thumb);
+        scroll_.offset = drag.startOffset + (mouse.y - drag.startY) / travel * maxScroll;
     }
     scroll_.offset = clamp(scroll_.offset, 0.0, maxScroll);
 
-    // Paging happens on the wheel -- or a finger, a phone's wheel -- as it
-    // does in the reference: dragging the thumb to the foot of the list loads
-    // nothing.
-    if ((wheeled || dragged != 0.0) && hasMore && !loading && !entries.empty() &&
+    if ((wheeled || dragged != 0.0 || drag.active) && hasMore && !loading && !entries.empty() &&
         scroll_.offset >= maxScroll - kPagePrefetch) {
         ctx.net.requestNotifications(kNotificationPage, entries.back().timestampMillis);
     }
 
-    panelCard(canvas, panel, kNotificationsSkin);
+    // --- chrome ---
 
-    TextStyle heading;
-    heading.size = 20.0;
-    heading.fill = kPaper;
-    heading.baseline = Baseline::Top;
-    text(canvas, "Notifications", panel.x + kPadding, panel.y + kPadding, heading);
+    panelCard(canvas, panel, kSkin);
+    panelHeading(canvas, panel, "Notifications");
 
-    // Neither header button has a hover or a press state in the reference.
-    const Rect markAllRect{panel.right() - 180.0, panel.y + 10.0, 120.0, 30.0};
-    pillButton(canvas, markAllRect, "Mark All Read", kBodyBorder, 14.0);
-    const Rect closeRect = closeButtonRect(panel);
+    if (unread > 0) {
+        const double headingRight =
+            panel.x + kMenuPadding + 6.0 + measure("Notifications", 20.0) + 10.0;
+        TextStyle badgeText = labelStyle(12.0, kPaper);
+        badgeText.align = Align::Centre;
+        const std::string label = std::to_string(unread) + " new";
+        const Rect badge{headingRight, panel.y + kMenuPadding + 6.0 + 1.0,
+                         measure(label, 12.0) + 18.0, kBadgeHeight};
+        fillRound(canvas, badge, kBadgeHeight * 0.5, kSkin.border);
+        text(canvas, label, badge.x + badge.w * 0.5, badge.y + badge.h * 0.5, badgeText);
+    }
+
+    ChipStyle markAllStyle;
+    markAllStyle.fill = kSkin.border;
+    markAllStyle.enabled = unread > 0;
+    chip(canvas, markAllRect, "Mark All Read", markAllRect.contains(mouse), markAllStyle);
     panelClose(canvas, closeRect, closeRect.contains(mouse));
 
-    const Rect view{panel.x + kPadding, panel.y + kHeaderHeight, panel.w - kPadding * 2,
-                    panel.h - kHeaderHeight - kPadding};
+    const auto tab = [&](Rect r, const std::string& label, bool active) {
+        ButtonStyle style;
+        style.fill = active ? kAccent : kSkin.border;
+        style.outlineWidth = 3.0;
+        style.textSize = 14.0;
+        button(canvas, r, label, !active && r.contains(mouse), false, style);
+    };
+    tab(allTab, "All", !state.unreadOnly);
+    tab(unreadTab, unread > 0 ? "Unread (" + std::to_string(unread) + ")" : "Unread",
+        state.unreadOnly);
+
+    // --- feed ---
 
     canvas.save();
-    roundPath(canvas, view, 8.0);
+    roundPath(canvas, view, kRowRadius);
     canvas.clip();
 
-    const double entryWidth = view.w - (scrollable ? kScrollbarWidth + 5.0 : 0.0);
-    const double maxTextWidth = entryWidth - kTextInset * 2;
-    double contentY = view.y + kPadding - scroll_.offset;
-    std::vector<std::pair<Rect, std::string>> cards;
+    const double top = view.y - scroll_.offset;
+    const bool pointerInFeed = view.contains(mouse) && mouse.x < view.x + rowWidth;
+    const NotificationEntry* hovered = nullptr;
 
-    TextStyle faint;
-    faint.size = kMessageSize;
-    faint.fill = kPaper;
-    faint.strokeWidth = 0;
+    if (shown.empty()) {
+        const Vec2 centre{view.x + view.w * 0.5, view.y + view.h * 0.4};
+        if (loading) {
+            TextStyle wait = labelStyle(15.0, kPaper);
+            wait.align = Align::Centre;
+            text(canvas, "Loading...", centre.x, centre.y, wait);
+        } else {
+            disc(canvas, centre, 34.0, kSkin.border, borderOf(kSkin.border), 4.0);
+            fillBell(canvas, centre, 20.0, kPaper);
+            TextStyle headline = labelStyle(17.0, kPaper);
+            headline.align = Align::Centre;
+            const bool caughtUp = state.unreadOnly && !entries.empty();
+            text(canvas, caughtUp ? "You're all caught up" : "No notifications yet", centre.x,
+                 centre.y + 58.0, headline);
+            TextStyle caption = labelStyle(13.0, kPaper);
+            caption.align = Align::Centre;
+            textAtAlpha(canvas,
+                        caughtUp ? "Everything here has been read."
+                                 : "Rare crafts, star codes and server news land here.",
+                        centre.x, centre.y + 82.0, caption, 0.8);
+        }
+    }
 
-    if (entries.empty() && !loading) {
-        TextStyle empty = faint;
-        empty.align = Align::Centre;
-        textAtAlpha(canvas, "Nothing here", panel.x + panel.w * 0.5, contentY + 20.0,
-                    empty, 0.7);
-    } else {
-        // The wall clock, not the render clock: a notice carries the Unix time
-        // it was posted (NotificationEntry::timestampMillis), and "3 days ago"
-        // is measured against that.
-        const double now = static_cast<double>(wallClockMillis());
-        for (const NotificationEntry& notice : entries) {
-            const bool isRead = read.count(notice.id) != 0;
-            const std::vector<std::string> lines = wrapMessage(notice.message, maxTextWidth);
-            const double height = cardHeight(lines.size());
-            const Rect card{view.x, contentY, entryWidth, height};
-            cards.emplace_back(card, notice.id);
+    for (const FeedItem& item : layout.items) {
+        const Rect box{view.x, top + item.y, rowWidth, item.height};
+        if (box.bottom() < view.y || box.y > view.bottom()) continue;
 
-            if (card.bottom() >= view.y && card.y <= view.bottom()) {
-
-                // A square-cornered stripe laid over the rounded card, so the
-                // colour reaches the card's true top and bottom edges.
-                setFill(canvas, stripeColor(notice, isRead));
-                canvas.fillRect(static_cast<float>(card.x), static_cast<float>(card.y), 4.0f,
-                                static_cast<float>(card.h));
-
-                TextStyle body;
-                body.size = kMessageSize;
-                body.fill = kPaper;
-                double lineY = card.y + kTextInset;
-                for (const std::string& line : lines) {
-                    // A wrap that produced an empty line still costs its pitch.
-                    if (line.find_first_not_of(" \t\r\n") != std::string::npos) {
-                        messageText(canvas, line, card.x + kTextInset, lineY, body);
-                    }
-                    lineY += kLinePitch;
-                }
-
-                TextStyle stamp = faint;
-                stamp.size = 12.0;
-                textAtAlpha(canvas, timeAgo(notice.timestampMillis, now), card.x + kTextInset,
-                            card.bottom() - 20.0, stamp, 0.7);
+        if (item.notice == nullptr) {
+            // A group heading: the day, and a rule running out to the edge.
+            TextStyle label = labelStyle(13.0, kPaper);
+            const double mid = box.y + kGroupHeight * 0.5;
+            text(canvas, dayLabel(item.day), box.x + 2.0, mid, label);
+            const double ruleX = box.x + 2.0 + measure(dayLabel(item.day), 13.0) + 10.0;
+            if (ruleX < box.right()) {
+                fillRound(canvas, Rect{ruleX, mid - 1.5, box.right() - ruleX, 3.0}, 1.5,
+                          kSkin.accent);
             }
-            contentY += height + kCardGap;
+            continue;
         }
 
-        if (hasMore) {
-            TextStyle footer = faint;
-            footer.align = Align::Centre;
-            textAtAlpha(canvas, loading ? "Loading..." : "Scroll for more",
-                        panel.x + panel.w * 0.5, contentY + 10.0, footer, 0.7);
+        const NotificationEntry& notice = *item.notice;
+        const bool isRead = read.count(notice.id) != 0;
+        const bool over = pointerInFeed && box.contains(mouse);
+        if (over) hovered = item.notice;
+
+        // Unread rows sit solid in the border shade; read ones fade back into
+        // the card, and the pointer lifts whichever it is over.
+        if (over) {
+            fillRound(canvas, box, kRowRadius, lighten(kSkin.border, 0.08));
+        } else {
+            fillRound(canvas, box, kRowRadius, kSkin.border, isRead ? 0.3 : 1.0);
         }
+
+        drawKindIcon(canvas,
+                     Vec2{box.x + kIconLeft + kIconRadius, box.y + kRowPad + kIconRadius},
+                     kIconRadius, notice.kind);
+
+        const double textX = box.x + kTextLeft;
+        const double titleY = box.y + kRowPad + kTitleLine * 0.5;
+        text(canvas, kindTitle(notice.kind), textX, titleY, labelStyle(kTitleSize, kPaper));
+
+        TextStyle stamp = labelStyle(kStampSize, kPaper);
+        stamp.align = Align::Right;
+        const std::string ago = timeAgo(notice.timestampMillis, now);
+        const double stampRight = box.right() - kTextRight;
+        textAtAlpha(canvas, ago, stampRight, titleY, stamp, 0.8);
+        if (!isRead) {
+            disc(canvas,
+                 Vec2{stampRight - measure(ago, kStampSize) - 8.0 - kUnreadDot, titleY},
+                 kUnreadDot, kWarning, borderOf(kWarning), 1.5);
+        }
+
+        const TextStyle body = labelStyle(kMessageSize, kPaper);
+        double lineY = box.y + kRowPad + kTitleLine + kLinePitch * 0.5;
+        // A read message steps back a little, so the unread ones lead.
+        if (isRead) canvas.setGlobalAlpha(0.8f);
+        for (const std::string& line : item.lines) {
+            if (!line.empty()) messageText(canvas, line, textX, lineY, body);
+            lineY += kLinePitch;
+        }
+        if (isRead) canvas.setGlobalAlpha(1.0f);
+    }
+
+    if (footer) {
+        TextStyle more = labelStyle(13.0, kPaper);
+        more.align = Align::Centre;
+        textAtAlpha(canvas, loading ? "Loading..." : "Scroll for more", view.x + rowWidth * 0.5,
+                    top + layout.contentHeight - kFooterHeight * 0.5, more, 0.8);
     }
     canvas.restore();
 
-    if (scrollable) {
-        setFill(canvas, kPaper, 0.1);
-        roundPath(canvas, track, 5.0);
-        canvas.fill();
-        // No minimum thumb height, as the reference clamps none.
-        const double thumbHeight = (viewport - 5.0) * viewport / contentHeight;
-        const double travelled = maxScroll > 0 ? scroll_.offset / maxScroll : 0.0;
-        setFill(canvas, kBodyBorder);
-        roundPath(canvas,
-                      Rect{track.x, track.y + travelled * (track.h - thumbHeight), track.w,
-                           thumbHeight},
-                      5.0);
-        canvas.fill();
-    }
+    scrollbar(canvas, track, layout.contentHeight, scroll_.offset, kSkin.accent,
+              kScrollbarWidth);
+
+    // --- clicks ---
 
     if (!ctx.released()) return true;
     if (closeButtonHit(panel, ctx.window).contains(mouse)) return false;
     if (markAllRect.contains(mouse)) {
-        // Every LOADED id, not every id the server holds: the reference marks
-        // what it has, and a page never fetched was never shown as unread.
+        // Every LOADED id: a page never fetched was never shown as unread.
         for (const NotificationEntry& notice : entries) markRead(notice.id);
         return true;
     }
-    // Card rects are recorded unclipped, exactly as the reference records
-    // them, so a card scrolled out of the body still answers for a click.
-    for (const std::pair<Rect, std::string>& card : cards) {
-        if (card.first.contains(mouse)) {
-            markRead(card.second);
-            break;
+    if (allTab.contains(mouse) || unreadTab.contains(mouse)) {
+        const bool unreadOnly = unreadTab.contains(mouse);
+        if (unreadOnly != state.unreadOnly) {
+            state.unreadOnly = unreadOnly;
+            scroll_.offset = 0;
+            drag.active = false;
         }
+        return true;
     }
+    if (hovered != nullptr) markRead(hovered->id);
     return true;
 }
 
@@ -528,7 +694,7 @@ int notificationsUnread(const NetClient& net, const ClientSettings& settings) {
     FeedState& state = feedState();
     const std::set<std::string>& read = readMarks(settings.readNotifications);
     // Both halves of the answer: a page landing changes the entries, and
-    // reading a card changes the marks. Nothing else can move the count.
+    // reading a row changes the marks. Nothing else can move the count.
     if (state.counted && state.countedRevision == net.notificationsRevision() &&
         state.countedMarks == read.size()) {
         return state.unread;
