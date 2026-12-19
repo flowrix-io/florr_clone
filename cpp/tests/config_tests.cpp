@@ -2515,6 +2515,38 @@ TEST(a_stinger_clump_splits_its_slots_damage_rather_than_multiplying_it) {
     }
 }
 
+TEST(a_per_piece_petal_keeps_its_authored_damage_and_health_on_every_piece) {
+    ContentRegistry r;
+    CHECK(loadPetals(r, R"JSON({
+      "split": {"name": "Split", "health": 12, "damage": 8, "poison": 0.004,
+        "poisonDuration": 1000, "size": 1, "cooldown": 1000, "count": 4,
+        "rarityCounts": {"rare": 6}},
+      "whole": {"name": "Whole", "health": 12, "damage": 8, "poison": 0.004,
+        "poisonDuration": 1000, "size": 1, "cooldown": 1000, "count": 4,
+        "rarityCounts": {"rare": 6}, "perPieceStats": true}
+    })JSON"));
+    const std::uint16_t split = r.petalIndex("split");
+    const std::uint16_t whole = r.petalIndex("whole");
+    CHECK(!r.petal(split).perPieceStats);
+    CHECK(r.petal(whole).perPieceStats);
+    for (const Rarity t : {Rarity::Common, Rarity::Rare, Rarity::Mythic}) {
+        const PetalStats a = r.petalStats(split, t);
+        const PetalStats b = r.petalStats(whole, t);
+        CHECK_EQ(a.count, b.count);
+        // Without the flag the slot's damage and poison are shared among the
+        // pieces; with it every piece carries the whole figure.
+        CHECK_NEAR(b.damage, a.damage * a.count, 1e-6);
+        CHECK_NEAR(b.poisonPerSecond, a.poisonPerSecond * a.count, 1e-9);
+    }
+    // Health: the pieces a tier adds no longer share the authored four's.
+    const PetalStats commonWhole = r.petalStats(whole, Rarity::Common);
+    const PetalStats rareSplit = r.petalStats(split, Rarity::Rare);
+    const PetalStats rareWhole = r.petalStats(whole, Rarity::Rare);
+    CHECK_EQ(rareWhole.count, 6);
+    CHECK_NEAR(rareWhole.health, rareSplit.health * 6.0 / 4.0, 1e-6);
+    CHECK(rareWhole.health > commonWhole.health);
+}
+
 TEST(only_the_best_copy_counts_names_worn_petals_and_the_moon) {
     // The bar draws every copy but the best as not loaded, so each petal named
     // has to be one with nothing of its own out on the ring: worn, or the moon

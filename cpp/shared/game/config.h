@@ -1144,6 +1144,15 @@ struct PetalConfig {
     /// and the rest fan out beyond it. World only, like clumpSpacing.
     bool clumpOutsideRing = false;
     bool independentHealth = false;  ///< each petal of a cluster breaks alone
+    /// petals.json `perPieceStats`: for a petal that fields several pieces,
+    /// `damage`, `poison` and `health` are what ONE piece has, not what the
+    /// whole cluster shares. Nothing is divided by the count -- not the damage
+    /// and poison every multi-piece petal otherwise splits, nor the health the
+    /// pieces a tier adds otherwise share -- so the slot hits for the figure
+    /// times the count. Each piece then owns that health and breaks alone, as
+    /// with `independentHealth`: a pool shared across the cluster would make
+    /// the authored health the cluster's again.
+    bool perPieceStats = false;
     bool wallCollide = false;
     bool emissive = false;
 

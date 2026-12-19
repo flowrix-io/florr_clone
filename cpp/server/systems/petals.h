@@ -61,8 +61,8 @@ struct PetalSlotState {
         /// why no per-instance previous-health array is needed.
         double syncedHealth = 0;
 
-        /// Clumped or `independentHealth`: each instance owns its health and
-        /// breaks alone. The pool is then unused and instanceReadyAtMillis
+        /// Clumped, `independentHealth` or `perPieceStats`: each instance owns
+        /// its health and breaks alone. The pool is then unused and instanceReadyAtMillis
         /// drives reloading, one grain at a time.
         bool independent = false;
 

@@ -1064,7 +1064,10 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
             // petals that break and reload one at a time, not one health bar
             // shared four ways. `independentHealth` is the second, rarer way
             // the same thing is declared (light, whose grains orbit apart).
-            slotState.independent = (config.independentHealth || config.clumped) && count > 1;
+            // `perPieceStats` is the third: its health is one piece's, so a
+            // pool shared by the cluster would be the wrong size.
+            slotState.independent =
+                (config.independentHealth || config.clumped || config.perPieceStats) && count > 1;
             slotState.poolMax = stats.health;
             slotState.poolHealth = stats.health;
             slotState.syncedHealth = stats.health;

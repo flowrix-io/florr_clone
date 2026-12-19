@@ -1578,6 +1578,7 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
     p.clumpSpacing = ctx.range(src, "clumpSpacing", 1.0, 0.0, kMaxSize);
     p.clumpOutsideRing = ctx.boolean(src, "clumpOutsideRing");
     p.independentHealth = ctx.boolean(src, "independentHealth");
+    p.perPieceStats = ctx.boolean(src, "perPieceStats");
     p.wallCollide = ctx.boolean(src, "wallCollide");
     p.emissive = ctx.boolean(src, "emissive");
 
@@ -2470,12 +2471,18 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     // as florr's do: a light is 5 at common and 7.5 a piece at uncommon (15
     // split two ways), where sand's four grains are four at every tier and
     // keep their 1.25 each.
-    if (s.count > 1) {
+    //
+    // `perPieceStats` turns all of that off: the authored figures are one
+    // piece's, and every piece -- the tier's extras and Duplicator's too --
+    // carries them whole.
+    if (s.count > 1 && !c.perPieceStats) {
         s.damage /= s.count;
         s.poisonPerSecond /= s.count;
     }
     const int authoredCount = std::max(1, c.count);
-    if (s.count > authoredCount) s.health *= static_cast<double>(authoredCount) / s.count;
+    if (s.count > authoredCount && !c.perPieceStats) {
+        s.health *= static_cast<double>(authoredCount) / s.count;
+    }
     // florr's Stinger, Fang, Coral and Bubble hold one health at every tier.
     if (c.flatHealth) s.health = c.health;
     s.breakable = c.breakable;
