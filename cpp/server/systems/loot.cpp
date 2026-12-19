@@ -881,8 +881,9 @@ void LootSystem::awardUniversal(World& world, const ContentRegistry& content, En
                                 std::uint16_t mobIndex, Vec2 at, Realm realm, Rng& rng, EventQueue& events) {
     eligible_ = universalRecipients ? universalRecipients(corpse) : std::vector<Entity>{};
     if (eligible_.empty()) return;
-    // The Apex table and rarity rolls, with three times its batch size. Event
-    // eligibility and root-only payout still belong to the event system.
+    // Each normal row pays 60 copies, with 50 guaranteed Eternal before
+    // ordinary orb conversions. The remaining copies use event rarity rolls.
+    // Eligibility and root-only payout still belong to the event system.
     // Same-tier bonuses stop at Eternal; the Crown keeps its separate roll.
     rollMobRewards(world, content, mobIndex, Rarity::Apex, kUniversalDropCopies,
                    1.0, universalEventCrownChance, rng, true);
@@ -951,16 +952,17 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content,
             const Rarity base =
                 graded ? scaleDropRarity(clampRarity(entry->rarityOffset), mobRarity, rng)
                        : chaffDropRarity(mobRarity, rng);
-            // Each boss ant-hole egg copy is a full clutch. Other rows keep
-            // their standard batch, even if they have a legacy maxQuantity.
-            const bool clutch = bossAntHole && entry->kind == DropTables::Kind::Petal &&
+            // Ordinary Apex ant-hole egg copies are full clutches. Universal
+            // normal rows all keep their 60-copy cap, including eggs.
+            const bool clutch = !universalEvent && bossAntHole && entry->kind == DropTables::Kind::Petal &&
                                 entry->petalIndex == soldierEgg;
             const int rowCopies = copies * (clutch ? entry->maxCount : 1);
             for (int i = 0; i < rowCopies; ++i) {
                 if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
-                Rarity rarity = !graded       ? base
-                              : universalEvent ? finishUniversalDropRarity(rng)
-                                               : finishDropRarity(base, mobRarity, rng);
+                Rarity rarity = universalEvent
+                    ? (i < kUniversalGuaranteedEternalCopies ? Rarity::Eternal
+                                                            : finishUniversalDropRarity(rng))
+                    : (!graded ? base : finishDropRarity(base, mobRarity, rng));
                 // A sentinel row (`random`, `elemental_stick`) resolves
                 // per COPY, not per row.
                 const std::uint16_t petalIndex = tables_.petalFor(*entry, rng, rarity);
@@ -998,7 +1000,7 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content,
             // Fixed bonuses pay one item per successful roll, including on Apex
             // and Universal kills. Event bonuses are capped before checking
             // the petal's minimum rarity, so Apex-only items cannot slip in.
-            const int bonusCopies = entry.fixedRarity ? 1 : copies;
+            const int bonusCopies = entry.fixedRarity ? 1 : (universalEvent ? kUniversalBonusCopies : copies);
             for (int i = 0; i < bonusCopies; ++i) {
                 if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
                 const Rarity rolled = entry.sameTier || entry.fixedRarity ? base

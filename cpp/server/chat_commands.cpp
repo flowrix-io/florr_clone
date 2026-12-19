@@ -1258,6 +1258,7 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
             command("triggerspawn [biome] [rarity] - Make a biome spawn its own mob of that "
                     "rarity in one of its bands now; default your biome and apex (tiers 1-3)");
             command("universal status|list|spawn [mob|random] - Universal event in an Ultra zone; shared 72-hour cooldown (tiers 1-3)");
+            command("universal bypass [mob|random] - Spawn a Universal without changing the normal cooldown (tiers 1-3)");
             command("spawn_npc &lt;mobType&gt; [rarity] [players|hostile|neutral] - Any mob, as "
                     "an NPC where you stand (tiers 1-3)");
             command("arena - Hosted games: bring/return/map/empty/build/wall/floor/pvp");

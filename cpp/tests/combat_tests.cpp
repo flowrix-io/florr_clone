@@ -5954,3 +5954,32 @@ TEST(prism_mirror_does_not_copy_body_damage_from_other_players) {
     CHECK_NEAR(a.health(opponent), 100.0, 1e-9);
     CHECK(!a.world.has<Dead>(mirror));
 }
+
+
+TEST(universal_projectiles_take_normal_plank_damage_and_apex_guardian_shots_keep_twenty_times) {
+    const Fixture& f = fixture();
+    CHECK(f.ok); if (!f.ok) return;
+    for (std::uint8_t phase : {1, 2, 3, 4}) for (bool guardian : {false, true}) {
+        if (guardian && phase < 3) continue;
+        Arena a;
+        const Entity player = a.player({1000, 1000});
+        const Entity root = a.mob({5000, 5000}, 10000);
+        a.world.add<MobType>(root, MobType{0, Rarity::Universal});
+        a.world.add<UniversalEvent>(root, UniversalEvent{root});
+        UniversalBoss boss; boss.phase = phase;
+        a.world.add<UniversalBoss>(root, boss);
+        Entity shooter = root;
+        if (guardian) {
+            shooter = a.mob({3000, 3000}, 1000);
+            a.world.add<MobType>(shooter, MobType{0, Rarity::Apex});
+            a.world.add<UniversalEvent>(shooter, UniversalEvent{root});
+            a.world.get<UniversalBoss>(root).helpers.push_back(shooter);
+        }
+        const Entity shot = hostileShot(a, shooter, {1100, 1000}, 10000);
+        a.world.get<Projectile>(shot).rarity = guardian ? Rarity::Apex : Rarity::Universal;
+        if (!guardian) a.world.add<UniversalAttack>(shot, UniversalAttack{root, phase});
+        equipPetal(a, player, f.plank, Rarity::Common, {1100, 1000});
+        a.step(1000, f.registry);
+        CHECK_NEAR(10000 - a.health(shot), guardian ? 360 : 18, 1e-9);
+    }
+}

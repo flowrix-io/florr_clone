@@ -697,6 +697,83 @@ TEST(universal_selected_mob_crosses_the_gateway_to_its_native_shard) {
     CHECK_EQ(c.gateway.database().storedTable("universalSpawn").dump(), saved.dump());
 }
 
+TEST(universal_bypass_crosses_shards_without_overwriting_an_in_flight_normal_spawn) {
+    Cluster c("cluster-universal-bypass", 2, [](const std::string& path) {
+        seedTwo(path);
+        seedUser(path, "admin2", kPassword, true);
+    });
+    if (!apart(c)) { CHECK(false); return; }
+    NetClient first, second;
+    CHECK(c.signIn(first, "admin1"));
+    CHECK(c.signIn(second, "admin2"));
+    CHECK(c.join(first, {&second}));
+    CHECK(c.join(second, {&first}, "desert"));
+    GameServer* garden = c.serverFor("garden");
+    CHECK(garden != nullptr);
+    if (!garden) return;
+    const auto roots = [&] {
+        int count = 0;
+        for (const auto& server : c.servers) {
+            Query<UniversalEvent> mobs{server->world()};
+            mobs.each([&](Entity entity, UniversalEvent& event) { count += event.root == entity; });
+        }
+        return count;
+    };
+
+    // Both requests leave their players' shards before either result comes
+    // back: one normal clock reservation and one separate bypass record.
+    first.sendChat("/admin universal spawn bee");
+    second.sendChat("/admin universal bypass bee");
+    CHECK(c.stepUntil({&first, &second}, [&] {
+        return c.gateway.database().storedTable("notifications").size() == 2;
+    }));
+    CHECK_EQ(roots(), 2);
+    const Json normal = c.gateway.database().storedTable("universalSpawn");
+    CHECK(normal["placed"].asBool());
+    CHECK(!normal["pending"].asBool());
+    CHECK_EQ(c.gateway.database().storedTable("universalBypassRequests").size(), std::size_t{0});
+    // Completion updates the gateway's database before its reply crosses
+    // the shard link and reaches this client on a later network step.
+    CHECK(c.stepUntil({&first, &second}, [&] {
+        return heard(second, "normal Universal cooldown is unchanged");
+    }));
+
+    second.sendChat("/admin universal bypass Soldier Ant");
+    CHECK(c.stepUntil({&first, &second}, [&] {
+        return c.gateway.database().storedTable("notifications").size() == 3;
+    }));
+    CHECK_EQ(roots(), 3);
+    CHECK_EQ(c.gateway.database().storedTable("universalSpawn").dump(), normal.dump());
+    CHECK_EQ(c.gateway.database().storedTable("universalBypassRequests").size(), std::size_t{0});
+
+    // Re-delivery of the older normal request, after two bypass requests,
+    // must use its remembered result instead of spawning another boss.
+    GameServerPeer::deliverUniversalSpawn(*garden, normal["requestId"].asString(),
+                                          content().mobIndex("bee"), c.realm("garden"));
+    c.step(5, {&first, &second});
+    CHECK_EQ(roots(), 3);
+    CHECK_EQ(c.gateway.database().storedTable("notifications").size(), std::size_t{3});
+    CHECK_EQ(c.gateway.database().storedTable("universalSpawn").dump(), normal.dump());
+
+    // A biome moving before delivery can make the chosen host refuse. Its
+    // failed bypass result clears only that bypass, never the normal clock.
+    Json failed = normal;
+    failed["requestId"] = "bypass-host-moved";
+    failed["pending"] = true;
+    failed["placed"] = false;
+    failed["realm"] = static_cast<int>(realmIndex(c.realm("desert")));
+    failed.erase("readyAt");
+    GameServerPeer::seedUniversalSpawnRequest(c.gateway, failed, true);
+    GameServerPeer::deliverUniversalSpawn(*garden, "bypass-host-moved",
+                                          content().mobIndex("bee"), c.realm("desert"));
+    CHECK(c.stepUntil({&first, &second}, [&] {
+        return c.gateway.database().storedTable("universalBypassRequests").size() == 0;
+    }));
+    CHECK_EQ(roots(), 3);
+    CHECK_EQ(c.gateway.database().storedTable("universalSpawn").dump(), normal.dump());
+    CHECK_EQ(c.gateway.database().storedTable("notifications").size(), std::size_t{3});
+}
+
 TEST(players_online_counts_a_sharded_game_and_lets_go_of_who_left) {
     Cluster c("cluster-online", 2, seedTwo);
     CHECK(apart(c));

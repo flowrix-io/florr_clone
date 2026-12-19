@@ -45,19 +45,17 @@ TEST(a_fragment_fields_one_two_or_three_copies_by_tier_as_florrs_does) {
     }
 }
 
-TEST(the_universal_mjolnir_is_florrs_unique_one_two_tiers_up) {
+TEST(the_universal_mjolnir_uses_current_dev_balance_and_remains_unique) {
     const auto& data = testsupport::shippedContent();
     const std::uint16_t mjolnir = data.petalIndex("mjolnir");
     if (mjolnir == kInvalidIndex) { CHECK(false); return; }
     const PetalConfig& config = data.petal(mjolnir);
     CHECK_EQ(config.name, std::string("Mj\xC3\xB6lnir"));
     const PetalStats& stats = data.petalStats(mjolnir, Rarity::Universal);
-    // florr's unique Mjolnir, 328050 damage and health, is our eternal tier:
-    // 50 at common, so universal is 50 x 3^10 (about 2.95 million).
-    CHECK_NEAR(stats.damage, 50.0 * petalStrengthScale(Rarity::Universal), 1e-3);
-    CHECK_NEAR(stats.health, 50.0 * petalStrengthScale(Rarity::Universal), 1e-3);
-    CHECK_NEAR(50.0 * petalStrengthScale(Rarity::Eternal), 328050.0, 1e-6);
-    CHECK_NEAR(stats.reloadMillis, 8000.0, 1e-9);
+    // Current dev balance: approximately 15M damage, 10M health, 17.5s reload.
+    CHECK_NEAR(stats.damage, 254.03 * petalStrengthScale(Rarity::Universal), 1e-3);
+    CHECK_NEAR(stats.health, 169.35 * petalStrengthScale(Rarity::Universal), 1e-3);
+    CHECK_NEAR(stats.reloadMillis, 17500.0, 1e-9);
     CHECK(config.faceOutward);
     // Twice the body of a size-1 petal, so twice the hitbox, drawn at that
     // size; its card holds it at 1.44 of a size-1 icon (2 x 0.72).

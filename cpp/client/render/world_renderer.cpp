@@ -36,6 +36,7 @@
 #include "shared/game/config.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/terrain.h"
+#include "shared/game/universal_laser.h"
 
 namespace flix {
 
@@ -235,6 +236,7 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
             mob.radius = entity.radius;
             mob.typeIndex = entity.typeIndex;
             mob.rarity = entity.rarity;
+            mob.universalPhase = entity.universalPhase;
             mob.healthFraction = entity.healthFraction;
             mob.barHealth = entity.plate.health;
             mob.barLag = entity.plate.lag;
@@ -409,7 +411,7 @@ void WorldRenderer::draw(Canvas& canvas, const WorldView& view, const Camera& ca
     // The world, the viewer's flower with it, is drawn through a camera
     // pushed by the shake; the caller's stays where the cursor expects it.
     const bool still = shakeOffset_.x == 0.0 && shakeOffset_.y == 0.0;
-    draw(canvas, view.entities(), still ? camera : shakenCamera(camera), selfDrawn, timeSeconds);
+    draw(canvas, view.entities(), still ? camera : shakenCamera(camera), selfDrawn, timeSeconds, view.serverRenderMillis());
     canvas.restore();
 }
 
@@ -437,7 +439,7 @@ void WorldRenderer::chargeOps(int& bucket) const {
 }
 
 void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera& camera,
-                         Vec2 selfDrawn, double timeSeconds) const {
+                         Vec2 selfDrawn, double timeSeconds, double serverMillis) const {
     // What lies under the entities is the realm's business. The arena and
     // the maze are generated and draw themselves; every other realm is an
     // authored map with a tile grid and annotations -- teleporters, spawn-zone
@@ -786,6 +788,37 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         chargeOps(ops_.labels);
     }
 
+    // Draw over bodies and projectiles, including for late arrivals that never
+    // received the phase-entry event. Geometry and phase clock match the server.
+    if (content_) for (const auto& entry : entities) {
+        const auto& entity = entry.second;
+        if (entity.kind != net::EntityKind::Mob || entity.rarity != Rarity::Universal ||
+            entity.healthFraction <= 0 || entity.typeIndex >= content_->mobCount()) continue;
+        const auto& config = content_->mob(entity.typeIndex);
+        if (!universalUsesLasers(config, entity.universalPhase)) continue;
+        const double age = serverMillis - entity.universalPhaseStartedAtMillis;
+        if (age < 0) continue;
+        const bool warning = age < kUniversalLaserWarningMillis;
+        const auto shape = universalLaserShape(entity.radius, config.visualScale);
+        const double angle = universalLaserAngle(entity.universalPhase, age);
+        canvas.save();
+        canvas.setLineCap("round");
+        ui::setStroke(canvas, 0xffffff);
+        for (int beam = 0; beam < 2; ++beam) {
+            const Vec2 axis = Vec2::fromAngle(angle + beam * kPi);
+            const Vec2 a = camera.worldToScreen(entity.position + axis * shape.inner);
+            const Vec2 b = camera.worldToScreen(entity.position + axis * shape.outer);
+            for (int layer = 0; layer < 2; ++layer) {
+                canvas.setGlobalAlpha(warning ? .12 + .16 * age / kUniversalLaserWarningMillis : (layer == 0 ? .22 : 1.0));
+                canvas.setLineWidth(static_cast<float>(2.0 * shape.halfWidth * camera.zoom() * (layer == 0 ? 2.5 : 1.0)));
+                canvas.beginPath();
+                canvas.moveTo(static_cast<float>(a.x), static_cast<float>(a.y));
+                canvas.lineTo(static_cast<float>(b.x), static_cast<float>(b.y));
+                canvas.stroke();
+            }
+        }
+        canvas.restore();
+    }
     drawEffects(canvas, camera);
     chargeOps(ops_.effects);
     const auto foregroundLabelStart=mobLabels_.size();

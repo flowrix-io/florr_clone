@@ -144,7 +144,7 @@ enum class ToServer : std::uint8_t {
     Address,         ///< str host, u16 port -- where clients that come through the
                      ///< proxy sign in, as Welcome's, since an admin set it
                      ///< (`/admin shards domain gateway`)
-    UniversalSpawn,  ///< str request id, u16 mob index, u8 realm -- gateway reserved the cooldown
+    UniversalSpawn,  ///< str request id, u16 mob index, u8 realm -- gateway authorized the request
 };
 
 /// The first thing a server says. In the clear, and believed only once the

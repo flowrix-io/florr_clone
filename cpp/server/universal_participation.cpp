@@ -1,6 +1,7 @@
 #include "server/game_server.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "server/universal_loot.h"
 
@@ -19,20 +20,44 @@ UniversalParticipant GameServer::universalParticipant(SquadMemberId member) {
     return {session->userId, body, session->connection};
 }
 
+std::vector<UniversalParticipant> GameServer::universalRoster(const Squad& squad) {
+    std::vector<UniversalParticipant> roster;
+    for (const SquadMemberId member : squad.members) {
+        UniversalParticipant participant = universalParticipant(member);
+        if (!participant.userId.empty()) roster.push_back(std::move(participant));
+    }
+    return roster;
+}
+
+void GameServer::refreshUniversalSquad(const Squad& squad) {
+    const auto roster = universalRoster(squad);
+    // Run at the membership change, not just at death: joining and leaving
+    // between hits must not turn damage earned as a squad into solo damage.
+    Query<UniversalDamageLedger> encounters{world_};
+    encounters.each([&](Entity, UniversalDamageLedger& ledger) {
+        refreshUniversalRoster(ledger, roster);
+    });
+}
+
 void GameServer::refreshUniversalParticipation(UniversalDamageLedger& ledger) {
+    for (const auto& entry : squads_.all()) {
+        refreshUniversalRoster(ledger, universalRoster(entry.second));
+    }
     // A death, respawn, splitter swap or reconnect changes bodies, never the
     // account that earned the share. Do not pay the old socket's next login.
-    for (auto& member : ledger.members) {
-        auto& participant = member.participant;
-        if (participant.userId.rfind("bot:", 0) == 0) continue;
-        participant.owner = 0;
-        participant.body = NULL_ENTITY;
-        for (const auto& entry : sessions_) {
-            const Session& session = entry.second;
-            if (!session.authenticated() || session.userId != participant.userId ||
-                session.arena || session.eventKit || session.inTrial()) continue;
-            participant = universalParticipant(SquadMemberId::ofSession(session.connection));
-            break;
+    for (auto& cohort : ledger.cohorts) {
+        for (auto& member : cohort.members) {
+            auto& participant = member.participant;
+            if (participant.userId.rfind("bot:", 0) == 0) continue;
+            participant.owner = 0;
+            participant.body = NULL_ENTITY;
+            for (const auto& entry : sessions_) {
+                const Session& session = entry.second;
+                if (!session.authenticated() || session.userId != participant.userId ||
+                    session.arena || session.eventKit || session.inTrial()) continue;
+                participant = universalParticipant(SquadMemberId::ofSession(session.connection));
+                break;
+            }
         }
     }
 }
@@ -49,9 +74,11 @@ void GameServer::creditUniversalDamage(Entity victim, Entity credited, double ap
         return;
     }
     const UniversalParticipant actor = universalParticipant(who);
+    std::vector<UniversalParticipant> roster{actor};
+    if (const Squad* squad = squads_.forMember(who)) roster = universalRoster(*squad);
     const double maxHealth = health->max;
     auto& ledger = world_.ensure<UniversalDamageLedger>(victim);
-    recordUniversalDamage(ledger, actor, applied, maxHealth);
+    recordUniversalDamage(ledger, actor, roster, applied, maxHealth);
 }
 
 std::vector<Entity> GameServer::universalRecipients(Entity corpse) {

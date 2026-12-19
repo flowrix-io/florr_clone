@@ -330,6 +330,7 @@ private:
     /// after it arrives (kAnnouncementSeconds, app_hud.cpp). The game's HUD and
     /// the title screen both raise it: an announcement is for everyone signed in.
     void drawAdminAnnouncement(Canvas&, double clearOf = 0.0);
+    void drawUniversalAnnouncement(Canvas&, double clearOf);
     /// The nearest NPC in view offering a service whose skin is within
     /// kNpcServiceReach of `self` -- its service None when there is none.
     /// What turns the craft key into the oracle's or the trader's panel while
@@ -1061,6 +1062,8 @@ private:
     /// app's clock. See drawAdminAnnouncement.
     std::uint32_t announcementSeen_ = 0;
     double announcementShownAt_ = -1.0;
+    std::uint32_t universalAnnouncementSeen_ = 0;
+    double universalAnnouncementShownAt_ = -1.0;
 
 
     /// The minimap's baked static layer and the map it was baked for, once

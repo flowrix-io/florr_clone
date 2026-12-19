@@ -104,15 +104,15 @@ TEST(universal_encounter_stats_scale_size_and_speed_without_changing_existing_np
         CHECK_NEAR(ordinary.speed, apex.speed, 1e-12);
         CHECK_NEAR(ordinary.chaseSpeed, apex.chaseSpeed, 1e-12);
         CHECK_NEAR(ordinary.mass, apex.mass, 1e-12);
-        CHECK_NEAR(event.health, apex.health * 3.0, std::max(1.0, event.health) * 1e-12);
-        CHECK_NEAR(event.damage, apex.damage * 3.0, std::max(1.0, event.damage) * 1e-12);
-        CHECK_NEAR(event.poisonPerSecond, apex.poisonPerSecond * 3.0,
+        CHECK_NEAR(event.health, apex.health * 10.0, std::max(1.0, event.health) * 1e-12);
+        CHECK_NEAR(event.damage, apex.damage * 2.0, std::max(1.0, event.damage) * 1e-12);
+        CHECK_NEAR(event.poisonPerSecond, apex.poisonPerSecond * 2.0,
                    std::max(1.0, event.poisonPerSecond) * 1e-12);
-        CHECK_NEAR(event.radius, apex.radius * 1.9, 1e-12);
-        CHECK_NEAR(event.speed, apex.speed * 1.1, 1e-12);
-        CHECK_NEAR(event.chaseSpeed, apex.chaseSpeed * 1.1, 1e-12);
-        CHECK_NEAR(event.cruiseSpeed, apex.cruiseSpeed * 1.1, 1e-12);
-        CHECK_NEAR(event.disguiseSpeed, apex.disguiseSpeed * 1.1, 1e-12);
+        CHECK_NEAR(event.radius, apex.radius, 1e-12);
+        CHECK_NEAR(event.speed, apex.speed, 1e-12);
+        CHECK_NEAR(event.chaseSpeed, apex.chaseSpeed, 1e-12);
+        CHECK_NEAR(event.cruiseSpeed, apex.cruiseSpeed, 1e-12);
+        CHECK_NEAR(event.disguiseSpeed, apex.disguiseSpeed, 1e-12);
         CHECK_NEAR(event.mass / bodyMassForRadius(event.radius),
                    apex.mass / bodyMassForRadius(apex.radius), 1e-9);
         CHECK_NEAR(event.armor, apex.armor, 1e-12);
@@ -141,7 +141,7 @@ TEST(universal_encounter_requires_explicit_spawn_path) {
     CHECK_NEAR(fixture.world.get<ContactDamage>(event).amount,
                data().universalMobStats(data().mobIndex("bee")).damage, 1e-6);
     CHECK_NEAR(fixture.world.get<Body>(event).radius,
-               fixture.world.get<Body>(generic).radius * 1.9, 1e-6);
+               fixture.world.get<Body>(generic).radius, 1e-6);
     CHECK(!fixture.spawner.divideMob(fixture.world, fixture.terrain, data(), event, 3,
                                      2000.0, fixture.rng));
     CHECK(fixture.spawner.convertMob(fixture.world, fixture.terrain, data(), event,
@@ -161,7 +161,7 @@ TEST(universal_encounter_segments_share_one_reward_root) {
         CHECK(type.rarity == Rarity::Universal);
         CHECK(fixture.world.has<KeepAwake>(entity));
         CHECK_NEAR(fixture.world.get<Body>(entity).radius,
-                   data().mobStats(type.configIndex, Rarity::Apex).radius * 1.9, 1e-6);
+                   data().mobStats(type.configIndex, Rarity::Apex).radius, 1e-6);
         if (event.root == entity) ++roots;
         else ++segments;
     });
@@ -169,7 +169,7 @@ TEST(universal_encounter_segments_share_one_reward_root) {
     CHECK_EQ(segments, data().mob(data().mobIndex("centipede")).segmentCount);
 }
 
-TEST(universal_encounter_spawn_clearance_accounts_for_its_larger_body) {
+TEST(universal_encounter_spawn_clearance_respects_its_initial_apex_body) {
     UniversalWorld fixture({{100.0, "bee", {30000.0, 30000.0, 10.0, 10.0}}});
     CommandBuffer commands{fixture.world};
     const auto setViewer = [&](Vec2 position) {
@@ -180,9 +180,9 @@ TEST(universal_encounter_spawn_clearance_accounts_for_its_larger_body) {
         commands.flush();
         fixture.spawner.mobCap = kMaxLiveMobs;
     };
-    // An Apex bee fits beyond this flower's exclusion radius, but the larger
-    // Universal would overlap it. Every point in the tiny band must refuse.
-    setViewer({28500.0, 30000.0});
+    // Even the initial Apex-sized body must fit beyond the flower's
+    // exclusion radius. Every point in this tiny nearby band must refuse.
+    setViewer({29750.0, 30000.0});
     CHECK(fixture.spawn("bee") == NULL_ENTITY);
     setViewer({25000.0, 30000.0});
     const Entity event = fixture.spawn("bee");

@@ -13,6 +13,7 @@
 #include "shared/core/text.h"
 #include "shared/net/protocol.h"
 #include "shared/game/worldgen.h"
+#include "shared/game/universal_phase.h"
 
 namespace flix {
 namespace {
@@ -2171,9 +2172,9 @@ const MobStats& ContentRegistry::mobStats(std::uint16_t index, Rarity r) const {
 
 MobStats ContentRegistry::universalMobStats(std::uint16_t index) const {
     MobStats stats = mobStats(index, Rarity::Apex);
-    stats.health *= kUniversalStrengthBoost;
-    stats.damage *= kUniversalStrengthBoost;
-    stats.poisonPerSecond *= kUniversalStrengthBoost;
+    stats.health *= kUniversalBossHealthScale;
+    stats.damage *= universalPhaseStats(1).bodyDamageScale;
+    stats.poisonPerSecond *= universalPhaseStats(1).bodyDamageScale;
     // Follow the usual radius-to-mass rule, retaining anchored mobs' mass
     // multiplier rather than making their larger bodies easier to push.
     const double massScale = stats.mass / bodyMassForRadius(stats.radius);

@@ -7,6 +7,8 @@
 #include "shared/game/constants.h"
 #include "shared/game/rarity.h"
 #include "shared/game/realm.h"
+#include "shared/game/universal_phase.h"
+#include "shared/game/universal_laser.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,6 +19,20 @@ namespace {
 /// Below this a vector carries no usable direction and normalising it would
 /// produce a heading out of pure rounding noise.
 constexpr double kDirectionEpsilonSq = 1e-9;
+
+UniversalAttack universalAttackOf(const World& world, Entity mob) {
+    const auto* event = world.tryGet<UniversalEvent>(mob);
+    const auto* type = world.tryGet<MobType>(mob);
+    if (event == nullptr || type == nullptr || type->rarity != Rarity::Universal) return {};
+    const auto* boss = world.tryGet<UniversalBoss>(event->root);
+    if (boss == nullptr || world.has<Dead>(event->root)) return {};
+    return {event->root, boss->phase};
+}
+
+double universalSpinAngle(const UniversalBoss& boss, double nowMillis) {
+    return wrapAngle((nowMillis - boss.phaseStartedAtMillis) * .001 *
+                     kUniversalBossSpinRadiansPerSecond);
+}
 
 /// A pet's owner counts as standing still below this, in units per second.
 /// Friction leaves a residual after the keys are released, and a sandstorm pet
@@ -162,6 +178,7 @@ struct VolleyShot {
     Rarity rarity = Rarity::Common;
     std::uint32_t netId = 0;
     bool identified = false;
+    UniversalAttack universal;
     /// Whether touching the shot glitches a flower; see Projectile.
     bool glitchInfecting = false;
     /// How long the shot lasts, when that is not its range restated as a
@@ -173,6 +190,11 @@ struct VolleyShot {
 /// the same object fired by the other side, and combat resolves both through
 /// one path.
 void spawnShot(World& world, const VolleyShot& shot) {
+    // A phase change can happen after the volley was queued this tick.
+    if (shot.universal.root != NULL_ENTITY) {
+        const auto* boss = world.tryGet<UniversalBoss>(shot.universal.root);
+        if (!boss || boss->phase >= 3) return;
+    }
     const Entity e = world.create();
     world.add<ProjectileTag>(e);
     world.add<Transform>(e, Transform{shot.from, shot.angle, shot.realm});
@@ -206,6 +228,7 @@ void spawnShot(World& world, const VolleyShot& shot) {
     // A shot that has not moved yet has flown a segment of zero length.
     projectile.lastPosition = shot.from;
     world.add<Projectile>(e, projectile);
+    if (shot.universal.root != NULL_ENTITY) world.add<UniversalAttack>(e, shot.universal);
 
     // Distance is the authority on range; the lifetime is the same limit
     // expressed in time, so a shot that never hits anything still dies on
@@ -424,17 +447,19 @@ MobAiSystem::Drive MobAiSystem::driveOf(World& world, Entity self, const MobType
     Drive drive = driveFor(type.configIndex, type.rarity);
     const MobAi* ai = world.tryGet<MobAi>(self);
     if (ai != nullptr && ai->disguised) drive = drive.disguised();
-    // Universal NPCs and lower-tier encounter helpers keep their own pace.
-    // Scale a copy after the disguise and cruise caps are resolved: the
-    // shared Apex cache must stay unchanged, and every gait should cover
-    // 1.1 times its Apex distance, including ones with a fixed stride.
-    if (type.rarity == Rarity::Universal && world.has<UniversalEvent>(self)) {
-        drive.movementScale = kUniversalMobSpeedScale;
+    // A phase changes only this entity's copy, never the cached Apex drive.
+    // Apex guardians and ordinary Universal NPCs retain their normal pace.
+    const UniversalAttack attack = universalAttackOf(world, self);
+    if (attack.root != NULL_ENTITY) {
+        const auto phase = universalPhaseStats(attack.phase);
+        drive.movementScale = phase.speedScale;
         drive.speed *= drive.movementScale;
         drive.chaseSpeed *= drive.movementScale;
         drive.cruise.thrust *= drive.movementScale;
         drive.cruise.ceiling *= drive.movementScale;
         drive.jumpDistance *= drive.movementScale;
+        drive.attackCooldownMillis /= phase.fireRateScale;
+        if (attack.phase >= 2) drive.stingerShooter = false;
     }
     return drive;
 }
@@ -526,11 +551,16 @@ void MobAiSystem::dropProjectile(World& world, Entity self, double nowMillis,
     if (!spec.present) return;
 
     // Stepped from the deadline, as a web's clock is.
-    clock->nextMillis += spec.intervalMillis;
-    if (clock->nextMillis <= nowMillis) clock->nextMillis = nowMillis + spec.intervalMillis;
+    const UniversalAttack attack = universalAttackOf(world, self);
+    if (attack.root != NULL_ENTITY && universalUsesLasers(config, attack.phase)) return;
+    const auto phase = universalPhaseStats(attack.phase);
+    const double interval = spec.intervalMillis / (attack.root != NULL_ENTITY ? universalProjectileFireRate(attack.phase) : 1.0);
+    clock->nextMillis += interval;
+    if (clock->nextMillis <= nowMillis) clock->nextMillis = nowMillis + interval;
 
     // Graded at the DROPPER's tier, as a volley's ammunition is.
-    const PetalStats ammo = registry.petalStats(spec.petalIndex, type->rarity);
+    const PetalStats ammo = registry.petalStats(spec.petalIndex,
+        attack.root != NULL_ENTITY ? Rarity::Apex : type->rarity);
     // The petal as it looks on a flower's ring, grown with the body that
     // dropped it -- not fireVolley's calibre ladder, which is a THROWN shot's
     // size and would make the pollen a third of the petal it is.
@@ -553,7 +583,8 @@ void MobAiSystem::dropProjectile(World& world, Entity self, double nowMillis,
     shot.speed = 0.0;
     shot.distance = kWorldSize;
     shot.lifetimeSeconds = spec.lifetimeMillis / 1000.0;
-    shot.damage = ammo.damage;
+    shot.damage = ammo.damage * (attack.root != NULL_ENTITY ? phase.projectileDamageScale : 1.0);
+    shot.universal = attack;
     shot.health = ammo.breakable && ammo.health > 0.0 ? ammo.health : kProjectileDefaultHealth;
     shot.owner = self;
     // A pet's drop answers to its player, exactly as its volley does.
@@ -618,6 +649,7 @@ Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain,
     for (const Flower& flower : flowerList_) {
         if (flower.entity == self) continue;
         if (flower.realm != realm) continue;
+        if (CombatSystem::burrowed(world, flower.entity, self)) continue;
 
         // Each flower is noticed inside its own circle: poo shrinks the range
         // and a bulb grows it, and a raised aggro radius then adds on top. How far inside that
@@ -730,7 +762,7 @@ Entity MobAiSystem::nearestAttacker(World& world, Entity self, Vec2 from, Realm 
     for (const Bounty::Share& share : bounty->contributors) {
         if (share.damage <= 0.0) continue;
         if (!isStanding(world, share.player)) continue;
-        if (CombatSystem::burrowed(world, share.player)) continue;
+        if (CombatSystem::burrowed(world, share.player, self)) continue;
         const Transform* transform = world.tryGet<Transform>(share.player);
         if (transform == nullptr) continue;
         if (transform->realm != realm) continue;
@@ -747,12 +779,12 @@ Entity MobAiSystem::nearestAttacker(World& world, Entity self, Vec2 from, Realm 
     return best;
 }
 
-bool MobAiSystem::holdTarget(World& world, const Terrain& terrain, Vec2 from, Realm realm,
+bool MobAiSystem::holdTarget(World& world, const Terrain& terrain, Entity self, Vec2 from, Realm realm,
                              MobAi& ai, double range, double nowMillis) const {
     const Entity target = ai.target;
     if (!isStanding(world, target)) return false;
     // A flower that has gone underground is let go of at once.
-    if (CombatSystem::burrowed(world, target)) return false;
+    if (CombatSystem::burrowed(world, target, self)) return false;
     const Transform* transform = world.tryGet<Transform>(target);
     if (transform == nullptr) return false;
     // Another map is gone for good, as it is over there.
@@ -878,11 +910,22 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     const ContentRegistry& registry = content();
     const ProjectileSpec& spec = registry.mob(type.configIndex).projectile;
     if (!spec.present || spec.ammoPetalIndex == kInvalidIndex) return;
+    const UniversalAttack attack = universalAttackOf(world, shooter);
+    if (attack.root != NULL_ENTITY && universalUsesLasers(registry.mob(type.configIndex), attack.phase)) {
+        ai.burstRemaining = 0;
+        return;
+    }
+    const auto phase = universalPhaseStats(attack.phase);
+    const double fireRate = attack.root != NULL_ENTITY ? universalProjectileFireRate(attack.phase) : 1.0;
+    if (attack.root != NULL_ENTITY && attack.phase >= 2) {
+        aimAngle = universalSpinAngle(world.get<UniversalBoss>(attack.root), nowMillis);
+    }
 
     // The mob's own cadence. Two thousand milliseconds is the fallback for a
     // config that states none, not the rate every shooter fires at.
-    const double cooldown = drive.attackCooldownMillis > 0.0 ? drive.attackCooldownMillis
-                                                             : kDefaultVolleyCooldownMillis;
+    const double cadenceRatio = attack.root != NULL_ENTITY ? phase.fireRateScale / fireRate : 1.0;
+    const double cooldown = drive.attackCooldownMillis > 0.0 ? drive.attackCooldownMillis * cadenceRatio
+                                                             : kDefaultVolleyCooldownMillis / fireRate;
 
     // A BURST is several volleys off one cooldown -- a mantis's three peas --
     // and the only difference it makes here is which clock the next shot is
@@ -904,7 +947,7 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     // the file and no longer grows with the shot (see below), so nothing here
     // silently compensates. The interval fires as written.
     const int burst = std::max(1, spec.burstCount);
-    const double burstInterval = spec.burstIntervalMillis;
+    const double burstInterval = spec.burstIntervalMillis / fireRate;
 
     // The staleness test is what keeps a burst from outliving the engagement
     // that started it. A mob whose target walks out of range mid-burst stops
@@ -927,7 +970,8 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
 
     // Ammunition is graded at the SHOOTER's tier rather than at the rarity its
     // config names, so an apex hornet fires apex missiles.
-    const PetalStats ammo = registry.petalStats(spec.ammoPetalIndex, type.rarity);
+    const PetalStats ammo = registry.petalStats(spec.ammoPetalIndex,
+        attack.root != NULL_ENTITY ? Rarity::Apex : type.rarity);
 
     const double speed = spec.speed > 0.0 ? spec.speed : kDefaultProjectileSpeed;
     // The same number the standoff is measured against -- taken off the Drive
@@ -965,7 +1009,10 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     // its centre, as the reference does. A fan of stings (the hel wasp's) is
     // loaded one per bearing, so each shot leaves from its own point on the
     // tail, the muzzle distance out along its own angle -- set in the loop.
-    const double muzzle = drive.stingerShooter && shooterBody != nullptr
+    // Keep large encounter shots visible at the outer edge of the boss.
+    const double muzzle = attack.root != NULL_ENTITY && attack.phase >= 3 && shooterBody != nullptr
+        ? shooterBody->radius * std::max(1.0, registry.mob(type.configIndex).visualScale) + shot.radius * 1.25
+        : drive.stingerShooter && shooterBody != nullptr
                               ? stingerMuzzleDistance(shooterBody->radius, shot.radius)
                               : 0.0;
     shot.from = from;
@@ -985,7 +1032,8 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     const double calibreScale = shot.radius / stockRadius;
     shot.speed = speed;
     shot.distance = reach;
-    shot.damage = ammo.damage;
+    shot.damage = ammo.damage * (attack.root != NULL_ENTITY ? phase.projectileDamageScale : 1.0);
+    shot.universal = attack;
     // Graded at the shooter's tier alongside the damage, so an apex hornet's
     // missiles punch through what a common hornet's are stopped by.
     shot.health = ammo.breakable && ammo.health > 0.0 ? ammo.health : kProjectileDefaultHealth;
@@ -1035,7 +1083,7 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     // bare until the next one is due. Its own clock, not lastProjectileMillis:
     // the wind-up rewinds that one to telegraph an opening shot, and a sting
     // read off it would vanish from a mob that has not fired at all.
-    if (drive.stingerShooter) {
+    if (drive.stingerShooter || (attack.root != NULL_ENTITY && registry.mob(type.configIndex).stingerShooter)) {
         ai.stingLoadedAtMillis = nowMillis + (ai.burstRemaining > 0 ? burstInterval : cooldown);
     }
 
@@ -1532,14 +1580,14 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
     if (drive.combatOrbit) {
         if (ai.target != NULL_ENTITY &&
             (!CombatSystem::canDamage(world, self, ai.target) ||
-             !holdTarget(world, terrain, transform.position, transform.realm, ai, range, nowMillis)))
+             !holdTarget(world, terrain, self, transform.position, transform.realm, ai, range, nowMillis)))
             ai.target = NULL_ENTITY;
         if (ai.target == NULL_ENTITY) {
             grid.query(transform.realm, transform.position, range, gridScratch_);
             double nearest = range * range;
             for (Entity candidate : gridScratch_) {
                 if (candidate == self || (!world.has<MobTag>(candidate) && !world.has<PlayerTag>(candidate))) continue;
-                if (!isStanding(world, candidate) || CombatSystem::burrowed(world, candidate) ||
+                if (!isStanding(world, candidate) || CombatSystem::burrowed(world, candidate, self) ||
                     !CombatSystem::canDamage(world, self, candidate)) continue;
                 if (disguisedFrom(world, self, type, candidate)) continue;
                 const auto* at = world.tryGet<Transform>(candidate);
@@ -1572,7 +1620,7 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
     // walks up to it for as long as the clock says, which reads as the whole
     // field lagging behind the flower. The seen gate is what bounds this.
     if (ai.target != NULL_ENTITY &&
-        !holdTarget(world, terrain, transform.position, transform.realm, ai, range, nowMillis)) {
+        !holdTarget(world, terrain, self, transform.position, transform.realm, ai, range, nowMillis)) {
         ai.target = NULL_ENTITY;
         // A later chase of the same flower gets a grace of its own.
         ai.unseenTarget = NULL_ENTITY;
@@ -1797,7 +1845,10 @@ Vec2 MobAiSystem::stingerVolley(World& world, Entity self, const MobType& type, 
                                 const Drive& drive, const Transform& transform, double bearing,
                                 Vec2 travel, double nowMillis, double dt,
                                 CommandBuffer& commands) {
-    const double cooldown = drive.attackCooldownMillis > 0.0 ? drive.attackCooldownMillis
+    const UniversalAttack attack = universalAttackOf(world, self);
+    const double ratio = attack.root != NULL_ENTITY
+        ? universalPhaseStats(attack.phase).fireRateScale / universalProjectileFireRate(attack.phase) : 1.0;
+    const double cooldown = drive.attackCooldownMillis > 0.0 ? drive.attackCooldownMillis * ratio
                                                              : kDefaultVolleyCooldownMillis;
     // A mob idle for longer than its cooldown is due a volley the instant it
     // comes round, so the OPENING shot of an engagement would leave a mob
@@ -2555,7 +2606,10 @@ void MobAiSystem::fireRingPetal(World& world, Entity self, const PetalRingSpec& 
 
     // Graded at the SHOOTER's tier, not at the tier the ring's config names,
     // for the reason fireVolley states: an apex dandelion sheds apex seeds.
-    const PetalStats ammo = registry.petalStats(spec.petalIndex, type.rarity);
+    const UniversalAttack attack = universalAttackOf(world, self);
+    const auto phase = universalPhaseStats(attack.phase);
+    const PetalStats ammo = registry.petalStats(spec.petalIndex,
+        attack.root != NULL_ENTITY ? Rarity::Apex : type.rarity);
 
     VolleyShot shot;
     // The seed leaves at THE SIZE IT WAS ON THE RING, which is the whole point
@@ -2590,7 +2644,8 @@ void MobAiSystem::fireRingPetal(World& world, Entity self, const PetalRingSpec& 
     // spitting rather than as the ring losing one.
     shot.from = from + Vec2::fromAngle(shot.angle, orbit);
     shot.realm = realm;
-    shot.damage = ammo.damage;
+    shot.damage = ammo.damage * (attack.root != NULL_ENTITY ? phase.projectileDamageScale : 1.0);
+    shot.universal = attack;
     shot.health = ammo.breakable && ammo.health > 0.0 ? ammo.health : kProjectileDefaultHealth;
     shot.owner = self;
     // A wild mob answers for its own shot. A dandelion summoned as somebody's
@@ -2654,7 +2709,14 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
         const MobType* type = world.tryGet<MobType>(self);
         if (transform == nullptr || type == nullptr) continue;
         const PetalRingSpec& spec = content().mob(type->configIndex).petalRing;
+        const UniversalAttack universal = universalAttackOf(world, self);
+        const auto phaseStats = universalPhaseStats(universal.phase);
+        const double fireRate = universal.root != NULL_ENTITY
+            ? (spec.shootOnHit ? universalProjectileFireRate(universal.phase) : phaseStats.fireRateScale) : 1.0;
         if (ring->orbiting) ring->phase = std::fmod(nowMillis * .001 * spec.orbitSpeed, kTau);
+        if (universal.root != NULL_ENTITY && universal.phase >= 2 && spec.shootOnHit) {
+            ring->phase = universalSpinAngle(world.get<UniversalBoss>(universal.root), nowMillis);
+        }
 
         // Sweep first, and unconditionally. A seed is an entity like any
         // other: a flower's petals can break it, and the reaper destroys it
@@ -2665,7 +2727,7 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
             if (seed == NULL_ENTITY) continue;
             if (!world.isAlive(seed) || world.tryGet<Dead>(seed) != nullptr) {
                 ring->seats[i] = NULL_ENTITY;
-                if (ring->orbiting) ring->reloadAtMillis[i] = nowMillis + spec.reloadMillis;
+                if (ring->orbiting) ring->reloadAtMillis[i] = nowMillis + spec.reloadMillis / fireRate;
                 continue;
             }
             // Carried, not eased: the seat is a rigid offset from the mob, so
@@ -2684,19 +2746,39 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
                 reload = reload || (ring->seats[i] == NULL_ENTITY && nowMillis >= ring->reloadAtMillis[i]);
             if (reload) {
                 const auto rarity = type->rarity;
-                const auto stats = rarity == Rarity::Universal
+                auto stats = rarity == Rarity::Universal
                                        ? content().universalMobStats(type->configIndex)
                                        : content().mobStats(type->configIndex, rarity);
+                if (universal.root != NULL_ENTITY) {
+                    stats.damage *= phaseStats.bodyDamageScale / universalPhaseStats(1).bodyDamageScale;
+                    stats.mass *= phaseStats.sizeScale * phaseStats.sizeScale;
+                }
                 const auto nextId = allocateNetId;
-                commands.defer([self, spec, stats, rarity, nextId, nowMillis](World& deferred) {
+                const std::uint16_t mobIndex = type->configIndex;
+                commands.defer([self, spec, stats, rarity, nextId, nowMillis, mobIndex](World& deferred) {
                     if (!isStanding(deferred, self)) return;
-                    spawnMobRingSeeds(deferred, content(), self, spec, stats.damage, stats.mass,
+                    MobStats resolved = stats;
+                    // World combat can advance the phase after this reload
+                    // was queued. A newly regrown body seat uses that phase,
+                    // unlike a projectile which keeps its launch phase.
+                    const auto attack = universalAttackOf(deferred, self);
+                    if (attack.root != NULL_ENTITY) {
+                        const auto phase = universalPhaseStats(attack.phase);
+                        resolved = content().mobStats(mobIndex, Rarity::Apex);
+                        resolved.damage *= phase.bodyDamageScale;
+                        resolved.mass *= phase.sizeScale * phase.sizeScale;
+                    }
+                    spawnMobRingSeeds(deferred, content(), self, spec, resolved.damage, resolved.mass,
                                       rarity, nextId, nowMillis);
                 });
             }
             continue;
         }
 
+        if (universal.root != NULL_ENTITY && universalUsesLasers(content().mob(type->configIndex), universal.phase)) {
+            ring->pending = 0;
+            continue;
+        }
         if (ring->pending <= 0) continue;
 
         // ONE seed per go of the contact pace (kContactPacePerSecond) however
@@ -2707,36 +2789,39 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
         // server does not shed faster.
         if (!shedClock_.bites()) continue;
 
-        // The outermost live seat goes first, so a ring empties in a readable
-        // order instead of at random.
-        std::size_t seat = ring->seats.size();
-        for (std::size_t i = ring->seats.size(); i-- > 0;) {
-            if (ring->seats[i] != NULL_ENTITY) { seat = i; break; }
-        }
-        if (seat == ring->seats.size()) {
-            // A bald dandelion owes nothing, and nothing grows back, so the
-            // debt is dropped rather than carried for a magazine that will
-            // never be refilled.
-            ring->pending = 0;
-            continue;
-        }
-        --ring->pending;
+        for (int emitted = 0; emitted < static_cast<int>(fireRate) && ring->pending > 0; ++emitted) {
 
-        // The seed leaves along the bearing it was SITTING on, which is also
-        // the way it was drawn facing: a dandelion sprays outward rather than
-        // aiming, and the seat the player watched empty is the one that flew.
-        const Entity seed = ring->seats[seat];
-        const double aim = wrapAngle(ring->bearing(seat));
-        ring->seats[seat] = NULL_ENTITY;
-        // The seat's own entity is retired and a projectile takes its place.
-        // Not the same object promoted: a seed on the ring is a body that
-        // collides and breaks, and a shot is a body that flies, penetrates and
-        // expires. One set of components cannot be both without a flag on
-        // every pass that walks either.
-        if (world.isAlive(seed)) world.add<Dead>(seed);
+            // The outermost live seat goes first, so a ring empties in a readable
+            // order instead of at random.
+            std::size_t seat = ring->seats.size();
+            for (std::size_t i = ring->seats.size(); i-- > 0;) {
+                if (ring->seats[i] != NULL_ENTITY) { seat = i; break; }
+            }
+            if (seat == ring->seats.size()) {
+                // A bald dandelion owes nothing, and nothing grows back, so the
+                // debt is dropped rather than carried for a magazine that will
+                // never be refilled.
+                ring->pending = 0;
+                continue;
+            }
+            --ring->pending;
 
-        fireRingPetal(world, self, spec, *type, transform->position, ring->orbit,
-                      ring->seedRadius, transform->realm, aim, commands);
+            // The seed leaves along the bearing it was SITTING on, which is also
+            // the way it was drawn facing: a dandelion sprays outward rather than
+            // aiming, and the seat the player watched empty is the one that flew.
+            const Entity seed = ring->seats[seat];
+            const double aim = wrapAngle(ring->bearing(seat));
+            ring->seats[seat] = NULL_ENTITY;
+            // The seat's own entity is retired and a projectile takes its place.
+            // Not the same object promoted: a seed on the ring is a body that
+            // collides and breaks, and a shot is a body that flies, penetrates and
+            // expires. One set of components cannot be both without a flag on
+            // every pass that walks either.
+            if (world.isAlive(seed)) world.add<Dead>(seed);
+
+            fireRingPetal(world, self, spec, *type, transform->position, ring->orbit,
+                          ring->seedRadius, transform->realm, aim, commands);
+        }
     }
 }
 
@@ -2764,8 +2849,8 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
     flowerList_.clear();
     players_.each([&](Entity flower, PlayerTag&, Transform& transform, Body&) {
         if (!isStanding(world, flower)) return;
-        // Underground (a popped shovel): untargetable, so never noticed.
-        if (CombatSystem::burrowed(world, flower)) return;
+        // Burrow immunity is checked per attacker: phase-four Apex guardians
+        // can still notice this flower.
         Flower entry{flower, transform.position, transform.realm};
         if (const PlayerModifiers* mods = world.tryGet<PlayerModifiers>(flower)) {
             entry.raised = aggroRaised(*mods);
@@ -2841,6 +2926,12 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
         }
         steerMob(world, terrain, grid, self, *transform, *motion, *body, *kind, *ai, drive,
                  nowMillis, dt, commands);
+        const bool spinningWeapon = drive.shoots || drive.dropsProjectile ||
+            content().mob(kind->configIndex).petalRing.shootOnHit;
+        if (const UniversalBoss* boss = world.tryGet<UniversalBoss>(self);
+            boss != nullptr && boss->phase >= 2 && spinningWeapon) {
+            transform->angle = universalSpinAngle(*boss, nowMillis);
+        }
         if (drive.laysWeb) layWeb(world, self, nowMillis, commands);
         if (drive.dropsProjectile) dropProjectile(world, self, nowMillis, commands);
     }

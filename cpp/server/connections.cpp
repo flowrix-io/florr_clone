@@ -747,7 +747,7 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
             if (eventLedger == nullptr || eventLedger->initialMaxHealth <= 0.0) continue;
             Share out;
             out.netId = id->value;
-            const double ours = universalDamageFor(*eventLedger, session.userId);
+            const double ours = universalCohortDamageFor(*eventLedger, session.userId);
             out.permille = static_cast<std::uint16_t>(std::lround(
                 std::clamp(ours / eventLedger->initialMaxHealth, 0.0, 1.0) * 1000.0));
             out.eligible = std::any_of(recipients.begin(), recipients.end(),

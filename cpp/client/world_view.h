@@ -88,6 +88,11 @@ struct RemoteEntity {
     std::uint16_t typeIndex = 0;
     Rarity rarity = Rarity::Common;
     std::uint8_t spawnFlags = 0;
+    /// Only the authoritative encounter root has phase state. A Universal
+    /// helper, ordinary mob or NPC remains zero, even at full health.
+    std::uint8_t universalPhase = 0;
+    double universalSpawnedAtMillis = 0;
+    double universalPhaseStartedAtMillis = 0;
     std::string name;
 
     /// The last authoritative position and facing off the wire. Never drawn
@@ -389,8 +394,18 @@ public:
     /// in `entities()` is in the same one -- the server streams a viewer its
     /// own realm and nothing else -- so this is also what decides whether the
     /// ground under them is the tile map, the maze or the arena floor.
+    // Match animated hazards to the same server timeline as interpolated mobs.
+    double serverRenderMillis() const { return serverRenderMillis_; }
     Realm realm() const { return realm_; }
-    void setRealm(Realm realm) { realm_ = realm; }
+    void setRealm(Realm realm);
+    struct UniversalCue {
+        std::uint32_t sequence = 0;
+        std::uint8_t phase = 255;  // no cue; 0 means timeout
+    };
+    const UniversalCue& universalCue() const { return universalCue_; }
+    /// Changes even when a reconnect returns to the same realm at a higher
+    /// tick, so one-shot world effects cannot survive a cleared session.
+    std::uint32_t epoch() const { return epoch_; }
     /// The last snapshot tick applied: what the replay guard in
     /// applySnapshot() compares the next one against.
     std::uint32_t tick() const { return tick_; }
@@ -448,6 +463,7 @@ private:
     /// (a reconnect, a suspended laptop) re-anchors outright rather than
     /// crawling back over a minute.
     double toRenderClock(double serverMillis, double localMillis);
+    double serverRenderMillis_ = 0;
 
     /// florr's rule for whether a mob's plate shows: never once its health is
     /// gone, and otherwise always -- except on a chain's body bead, which
@@ -468,6 +484,8 @@ private:
     std::vector<RemoteEntity> removedPetals_;
     SelfState self_;
     Realm realm_ = Realm::Overworld;
+    UniversalCue universalCue_;
+    std::uint32_t epoch_ = 0;
     std::uint32_t tick_ = 0;
     /// Drawn position of the viewer's flower. Held here rather than looked up
     /// on the self entity because the self entity does not exist until its

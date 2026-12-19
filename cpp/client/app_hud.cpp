@@ -32,6 +32,7 @@
 #include "client/ui/name_style.h"
 #include "client/ui/text.h"
 #include "client/ui/text_input.h"
+#include "client/ui/universal_cue.h"
 #include "shared/game/config.h"
 
 namespace flix {
@@ -378,6 +379,7 @@ void App::drawHud(Canvas& canvas, double time) {
     // Under the boss bars, which share the top of the screen with it and are
     // what the player is fighting.
     drawAdminAnnouncement(canvas, bossBarsBottom);
+    drawUniversalAnnouncement(canvas, bossBarsBottom);
     drawTrialHud(canvas, time);
     drawWaveHud(canvas, time);
 
@@ -748,7 +750,9 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
         text(canvas,
              altHeld ? formatNumber(std::round(health), true) + "/" +
                            formatNumber(maxHealth, true)
-                     : std::string(rarityLabel(boss.rarity)),
+                     : std::string(rarityLabel(boss.rarity)) +
+                           (boss.universalPhase != 0 ? " - Phase " +
+                               std::to_string(boss.universalPhase) : ""),
              centreX, barY + kBarHeight + kTierDrop, tier);
 
         // This flower's and its squad's share of the mob's health, on the
@@ -793,6 +797,15 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
     // The last row's tier line, which is the lowest thing in the block.
     const double lastBarY = kTopMargin + static_cast<double>(bosses.size() - 1) * kRowSpacing;
     return lastBarY + kBarHeight + kTierDrop - descent(kTierSize);
+}
+
+void App::drawUniversalAnnouncement(Canvas& canvas, double clearOf) {
+    const auto& cue = net_.view().universalCue();
+    if (cue.sequence != universalAnnouncementSeen_) {
+        universalAnnouncementSeen_ = cue.sequence;
+        universalAnnouncementShownAt_ = timeSeconds_;
+    }
+    drawUniversalCue(canvas, cue.phase, timeSeconds_ - universalAnnouncementShownAt_, clearOf);
 }
 
 void App::drawAdminAnnouncement(Canvas& canvas, double clearOf) {

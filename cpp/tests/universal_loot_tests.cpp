@@ -127,6 +127,42 @@ std::vector<DropItem> rolledRewards(const ContentRegistry& registry, const std::
 
 } // namespace
 
+TEST(universal_loot_solo_and_squad_floors_include_the_exact_boundary) {
+    for (unsigned count = 1; count <= 4; ++count) {
+        UniversalDamageLedger ledger;
+        std::vector<UniversalParticipant> roster;
+        for (unsigned i = 1; i <= count; ++i) roster.push_back(participant(i));
+        const double threshold = 10000.0 * universalDamageFloorPercent(count) / 100.0;
+        recordUniversalDamage(ledger, roster.front(), roster, threshold - 1.0, 10000.0);
+        CHECK(selectUniversalRecipients(ledger).empty());
+        recordUniversalDamage(ledger, roster.front(), roster, 1.0, 10000.0);
+        CHECK_EQ(selectUniversalRecipients(ledger).size(), std::size_t{count});
+    }
+    CHECK_EQ(universalDamageFloorPercent(5), 86.25);
+    CHECK_EQ(universalDamageFloorPercent(6), 88.125);
+}
+
+TEST(universal_loot_squad_changes_merge_history_without_lowering_the_floor) {
+    UniversalDamageLedger ledger;
+    const auto a = participant(1), b = participant(2), c = participant(3), d = participant(4);
+    recordUniversalDamage(ledger, a, {a, b}, 4900, 10000);
+    // Leaving the squad and dealing another one percent still needs the
+    // original two-person floor, and cannot award a second solo copy.
+    recordUniversalDamage(ledger, a, {a}, 100, 10000);
+    CHECK_EQ(selectUniversalRecipients(ledger).size(), std::size_t{2});
+    recordUniversalDamage(ledger, c, {c, d}, 3200, 10000);
+    CHECK_EQ(ledger.cohorts.size(), std::size_t{2});
+    // Joining after all damage was dealt must still merge both historical
+    // squads; even their departed members count toward the new requirement.
+    refreshUniversalRoster(ledger, {a, c});
+    CHECK_EQ(ledger.cohorts.size(), std::size_t{1});
+    CHECK_EQ(ledger.cohorts.front().members.size(), std::size_t{4});
+    CHECK(selectUniversalRecipients(ledger).empty());
+    recordUniversalDamage(ledger, a, {a, c}, 50, 10000);
+    CHECK_EQ(selectUniversalRecipients(ledger).size(), std::size_t{4});
+    CHECK_EQ(universalCohortDamageFor(ledger, a.userId), 8250.0);
+}
+
 TEST(universal_loot_pays_each_account_on_its_own_damage_at_the_exact_boundary) {
     UniversalDamageLedger ledger;
     const auto a = participant(1), b = participant(2);
@@ -166,7 +202,7 @@ TEST(universal_loot_accounts_survive_respawn_reconnect_and_splitter_without_dupl
     const auto recipients = selectUniversalRecipients(ledger);
     CHECK_EQ(recipients.size(), std::size_t{1});
     CHECK_EQ(recipients.front().owner, 88u);
-    CHECK_EQ(ledger.members.size(), std::size_t{1});
+    CHECK_EQ(ledger.cohorts.front().members.size(), std::size_t{1});
     CHECK_EQ(universalDamageFor(ledger, a.userId), 150.0);
 }
 
@@ -259,13 +295,13 @@ TEST(boss_ant_holes_drop_full_soldier_egg_clutches_only) {
         const auto drops = rolledRewards(registry, path, registry.mobIndex("ant_hole"), universal, 19);
         std::map<std::uint16_t, int> counts;
         for (const auto& drop : drops) ++counts[drop.configIndex];
-        CHECK_EQ(counts[registry.petalIndex("soldier_ant_egg")], universal ? 300 : 100);
-        CHECK_EQ(counts[registry.petalIndex("soil")], universal ? 30 : 10);
-        CHECK_EQ(counts[registry.petalIndex("shovel")], universal ? 30 : 10);
+        CHECK_EQ(counts[registry.petalIndex("soldier_ant_egg")], universal ? 60 : 100);
+        CHECK_EQ(counts[registry.petalIndex("soil")], universal ? 60 : 10);
+        CHECK_EQ(counts[registry.petalIndex("shovel")], universal ? 60 : 10);
     }
 }
 
-TEST(universal_normal_batches_use_apex_rules_with_their_own_grading_and_thirty_copies) {
+TEST(universal_normal_batches_use_apex_rules_with_their_own_grading_and_sixty_copies) {
     RewardFixture fixture;
     CHECK(testsupport::writeText(fixture.path, R"({"event_mob":{"drops":[
         {"itemType":"basic","rarity":"common","probability":1},
@@ -277,7 +313,7 @@ TEST(universal_normal_batches_use_apex_rules_with_their_own_grading_and_thirty_c
     const auto rose = fixture.content.petalIndex("rose");
     const auto apexOnly = fixture.content.petalIndex("apex_only");
     for (const bool universal : {false, true}) {
-        const int copies = universal ? 30 : 10;
+        const int copies = universal ? 60 : 10;
         std::map<Rarity, int> featuredTiers;
         for (unsigned seed = 1; seed <= 100; ++seed) {
             const auto drops = rolledRewards(fixture.content, fixture.path,
@@ -287,7 +323,7 @@ TEST(universal_normal_batches_use_apex_rules_with_their_own_grading_and_thirty_c
                 ++counts[drop.configIndex];
                 CHECK(drop.rarity == Rarity::Ultra || drop.rarity == Rarity::Super ||
                       drop.rarity == Rarity::Eternal);
-                if (drop.configIndex == rose) CHECK_EQ(drop.rarity, Rarity::Super);
+                if (!universal && drop.configIndex == rose) CHECK_EQ(drop.rarity, Rarity::Super);
                 if (drop.configIndex == basic) ++featuredTiers[drop.rarity];
             }
             CHECK_EQ(counts[basic], copies);
@@ -297,11 +333,39 @@ TEST(universal_normal_batches_use_apex_rules_with_their_own_grading_and_thirty_c
             CHECK_EQ(counts[apexOnly], 0);
             CHECK_EQ(drops.size(), std::size_t(2 * copies));
         }
-        // An apex grades 30 / 20 / 50; a Universal event its own 42 / 8 / 50.
+        // Fifty of sixty are guaranteed Eternal; the final ten
+        // grade 42 / 8 / 50. Ordinary Apex grading is unchanged.
         const double total = 100.0 * copies;
-        CHECK_NEAR(featuredTiers[Rarity::Eternal] / total, universal ? 0.42 : 0.30, 0.06);
-        CHECK_NEAR(featuredTiers[Rarity::Ultra] / total, universal ? 0.08 : 0.20, 0.04);
-        CHECK_NEAR(featuredTiers[Rarity::Super] / total, 0.50, 0.06);
+        CHECK_NEAR(featuredTiers[Rarity::Eternal] / total, universal ? 54.2 / 60.0 : 0.30, 0.06);
+        CHECK_NEAR(featuredTiers[Rarity::Ultra] / total, universal ? 0.8 / 60.0 : 0.20, 0.04);
+        CHECK_NEAR(featuredTiers[Rarity::Super] / total, universal ? 5.0 / 60.0 : 0.50, 0.06);
+    }
+}
+
+TEST(universal_each_normal_drop_guarantees_fifty_eternals_but_bonus_rows_still_roll) {
+    RewardFixture fixture;
+    CHECK(testsupport::writeText(fixture.path, R"({"event_mob":{"drops":[
+        {"itemType":"basic","rarity":"common","probability":1},
+        {"itemType":"rose","rarity":"common","probability":0.001},
+        {"itemType":"corruption","rarity":"eternal","probability":0,
+         "bonus":true,"minMobRarity":"apex","sameTier":true}
+    ]}})"));
+    for (unsigned seed = 1; seed <= 32; ++seed) {
+        const auto drops = rolledRewards(fixture.content, fixture.path,
+            fixture.content.mobIndex("event_mob"), true, seed);
+        std::map<std::uint16_t, int> totals, eternal;
+        for (const auto& drop : drops) {
+            ++totals[drop.configIndex];
+            if (drop.rarity == Rarity::Eternal) ++eternal[drop.configIndex];
+            CHECK(drop.rarity <= Rarity::Eternal);
+        }
+        for (const char* name : {"basic", "rose"}) {
+            const auto type = fixture.content.petalIndex(name);
+            CHECK_EQ(totals[type], 60);
+            CHECK(eternal[type] >= 50);
+            CHECK(eternal[type] <= 60);
+        }
+        CHECK_EQ(totals[fixture.content.petalIndex("corruption")], 0);
     }
 }
 
@@ -316,7 +380,7 @@ TEST(universal_ordinary_rewards_obey_the_same_orb_conversion_and_cap_as_apex) {
     for (const bool universal : {false, true}) {
         const auto drops = rolledRewards(fixture.content, fixture.path,
             fixture.content.mobIndex("event_mob"), universal, 5, &worn);
-        CHECK_EQ(drops.size(), std::size_t(universal ? 30 : 10));
+        CHECK_EQ(drops.size(), std::size_t(universal ? 60 : 10));
         for (const DropItem& drop : drops) {
             CHECK_EQ(drop.configIndex, fixture.content.petalIndex("magic_rose"));
             CHECK_EQ(drop.rarity, Rarity::Common);
@@ -396,8 +460,8 @@ TEST(universal_event_crown_rolls_once_per_recipient_and_leaves_one_exclusive_uni
             }
         });
         CHECK_EQ(crowns, chance == 1.0 ? 1 : 0);
-        CHECK_EQ(ordinary[first], 61);
-        CHECK_EQ(ordinary[second], 61);
+        CHECK_EQ(ordinary[first], 121);
+        CHECK_EQ(ordinary[second], 121);
     }
 }
 
@@ -446,19 +510,19 @@ TEST(universal_event_crown_respects_the_existing_ownership_gate_without_reducing
             }
         });
         CHECK_EQ(crowns, allowFinder ? 1 : 0);
-        CHECK_EQ(ordinary[holder], 61);
-        CHECK_EQ(ordinary[finder], 61);
+        CHECK_EQ(ordinary[holder], 121);
+        CHECK_EQ(ordinary[finder], 121);
     }
 }
 
-TEST(universal_random_rows_choose_a_petal_for_each_of_thirty_copies) {
+TEST(universal_random_rows_choose_a_petal_for_each_of_sixty_copies) {
     RewardFixture fixture;
     CHECK(testsupport::writeText(fixture.path, R"({"event_mob":{"drops":[
         {"itemType":"random","rarity":"common","probability":0.0001}
     ]}})"));
     const auto drops = rolledRewards(fixture.content, fixture.path,
         fixture.content.mobIndex("event_mob"), true, 9);
-    CHECK_EQ(drops.size(), std::size_t{30});
+    CHECK_EQ(drops.size(), std::size_t{60});
     std::map<std::uint16_t, int> types;
     for (const DropItem& drop : drops) {
         ++types[drop.configIndex];
@@ -494,8 +558,8 @@ TEST(universal_bonus_rows_keep_apex_chances_ranges_and_fixed_single_copy_rewards
                 CHECK_EQ(drop.rarity, Rarity::Eternal);
             }
         }
-        CHECK_EQ(counts[fixture.content.petalIndex("basic")], universal ? 30 : 10);
-        CHECK_EQ(counts[fixture.content.petalIndex("rose")], universal ? 30 : 10);
+        CHECK_EQ(counts[fixture.content.petalIndex("basic")], universal ? 60 : 10);
+        CHECK_EQ(counts[fixture.content.petalIndex("rose")], universal ? 100 : 10);
         CHECK_EQ(counts[fixture.content.petalIndex("magic_orb")], 0);
         CHECK_EQ(counts[fixture.content.petalIndex("corruption")], 1);
     }
@@ -519,7 +583,7 @@ TEST(universal_bonus_probability_overrides_only_the_event_roll_and_spawn_pool) {
         CHECK_EQ(pool.size(), eventOnly ? std::size_t{1} : std::size_t{0});
         for (const bool universal : {false, true}) {
             const auto drops = rolledRewards(fixture.content, fixture.path, mob, universal, 31);
-            const int copies = eventOnly == universal ? (universal ? 30 : 10) : 0;
+            const int copies = eventOnly == universal ? (universal ? 100 : 10) : 0;
             CHECK_EQ(drops.size(), std::size_t(copies));
             for (const DropItem& drop : drops) {
                 CHECK_EQ(drop.configIndex, fixture.content.petalIndex("corruption"));
@@ -588,7 +652,7 @@ TEST(universal_normal_and_bonus_rows_for_one_petal_pay_separate_batches_like_ape
     for (const bool universal : {false, true}) {
         const auto drops = rolledRewards(fixture.content, fixture.path,
             fixture.content.mobIndex("event_mob"), universal, 10);
-        CHECK_EQ(drops.size(), std::size_t(universal ? 60 : 20));
+        CHECK_EQ(drops.size(), std::size_t(universal ? 160 : 20));
         for (const DropItem& drop : drops) {
             CHECK_EQ(drop.configIndex, fixture.content.petalIndex("basic"));
         }
@@ -615,7 +679,7 @@ TEST(universal_caps_fixed_bonus_and_preserves_the_shared_same_tier_ceiling) {
             const bool sameTier = drop.configIndex == fixture.content.petalIndex("corruption");
             CHECK_EQ(drop.rarity, universal || sameTier ? Rarity::Eternal : Rarity::Apex);
         }
-        CHECK_EQ(counts[fixture.content.petalIndex("corruption")], universal ? 30 : 10);
+        CHECK_EQ(counts[fixture.content.petalIndex("corruption")], universal ? 100 : 10);
         CHECK_EQ(counts[fixture.content.petalIndex("rose")], 1);
     }
 }
@@ -816,13 +880,13 @@ TEST(universal_server_banks_qualified_rewards_and_gallery_without_a_bystanders_c
         at = world.get<Transform>(bystander);
     });
     for (const char* id : {"chip", "dice", "domino", "card"}) {
-        CHECK_EQ(byType[content().petalIndex(id)], 30);
+        CHECK_EQ(byType[content().petalIndex(id)], 60);
     }
     const int corruption = byType[content().petalIndex("corruption")];
-    // Gambler retains its two independent bonuses: the 30-copy batch and
+    // Gambler retains its two independent bonuses: the 100-copy batch and
     // the fixed one-copy reward. Both are Eternal for a Universal event.
-    CHECK(corruption == 0 || corruption == 1 || corruption == 30 || corruption == 31);
-    CHECK_EQ(onGround, 120 + corruption);
+    CHECK(corruption == 0 || corruption == 1 || corruption == 100 || corruption == 101);
+    CHECK_EQ(onGround, 240 + corruption);
     h.step(2, {&fighterClient, &bystanderClient});
     int unclaimed = 0;
     drops.each([&](Entity, DropItem&, Transform& at) {

@@ -176,13 +176,18 @@ enum class DamageKind : std::uint8_t {
     /// A map's standing glitch drain (MapData::glitchDamagePerSecond): a drip
     /// in every respect, exactly as Periodic is, whose number is green.
     GlitchDrip = 7,
+    /// The Universal's phase-three entry wave. A discrete lethal encounter
+    /// hit, retaining only that encounter's limited death-prevention saves.
+    UniversalDomain = 8,
+    UniversalLaser = 9,  ///< rotating encounter beam, using the same limited saves
 };
 
 /// Whether this kind is a landed hit rather than a drip. Everything in
 /// applyDamage that used to ask `kind == Direct` asks this.
 inline constexpr bool isDirectHit(DamageKind kind) {
     return kind == DamageKind::Direct || kind == DamageKind::Lightning ||
-           kind == DamageKind::Glitch;
+           kind == DamageKind::Glitch || kind == DamageKind::UniversalDomain ||
+           kind == DamageKind::UniversalLaser;
 }
 
 /// Whether the victim's Armor comes off this kind. Every landed hit, and the
@@ -322,6 +327,14 @@ public:
                              double nowMillis, DamageKind kind = DamageKind::Direct,
                              ElementalHit elemental = {});
 
+    /// The phase-three entry wave: one lethal hit to each flower in this
+    /// realm and radius. Called after beginTick so deaths and cues are kept.
+    void universalDomainWave(World& world, Entity root, Vec2 centre, Realm realm,
+                             double radius, double nowMillis);
+
+    void universalLasers(World& world, Entity root, double visualScale,
+                         double fromMillis, double nowMillis);
+
     /// One lightning strike thrown BY A MOB: every flower whose centre is
     /// inside `radius` of `at` takes `damage` as DamageKind::Lightning, and the
     /// client is sent the arms to draw.
@@ -428,7 +441,8 @@ public:
     /// mob does reaches it and no mob picks it as a target, and nothing it
     /// owns -- ring, shots, pets' work credited to it -- deals or takes
     /// damage until it comes back up.
-    static bool burrowed(const World& world, Entity player);
+    /// Phase-four Apex guardians bypass this protection when given as attacker.
+    static bool burrowed(const World& world, Entity player, Entity attacker = NULL_ENTITY);
 
     /// Puts `amount`, grown by a worn basil's bonus (PlayerModifiers::
     /// healBonus), onto `health` -- `entity`'s own -- never past its max, and
@@ -469,7 +483,8 @@ public:
     /// canDamage() plus the victim's own state: alive, not already Dead, and
     /// past its respawn invulnerability. Shared with the contact path so that
     /// a refused hit consumes no cooldown and lands no poison either.
-    static bool canHit(const World& world, Entity victim, Entity source, double nowMillis);
+    static bool canHit(const World& world, Entity victim, Entity source, double nowMillis,
+                       DamageKind kind = DamageKind::Direct);
 
     /// Keep a valid held target, or select the closest unvisited enemy within
     /// bounce range. Shared by flight steering and the first-hit survival gate.
@@ -942,6 +957,10 @@ private:
     /// the clock, every later one is held too -- or leaves it lethal. Behind
     /// applyDamage for the reason Second Chance is, and asked after it.
     bool tryUndead(World& world, Entity victim, Entity source, double nowMillis);
+
+    /// Each encounter allows one use of each worn/ready save per life.
+    /// Returns false after both are spent, including while already Undead.
+    bool tryUniversalDefense(World& world, Entity victim, Entity root, double nowMillis);
 
     /// Rolls `victim`'s evasion against one direct hit. True means it missed;
     /// a flower that dodges is given the post-hit window a landed hit buys.

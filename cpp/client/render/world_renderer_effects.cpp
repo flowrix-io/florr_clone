@@ -82,6 +82,28 @@ void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera) const {
     // hide the one part of the effect that carries information.
     drawLightning(canvas, camera);
 
+    // The entry hit is already resolved by the server. Three fading echo
+    // rings explain its reach without pretending to be a moving hitbox.
+    if (universalEchoRealm_ == realm_) for (const UniversalEcho& echo : universalEchoes_) {
+        if (!onScreen(echo.position, echo.radius + 12.0)) continue;
+        const Vec2 at = camera.worldToScreen(echo.position);
+        canvas.save();
+        for (int ring = 0; ring < 3; ++ring) {
+            const double t = (echo.ageSeconds - ring * 0.13) / 1.15;
+            if (t < 0 || t >= 1) continue;
+            const double radius = echo.radius * (1.0 - std::pow(1.0 - t, 2.0)) * zoom;
+            const double alpha = std::sin(t * kPi) * (1.0 - ring * 0.16) * 0.65;
+            canvas.setGlobalAlpha(static_cast<float>(alpha));
+            ui::setStroke(canvas, ring == 0 ? ui::kPaper : rarityColor(Rarity::Universal));
+            canvas.setLineWidth(static_cast<float>(std::max(1.5, (7.0 - ring) * zoom)));
+            canvas.beginPath();
+            canvas.arc(static_cast<float>(at.x), static_cast<float>(at.y),
+                       static_cast<float>(radius), 0.0f, static_cast<float>(kTau));
+            canvas.stroke();
+        }
+        canvas.restore();
+    }
+
     for (const Effect& e : effects_) {
         const double t = clamp(e.ageSeconds / e.lifeSeconds, 0.0, 1.0);
 

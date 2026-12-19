@@ -1979,8 +1979,8 @@ public:
     /// at a tier is a page of ladders and id compares, and the server asks it
     /// for every mob body every tick (combat's contact gather alone).
     const MobStats& mobStats(std::uint16_t index, Rarity r) const;
-    /// Controlled Universal encounters have triple Apex health and damage,
-    /// 1.9x size, and 1.1x movement speed. Kept separate from Universal NPCs.
+    /// Initial Universal boss stats: ten times Apex health, twice its damage,
+    /// and its ordinary size and speed. Later phases are per-entity state.
     MobStats universalMobStats(std::uint16_t index) const;
     /// Read out of a table worked out once at load: what a petal fields at a
     /// tier is a page of ladders, pow()s and id compares, and the server asks
