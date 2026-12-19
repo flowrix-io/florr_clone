@@ -995,6 +995,11 @@ constexpr ChangelogEntry kChangelog[] = {
         "Better notifications UI",
         "Better mob gallery UI",
       }
+    },
+    {"December 19, 2026",
+      {
+        "Reverted the DPS nerfs (stats will be final if players like it)"
+      }
     }
 };
 
