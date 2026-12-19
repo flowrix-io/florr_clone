@@ -295,6 +295,9 @@ private:
     /// title screens it is the frame counter alone: there is no world behind
     /// them for the other lines to report on.
     void drawStatsCounters(Canvas&, bool titleScreen);
+    /// The client's recent log lines (client/console_log.h) down the left
+    /// side, when Show Console Logs is on. `inGame` keeps them above the chat.
+    void drawConsoleLogs(Canvas&, bool inGame);
     /// Whether that readout is up. Two switches turn it on: the Settings
     /// panel's "Show Performance Stats", which is where a player finds it and
     /// which persists, and --stats, which is how a scripted run photographs it
@@ -1196,6 +1199,12 @@ private:
     /// once: it is a media query, and the answer does not change under a
     /// running page in any way that matters.
     bool coarsePointer_ = false;
+    /// The GPU Acceleration setting as last handed to Window::setAccelerated.
+    /// Handed over only when it changes: a page whose WebGL fails stays on the
+    /// 2D canvas, and asking again every frame would swap its element every
+    /// frame. It also leaves `?canvas-gpu=1` in force until the box is ticked
+    /// and unticked.
+    bool gpuAccelerationApplied_ = false;
     /// Whether the touch controls are up this frame: the setting, resolved
     /// against the device, and a game with no panel standing over them.
     bool touchControlsVisible() const;

@@ -1,4 +1,6 @@
 #include "client/ui/menus.h"
+
+#include "client/console_log.h"
 #include "client/ui/poll_ui.h"
 #include "client/ui/market_ui.h"
 #include "shared/game/collection.h"
@@ -43,10 +45,10 @@ EM_JS(int, flix_open_external_link, (const char* url), {
 bool openExternalLink(const std::string& url) {
 #ifdef __EMSCRIPTEN__
     if (flix_open_external_link(url.c_str()) == 0) return true;
-    std::fprintf(stderr, "flowrix: browser blocked external link %s\n", url.c_str());
+    clientLog(LogLevel::Warning, "flowrix: browser blocked external link %s", url.c_str());
 #else
     if (SDL_OpenURL(url.c_str()) == 0) return true;
-    std::fprintf(stderr, "flowrix: could not open %s (%s)\n", url.c_str(), SDL_GetError());
+    clientLog(LogLevel::Warning, "flowrix: could not open %s (%s)", url.c_str(), SDL_GetError());
 #endif
     return false;
 }
@@ -640,6 +642,15 @@ bool ClientSettings::load(const std::string& path) {
         else if (key == "hideOtherPets") render.hideOtherPets = number != 0;
         else if (key == "hideOtherDamage") render.hideOtherDamage = number != 0;
         else if (key == "screenShake") render.screenShake = number != 0;
+        else if (key == "mobDeathAnim") render.mobDeathAnimation = number != 0;
+        else if (key == "dynamicSkybox") render.dynamicSkybox = number != 0;
+        else if (key == "antialiasing") render.antialiasing = number != 0;
+        else if (key == "ultraParticles") render.ultraParticles = number != 0;
+        else if (key == "mobAnimFps") {
+            render.mobAnimationFps =
+                clamp(std::atof(value.c_str()), 5.0, WorldRenderer::kMobAnimationUncapped);
+        }
+        else if (key == "consoleLogs") showConsoleLogs = number != 0;
         else if (key == "chat") showChat = number != 0;
         else if (key == "chatTabs") {
             chatChannels = static_cast<std::uint8_t>(number & kChatChannelsAll);
@@ -692,6 +703,7 @@ bool ClientSettings::load(const std::string& path) {
         }
         else if (key == "renderScale") renderScale = clamp(std::atof(value.c_str()), 0.25, 1.0);
         else if (key == "desynchronized") desynchronizedCanvas = number != 0;
+        else if (key == "gpu") gpuAcceleration = number != 0;
         else if (key == "spawn") spawnChoice = (value == "-" ? std::string() : value);
         // `biome` is what this line was called before spawn points replaced the
         // biome picker. Still read, so an existing settings file keeps whatever
@@ -702,6 +714,7 @@ bool ClientSettings::load(const std::string& path) {
         else if (key == "invertAttack") invertAttack = number != 0;
         else if (key == "invertDefend") invertDefend = number != 0;
         else if (key == "classicLoadout") classicLoadoutBar = number != 0;
+        else if (key == "autoSaveLoadouts") autoSaveLoadouts = number != 0;
         else if (key == "antennaeZoomAnim") antennaeZoomAnimation = number != 0;
         else if (key == "superMessages") showSuperMessages = number != 0;
         else if (key == "mobDamageBoard") showMobDamageBoard = number != 0;
@@ -747,6 +760,12 @@ bool ClientSettings::save(const std::string& path) const {
          << "hideOtherPets " << (render.hideOtherPets ? 1 : 0) << '\n'
          << "hideOtherDamage " << (render.hideOtherDamage ? 1 : 0) << '\n'
          << "screenShake " << (render.screenShake ? 1 : 0) << '\n'
+         << "mobDeathAnim " << (render.mobDeathAnimation ? 1 : 0) << '\n'
+         << "dynamicSkybox " << (render.dynamicSkybox ? 1 : 0) << '\n'
+         << "antialiasing " << (render.antialiasing ? 1 : 0) << '\n'
+         << "ultraParticles " << (render.ultraParticles ? 1 : 0) << '\n'
+         << "mobAnimFps " << render.mobAnimationFps << '\n'
+         << "consoleLogs " << (showConsoleLogs ? 1 : 0) << '\n'
          << "chat " << (showChat ? 1 : 0) << '\n'
          << "chatTabs " << static_cast<int>(chatChannels) << '\n'
          << "stats " << (showStats ? 1 : 0) << '\n'
@@ -760,6 +779,7 @@ bool ClientSettings::save(const std::string& path) const {
          << "smoothing " << interpolation << '\n'
          << "renderScale " << renderScale << '\n'
          << "desynchronized " << (desynchronizedCanvas ? 1 : 0) << '\n'
+         << "gpu " << (gpuAcceleration ? 1 : 0) << '\n'
          // A dash rather than an empty field: the reader splits on whitespace,
          // and an empty value would swallow the next key as its own.
          << "spawn " << (spawnChoice.empty() ? std::string("-") : spawnChoice) << '\n'
@@ -768,6 +788,7 @@ bool ClientSettings::save(const std::string& path) const {
          << "invertAttack " << (invertAttack ? 1 : 0) << '\n'
          << "invertDefend " << (invertDefend ? 1 : 0) << '\n'
          << "classicLoadout " << (classicLoadoutBar ? 1 : 0) << '\n'
+         << "autoSaveLoadouts " << (autoSaveLoadouts ? 1 : 0) << '\n'
          << "antennaeZoomAnim " << (antennaeZoomAnimation ? 1 : 0) << '\n'
          << "superMessages " << (showSuperMessages ? 1 : 0) << '\n'
          << "mobDamageBoard " << (showMobDamageBoard ? 1 : 0) << '\n'
@@ -815,6 +836,18 @@ void MenuSystem::toggle(MenuId id) {
         id=MenuId::Shop;
         if(open_==id){shop_.reset();shop_.openMarket();return;}
     }
+    // At the Bounty Keeper the craft key is its kill-coin window, which is the
+    // shop's card showing the roll alone. Pressed again it closes; pressed
+    // over the ordinary shop it turns that into the Bounty Keeper's.
+    const bool killCoinNpc = id == MenuId::Crafting && nearbyNpc_ == NpcService::KillCoins;
+    if (killCoinNpc) {
+        id = MenuId::Shop;
+        if (open_ == id && !shop_.killCoinsOpen()) {
+            shop_.reset();
+            shop_.openKillCoins();
+            return;
+        }
+    }
     // Opening a second menu closes the first. They share an anchor, so two at
     // once would be one menu with another hidden behind it.
     const bool opening = open_ != id;
@@ -843,7 +876,11 @@ void MenuSystem::toggle(MenuId id) {
             break;
         case MenuId::Talents:     talents_.reset(); break;
         case MenuId::Gallery:     gallery_.reset(); break;
-        case MenuId::Shop:        shop_.reset(); if(marketNpc)shop_.openMarket(); break;
+        case MenuId::Shop:
+            shop_.reset();
+            if (marketNpc) shop_.openMarket();
+            if (killCoinNpc) shop_.openKillCoins();
+            break;
         case MenuId::Skins:       skins_.reset(); break;
         case MenuId::Leaderboard: leaderboard_.reset(); break;
         case MenuId::Settings:    settings_panel_.reset(); break;
@@ -1319,6 +1356,8 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
             face = kTitanSkin.fill;
         } else if (slot.menu == MenuId::Crafting && nearbyNpc_ == NpcService::Market) {
             face = 0xFFCA50u;
+        } else if (slot.menu == MenuId::Crafting && nearbyNpc_ == NpcService::KillCoins) {
+            face = kKillCoinsSkin.fill;
         } else if (slot.menu == MenuId::Crafting && nearbyNpc_ == NpcService::Assembler) {
             face = kAssemblerSkin.fill;
         }
@@ -1654,7 +1693,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
             // with it, so the bar goes straight to the answer rather than
             // holding a stale guess until its grace runs out.
             expectedLoadout_.clear();
-            net.loadLoadoutPreset(preset);
+            net.loadLoadoutPreset(preset, autoSaveLoadouts());
         }
     }
 
@@ -2912,6 +2951,7 @@ Vec2 craftWindowSize(NpcService npc, bool absorb, const Profile& profile) {
         case NpcService::Titan:  return TitanPanel::size(profile);
         case NpcService::Assembler: return AssemblerPanel::size();
         case NpcService::Market: return {746,541};
+        case NpcService::KillCoins: return {ShopPanel::preferredWidth(), ShopPanel::preferredHeight()};
         case NpcService::Casino:
         case NpcService::None:   break;
     }

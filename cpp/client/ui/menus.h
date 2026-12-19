@@ -281,6 +281,13 @@ struct ClientSettings {
     /// Off by default because of that flicker. Reaches
     /// Window::setDesynchronized the way renderScale reaches setRenderScale.
     bool desynchronizedCanvas = false;
+    /// Browser only: draws the page canvas with WebGL2 rather than the
+    /// browser's 2D canvas -- what `?canvas-gpu=1` asks for. Off by default:
+    /// in this game WebGL costs several times the GPU time of the 2D canvas
+    /// (see the shell's cppCanvasGpu). Reaches Window::setAccelerated from
+    /// App::frame, and only when it changes, so the URL switch still holds
+    /// while this is off.
+    bool gpuAcceleration = false;
     bool showChat = true;
     /// Which of the chat box's channel tabs its transcript shows, one bit per
     /// tab in strip order: Local, Global, Squad, Guild, Whisper, Admin. All on
@@ -291,6 +298,11 @@ struct ClientSettings {
     /// default, and the TypeScript client kept the same flag in
     /// `localStorage.showStats`.
     bool showStats = false;
+    /// The client's own log lines (client/console_log.h) over the bottom-left
+    /// of the screen, each fading after ten seconds, as the TypeScript
+    /// client's `localStorage.showConsoleLogs` drew its console. Off by
+    /// default.
+    bool showConsoleLogs = false;
     /// Shows the grey bug button in the top strip, which is the only way into
     /// the debug panel. Off by default, exactly as `debugMenuEnabled` was.
     bool showDebugButton = false;
@@ -344,6 +356,11 @@ struct ClientSettings {
     /// top row. Off by default -- the bar's own shape now follows the
     /// reference game's, which is bigger, tighter and captioned underneath.
     bool classicLoadoutBar = false;
+    /// Switching to a saved loadout first saves the current one back into the
+    /// preset it was loaded from (or last saved to). Off by default on a
+    /// desktop, where Shift + K/L + number saves by hand; the touch controls
+    /// have no Shift, so with them up it is always on whatever this says.
+    bool autoSaveLoadouts = false;
     /// Whether putting antennae on or taking them off zooms the view smoothly.
     /// Off, the view cuts straight to the new zoom, for a device that finds
     /// the animation heavy.
@@ -1392,11 +1409,22 @@ private:
 /// The star shop: the store's ten offers, the challenges that pay the stars to
 /// buy them with, and the code redeemer. florr's premium shop window (see
 /// menu_shop.cpp), seated under the top icon row and sliding in from the left.
+///
+/// The same window is the menu of two NPCs, opened by the craft key at them:
+/// Mr. Bee's market (its Market and Orders tabs), and the Bounty Keeper's
+/// kill-coin roll (NpcService::KillCoins), which is not one of the shop's own
+/// tabs.
 class ShopPanel {
 public:
     bool render(MenuContext&);
     void reset();
-    void openMarket(bool orders=false){marketMode_=true;tab_=orders?Tab::Orders:Tab::Market;}
+    void openMarket(bool orders=false){mode_=Mode::Market;tab_=orders?Tab::Orders:Tab::Market;}
+    /// The Bounty Keeper's window: the kill-coin roll and nothing else.
+    void openKillCoins() {
+        mode_ = Mode::KillCoins;
+        tab_ = Tab::KillCoins;
+    }
+    bool killCoinsOpen() const { return mode_ == Mode::KillCoins; }
     static double preferredWidth();
     /// Fixed: the title row, the tab strip, the header and two rows of offer
     /// cards come to this, and the other two tabs are laid out inside it.
@@ -1411,9 +1439,12 @@ public:
     }
 
 private:
-    enum class Tab : std::uint8_t { Offers, Challenges, Bonus, Market, Orders };
+    /// Grouped by the window that shows them: the shop's three, Mr. Bee's
+    /// two, the Bounty Keeper's one.
+    enum class Tab : std::uint8_t { Offers, Challenges, Bonus, Market, Orders, KillCoins };
+    enum class Mode : std::uint8_t { Shop, Market, KillCoins };
     Tab tab_ = Tab::Offers;
-    bool marketMode_ = false;
+    Mode mode_ = Mode::Shop;
     double open_ = 1.0;
     bool closing_ = false;
 };
@@ -1594,7 +1625,9 @@ private:
     double requestedAt_ = -1.0;
     /// The foot's checkbox: leave claimed cards out of the list.
     bool hideClaimed_ = false;
-    /// The last Wear or Worn click: the row asked to wear (-1 to take the
+    /// The checkbox's inner square, eased toward hideClaimed_ (ui::toggleBox).
+    double hideLerp_ = 0.0;
+    /// The last Use or Using click: the row asked to wear (-1 to take the
     /// style off), and when. Its buttons wait for the answer, so a double
     /// click does not put a style on and straight back off.
     int wearAsked_ = -1;
@@ -1748,6 +1781,12 @@ public:
     /// Puts a bank's presets up for this frame, as holding its key does: the
     /// touch HUD's long press. See presetBankShown_.
     void showPresetBank(int bank) { presetBankShown_ = bank; }
+    /// Whether the touch controls are up this frame. They force
+    /// autoSaveLoadouts() on.
+    void setTouchControls(bool on) { touchControls_ = on; }
+    /// Whether loading a preset saves the current loadout into the one it
+    /// leaves: the setting, or always with the touch controls up.
+    bool autoSaveLoadouts() const { return touchControls_ || settings_.autoSaveLoadouts; }
 
     /// True while the client is in a game, which is the only time the exit
     /// button is offered -- and the only time the notifications, account and
@@ -2112,6 +2151,8 @@ private:
     /// was down, which makes it a save rather than a load.
     int pendingPreset_ = -1;
     bool pendingPresetSave_ = false;
+    /// See setTouchControls.
+    bool touchControls_ = false;
     /// In game, K and L are held down to name a preset, so whatever ELSE they
     /// are bound to -- mouse controls, the leaderboard -- cannot fire on the
     /// press: it would go off on every K+1 on the way to the number. Armed on

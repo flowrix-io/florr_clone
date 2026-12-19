@@ -241,6 +241,39 @@ TEST(the_hide_other_damage_switch_is_on_by_default_and_survives_the_settings_fil
     std::remove(path.c_str());
 }
 
+TEST(the_graphics_switches_keep_their_defaults_and_survive_the_settings_file) {
+    const std::string path = tempPath("graphics.cfg");
+    // The TypeScript client's defaults: death animation, anti-aliasing and the
+    // Ultra+ glint on, the skybox and the console off. The mob clock is
+    // uncapped until the slider is moved.
+    const ClientSettings fresh;
+    CHECK(fresh.render.mobDeathAnimation);
+    CHECK(fresh.render.antialiasing);
+    CHECK(fresh.render.ultraParticles);
+    CHECK(!fresh.render.dynamicSkybox);
+    CHECK(!fresh.showConsoleLogs);
+    CHECK(fresh.render.mobAnimationFps >= WorldRenderer::kMobAnimationUncapped);
+
+    ClientSettings flipped;
+    flipped.render.mobDeathAnimation = false;
+    flipped.render.antialiasing = false;
+    flipped.render.ultraParticles = false;
+    flipped.render.dynamicSkybox = true;
+    flipped.render.mobAnimationFps = 12.0;
+    flipped.showConsoleLogs = true;
+    CHECK(flipped.save(path));
+    ClientSettings back;
+    CHECK(back.load(path));
+    CHECK(!back.render.mobDeathAnimation);
+    CHECK(!back.render.antialiasing);
+    CHECK(!back.render.ultraParticles);
+    CHECK(back.render.dynamicSkybox);
+    CHECK_EQ(back.render.mobAnimationFps, 12.0);
+    CHECK(back.showConsoleLogs);
+
+    std::remove(path.c_str());
+}
+
 TEST(the_show_admins_on_leaderboard_switch_survives_the_settings_file) {
     const std::string path = tempPath("admins_on_board.cfg");
 

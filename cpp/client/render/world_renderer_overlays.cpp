@@ -93,14 +93,6 @@ constexpr double kMobDpsDrop = kMobTierDrop + 1.4 * kMobTierSize;
 /// What a summon's plate says it is, at the left of the tier row.
 constexpr const char* kPetLabel = "Summon";
 
-/// The screen height, in design units, at or below which a mob's plate text
-/// is not drawn; above it the text is drawn whole (no fade in between). Far
-/// enough out -- super antennae and up -- a name is a pixel or two tall and
-/// says nothing, but hundreds of them are thousands of text draws a frame,
-/// more than every mob's body put together.
-/// Eight, not four: below that a name is a smear rather than a word, and
-/// at an antennae's zoom the labels were the largest share of every frame.
-constexpr double kMobTextHiddenBelow = 8.0;
 /// The bar's length on screen, in design units, below which it is not drawn:
 /// a bar a few units long says nothing, and every one is three fills.
 constexpr double kMobBarHiddenBelow = 10.0;
@@ -526,10 +518,11 @@ void WorldRenderer::drawMobLabel(Canvas& canvas, const Camera& camera, const Mob
         }
     }
 
-    // Too small to read, the text goes (the bar stays): the name is the
-    // biggest of it, so when that is gone so is the rest.
-    const auto textShown = [&](double size) { return size * zoom > kMobTextHiddenBelow; };
-    if (!textShown(kMobNameSize)) {
+    // Plate text is drawn at any zoom, but at most kMaxMobTextDraws runs a
+    // frame across every mob (WorldRenderer::mobTextDraws_): far out, hundreds
+    // of labels are thousands of text draws, more than every body together.
+    // The cap counts draws, not characters. Once it is spent the bars stay.
+    if (mobTextDraws_ >= kMaxMobTextDraws) {
         canvas.restore();
         return;
     }
@@ -540,7 +533,8 @@ void WorldRenderer::drawMobLabel(Canvas& canvas, const Camera& camera, const Mob
     // One label whose padded box starts at `boxLeft`.
     const auto label = [&](const std::string& text, double size, std::uint32_t fill,
                            double boxLeft, double y) {
-        if (!textShown(size)) return;
+        if (mobTextDraws_ >= kMaxMobTextDraws) return;
+        ++mobTextDraws_;
         ui::TextStyle style;
         style.size = size * zoom;
         style.fill = fill;

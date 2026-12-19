@@ -550,7 +550,9 @@ TEST(admin_spawn_options_keep_an_invisible_boss_damageable_and_dangerous) {
     }));
 
     world.get<Health>(player).invulnerableUntilMillis = h.clock + 30000.0;
-    CHECK(say(h, client, "/admin spawn dandelion epic invisible=true"));
+    // Mythic, so the flower it is spawned on top of cannot bite it to death
+    // (two contact bites of an admin's body) before it is looked at.
+    CHECK(say(h, client, "/admin spawn dandelion mythic invisible=true"));
     const auto dandelion = content().mobIndex("dandelion");
     Entity ringMob = NULL_ENTITY;
     mobs.each([&](Entity e, MobType& type) {
@@ -782,9 +784,7 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     CHECK_EQ(paid.size(), std::size_t(1));
     CHECK(paid == std::vector<Entity>{session->entity});
     const auto& splitLedger = h.server.world().get<UniversalDamageLedger>(target);
-    CHECK_EQ(splitLedger.cohorts.size(), std::size_t(1));
-    if (splitLedger.cohorts.empty()) return;
-    CHECK_EQ(splitLedger.cohorts.front().members.size(), std::size_t(1));
+    CHECK_EQ(splitLedger.members.size(), std::size_t(1));
 
     alice.leaveGame();
     CHECK(h.stepUntil({&alice}, [&] { return GameServerPeer::bodyOf(h.server, "alice") == NULL_ENTITY; }));
@@ -815,13 +815,11 @@ TEST(universal_credit_follows_a_real_account_through_split_last_body_and_reconne
     CHECK_EQ(paid.size(), std::size_t(1));
     CHECK(paid == std::vector<Entity>{GameServerPeer::bodyOf(h.server, "alice")});
     const auto& ledger = h.server.world().get<UniversalDamageLedger>(target);
-    CHECK_EQ(ledger.cohorts.size(), std::size_t(1));
-    if (ledger.cohorts.empty()) return;
-    CHECK_EQ(ledger.cohorts.front().members.size(), std::size_t(1));
+    CHECK_EQ(ledger.members.size(), std::size_t(1));
     CHECK_EQ(ledger.creditedDamage, 17.0);
 }
 
-TEST(universal_real_squads_keep_their_threshold_after_leaving_and_count_dead_members) {
+TEST(universal_real_squads_pay_each_member_on_their_own_damage) {
     Harness h("universal-squad-credit", [](const std::string& path) {
         seedUser(path, "lead", "password7");
         seedUser(path, "mate", "password7");
@@ -850,19 +848,16 @@ TEST(universal_real_squads_keep_their_threshold_after_leaving_and_count_dead_mem
     CHECK(say(h, mate, "/squad-accept"));
     h.step(3, {&lead, &mate});
     CHECK(mate.squad().inSquad);
-    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
-    CHECK(say(h, mate, "/squad-leave"));
-    h.step(3, {&lead, &mate});
-    // Leaving after hitting as a group cannot regain the solo 1.5% rule.
-    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
-    CHECK(say(h, mate, "/squad-join " + lead.squad().id));
-    h.step(3, {&lead, &mate});
-    CHECK(mate.squad().inSquad);
-    h.server.world().add<Dead>(mateBody, Dead{});
-    GameServerPeer::creditUniversal(h.server, target, leadBody, 484);
-    CHECK(GameServerPeer::universalRecipients(h.server, target).empty());
-    GameServerPeer::creditUniversal(h.server, target, leadBody, 1);
-    const auto paid = GameServerPeer::universalRecipients(h.server, target);
+    // Squadding up neither raises the floor nor carries a member who has
+    // not dealt 1.5% (15 of 1000) themselves.
+    auto paid = GameServerPeer::universalRecipients(h.server, target);
+    CHECK(paid == std::vector<Entity>{leadBody});
+    GameServerPeer::creditUniversal(h.server, target, leadBody, 500);
+    CHECK(GameServerPeer::universalRecipients(h.server, target) == std::vector<Entity>{leadBody});
+    GameServerPeer::creditUniversal(h.server, target, mateBody, 14);
+    CHECK(GameServerPeer::universalRecipients(h.server, target) == std::vector<Entity>{leadBody});
+    GameServerPeer::creditUniversal(h.server, target, mateBody, 1);
+    paid = GameServerPeer::universalRecipients(h.server, target);
     CHECK_EQ(paid.size(), std::size_t(2));
     CHECK(std::find(paid.begin(), paid.end(), leadBody) != paid.end());
     CHECK(std::find(paid.begin(), paid.end(), mateBody) != paid.end());
@@ -5681,4 +5676,86 @@ TEST(an_admin_takes_petals_from_the_bag_then_the_bar) {
     visitor.sendChat("/admin take boss rose legendary");
     h.step(8, {&boss, &visitor});
     CHECK(sawTextSince(visitor, mark, "Command does not exist."));
+}
+
+TEST(only_the_owner_wipes_an_ip_hash_and_never_one_holding_an_admin) {
+    const std::string spam(24, 'a');
+    const std::string shared(24, 'b');
+    Harness h("cmd-wipe-ip", [&](const std::string& path) {
+        seedUser(path, "owner", "password7", true, kOwnerAdminTier);
+        seedUser(path, "one", "password7", true, 1);
+        Database db;
+        std::string error;
+        db.load(path, error);
+        db.setPasswordCost(4);
+        db.createUser("spamone", "password7", spam);
+        db.createUser("spamtwo", "password7", spam);
+        db.createUser("bystander", "password7");
+        db.createUser("sharer", "password7", shared);
+        CreateResult helper = db.createUser("helper", "password7", shared);
+        helper.account->admin = true;
+        helper.account->adminTier = 3;
+        // A guild the wiped account leads, with somebody left in it.
+        Json guild = Json::object();
+        guild["name"] = "SPAMS";
+        guild["displayName"] = "Spams";
+        guild["leaderUsername"] = "spamone";
+        Json members = Json::array();
+        members.push(Json("spamone"));
+        members.push(Json("bystander"));
+        guild["memberUsernames"] = std::move(members);
+        db.rawTable("guilds")["SPAMS"] = std::move(guild);
+        db.markDirty();
+        db.save();
+    });
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient owner, one, spammer;
+    CHECK(loginAs(h, owner, "owner", "password7"));
+    CHECK(loginAs(h, one, "one", "password7"));
+    CHECK(loginAs(h, spammer, "spamtwo", "password7"));
+    std::vector<NetClient*> all{&owner, &one, &spammer};
+    const auto exists = [&](const char* name) {
+        return std::as_const(h.server.database()).findUser(name) != nullptr;
+    };
+
+    // Tier 1 is not enough.
+    auto mark = one.chatSequence();
+    CHECK(say(h, one, "/admin wipe_ip spamone --confirm"));
+    CHECK(sawTextSince(one, mark, "Only the server owner can wipe"));
+    CHECK(exists("spamone"));
+
+    // An address that made an admin's account is refused whole.
+    mark = owner.chatSequence();
+    CHECK(say(h, owner, "/admin wipe_ip sharer --confirm"));
+    CHECK(sawTextSince(owner, mark, "1 is an admin account: helper (tier 3). Nothing was deleted."));
+    CHECK(exists("sharer"));
+    CHECK(exists("helper"));
+
+    // A name stands for its hash, and lists before it deletes.
+    mark = owner.chatSequence();
+    CHECK(say(h, owner, "/admin wipe_ip spamone"));
+    CHECK(sawTextSince(owner, mark, "made 2 accounts: spamone, spamtwo. 1 of them online now."));
+    CHECK(sawTextSince(owner, mark, "/admin wipe_ip " + spam + " --confirm"));
+    CHECK(exists("spamone"));
+
+    mark = owner.chatSequence();
+    CHECK(say(h, owner, "/admin wipe_ip " + spam + " --confirm"));
+    CHECK(sawTextSince(owner, mark, "Deleted 2 accounts made from ip hash " + spam));
+    CHECK(sawTextSince(owner, mark, "Signed out 1 connection"));
+    CHECK(!exists("spamone"));
+    CHECK(!exists("spamtwo"));
+    CHECK(exists("bystander"));
+    CHECK(exists("sharer"));
+
+    // The guild is the bystander's now, and the freed name has no seat in it.
+    const Json& guilds = h.server.database().storedTable("guilds");
+    CHECK(guilds.contains("SPAMS"));
+    CHECK_EQ(guilds["SPAMS"]["leaderUsername"].asString(), std::string("bystander"));
+    CHECK_EQ(guilds["SPAMS"]["memberUsernames"].size(), std::size_t{1});
+
+    mark = owner.chatSequence();
+    CHECK(say(h, owner, "/admin wipe_ip " + spam));
+    CHECK(sawTextSince(owner, mark, "No accounts were made from ip hash " + spam + "."));
+    h.step(4, all);
 }

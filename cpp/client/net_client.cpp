@@ -1,5 +1,7 @@
 #include "client/net_client.h"
 
+#include "client/console_log.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -102,6 +104,7 @@ const char* clientMessageName(std::uint8_t id) {
         case net::ClientMessage::RequestAchievements: return "requestAchievements";
         case net::ClientMessage::ClaimAchievement:    return "claimAchievement";
         case net::ClientMessage::SetNameStyle:        return "setNameStyle";
+        case net::ClientMessage::RollKillCoins:       return "rollKillCoins";
     }
     return "unknown";
 }
@@ -192,6 +195,8 @@ bool NetClient::connect(const std::string& host, std::uint16_t port) {
     beginServerSession();
     std::string error;
     if (!dialer_.connect(host, port, error)) {
+        clientLog(LogLevel::Error, "[net] could not connect to %s:%d: %s", host.c_str(),
+                  static_cast<int>(port), error.c_str());
         status_ = Status::Failed;
         lastError_ = error;
         armReconnect();
@@ -286,6 +291,7 @@ void NetClient::poll(int timeoutMillis) {
     if (dialer_.state() == net::Dialer::State::Failed && status_ != Status::Failed) {
         status_ = Status::Failed;
         if (lastError_.empty()) lastError_ = dialer_.error();
+        clientLog(LogLevel::Error, "[net] connection failed: %s", lastError_.c_str());
         armReconnect();
     }
 }
@@ -582,11 +588,12 @@ void NetClient::saveLoadoutPreset(int preset) {
     send(w);
 }
 
-void NetClient::loadLoadoutPreset(int preset) {
+void NetClient::loadLoadoutPreset(int preset, bool autoSave) {
     if (preset < 0 || preset >= kLoadoutPresetCount) return;
     ByteWriter w;
     beginMessage(w, net::ClientMessage::LoadLoadoutPreset);
     w.u8(static_cast<std::uint8_t>(preset));
+    w.u8(autoSave ? net::kLoadPresetAutoSave : 0u);
     send(w);
 }
 
@@ -694,6 +701,12 @@ void NetClient::requestBuyPetal(std::uint16_t petalIndex, Rarity rarity, int off
     w.u8(static_cast<std::uint8_t>(rarity));
     w.u8(offerSlot >= 0 && offerSlot < net::kNoShopOffer ? static_cast<std::uint8_t>(offerSlot)
                                                          : net::kNoShopOffer);
+    send(w);
+}
+
+void NetClient::requestRollKillCoins() {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::RollKillCoins);
     send(w);
 }
 
@@ -1467,6 +1480,8 @@ void NetClient::onDisconnect(net::Connection&, const std::string& reason) {
         // of a sharded game came straight back.
         return;
     }
+    clientLog(LogLevel::Warning, "[net] disconnected: %s",
+              reason.empty() ? "the connection closed" : reason.c_str());
     status_ = Status::Failed;
     lastError_ = reason;
     view_.clear();
@@ -1861,6 +1876,7 @@ void NetClient::handleProfile(ByteReader& reader) {
     next.totalXp = reader.f64();
     next.level = reader.u16();
     next.stars = reader.f64();
+    next.killCoins = reader.f64();
     for (std::uint8_t section = 1; section & net::kProfileAllSections; section <<= 1) {
         readProfileSection(reader, section, next);
     }
@@ -1898,6 +1914,7 @@ void NetClient::handleProfileDelta(ByteReader& reader) {
     const double totalXp = reader.f64();
     const int level = reader.u16();
     const double stars = reader.f64();
+    const double killCoins = reader.f64();
     // The sections it carries, read into a scratch profile and copied over
     // only once the whole message has decoded.
     const std::uint8_t sections = reader.u8();
@@ -1936,6 +1953,7 @@ void NetClient::handleProfileDelta(ByteReader& reader) {
     profile_.totalXp = totalXp;
     profile_.level = level;
     profile_.stars = stars;
+    profile_.killCoins = killCoins;
     if (sections & net::kProfileIdentity) {
         profile_.username = std::move(head.username);
         profile_.guest = head.guest;
@@ -2063,11 +2081,14 @@ void NetClient::handleTitanHolder(ByteReader& reader) {
 
 void NetClient::handleShopResult(ByteReader& reader) {
     ShopOutcome outcome;
-    outcome.redeem =
-        static_cast<net::ShopResultKind>(reader.u8()) == net::ShopResultKind::Redeem;
+    const auto kind = static_cast<net::ShopResultKind>(reader.u8());
+    outcome.redeem = kind == net::ShopResultKind::Redeem;
+    outcome.killCoinRoll = kind == net::ShopResultKind::KillCoinRoll;
     outcome.ok = reader.boolean();
     outcome.stars = reader.f64();
     outcome.message = reader.str();
+    outcome.petalIndex = reader.u16();
+    outcome.rarity = clampRarity(reader.u8());
     if (!reader.ok()) return;
     outcome.pending = true;
     shopOutcome_ = std::move(outcome);
@@ -2316,6 +2337,7 @@ void NetClient::handleNotifications(ByteReader& reader) {
         NotificationEntry entry;
         entry.id = reader.str();
         entry.kind = static_cast<net::NotificationKind>(reader.u8());
+        entry.subject = reader.u16();
         entry.message = reader.str();
         entry.timestampMillis = reader.f64();
         page.push_back(std::move(entry));
@@ -2444,8 +2466,8 @@ void NetClient::installLocalCollision(Realm realm) {
         std::string path, error;
         if (!buildAdminArenaMap(terrain_.adminArena, *worldMaps_, built, path, error) ||
             !terrain_.setCollisionShapes(built, realm)) {
-            std::fprintf(stderr, "[map] could not build the admin arena (%s); drawing its grid\n",
-                         error.empty() ? "its size does not match the grid" : error.c_str());
+            clientLog(LogLevel::Warning, "[map] could not build the admin arena (%s); drawing its grid",
+                      error.empty() ? "its size does not match the grid" : error.c_str());
             return;
         }
         adminArenaMap_->setId(kAdminArenaMapId);
@@ -2479,9 +2501,9 @@ void NetClient::installLocalCollision(Realm realm) {
         // Worth a line: it means this client is playing with coarser collision
         // than the server is enforcing, which is playable but visibly wrong at
         // every authored edge.
-        std::fprintf(stderr,
-                     "[map] %s: could not read the collision shapes (%s); this client falls back "
-                     "to whole-cell collision\n",
+        clientLog(LogLevel::Warning,
+                  "[map] %s: could not read the collision shapes (%s); this client falls back "
+                  "to whole-cell collision",
                      path.c_str(), error.c_str());
     }
 }
@@ -2544,8 +2566,7 @@ void NetClient::handleRealmChange(ByteReader& reader, bool preserveView) {
         // join is: the flower is already in the world, and the next snapshot
         // will still draw it. Keeping the old map would draw the WRONG walls,
         // so the realm is left alone and the jump simply does not take here.
-        std::fprintf(stderr, "[net] realm change carried an invalid map: %s\n",
-                     mapError.c_str());
+        clientLog(LogLevel::Error, "[net] realm change carried an invalid map: %s", mapError.c_str());
         return;
     }
     // A new realm is a new map: its shapes have to be built from ITS file, and

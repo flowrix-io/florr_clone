@@ -56,6 +56,8 @@ inline constexpr double kDirtClodSeconds = 0.6;
 inline constexpr std::uint32_t kDirtClodDark = 0x6B4A23u;
 inline constexpr std::uint32_t kDirtClodLight = 0x8C6A3Cu;
 inline constexpr std::uint32_t kInvulnerableHealth = 0xFAFFC9u;
+/// The most mob plate text runs drawn a frame, whatever their length.
+inline constexpr int kMaxMobTextDraws = 1000;
 /// A flower's health bar while EquipCorruptionHarmless is set. Over every
 /// other tint the bar can have.
 inline constexpr std::uint32_t kCorruptionHarmlessHealth = 0xFF0000u;
@@ -372,7 +374,29 @@ public:
         /// Shakes the world when the viewer's own flower is hit (florr's
         /// "Screen Shake", on by default as florr has it).
         bool screenShake = true;
+        /// A killed mob balloons and fades out (DyingMob) rather than
+        /// vanishing on the tick it dies. On by default, as the TypeScript
+        /// client had it.
+        bool mobDeathAnimation = true;
+        /// Past a map's edge, its boundary wall carries on rather than the
+        /// frame going black (drawBoundaryBlocks). Off by default: it is the
+        /// one thing an antennae's wide view pays for at a map's side.
+        bool dynamicSkybox = false;
+        /// Bitmaps the world draws scaled -- the cached sprites, the terrain
+        /// chunks -- are filtered rather than taken nearest-texel. What the
+        /// TypeScript client's switch did (imageSmoothingEnabled); vector
+        /// edges are antialiased either way.
+        bool antialiasing = true;
+        /// The glint Ultra-and-up petals and drops throw. Off saves its
+        /// particles; the drop's plate and the petal itself are unchanged.
+        bool ultraParticles = true;
+        /// How often a mob's animation (legs, wings, its walk) moves on, in
+        /// frames a second; kMobAnimationUncapped or above means every frame.
+        /// The body still moves and turns every frame -- only its pose steps.
+        double mobAnimationFps = 60.0;
     };
+    /// Options::mobAnimationFps at which the mob clock is not stepped at all.
+    static constexpr double kMobAnimationUncapped = 60.0;
     Options options;
 
     /// Whether the entity is invisible or hidden by the viewer's options.
@@ -554,8 +578,10 @@ private:
     void drawRift(Canvas&, const Camera&, double timeSeconds) const;
     void drawEntity(Canvas&, const RemoteEntity&, const Camera&, Vec2 at, double timeSeconds) const;
     /// A web on the ground at `screen`, `radius` user units across, turned by
-    /// `angle`, stroked from one retained path (world_renderer_ground.cpp).
+    /// `angle`. Queued; drawWebs strokes every queued web from one retained
+    /// path in a single batch (world_renderer_ground.cpp).
     void drawWeb(Canvas&, Vec2 screen, double radius, double angle) const;
+    void drawWebs(Canvas&, const Camera&) const;
     /// A radiation cloud is not drawn where the entity pass meets it: it is
     /// queued, and drawRadiation lays every queued cloud in one layer at the
     /// end of the ground-effect pass.
@@ -807,6 +833,11 @@ private:
     /// nothing.
     mutable const MapData* artMap_ = nullptr;
     mutable std::vector<const SvgDocument*> art_;
+    /// The wall Dynamic Skybox repeats past artMap_'s edge, once worked out
+    /// (pickBoundaryArt). Forgotten whenever artFor() resolves a map again,
+    /// which is also what an admin arena rebuilt in place does.
+    mutable bool boundaryArtKnown_ = false;
+    mutable const SvgDocument* boundaryArt_ = nullptr;
     /// The endless realm's chunks this renderer is holding -- the ones on
     /// screen and a ring round them -- by chunk key, and the art their shared
     /// tileset resolves to (every chunk embeds the same one).
@@ -944,6 +975,9 @@ private:
     /// the browser build every bar is drawn after every body, so a mob drawn
     /// later can never cover an earlier one's name.
     mutable std::vector<MobDraw> mobLabels_;
+    /// The mob plate text runs (names, tiers, "Summon", DPS) drawn this frame,
+    /// reset with mobLabels_; drawMobLabel stops at kMaxMobTextDraws.
+    mutable int mobTextDraws_ = 0;
 
     /// Advanced by update(), so the parts of the draw and ingest paths that
     /// need a clock (the invulnerability fade, the damage-number throttle) do
@@ -1111,6 +1145,15 @@ private:
     /// Every web's strands at radius one, built on first use. Geometry only,
     /// so a lost GPU context does not take it with it.
     mutable Path2D webPath_;
+    /// The same at a few dozen pixels across: spokes and two straight rings.
+    mutable Path2D webLitePath_;
+    struct QueuedWeb {
+        Vec2 screen;
+        double radius = 0.0;
+        double angle = 0.0;
+    };
+    /// This frame's webs, queued by drawEntity for drawWebs.
+    mutable std::vector<QueuedWeb> webs_;
     struct RadiationCloud {
         Vec2 screen;
         double radius = 0.0;

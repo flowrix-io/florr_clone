@@ -9,6 +9,13 @@
 namespace flix {
 namespace {
 bool integer(const Json& j,int lo,int hi,int& out) {const double v=j.asDouble(-1);if(!std::isfinite(v)||v<lo||v>hi||std::floor(v)!=v)return false;out=int(v);return true;}
+/// The bag key a row's petal goes back under. A row saved before a petal was
+/// renamed holds the old id (magic_eye), which petalIndex() still resolves:
+/// returned under it, it would sit in the bag as a second stack of the petal.
+std::string marketKey(const std::string& item) {
+    const std::uint16_t index=content().petalIndex(item);
+    return "petal_"+(index==kInvalidIndex?item:content().petal(index).id);
+}
 }
 void GameServer::syncCommerceAccount(const std::string& id) {
     const auto& record=database_.progress(id);
@@ -41,7 +48,7 @@ void GameServer::expireMarketListings() {
         if(now<expires)continue;
         int rarity=0,remaining=0;const auto owner=row["owner"].asString(),item=row["item"].asString();
         if(!integer(row["rarity"],0,kLadderRarityCount-1,rarity)||!integer(row["quantity"],1,1000000,remaining)||item.empty()||item.size()>64||!database_.findUserById(owner))continue;
-        auto& record=database_.progress(owner);const auto key="petal_"+item;
+        auto& record=database_.progress(owner);const auto key=marketKey(item);
         // Full bags retain the escrow for retry; expired stock stays unbuyable.
         if(record.itemCount(Rarity(rarity),key)>kMaxStackCount-remaining)continue;
         record.addItem(Rarity(rarity),key,remaining);
@@ -101,7 +108,7 @@ void GameServer::runMarket(Session& s,net::Connection& peer,const Json& q) {
         if(!row.isObject()){fail("That entry is already gone. Refresh the market.");return;}
         if(!row["orders"].asBool()&&row["expiresAt"].asDouble()<=double(database_.nowMillis())){fail("Listing expired. Unsold petals are returning to their owner when inventory has space.");return;}
         int rarity=0,remaining=0,quantity=0;
-        const auto ownerId=row["owner"].asString(),item=row["item"].asString(),key="petal_"+item;
+        const auto ownerId=row["owner"].asString(),item=row["item"].asString(),key=marketKey(item);
         const double price=row["price"].asDouble(-1);const bool isOrder=row["orders"].asBool();
         if(!integer(row["rarity"],0,kLadderRarityCount-1,rarity)||!integer(row["quantity"],1,1000000,remaining)||!validMoney(price)||price<marketMinimum(Rarity(rarity))||price*remaining>kEconomyMax||!database_.findUserById(ownerId)){fail("Invalid market entry.");return;}
         for(auto& [cid,live]:sessions_)if(live.userId==ownerId&&!live.arena&&!live.eventKit)persistPlayer(live);

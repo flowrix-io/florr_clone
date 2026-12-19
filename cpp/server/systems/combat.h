@@ -97,8 +97,11 @@ inline constexpr double kGroundEffectSlowLingerMillis = 250.0;
 /// mob resting on it. Stated in contact bites: the reference's 50 ms at 30 Hz
 /// spans one chance to bite but not two, so resting contact bites every other
 /// one. Held at a bite and a half so it still does, whatever the tick rate --
-/// 75 ms, 10 bites a second -- where a figure in ticks would shrink with the
-/// tick and bite more often the faster the server ran.
+/// 50 ms, 15 bites a second, the reference's own -- where a figure in ticks
+/// would shrink with the tick and bite more often the faster the server ran.
+/// Two bites landing on the same tick are each judged at their own time
+/// (ContactClock::agoMillis), so the second of them is refused by the first's
+/// window and the one after that is not.
 inline constexpr double kPostHitInvulnerabilityMillis = 1.5 * kContactBiteMillis;
 /// A shield's exponential time constant (gardn's 15 s): left alone it keeps
 /// about 37% of itself after this long. Below kShieldDropBelow it is gone.
@@ -362,12 +365,14 @@ public:
     void applyPoison(World& world, Entity victim, Entity source, double perSecond,
                      double durationMillis, double nowMillis, ElementalHit elemental = {});
 
-    /// Deals `millis` worth of every poison already on `victim` at once, each
-    /// stack at its own rate and credited to whoever laid it: privet's "extra
-    /// Poison damage based on the existing Poison damage per second". The
-    /// poison's length is untouched. Nothing live, nothing happens -- this
-    /// never poisons. Each hit pays again, so privets stack.
-    void applyExtraPoison(World& world, Entity victim, double millis, double nowMillis);
+    /// Deals `millis` worth of the poison `source`'s player already has on
+    /// `victim` at once, at its own rate: privet's "extra Poison damage based
+    /// on the existing Poison damage per second". Only that player's: another
+    /// flower's poison on the same mob is theirs to drip. The poison's length
+    /// is untouched. Nothing of theirs live, nothing happens -- this never
+    /// poisons. Each hit pays again, so privets stack.
+    void applyExtraPoison(World& world, Entity victim, Entity source, double millis,
+                          double nowMillis);
 
     /// A slow never weakens while it is live: the deeper factor wins and the
     /// expiry never comes closer, so a common petal grazing a mob cannot wipe
@@ -500,6 +505,9 @@ public:
     /// in the order they were hit. More than one may name the same petal or the
     /// same mob: which of them comes to anything is the spawner's to say.
     const std::vector<MobDivision>& divisions() const { return divisions_; }
+    /// How many times unthrottled contact bites on the tick begun last
+    /// (kContactBitesPerSecond): one or two at a 20 Hz tick.
+    int contactBites() const { return contactClock_.bites(); }
 
     /// Pays `xp` onto `player`'s live PlayerProgress and, when that crosses a
     /// level, applies the level-up at once: the new level's health (full) and
@@ -1186,9 +1194,12 @@ private:
     /// player each tick. Reused rather than allocated in resolveMelee().
     std::vector<Entity> mobContactedPlayers_;
 
-    /// Whether unthrottled contact bites on this tick (kContactBitesPerSecond).
-    /// Advanced once a tick, by beginTick().
+    /// How many times unthrottled contact bites on this tick, and when
+    /// (kContactBitesPerSecond). Advanced once a tick, by beginTick().
     ContactClock contactClock_;
+    /// What paces gardn's recoil kick off a flower (kContactPacePerSecond):
+    /// physics, not damage. Advanced once a tick, by beginTick().
+    ContactPaceClock paceClock_;
 
     /// Which bodies the contact phase has moved since the grid filed them
     /// (bounceOffMob, yieldToFlower, shoveFlower), by entity index, stamped

@@ -430,6 +430,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
         // reservation lets a loadout of ultra petals fill the pool and silence
         // every number on screen, which is the one thing that must never go.
         if (effects_.size() >= maxEffects / 2) return;
+        if (!options.ultraParticles && sparklingRarity(rarity)) return;
         Effect e;
         e.kind = Effect::Kind::Sparkle;
         e.position = at;
@@ -458,7 +459,11 @@ void WorldRenderer::ingestEvents(WorldView& view) {
     // the pool is the drops' own, so a screenful of damage numbers can never
     // silence it. `budget` is how much of that pool the caller may take -- the
     // continuous shimmer stops short of the cap, a burst may fill it.
+    // Disable Ultra+ Particles takes every grain an Ultra-or-better drop would
+    // throw, its landing burst as well as its shimmer; a lower drop keeps its
+    // burst.
     const auto pushDropGrain = [this](Vec2 at, Rarity rarity, std::size_t budget) {
+        if (!options.ultraParticles && sparklingRarity(rarity)) return;
         if (dropSparkles_.size() < budget) dropSparkles_.push_back(florrGrain(at, rarity));
     };
 
@@ -582,7 +587,9 @@ void WorldRenderer::ingestEvents(WorldView& view) {
                 }
                 const auto shadow = mobShadows_.find(event.netId);
                 if (shadow == mobShadows_.end()) break;
-                if (dying_.size() < kMaxDyingMobs) {
+                // Mob Death Animation off: the body is simply gone, as the
+                // snapshot already has it.
+                if (options.mobDeathAnimation && dying_.size() < kMaxDyingMobs) {
                     DyingMob mob;
                     mob.netId = shadow->second.netId;
                     mob.position = event.position;

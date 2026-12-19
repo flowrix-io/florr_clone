@@ -585,6 +585,9 @@ private:
     std::size_t shDoorBacklogBytes(const Session&) const;
     /// Whether the body stands where the market can be used, as a fence finds.
     bool shAtMarket(Session&);
+    /// What a fence tells the gateway about where the body stands: the
+    /// cluster::kAtMarket and kAtKillCoins bits.
+    std::uint8_t shNpcAccess(Session&);
     /// The rows the lease journal holds that the gateway never took.
     void shRecover(std::uint64_t taken);
     /// Told by the gateway to be a server of one again.
@@ -619,7 +622,8 @@ private:
     void shHostedChanged();
     void shBroadcastChat(net::ChatChannel, const std::string& author, const std::string& text,
                          std::uint32_t speakerNetId);
-    void shNotify(const std::string& type, const std::string& message);
+    void shNotify(const std::string& type, const std::string& message,
+                  const std::string& subject);
     void shTitanForged(const Session&, std::uint16_t petalIndex);
     void shUniversalFound(const Session&, std::uint16_t petalIndex);
     void shAskTitanHolder(const Session&, std::uint16_t petalIndex);
@@ -837,6 +841,15 @@ private:
     void handleSwapLoadoutRows(Session&, net::Connection&);
     void handleSaveLoadoutPreset(Session&, net::Connection&, ByteReader&);
     void handleLoadLoadoutPreset(Session&, net::Connection&, ByteReader&);
+    /// Copies the ring into saved preset `preset` and makes it the account's
+    /// active one (PlayerRecord::activeLoadoutPreset). Refusals are the
+    /// caller's.
+    void storeLoadoutPreset(Session&, int preset);
+    /// What loading a preset did to the talent tree saved with it.
+    enum class TalentLoad { NoneSaved, Unchanged, Loaded, TooFewPoints, NotHere };
+    /// Puts the tree saved with preset `name` back on the account, when one
+    /// was saved, it may be changed here, and the level can pay for it.
+    TalentLoad loadPresetTalents(Session&, PlayerRecord&, const std::string& name);
     /// True, with the player told why, when the session's body is in the maze,
     /// which locks the loadout for the run -- or in a hosted event whose host
     /// locked it. Every loadout edit asks first.
@@ -896,6 +909,11 @@ private:
     void handleUpgradeSkill(Session&, net::Connection&, ByteReader&);
     void handleResetSkills(Session&, net::Connection&);
     void handleBuyPetal(Session&, net::Connection&, ByteReader&);
+    /// Spends kKillCoinRollCost kill coins on one random petal (server/shop.cpp).
+    void handleRollKillCoins(Session&, net::Connection&);
+    /// killCoinsForKill(mobRarity) onto the session's account (or its event
+    /// kit), for a kill banked on this server's copy of the row.
+    void payKillCoins(Session&, Rarity mobRarity);
     void handleRedeemCode(Session&, net::Connection&, ByteReader&);
     struct HostedPoll {
         std::string id, question, author;
@@ -1280,7 +1298,12 @@ private:
     /// are the three the browser build had, and they all come through here so
     /// that the row shape, the id format and the history cap cannot drift apart
     /// between them.
-    void addNotification(const std::string& type, const std::string& message);
+    ///
+    /// `subject` is the content id the notice is about, which the panel draws
+    /// as its icon: the petal of a craft, the mob of a universal spawn. Empty
+    /// for a notice about neither.
+    void addNotification(const std::string& type, const std::string& message,
+                         const std::string& subject = {});
     /// The global line and the feed row a super/eternal/apex craft produces,
     /// and a universal forged at a titan. Silent for every tier below, which
     /// is where the reference draws the line too -- an ultra is crafted often
@@ -1397,8 +1420,6 @@ private:
     void rebuildSquadIndex();
     /// Account-stable participation in a controlled Universal encounter.
     UniversalParticipant universalParticipant(SquadMemberId member);
-    std::vector<UniversalParticipant> universalRoster(const Squad& squad);
-    void refreshUniversalSquad(const Squad& squad);
     void refreshUniversalParticipation(UniversalDamageLedger& ledger);
     void creditUniversalDamage(Entity victim, Entity credited, double applied);
     std::vector<Entity> universalRecipients(Entity corpse);
@@ -1672,8 +1693,10 @@ private:
     /// The shop's own reply channel. A refused purchase or code is a modal on
     /// the shop card in the reference, not a line in the chat, so it cannot
     /// travel as a Notice.
+    /// `petalIndex` and `rarity` name what a kill-coin roll landed on.
     void sendShopResult(net::Connection&, net::ShopResultKind, bool ok, double stars,
-                        const std::string& message);
+                        const std::string& message, std::uint16_t petalIndex = kNoPetal,
+                        Rarity rarity = Rarity::Common);
     /// `speakerNetId` is the flower that said it, which is what lets every
     /// client float the line over that body as well as printing it. Zero --
     /// the default -- is the server talking in its own voice, and draws no
@@ -1715,6 +1738,14 @@ private:
     /// than indexed: membership lives on the guild, not on the account, and a
     /// derived index would be a second thing to keep true.
     std::string guildNameForUser(const std::string& username) const;
+    /// Takes `username` off `guildName`'s roster and officer list, as leaving
+    /// does: the last member out disbands it, and a leader's going hands it to
+    /// the first officer, else the first member. The guild is told `line`.
+    /// Used for an account that is going away for good, too (`wipe_ip`): the
+    /// roster names members, and a name freed by a deletion must not hand its
+    /// next owner a seat, or the leadership, in somebody's guild.
+    void removeFromGuild(const std::string& guildName, const std::string& username,
+                         const std::string& line);
     /// The guild the session's account is in, or "" once the player has been
     /// told they are in none.
     std::string guildOf(const Session&, net::Connection&);
@@ -2786,6 +2817,10 @@ private:
     /// The sacrifice clock's and placement's own stream, so dealing a wait
     /// never moves what rng_ hands every other spawn.
     Rng sacrificeRng_;
+    /// Kill-coin rolls' own stream, seeded off the clock as well as the world
+    /// seed: a roll must not be predictable from the server's config, and it
+    /// must not move what rng_ hands every other system.
+    Rng killCoinRng_;
     ByteWriter scratch_;
 
     /// One line broadcastChat sent, kept for sendChatHistory.

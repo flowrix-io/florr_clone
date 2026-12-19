@@ -141,6 +141,7 @@ Where whereHandled(net::ClientMessage id) {
         // everything the client sent before them has been carried out on the
         // other's.
         case net::ClientMessage::BuyPetal:
+        case net::ClientMessage::RollKillCoins:
         case net::ClientMessage::RedeemCode:
         case net::ClientMessage::PublishSkin:
         case net::ClientMessage::EditSkin:

@@ -31,6 +31,7 @@ const char* const kPetalsJson = R"JSON({
   "spready":  {"name":"Spready","damage":4,"health":12,"size":1,"cooldown":800,"count":3,"clumped":true,"clumpSpacing":2.5,"color":"#F0BD48"},
   "hanging":  {"name":"Hanging","damage":4,"health":12,"size":1,"cooldown":800,"count":3,"clumped":true,"clumpSpacing":2.5,"clumpOutsideRing":true,"color":"#F0BD48"},
   "shards":   {"name":"Shards","damage":3,"health":6,"size":1,"cooldown":500,"count":3,"independentHealth":true,"color":"#CCCCCC"},
+  "spray":    {"name":"Spray","damage":3,"health":6,"size":1,"cooldown":500,"count":3,"perPieceStats":true,"color":"#CCCCCC"},
   "rock":     {"name":"Rock","damage":1,"size":2,"cooldown":1000,"count":1,"color":"#777777"},
   "healer":   {"name":"Healer","damage":1,"health":5,"size":1,"cooldown":3500,"count":1,"burstHeal":10,"burstHealChargeMs":1000,"defendOnly":true,"color":"#FF69B4"},
   "shell":    {"name":"Shell","damage":1,"health":5,"size":1,"cooldown":3500,"count":1,"burstShield":22,"burstHealChargeMs":1000,"defendOnly":true,"color":"#FCDD86"},
@@ -2385,6 +2386,31 @@ TEST(a_clumped_slot_gives_every_grain_its_own_health) {
     CHECK(rig.tickUntil([&] { return rig.petals(0).size() == 4; }));
     CHECK_NEAR(rig.healthOf(rig.petalWithSub(0, 0)), 12.0, 1e-9);
     CHECK_NEAR(rig.healthOf(rig.petalWithSub(0, 1)), 8.0, 1e-9);
+}
+
+TEST(a_per_piece_petal_gives_every_piece_the_authored_health_and_damage) {
+    if (!contentLoaded()) return;
+    Rig rig;
+    rig.equip(0, "spray");
+    rig.settleEquips();
+    CHECK_EQ(rig.petals(0).size(), std::size_t(3));
+    // `perPieceStats`: the authored 3 damage and 6 health are each piece's,
+    // not the cluster's split three ways.
+    const PetalStats stats =
+        fixture().registry.petalStats(fixture().registry.petalIndex("spray"), Rarity::Common);
+    CHECK_NEAR(stats.damage, 3.0, 1e-9);
+    for (const Entity piece : rig.petals(0)) CHECK_NEAR(rig.healthOf(piece), 6.0, 1e-9);
+
+    // And each piece owns that health: a hit on one stays on it, and breaking
+    // it leaves the other two out.
+    rig.damage(rig.petalWithSub(0, 0), 4.0);
+    rig.tick();
+    CHECK_NEAR(rig.healthOf(rig.petalWithSub(0, 0)), 2.0, 1e-9);
+    CHECK_NEAR(rig.healthOf(rig.petalWithSub(0, 1)), 6.0, 1e-9);
+    rig.damage(rig.petalWithSub(0, 0), 2.0);
+    rig.tick();
+    CHECK_EQ(rig.petals(0).size(), std::size_t(2));
+    CHECK(!rig.slot(0).broken);
 }
 
 TEST(independent_health_petals_break_one_at_a_time) {

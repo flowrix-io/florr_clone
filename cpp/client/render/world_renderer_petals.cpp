@@ -72,6 +72,10 @@ void WorldRenderer::drawPetalSprite(Canvas& canvas, const RemoteEntity& entity,
                                 ? 2.0 * entity.radius * petalArtScale(config) * zoom
                                 : kPetalArtSize * artSize * zoom;
     if (diameter <= 0.5) return;
+    // Far out (an antennae's view) a petal under two and a half units is a
+    // speck nobody can read, and a zoomed-out crowd of mobs carries hundreds
+    // of them; it is skipped.
+    if (camera.loadoutZoom <= 0.35 && diameter < 2.5) return;
 
     // The sprite's own spin is the ring's shared phase and nothing else, so
     // every instance of one petal type on a flower points the same way rather

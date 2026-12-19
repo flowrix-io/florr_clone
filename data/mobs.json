@@ -3135,7 +3135,7 @@
             "super": 800000,
             "eternal": 24000000
         },
-        "description": "A bush... but is it???",
+        "description": "A bush... or is it???",
         "image": "$flower",
         "ai_type": "hostile",
         "range": 700,

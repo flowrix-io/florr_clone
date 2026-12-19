@@ -64,6 +64,10 @@ enum class NpcService : std::uint8_t {
     Assembler,
     Casino,
     Market,
+    /// The kill-coin roll: kKillCoinRollCost kill coins for one random petal
+    /// (shared/game/shop.h rollKillCoinPetal). Once a tab of the star shop;
+    /// now only to be had standing at this NPC.
+    KillCoins,
 };
 
 /// The service a mobs.json `npc.service` string names, or None for text this
@@ -75,6 +79,7 @@ inline NpcService parseNpcService(const std::string& name) {
     if (name == "assembler") return NpcService::Assembler;
     if (name == "market") return NpcService::Market;
     if (name == "casino") return NpcService::Casino;
+    if (name == "kill_coins") return NpcService::KillCoins;
     return NpcService::None;
 }
 
@@ -106,6 +111,11 @@ inline std::string oracleCooldownText(double remainingMillis) {
 
 /// The petal every trade hands back, at the tier of the petal traded for it.
 inline constexpr const char* kTraderCoinPetal = "coin";
+
+/// Who rolls kill coins (NpcService::KillCoins): the mobs.json name of the
+/// one NPC that offers it, as the server's refusals and the client's window
+/// title say it.
+inline constexpr const char* kKillCoinNpcName = "Bounty Keeper";
 
 /// How long an account waits between two trades: one a day. Kept exactly as
 /// the oracle's wait is -- per account, in the server's memory only

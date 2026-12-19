@@ -910,6 +910,9 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content,
                                 std::uint16_t mobIndex, Rarity mobRarity, int copies,
                                 double dropShare, double crownChance, Rng& rng, bool universalEvent) {
     const Rarity bonusCap = universalEvent ? Rarity::Eternal : Rarity::Apex;
+    // Universal events also enter here as Apex, with a larger copy count.
+    const bool bossAntHole = mobRarity == Rarity::Apex && content.mob(mobIndex).id == "ant_hole";
+    const auto soldierEgg = bossAntHole ? content.petalIndex("soldier_ant_egg") : kNoPetal;
     // A common mob rolls its authored rows one by one; everything above
     // it leaves one of every drop it has, from the merged table.
     const auto& table = mobRarity == Rarity::Common ? tables_.forMob(mobIndex)
@@ -970,7 +973,12 @@ void LootSystem::rollMobRewards(World& world, const ContentRegistry& content,
             const Rarity base =
                 graded ? scaleDropRarity(clampRarity(entry->rarityOffset), mobRarity, rng)
                        : chaffDropRarity(mobRarity, rng);
-            for (int i = 0; i < copies; ++i) {
+            // Each boss ant-hole egg copy is a full clutch. Other rows keep
+            // their standard batch, even if they have a legacy maxQuantity.
+            const bool clutch = bossAntHole && entry->kind == DropTables::Kind::Petal &&
+                                entry->petalIndex == soldierEgg;
+            const int rowCopies = copies * (clutch ? entry->maxCount : 1);
+            for (int i = 0; i < rowCopies; ++i) {
                 if (dropShare < 1.0 && !rng.chance(dropShare)) continue;
                 Rarity rarity = !graded       ? base
                               : universalEvent ? finishUniversalDropRarity(rng)

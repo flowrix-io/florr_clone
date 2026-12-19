@@ -80,6 +80,16 @@ shared UI tokens instead of hand-picked colours and hand-drawn frames:
   `closeButtonRect` + `closeButtonHit` + `panelClose`, `chip`, `inlaid`
   and `labelStyle` from `cpp/client/ui/menu_style.h`, and the `kMenu*`
   metrics. `ui::button` already derives its outline from its fill.
+- Buttons: every action button on a menu (Claim, Start, Use, Join, Confirm,
+  ...) is `ui::button` (`cpp/client/ui/draw.h`) with a `ButtonStyle` whose
+  fill is a token, never a hex picked for the button: `kContinue` for claim /
+  confirm / continue, `kAccent` for an "on" or active state, `kDanger` for a
+  destructive one, `kControlMid` grey for one that can't be pressed right
+  now (nothing to claim), and the skin's `border` (or the rim it sits on,
+  `borderOf(fill)`) for a secondary or waiting button. Don't
+  hand-draw a button, and don't use `chip` or `pillButton` for an action
+  button: those are for small header chrome (Refresh, Mark All Read, Switch).
+  Checkboxes are `ui::toggleBox` (`cpp/client/ui/menu_widgets.h`).
 - Inset boxes on a card are filled with the skin's `border` (or `accent`).
 - Florr-ported windows (craft key, talents, shop) keep `drawFlorrPanel`,
   still fed a `PanelSkin`.

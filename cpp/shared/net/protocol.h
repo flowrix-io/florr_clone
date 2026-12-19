@@ -22,7 +22,11 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 122; // Skin shapes carry a gradient (kind, end colour, angle); 320 shapes a skin.
+inline constexpr std::uint16_t kProtocolVersion = 125; // A notification carries the petal or mob it is about (u16 subject), and a universal spawn is its own kind. Was 124: Five achievements appended (Field Guide, Ancient Tree, Master Crafter, two secret). Was 123: LoadLoadoutPreset carries a flags byte (auto-save).
+
+/// LoadLoadoutPreset's flags byte.
+/// Save the ring into the account's active preset before loading another.
+inline constexpr std::uint8_t kLoadPresetAutoSave = 1u << 0;
 
 /// SkinCatalog's leading byte: what the server says this account may do, so the
 /// client shows the matching chat-autocomplete rows and panels. Advisory only:
@@ -159,12 +163,15 @@ enum class ClientMessage : std::uint8_t {
                         ///< whole Profile back.
     SaveLoadoutPreset,  ///< u8 preset -- copies the account's loadout, both rows,
                         ///< into saved preset `preset` (loadoutPresetName).
-    LoadLoadoutPreset,  ///< u8 preset -- re-equips a saved preset out of the
+    LoadLoadoutPreset,  ///< u8 preset, u8 flags (kLoadPreset*) -- re-equips a
+                        ///< saved preset out of the
                         ///< bag and the current loadout together, stepping a
                         ///< petal down a rarity at a time when the saved one is
                         ///< not there. Resolved server-side in one pass: the
                         ///< client does not know the presets, and a string of
                         ///< SetLoadouts could not move a petal between two slots.
+                        ///< With kLoadPresetAutoSave the ring is first saved
+                        ///< into the account's active preset, if another.
     Trade,              ///< u16 itemType, u8 rarity -- ONE petal handed to a
                         ///< trader NPC for one kTraderCoinPetal of the same
                         ///< tier. One trade per kTraderCooldownMillis, per
@@ -328,13 +335,18 @@ enum class ClientMessage : std::uint8_t {
                         ///< style, which must be claimed; 0xFFFF takes the
                         ///< worn style off. Answered with Achievements.
                         ///< (Version 120.)
+    RollKillCoins,      ///< (empty) -- spends kKillCoinRollCost kill coins on
+                        ///< one random petal (shared/game/shop.h
+                        ///< rollKillCoinPetal). Answered with a ShopResult of
+                        ///< kind KillCoinRoll naming the petal. (Version 124.)
 };
 
 enum class ServerMessage : std::uint8_t {
     Welcome = 1,        ///< u16 protocolVersion, u8 accepted, str reason
     AuthResult,         ///< u8 status(AuthStatus), str token, str username, str reason
     Profile,            ///< The whole account: u32 revision (see
-                        ///< ProfileDelta), f64 xp, u16 level, f64 stars, every
+                        ///< ProfileDelta), f64 xp, u16 level, f64 stars,
+                        ///< f64 killCoins (version 124), every
                         ///< ProfileSection in bit order, then u16 stacks,
                         ///< { u16 itemType, u8 rarity, u32 count }*, and the
                         ///< mob-kill ledger, u16 kills, { u16 mobIndex, u8
@@ -379,7 +391,9 @@ enum class ServerMessage : std::uint8_t {
                         ///< petalId is the day's petal (shared/game/daily_reward.h),
                         ///< empty on every login but the one that claimed today,
                         ///< and then petalRarity is meaningless.
-    ShopResult,         ///< u8 kind(ShopResultKind), u8 ok, f64 stars, str reason.
+    ShopResult,         ///< u8 kind(ShopResultKind), u8 ok, f64 stars, str reason,
+                        ///< u16 itemType, u8 rarity -- the petal a KillCoinRoll
+                        ///< landed on, kNoPetal for any other (version 124).
                         ///< The shop panel's own reply channel: a refusal is a
                         ///< modal on the card, not a line in the chat, so it
                         ///< cannot travel as a Notice.
@@ -402,8 +416,11 @@ enum class ServerMessage : std::uint8_t {
                         ///< its kind and stats: version 119.)
     SkinDeleted,        ///< str skinId -- broadcast
     Notifications,      ///< u8 more, u16 count,
-                        ///< { str id, u8 kind(NotificationKind), str message,
-                        ///<   f64 timestampMillis }*, newest first.
+                        ///< { str id, u8 kind(NotificationKind), u16 subject,
+                        ///<   str message, f64 timestampMillis }*, newest
+                        ///<   first. `subject` is a petal index for a craft
+                        ///<   kind, a mob index for UniversalSpawn, and 0xFFFF
+                        ///<   for none. (subject: version 125.)
                         ///< `more` is set when the page filled the requested
                         ///< limit, which is the TypeScript build's `hasMore`.
     GuildUpdate,        ///< u8 joined, str tag, str displayName, str description,
@@ -547,8 +564,8 @@ enum class ServerMessage : std::uint8_t {
                         ///< (Version 62.)
     ProfileDelta,       ///< What changed since the last Profile or delta,
                         ///< instead of the whole account again: u32 revision,
-                        ///< f64 xp, u16 level, f64 stars (the Profile's own
-                        ///< header fields), u8 sections (ProfileSection bits),
+                        ///< f64 xp, u16 level, f64 stars, f64 killCoins (the
+                        ///< Profile's own header fields), u8 sections (ProfileSection bits),
                         ///< those sections in bit order, then u16 groups,
                         ///< { u16 itemType, u8 rarity, u8 n, { u32 count }*n }*,
                         ///< u16 kills, { u16 mobIndex, u8 rarity, u32 count }*.
@@ -726,11 +743,10 @@ enum PlayerProfileViewFlags : std::uint8_t {
 // sends 0x0 with an empty stream. (Version 21: one tile stream, where there
 // used to be two. Version 63: two values, where there used to be six.)
 
-/// What a notification announces. The stripe down a card's left edge is the
-/// only thing that distinguishes them. The TypeScript build carried the first
-/// five as a string tag (`super_craft`, `unique_craft`, `apex_craft`,
-/// `star_code`, and the generic stripe for anything else); UniversalCraft is
-/// this build's own.
+/// What a notification announces: its title, and the colour of its icon. The
+/// TypeScript build carried the first five as a string tag (`super_craft`,
+/// `unique_craft`, `apex_craft`, `star_code`, and generic for anything else);
+/// UniversalCraft and UniversalSpawn (`universal_spawn`) are this build's own.
 enum class NotificationKind : std::uint8_t {
     Generic = 0,
     SuperCraft,
@@ -738,6 +754,7 @@ enum class NotificationKind : std::uint8_t {
     ApexCraft,
     StarCode,
     UniversalCraft,     ///< a universal forged at a titan (version 47)
+    UniversalSpawn,     ///< a universal mob placed in an Ultra zone (version 125)
 };
 
 /// What the Profile says about the account itself rather than its progress:
@@ -774,7 +791,7 @@ enum ProfileSection : std::uint8_t {
 };
 
 /// Which shop action a ShopResult answers.
-enum class ShopResultKind : std::uint8_t { Purchase = 0, Redeem = 1 };
+enum class ShopResultKind : std::uint8_t { Purchase = 0, Redeem = 1, KillCoinRoll = 2 };
 
 enum class AuthStatus : std::uint8_t {
     Ok = 0,

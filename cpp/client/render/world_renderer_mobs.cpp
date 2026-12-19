@@ -504,13 +504,22 @@ double WorldRenderer::glitchFlowerReach(const MobConfig& config, const MobPose& 
            pose.bodyShift.length();
 }
 
-/// Below this many design units across, a mob is drawn as a plain disc; below
-/// the second, not at all (drawMobBody).
-constexpr double kTinyMobDiameter = 7.0;
+/// Below this many design units across, a mob is not drawn at all
+/// (drawMobBody): it is under a pixel or two, and nothing can be made out.
 constexpr double kInvisibleMobDiameter = 1.5;
 
 void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobDraw& mob,
                                 double clockSeconds) const {
+    // Mob Animation FPS: the clock the pose and the walk read moves on in
+    // steps of 1/fps, so a leg or a wing holds a frame until the next step.
+    // Position, facing, the hit flash and the death pop are not on it. A
+    // stepped clock is a fixed point of the step, so the disguise's recursion
+    // below steps nothing twice (the epsilon keeps n/fps*fps from rounding
+    // under n and losing a step there).
+    const double fps = options.mobAnimationFps;
+    if (fps > 0.0 && fps < kMobAnimationUncapped) {
+        clockSeconds = std::floor(clockSeconds * fps + 1e-6) / fps;
+    }
     const MobConfig* config = content_ ? &content_->mob(mob.typeIndex) : nullptr;
     // A disguised mob's body is the mob it passes for, picture, colour and
     // visual scale -- and none of its own ring -- at its own size and tier.
@@ -535,20 +544,9 @@ void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobD
     const Vec2 bodyShift = pose.bodyShift;
     const Vec2 screen = camera.worldToScreen(mob.position);
     const Vec2 art = screen + bodyShift;
-    // A mob drawn a few units across -- what a crowd is at an antennae's zoom
-    // -- is one disc in its colour, not its painter's legs, strokes and clips:
-    // nothing more can be made out at that size, and hundreds of full
-    // painters were what made a zoomed-out crowd crawl. Under a unit and a
-    // half it is not drawn at all.
-    if (diameter < kTinyMobDiameter) {
-        if (diameter < kInvisibleMobDiameter) return;
-        const std::uint32_t rgb =
-            config != nullptr ? static_cast<std::uint32_t>(config->colorRgba >> 8) : 0x888888u;
-        ui::setFill(canvas, rgb, alpha);
-        canvas.fillCircle(static_cast<float>(art.x), static_cast<float>(art.y),
-                          static_cast<float>(diameter * 0.5));
-        return;
-    }
+    // Every mob is drawn with its own painter at any zoom -- never reduced to
+    // a plain disc -- unless it is too small to cover a pixel.
+    if (diameter < kInvisibleMobDiameter) return;
     const double visualScale = (config && config->visualScale > 0) ? config->visualScale : 1.0;
     // The real clock, not the pose's: a florr painter keeps its own tempo and
     // blends in its own hurry from `aggro`.

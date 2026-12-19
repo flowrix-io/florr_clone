@@ -1302,6 +1302,61 @@ TEST(a_super_craft_is_announced_in_chat_and_written_to_the_feed) {
     CHECK_EQ(static_cast<int>(notice.kind), static_cast<int>(net::NotificationKind::SuperCraft));
     CHECK_EQ(notice.message, "A Super " + made + " has been crafted by @smith [smith]");
     CHECK(notice.message.find('<') == std::string::npos);
+    // The petal itself rides along, so the row can draw it as its icon.
+    CHECK_EQ(notice.subject, rose);
+}
+
+TEST(a_feed_row_from_before_subjects_finds_its_petal_or_mob_in_its_sentence) {
+    // The sentences are written from the shipped names before a server is up.
+    CHECK(ensureShippedContent());
+    const std::uint16_t rose = content().petalIndex("rose");
+    const std::uint16_t bee = content().mobIndex("bee");
+    if (rose == kInvalidIndex || bee == kInvalidIndex) { CHECK(false); return; }
+    const std::string rosePetal = content().petal(rose).name;
+    const std::string beeMob = content().mob(bee).name;
+
+    Harness h("feed-legacy", [&](const std::string& path) {
+        Database db;
+        std::string error;
+        db.load(path, error);
+        Json& feed = db.rawArrayTable("notifications");
+        const auto row = [&](const std::string& id, const std::string& type,
+                             const std::string& message, double stamp) {
+            Json entry = Json::object();
+            entry["id"] = Json(id);
+            entry["type"] = Json(type);
+            entry["message"] = Json(message);
+            entry["timestamp"] = Json(stamp);
+            feed.push(std::move(entry));
+        };
+        // Newest last; the feed sends newest first.
+        row("a", "apex_craft", "An Apex " + rosePetal + " x3 has been crafted by @x [x]", 1000.0);
+        row("b", "universal_craft", "The Universal " + rosePetal + " has been forged by @x [x]",
+            2000.0);
+        row("c", "universal_spawn",
+            "A Universal " + beeMob + " has spawned in an Ultra zone in Garden!", 3000.0);
+        row("d", "star_code", "A star code was redeemed by @x [x]!", 4000.0);
+        row("e", "super_craft", "A Super Nonexistent Petal has been crafted by @x [x]", 5000.0);
+        db.markDirty();
+        db.save();
+        seedAccount(path, "reader", "password7", 0, 0);
+    });
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient client;
+    CHECK(connectClient(h, client));
+    client.requestLogin("reader", "password7");
+    CHECK(h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; }));
+    CHECK(awaitFeed(h, client));
+    const std::vector<NotificationEntry>& feed = client.notifications();
+    CHECK_EQ(feed.size(), static_cast<std::size_t>(5));
+    if (feed.size() != 5) return;
+    CHECK_EQ(feed[0].subject, kInvalidIndex);  // a petal this build does not have
+    CHECK_EQ(feed[1].subject, kInvalidIndex);  // a star code is about no petal
+    CHECK_EQ(static_cast<int>(feed[2].kind), static_cast<int>(net::NotificationKind::UniversalSpawn));
+    CHECK_EQ(feed[2].subject, bee);
+    CHECK_EQ(feed[3].subject, rose);
+    CHECK_EQ(feed[4].subject, rose);
 }
 
 TEST(a_craft_below_super_is_announced_to_nobody) {
@@ -1361,6 +1416,7 @@ TEST(a_redeemed_star_code_is_written_to_the_feed) {
     CHECK_EQ(notice.message,
              std::string("A star code was redeemed by @coder [coder]! +250 \xE2\xAD\x90 Stars"));
     CHECK(notice.message.find("FREESTARS") == std::string::npos);
+    CHECK_EQ(notice.subject, kInvalidIndex);
 }
 
 TEST(a_mythic_kill_is_worth_stars_and_a_common_one_is_not) {

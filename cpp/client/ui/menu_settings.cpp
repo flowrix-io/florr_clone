@@ -29,22 +29,23 @@
 //           the leaderboard panel sends with its request, Screen Shake ->
 //           settings.render.screenShake, Low Latency Canvas
 //           -> settings.desynchronizedCanvas, which App hands to
-//           Window::setDesynchronized (browser only; inert natively). These
-//           are read elsewhere and persisted with the rest of ClientSettings.
-//   local   every other switch and the mob-framerate slider. The rows are
-//           drawn because the reference draws them -- the row set is the
-//           panel's shape, not a claim about this client -- but a value
+//           Window::setDesynchronized (browser only; inert natively), GPU
+//           Acceleration -> settings.gpuAcceleration, which App hands to
+//           Window::setAccelerated (browser only, so the row is not drawn
+//           natively, whose window picks its GPU from CPP_CANVAS_GPU), Dynamic
+//           Skybox, Mob Death Animation, Anti-aliasing, Disable Ultra+
+//           Particles (inverted) and the Mob Animation FPS slider ->
+//           settings.render.dynamicSkybox / mobDeathAnimation / antialiasing /
+//           ultraParticles / mobAnimationFps, which the world renderer reads,
+//           and Show Console Logs (both rows) -> settings.showConsoleLogs, which
+//           App::drawConsoleLogs reads. These are read elsewhere and persisted
+//           with the rest of ClientSettings.
+//   local   Show Admin Commands, the one switch left. The row is drawn because
+//           the reference draws it -- the row set is the panel's shape, not a
+//           claim about this client -- but nothing reads it, and a value
 //           cannot outlive the process until ClientSettings carries a field
-//           for it to be saved in, so they are remembered for the session and
-//           no longer. Number Keys Use Items is the one whose row is real and
-//           whose behaviour is not: this client has no "use the petal in a
-//           slot" path for the number keys to take, so the switch has nothing
-//           to switch yet.
-//   inert   Anti-aliasing and GPU Acceleration are not switchable at runtime.
-//           The browser build always uses its native Canvas2D backend; the
-//           desktop build owns a fixed software canvas plus SDL presentation.
-//           The rows keep their value for parity, but nothing reads it. Render
-//           Resolution is different: it sizes the backing canvas through
+//           for it to be saved in, so it is remembered for the session and no
+//           longer. Render Resolution sizes the backing canvas through
 //           Window::setRenderScale and genuinely buys frame rate.
 
 #include <algorithm>
@@ -122,9 +123,9 @@ struct WidgetId {
 };
 bool operator==(WidgetId a, WidgetId b) { return a.kind == b.kind && a.index == b.index; }
 
-/// Every switch in the panel. Two of them are real client settings; the rest
-/// have no consumer yet and are held beside them so the panel still reads and
-/// writes one value per row rather than faking it.
+/// Every switch in the panel. All but one are real client settings (see
+/// toggleValue); that one has no consumer yet and is held in the panel so it
+/// still reads and writes one value per row rather than faking it.
 enum Toggle : int {
     kShowHitboxes,
     kShowStats,
@@ -139,8 +140,8 @@ enum Toggle : int {
     kShowAdminCommands,
     kShowAdminsOnLeaderboard,
     kDebugMenuEnabled,
-    kNumberKeysUseItems,
     kClassicLoadoutBar,
+    kAutoSaveLoadouts,
     kUseMouseControls,
     kInvertAttack,
     kInvertDefend,
@@ -214,12 +215,10 @@ struct PanelState {
     ui::TextFieldState ipField;
     std::string serverIp = kDefaultServerAddress;
     std::array<bool, kToggleCount> toggles{};
-    double mobFramerate = 15.0;
-    // No `interpolation` or `renderScale` here: those two sliders are bound
-    // straight to the ClientSettings fields of the same name, which are what
-    // the renderer's ease and the window's canvas size read and what the
-    // settings file persists. A panel-local copy would move the thumb and
-    // change nothing.
+    // No slider values here: all three are bound straight to the
+    // ClientSettings fields they set, which are what the renderer and the
+    // window read and what the settings file persists. A panel-local copy
+    // would move the thumb and change nothing.
     /// Measured by the last paint, the way the browser captures
     /// contentBottomY, so the scroll range is always the real one.
     double contentHeight = 0;
@@ -229,12 +228,6 @@ struct PanelState {
     /// does anything -- the same guard the talents panel's reset already uses.
     bool tutorialResetArmed = false;
     double tutorialResetArmedUntil = 0;
-
-    PanelState() {
-        toggles[kMobDeathAnimation] = true;
-        toggles[kAntialiasing] = true;
-        toggles[kGpuAcceleration] = true;
-    }
 };
 
 /// The one settings panel's state. See the note at the top of the file for
@@ -250,6 +243,7 @@ bool* toggleValue(PanelState& st, ClientSettings& settings, int id) {
         case kShowStats: return &settings.showStats;
         case kDebugMenuEnabled: return &settings.showDebugButton;
         case kClassicLoadoutBar: return &settings.classicLoadoutBar;
+        case kAutoSaveLoadouts: return &settings.autoSaveLoadouts;
         case kUseMouseControls: return &settings.useMouseControls;
         case kInvertAttack: return &settings.invertAttack;
         case kInvertDefend: return &settings.invertDefend;
@@ -264,14 +258,24 @@ bool* toggleValue(PanelState& st, ClientSettings& settings, int id) {
         case kShowSuperMessages: return &settings.showSuperMessages;
         case kShowAdminsOnLeaderboard: return &settings.showAdminsOnLeaderboard;
         case kDesynchronizedCanvas: return &settings.desynchronizedCanvas;
+        case kGpuAcceleration: return &settings.gpuAcceleration;
+        case kDynamicSkybox: return &settings.render.dynamicSkybox;
+        case kMobDeathAnimation: return &settings.render.mobDeathAnimation;
+        case kAntialiasing: return &settings.render.antialiasing;
+        case kShowConsoleLogs: return &settings.showConsoleLogs;
+        case kDisableUltraParticles: return &settings.render.ultraParticles;
         // Everything else lands in the panel's own copy, because ClientSettings
         // has no field for it: nothing outside this file could read one, and
         // nothing would write it to disk. A row moves up here the moment a
-        // field exists -- and Number Keys Use Items has no consumer yet either
-        // (see the file comment).
+        // field exists.
         default: return &st.toggles[static_cast<std::size_t>(id)];
     }
 }
+
+/// The rows worded as the opposite of the setting they hold: ticked when it is
+/// off. "Disable Ultra+ Particles" is the browser's caption; the renderer asks
+/// whether to draw them.
+bool invertedRow(int id) { return id == kDisableUltraParticles; }
 
 /// The row index the panel lays out in, as the action it binds.
 ControlAction rowAction(int row) { return static_cast<ControlAction>(row); }
@@ -362,9 +366,10 @@ struct Painter {
         const Rect row{x, cy, w, kRowStride};
         const bool hovered = over(row);
         bool* value = toggleValue(st, ctx.settings, toggleId);
+        const bool ticked = *value != invertedRow(toggleId);
 
         fillRound(canvas(), Rect{x, cy + 2.0, kCheckSize, kCheckSize}, 4.0, kCheckShell);
-        const std::uint32_t inner = *value ? kCheckOn : kCheckOff;
+        const std::uint32_t inner = ticked ? kCheckOn : kCheckOff;
         // Only the inner square lights up: there is no row-wide wash anywhere
         // in this panel.
         setFill(canvas(), hovered ? hsvScale(inner, 1.1) : inner);
@@ -393,9 +398,12 @@ struct Painter {
     /// caption and the thumb must agree about it: the browser quantises before
     /// it paints, and a thumb that slides between the steps its own label
     /// reports is the tell that something ported this wrong.
+    ///
+    /// `atMax`, when given, is the caption's value at the top of the range,
+    /// for a slider whose last stop means "no limit".
     void sliderRow(int id, const char* prefix, const char* suffix, double& value, double lo,
                    double hi, double step, double scale, int decimals,
-                   std::uint32_t captionStroke, double trailing) {
+                   std::uint32_t captionStroke, double trailing, const char* atMax = nullptr) {
         const double span = hi - lo;
         // The track lands 22px below the cursor, so its hit band -- ten above
         // to twenty below -- is known before the caption is laid out.
@@ -408,7 +416,12 @@ struct Painter {
         }
 
         char caption[96];
-        std::snprintf(caption, sizeof caption, "%s%.*f%s", prefix, decimals, value * scale, suffix);
+        if (atMax != nullptr && value >= hi) {
+            std::snprintf(caption, sizeof caption, "%s%s", prefix, atMax);
+        } else {
+            std::snprintf(caption, sizeof caption, "%s%.*f%s", prefix, decimals, value * scale,
+                          suffix);
+        }
         label(caption, cy + 8.0, 13.0, kPaper, captionStroke);
         cy += 22.0;
 
@@ -647,7 +660,7 @@ bool SettingsPanel::render(MenuContext& ctx) {
             }
             p.cy += 40.0;
 
-            p.checkbox(kNumberKeysUseItems, "Number Keys Use Items (off = swap loadout)");
+            p.checkbox(kAutoSaveLoadouts, "Automatically Save Loadouts (always on with touch)");
             p.checkbox(kUseMouseControls, "Use Mouse Controls (K toggles in-game)");
             p.checkbox(kInvertAttack, "Invert Attack Button (attack unless held)");
             p.checkbox(kInvertDefend, "Invert Defend Button (defend unless held)");
@@ -670,7 +683,9 @@ bool SettingsPanel::render(MenuContext& ctx) {
             p.checkbox(kShowMobDamageBoard, "Damage % on boss bars (Eternal, Apex & Universal)");
             p.checkbox(kShowMobDamageBoardSuper, "Damage % on Super boss bars too");
             p.checkbox(kAntialiasing, "Anti-aliasing");
+#ifdef __EMSCRIPTEN__
             p.checkbox(kGpuAcceleration, "GPU Acceleration");
+#endif
             p.checkbox(kDesynchronizedCanvas, "Low Latency Canvas (may flicker)");
             p.checkbox(kDisableUltraParticles, "Disable Ultra+ Particles");
             p.checkbox(kShowConsoleLogs, "Show Console Logs");
@@ -683,8 +698,12 @@ bool SettingsPanel::render(MenuContext& ctx) {
             // The next two captions are outlined in the slider thumb's
             // leftover grey rather than black. The browser build does it too,
             // and the panel does not read the same with them "corrected".
-            p.sliderRow(kMobFramerate, "Mob Animation FPS: ", "", st.mobFramerate, 5.0, 60.0, 1.0,
-                        1.0, 0, kTrackGrey, 25.0);
+            // The top stop is every frame, which is also the default: a 144 Hz
+            // display animates at 144 there, not 60.
+            p.sliderRow(kMobFramerate, "Mob Animation FPS: ", "",
+                        settings.render.mobAnimationFps, 5.0,
+                        WorldRenderer::kMobAnimationUncapped, 1.0, 1.0, 0, kTrackGrey, 25.0,
+                        "Max");
             p.sliderRow(kInterpolation, "Interpolation: ", "", settings.interpolation,
                         0.05, 0.5, 0.01, 1.0, 2, kTrackGrey, 30.0);
 

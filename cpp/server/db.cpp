@@ -23,6 +23,7 @@
 #include "shared/core/civil_date.h"
 #include "shared/core/text.h"
 #include "shared/game/checkpoints.h"
+#include "shared/game/config.h"
 #include "shared/game/constants.h"
 #include "shared/game/player_flags.h"
 
@@ -122,8 +123,10 @@ void appendExtras(const Json& extra, Json& out) {
 /// double's exact integer range for the next 200,000 years.
 Json millisJson(std::int64_t millis) { return Json(static_cast<double>(millis)); }
 
-/// The TypeScript build's consumables, as the bare keys it saved them under in
-/// an account's rarity buckets, and the petal each one became.
+/// Inventory keys that are no longer what the item is saved under, and the key
+/// each one became: the TypeScript build's consumables, as the bare keys it
+/// saved them under in an account's rarity buckets, and petals whose id was
+/// renamed.
 struct LegacyConsumable {
     const char* key;
     const char* petal;
@@ -132,12 +135,22 @@ constexpr LegacyConsumable kLegacyConsumables[] = {
     {"speed_boost", "petal_powder"},
     {"health_potion", "petal_rose"},
     {"shield", "petal_shell"},
+    // The Magic Eye was `magic_eye` until 2026-12-10. petalIndex() resolves
+    // the old id, so a bag holding both showed two Magic Eye stacks, and only
+    // the new one could be crafted, sold or equipped from.
+    {"petal_magic_eye", "petal_magic_third_eye"},
 };
 
-/// Folds those consumables into their petals: `{"epic": {"shield": 3}}`
-/// becomes `{"epic": {"petal_shell": 3}}`, added to any shells already there.
-/// Same tier, same count; the bare key goes. This build has nothing that reads
-/// one, so left alone they were dead weight a player could never see or spend.
+/// A stored slot's petal id under its current name (see kLegacyConsumables).
+std::string currentPetalType(std::string petalType) {
+    if (petalType == kLegacyMagicEyePetalId) return kMagicEyePetalId;
+    return petalType;
+}
+
+/// Folds those keys into their petals: `{"epic": {"shield": 3}}` becomes
+/// `{"epic": {"petal_shell": 3}}`, added to any shells already there. Same
+/// tier, same count; the old key goes. This build has nothing that reads one,
+/// so left alone they were dead weight a player could never see or spend.
 void convertLegacyConsumables(Json& inventory) {
     if (!inventory.isObject()) return;
     const std::vector<std::string> tiers = inventory.keys();
@@ -199,6 +212,7 @@ PlayerRecord playerFromJson(const Json& value) {
     record.totalXp = value["totalXP"].asDouble(0);
     record.stars = value["stars"].asDouble(0);
     record.casinoChips = value["casinoChips"].asDouble(0);
+    record.killCoins = value["killCoins"].asDouble(0);
     record.casinoReadyAt = value["casinoReadyAt"].asDouble(0);
     record.dailyStreak = value["dailyStreak"].asInt(0);
     record.lastStreakDate = value["lastStreakDate"].asString();
@@ -309,10 +323,23 @@ PlayerRecord playerFromJson(const Json& value) {
             if (presets[name].isArray()) record.loadoutPresets[name] = readSlots(presets[name]);
         }
     }
+    record.activeLoadoutPreset = value["activeLoadoutPreset"].asInt(-1);
+    if (record.activeLoadoutPreset < 0 || record.activeLoadoutPreset >= kLoadoutPresetCount) {
+        record.activeLoadoutPreset = -1;
+    }
+    if (value["loadoutPresetSkills"].isObject()) {
+        const Json& presets = value["loadoutPresetSkills"];
+        for (const std::string& name : presets.keys()) {
+            if (!presets[name].isObject()) continue;
+            SkillSet saved;
+            readSkills(presets[name], saved, nullptr);
+            record.loadoutPresetSkills[name] = saved;
+        }
+    }
 
-    collectExtras(value, {"totalXP", "stars", "casinoChips", "casinoReadyAt", "dailyStreak", "lastStreakDate", "logoutSpot", "renderFlags",
+    collectExtras(value, {"totalXP", "stars", "casinoChips", "killCoins", "casinoReadyAt", "dailyStreak", "lastStreakDate", "logoutSpot", "renderFlags",
                           "equippedSkinId", "skinVotes", "favoriteSkins", "checkpoints", "inventory", "mobKills", "loadout",
-                          "loadoutInInventory", "loadoutPresets", "skills", "tp", "mazeTotalXP", "mazeSkills", "mazeTp"},
+                          "loadoutInInventory", "loadoutPresets", "activeLoadoutPreset", "loadoutPresetSkills", "skills", "tp", "mazeTotalXP", "mazeSkills", "mazeTp"},
                   record.extra);
     return record;
 }
@@ -351,6 +378,7 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
         for (const auto& [name, slots] : record.loadoutPresets) presets[name] = writeSlots(slots);
         out["loadoutPresets"] = presets;
     }
+    if (record.activeLoadoutPreset >= 0) out["activeLoadoutPreset"] = record.activeLoadoutPreset;
     if (record.mobKills.isObject() && record.mobKills.size() > 0) {
         out["mobKills"] = placeholders ? Json() : record.mobKills;
     }
@@ -371,6 +399,15 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
         // so a save diffs cleanly against an old backup instead of dropping it.
         out["tp"] = record.talentPoints();
     }
+    if (!record.loadoutPresetSkills.empty()) {
+        Json presets = Json::object();
+        // Written even when the saved tree is empty: an empty tree saved with
+        // a preset still means "load this preset with no talents".
+        for (const auto& [name, set] : record.loadoutPresetSkills) {
+            presets[name] = writeSkills(set, Json::object());
+        }
+        out["loadoutPresetSkills"] = presets;
+    }
     // The maze track, on the same terms and only when it carries anything.
     if (record.mazeTotalXp != 0) out["mazeTotalXP"] = record.mazeTotalXp;
     const Json mazeSkills = writeSkills(record.mazeSkills, record.mazeSkillsExtra);
@@ -383,6 +420,7 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
     // file has one record per account -- the noise is not free.
     if (record.stars != 0) out["stars"] = record.stars;
     if (record.casinoChips != 0) out["casinoChips"] = record.casinoChips;
+    if (record.killCoins != 0) out["killCoins"] = record.killCoins;
     if (record.casinoReadyAt != 0) out["casinoReadyAt"] = record.casinoReadyAt;
     if (record.renderFlags != 0) out["renderFlags"] = static_cast<double>(record.renderFlags);
     if (!record.equippedSkinId.empty()) out["equippedSkinId"] = record.equippedSkinId;
@@ -761,7 +799,7 @@ StoredItem StoredItem::fromJson(const Json& value) {
 
     item.type = value["type"].asString("petal");
     item.rarity = parseRarity(value["rarity"].asString("common"));
-    item.petalType = value["petalType"].asString();
+    item.petalType = currentPetalType(value["petalType"].asString());
     if (value["health"].isNumber()) {
         item.health = value["health"].asDouble();
         item.hasHealth = true;
@@ -1226,41 +1264,69 @@ void Database::setChatTermEdits(const ChatTermEdits& edits) {
 
 void Database::reloadChatTerms() { chatTerms_ = chatTermEdits().applied(); }
 
-bool Database::guestCreationBlocked(const std::string& addressHash) const {
+bool Database::addressBlocked(const char* table, const std::string& addressHash) const {
     if (addressHash.empty()) return false;
     // The const read: the table's cached text stays good.
-    const Json& table = otherTop_["guestBlocks"];
-    return table.isObject() && table.contains(addressHash);
+    const Json& blocks = otherTop_[table];
+    return blocks.isObject() && blocks.contains(addressHash);
 }
 
-bool Database::blockGuestCreation(const std::string& addressHash, const std::string& by) {
-    if (addressHash.empty() || guestCreationBlocked(addressHash)) return false;
+bool Database::addAddressBlock(const char* table, const std::string& addressHash,
+                               const std::string& by) {
+    if (addressHash.empty() || addressBlocked(table, addressHash)) return false;
     Json entry = Json::object();
     entry["by"] = Json(by);
     entry["at"] = millisJson(nowMillis());
-    rawTable("guestBlocks")[addressHash] = std::move(entry);
+    rawTable(table)[addressHash] = std::move(entry);
     markDirty();
     return true;
 }
 
-bool Database::unblockGuestCreation(const std::string& addressHash) {
-    if (!guestCreationBlocked(addressHash)) return false;
-    rawTable("guestBlocks").erase(addressHash);
+bool Database::removeAddressBlock(const char* table, const std::string& addressHash) {
+    if (!addressBlocked(table, addressHash)) return false;
+    rawTable(table).erase(addressHash);
     markDirty();
     return true;
 }
 
-std::vector<Database::GuestBlock> Database::guestBlocks() const {
-    std::vector<GuestBlock> blocks;
-    const Json& table = otherTop_["guestBlocks"];
-    if (!table.isObject()) return blocks;
-    for (const std::string& hash : table.keys()) {
-        const Json& entry = table[hash];
+std::vector<Database::AddressBlock> Database::addressBlocks(const char* table) const {
+    std::vector<AddressBlock> blocks;
+    const Json& stored = otherTop_[table];
+    if (!stored.isObject()) return blocks;
+    for (const std::string& hash : stored.keys()) {
+        const Json& entry = stored[hash];
         blocks.push_back({hash, entry["by"].asString(), entry["at"].asInt64()});
     }
-    std::stable_sort(blocks.begin(), blocks.end(),
-                     [](const GuestBlock& a, const GuestBlock& b) { return a.atMillis < b.atMillis; });
+    std::stable_sort(blocks.begin(), blocks.end(), [](const AddressBlock& a, const AddressBlock& b) {
+        return a.atMillis < b.atMillis;
+    });
     return blocks;
+}
+
+bool Database::guestCreationBlocked(const std::string& addressHash) const {
+    return addressBlocked("guestBlocks", addressHash);
+}
+bool Database::blockGuestCreation(const std::string& addressHash, const std::string& by) {
+    return addAddressBlock("guestBlocks", addressHash, by);
+}
+bool Database::unblockGuestCreation(const std::string& addressHash) {
+    return removeAddressBlock("guestBlocks", addressHash);
+}
+std::vector<Database::AddressBlock> Database::guestBlocks() const {
+    return addressBlocks("guestBlocks");
+}
+
+bool Database::signupsBlocked(const std::string& addressHash) const {
+    return addressBlocked("signupBlocks", addressHash);
+}
+bool Database::blockSignups(const std::string& addressHash, const std::string& by) {
+    return addAddressBlock("signupBlocks", addressHash, by);
+}
+bool Database::unblockSignups(const std::string& addressHash) {
+    return removeAddressBlock("signupBlocks", addressHash);
+}
+std::vector<Database::AddressBlock> Database::signupBlocks() const {
+    return addressBlocks("signupBlocks");
 }
 
 static std::string accountToText(const Account& account) { return accountToJson(account).dump(0); }

@@ -52,6 +52,8 @@ struct Profile {
     double totalXp = 0;
     int level = 1;
     double stars = 0;   ///< see PlayerProgress::stars
+    /// The shop's second currency (shared/game/shop.h killCoinsForKill).
+    double killCoins = 0;
 
     struct Stack {
         std::uint16_t petalIndex = 0;
@@ -189,6 +191,10 @@ struct NotificationEntry {
     /// travels verbatim rather than being re-derived from the timestamp.
     std::string id;
     net::NotificationKind kind = net::NotificationKind::Generic;
+    /// What the notice is about, which its row draws as the icon: a petal
+    /// index for a craft, a mob index for a universal spawn, kInvalidIndex
+    /// for anything else.
+    std::uint16_t subject = kInvalidIndex;
     std::string message;
     /// Unix milliseconds, so "3 days ago" can be measured against a wall clock
     /// rather than against this process's uptime.
@@ -414,9 +420,13 @@ struct TradeOutcome {
 struct ShopOutcome {
     bool pending = false;      ///< a result arrived that the panel has not read
     bool redeem = false;       ///< false for a purchase
+    bool killCoinRoll = false; ///< a kill-coin roll's answer
     bool ok = false;
     double stars = 0;          ///< what a redeemed code paid
     std::string message;
+    /// What a kill-coin roll landed on; kNoPetal otherwise.
+    std::uint16_t petalIndex = kNoPetal;
+    Rarity rarity = Rarity::Common;
 };
 
 /// The Account panel's change-password reply, read the way ShopOutcome is:
@@ -792,7 +802,9 @@ public:
     /// stores the whole loadout on the account; loading re-equips it, and the
     /// server answers both with a Notice.
     void saveLoadoutPreset(int preset);
-    void loadLoadoutPreset(int preset);
+    /// With `autoSave`, the server first saves the loadout into the preset it
+    /// was last loaded from or saved to, when that is another one.
+    void loadLoadoutPreset(int preset, bool autoSave = false);
     /// Clicks the petal in an active loadout slot.
     ///
     /// What the browser build reaches with U + the slot's number. Only the
@@ -854,6 +866,8 @@ public:
     /// price is the server's to decide -- the slot says which card, not what
     /// it costs.
     void requestBuyPetal(std::uint16_t petalIndex, Rarity rarity, int offerSlot = -1);
+    /// One kill-coin roll (net::ClientMessage::RollKillCoins).
+    void requestRollKillCoins();
     /// Redeems a star code. The answer lands in shopOutcome().
     void requestRedeemCode(const std::string& code);
     /// Changes this session's account password. The answer lands in

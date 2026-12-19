@@ -261,6 +261,7 @@ add_library(flix_client STATIC
   client/app_boss_leaderboards.cpp
   client/chat_bubbles.cpp
   client/chat_format.cpp
+  client/console_log.cpp
   client/net_client.cpp
   client/world_view.cpp
   client/ui/draw.cpp
@@ -664,12 +665,13 @@ if(EMSCRIPTEN)
   set_property(TARGET flowrix_server APPEND PROPERTY LINK_DEPENDS ${FLIX_DATA_STAGED}
                ${CMAKE_CURRENT_SOURCE_DIR}/server/node/pre_init.js)
 
-  # Shared by both web targets. Memory grows because game state and transient
-  # command data are not fixed-size; browser rendering itself stays in the
-  # browser's Canvas2D surfaces rather than a Wasm software framebuffer.
+  # Shared by every web target, the asm.js offline page included -- so neither
+  # -msimd128 (which wasm2js cannot translate; each wasm target passes it
+  # itself) nor the memory size (each target states its own) belongs here.
+  # Browser rendering stays in the browser's Canvas2D surfaces rather than a
+  # Wasm software framebuffer.
   set(FLIX_WEB_LINK_OPTIONS
   "-sEXIT_RUNTIME=0"
-  "-msimd128"
   "-sMALLOC=mimalloc"
   )
 
@@ -844,6 +846,12 @@ if(EMSCRIPTEN)
     "-sWASMFS"
     "-sSINGLE_FILE=1"
     "-sSTACK_SIZE=4194304"
+    # Without these the link takes emscripten's default: 16MB that cannot
+    # grow, which the embedded content and mimalloc's first arenas exhaust
+    # before main() -- the asm.js page aborted with an OOM on launch for as
+    # long as it went without them.
+    "-sALLOW_MEMORY_GROWTH=1"
+    "-sINITIAL_MEMORY=684MB"
     "-flto"
     "-sEVAL_CTORS=0"
     "-fno-rtti"
@@ -872,9 +880,7 @@ if(EMSCRIPTEN)
   )
   target_link_options(flowrix_offline PRIVATE
     ${FLIX_OFFLINE_LINK_OPTIONS}
-    "-msimd128"
-    "-sALLOW_MEMORY_GROWTH=1"
-    "-sINITIAL_MEMORY=684MB")
+    "-msimd128")
 
   # --- the offline build, without WebAssembly --------------------------------
   # The same page for a browser that has no wasm engine: -sWASM=0 runs the

@@ -41,7 +41,13 @@ namespace {
 
 constexpr double kPad = kMenuPadding;
 constexpr double kTitleHeight = 30.0;
-constexpr double kTitleGap = 26.0;
+/// Under the title: the progress line and bar, then the rarity tabs over the
+/// columns.
+constexpr double kTitleGap = 34.0;
+constexpr double kProgressTextY = 4.0;   ///< below the title band
+constexpr double kColumnTabH = 5.0;
+constexpr double kColumnTabGap = 4.0;    ///< tab bottom to the first row
+constexpr double kRowBandPad = 3.0;      ///< a row stripe reaches past its cells
 /// The cell the shared item chrome is written in, and the gap the reference
 /// leaves between two of them. The bestiary is a grid of SEPARATE plates, not
 /// the edge-to-edge sheet the panel used to draw: neighbours never share a
@@ -997,11 +1003,27 @@ bool GalleryPanel::render(MenuContext& ctx) {
     const double gridWidth = columns * kCell + (columns - 1) * kGridGap;
     const double startX = view.x + std::max(0.0, (view.w - gridWidth) * 0.5);
 
+    // Progress over every mob and shown tier, not just the rows on screen.
+    int found = 0;
+    int total = 0;
+    for (const std::uint16_t mobIndex : mobRows().order) {
+        for (int tier = 0; tier < columns; ++tier) {
+            ++total;
+            if (profile.killCount(mobIndex, galleryRarity(tier)) > 0) ++found;
+        }
+    }
+
     std::vector<Cell> cells;
     cells.reserve(content().mobCount() * columns);
     double y = kContentTop;
     // Declaration order, not index order: the registry's indices are sorted.
+    // A mob gets a row only once this account has killed one at any tier.
     for (const std::uint16_t mobIndex : mobRows().order) {
+        bool anyKill = false;
+        for (int tier = 0; tier < kTierColumns && !anyKill; ++tier) {
+            anyKill = profile.killCount(mobIndex, galleryRarity(tier)) > 0;
+        }
+        if (!anyKill) continue;
         for (int tier = 0; tier < columns; ++tier) {
             const Rarity rarity = galleryRarity(tier);
             Cell cell;
@@ -1069,12 +1091,53 @@ bool GalleryPanel::render(MenuContext& ctx) {
         }
     }
 
+    // --- header: the found count, then a rarity tab over each column ---------
+    {
+        TextStyle caption = galleryStyle(13.0, kPaper);
+        caption.align = Align::Centre;
+        caption.baseline = Baseline::Top;
+        text(canvas, std::to_string(found) + " / " + std::to_string(total) + " Mobs",
+             startX + gridWidth * 0.5, panel.y + kPad + kTitleHeight + kProgressTextY, caption);
+        const double tabTop = contentTop - kColumnTabGap - kColumnTabH;
+        for (int tier = 0; tier < columns; ++tier) {
+            setFill(canvas, rarityColor(galleryRarity(tier)));
+            canvas.beginPath();
+            canvas.rect(static_cast<float>(startX - kGridGap/2 + tier * (kCell + kGridGap)),
+                             static_cast<float>(tabTop), static_cast<float>(kCell+kGridGap),
+                             static_cast<float>(kColumnTabH));
+            canvas.fill();
+        }
+    }
+
     // --- cells -------------------------------------------------------------
     canvas.save();
     canvas.beginPath();
     canvas.rect(static_cast<float>(view.x), static_cast<float>(view.y), static_cast<float>(view.w),
                 static_cast<float>(view.h));
     canvas.clip();
+
+    if (cells.empty()) {
+        TextStyle empty = galleryStyle(16.0, kPaper);
+        empty.align = Align::Centre;
+        empty.baseline = Baseline::Middle;
+        text(canvas, "Defeat mobs to add them to the Mob Gallery", view.x + view.w * 0.5,
+             view.y + view.h * 0.4, empty);
+    }
+
+    // for (std::size_t i = 0; i < cells.size(); i += static_cast<std::size_t>(columns)) {
+    //     const std::size_t row = i / static_cast<std::size_t>(columns);
+    //     if (row % 2 == 1) continue;
+    //     const Rect& first = cells[i].rect;
+    //     const double top = panel.y + first.y - scroll_.offset - kRowBandPad;
+    //     if (top > view.bottom() || top + kCell + kRowBandPad * 2 < view.y) continue;
+    //     setFill(canvas, shade(kGallerySkin.fill, 0.9));
+    //     canvas.beginPath();
+    //     canvas.roundRect(static_cast<float>(startX - kRowBandPad), static_cast<float>(top),
+    //                      static_cast<float>(gridWidth + kRowBandPad * 2),
+    //                      static_cast<float>(kCell + kRowBandPad * 2),
+    //                      static_cast<float>(kCellRadius + kRowBandPad));
+    //     canvas.fill();
+    // }
 
     for (std::size_t i = 0; i < cells.size(); ++i) {
         const Cell& cell = cells[i];
@@ -1106,6 +1169,22 @@ bool GalleryPanel::render(MenuContext& ctx) {
         if (known) {
             setStroke(canvas, shade(rarityColor(cell.rarity), kItemTilePlateShade));
             canvas.setLineWidth(static_cast<float>(kCellRim));
+            canvas.stroke();
+        } else {
+            // canvas.save();
+            // canvas.setGlobalAlpha(0.35f);
+            // canvas.setFillStyle(Color{255, 255, 255, 255});
+            // canvas.fillText("?", rect.x + rect.w * 0.5, rect.y + rect.h * 0.5, 22.0f);
+            // canvas.restore();
+        }
+        // The cell under the pointer: a light ring just inside the plate.
+        if (static_cast<int>(i) == hovered) {
+            setStroke(canvas, 0xFFFFFFu, known ? 0.85 : 0.5);
+            canvas.setLineWidth(2.0f);
+            canvas.beginPath();
+            canvas.roundRect(static_cast<float>(rect.x + 1.0), static_cast<float>(rect.y + 1.0),
+                             static_cast<float>(rect.w - 2.0), static_cast<float>(rect.h - 2.0),
+                             static_cast<float>(kCellRadius));
             canvas.stroke();
         }
 

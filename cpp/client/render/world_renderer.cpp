@@ -175,6 +175,7 @@ const std::vector<const SvgDocument*>& WorldRenderer::artFor(const MapData& map)
         art_.push_back(sprites_ ? sprites_->tileArt(file) : nullptr);
     }
     artMap_ = &map;
+    boundaryArtKnown_ = false;
     return art_;
 }
 
@@ -399,13 +400,17 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
 void WorldRenderer::draw(Canvas& canvas, const WorldView& view, const Camera& camera,
                          Vec2 selfDrawn, double timeSeconds) const {
     realm_ = view.realm();
-    if (shakeOffset_.x == 0.0 && shakeOffset_.y == 0.0) {
-        draw(canvas, view.entities(), camera, selfDrawn, timeSeconds);
-        return;
-    }
+    // Anti-aliasing: every bitmap the world blits scaled -- the cached
+    // sprites, the terrain chunks -- filtered or nearest-texel, as the
+    // TypeScript client's imageSmoothingEnabled switch had it. Scoped to the
+    // world: the HUD and the panels over it keep their own smoothing.
+    canvas.save();
+    canvas.setImageSmoothingEnabled(options.antialiasing);
     // The world, the viewer's flower with it, is drawn through a camera
     // pushed by the shake; the caller's stays where the cursor expects it.
-    draw(canvas, view.entities(), shakenCamera(camera), selfDrawn, timeSeconds);
+    const bool still = shakeOffset_.x == 0.0 && shakeOffset_.y == 0.0;
+    draw(canvas, view.entities(), still ? camera : shakenCamera(camera), selfDrawn, timeSeconds);
+    canvas.restore();
 }
 
 Camera WorldRenderer::shakenCamera(const Camera& camera) const {
@@ -441,6 +446,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     opMark_ = canvasOps();
     ++frame_;
     radiationClouds_.clear();
+    webs_.clear();
 #ifdef __EMSCRIPTEN__
     // A new frame empties the glitch atlas. One that ran out of room last
     // frame is made bigger now, between frames, and one nothing has wanted
@@ -653,6 +659,7 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
                content_->mob(entity.typeIndex).npc.service==NpcService::Market;
     };
     mobLabels_.clear();
+    mobTextDraws_ = 0;
     for (const net::EntityKind kind : kOrder) {
         // A drop's glitter opens the drop layer, so it lies UNDER every drop,
         // live or dying, and over the flowers below. Drawn with the effects it
@@ -697,7 +704,10 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         for (const DyingPetal& dying : dyingPetals_) {
             if (layerOf(dying.entity) == kind && !isMoon(dying.entity)) drawDyingPetal(dying);
         }
-        if (kind == net::EntityKind::Effect) drawRadiation(canvas, camera);
+        if (kind == net::EntityKind::Effect) {
+            drawWebs(canvas, camera);
+            drawRadiation(canvas, camera);
+        }
         chargeOps(kind == net::EntityKind::Mob || kind == net::EntityKind::Npc ? ops_.mobs
                   : kind == net::EntityKind::Petal      ? ops_.petals
                   : kind == net::EntityKind::Drop       ? ops_.items

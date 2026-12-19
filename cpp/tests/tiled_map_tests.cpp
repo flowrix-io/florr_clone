@@ -1040,7 +1040,8 @@ TEST(the_shipped_map_collides_with_authored_shapes_everywhere) {
 }
 
 // Past a map's edge the frame is left black: the boundary wall is not
-// repeated out there (dropped to keep the antennae zoom smooth).
+// repeated out there (dropped to keep the antennae zoom smooth) unless the
+// player turns Dynamic Skybox on -- see the next test.
 TEST(outside_the_map_is_black) {
     WorldMaps maps;
     Terrain terrain;
@@ -1066,6 +1067,34 @@ TEST(outside_the_map_is_black) {
     CHECK_EQ(pixels[3], std::uint8_t(255));
     const std::size_t last = pixels.size() - 4;
     CHECK(pixels[last] + pixels[last + 1] + pixels[last + 2] > 0);
+}
+
+TEST(dynamic_skybox_carries_the_boundary_wall_past_the_edge) {
+    WorldMaps maps;
+    Terrain terrain;
+    std::string error;
+    CHECK(loadContent(testsupport::dataDir(), error));
+    CHECK(maps.load(testsupport::dataDir(), &terrain, error));
+    SpriteCache sprites;
+    sprites.build(content(), testsupport::dataDir());
+    WorldRenderer renderer;
+    renderer.setSprites(&sprites);
+    renderer.setWorldMaps(&maps);
+    renderer.options.dynamicSkybox = true;
+    WorldView view;
+    view.setRealm(Realm::Overworld);
+    // Wholly past the map's top-left corner: nothing of the map itself is in
+    // the frame, so anything not black is the repeated wall.
+    const Vec2 outside{-512, -512};
+    Canvas canvas = Canvas::createVirtual(64, 64);
+    renderer.draw(canvas, view, testsupport::frameCamera(64, outside), outside, 0);
+    const auto pixels = canvas.getImageData(0, 0, 64, 64);
+    CHECK_EQ(pixels.size(), 64u * 64u * 4u);
+    int lit = 0;
+    for (std::size_t p = 0; p + 3 < pixels.size(); p += 4) {
+        if (pixels[p] + pixels[p + 1] + pixels[p + 2] > 0) ++lit;
+    }
+    CHECK(lit > 64 * 64 / 2);
 }
 
 TEST(outside_every_biome_and_instance_is_opaque_black_on_every_side) {

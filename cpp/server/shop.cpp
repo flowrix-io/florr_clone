@@ -1,4 +1,5 @@
-// Spending and earning stars outside the world: the star shop and star codes.
+// Spending and earning stars outside the world: the star shop and star codes,
+// and the kill-coin roll.
 
 #include "server/game_server.h"
 
@@ -292,6 +293,55 @@ void GameServer::handleBuyPetal(Session& session, net::Connection& connection, B
     database_.markDirty();
     sendProfile(session, connection);
     sendShopResult(connection, net::ShopResultKind::Purchase, true, 0, {});
+}
+
+/// One kill-coin roll: kKillCoinRollCost coins off the account, one random
+/// petal (rollKillCoinPetal) into its bag. Kill coins live on the record
+/// alone, so unlike a star purchase there is no body to level them onto.
+void GameServer::handleRollKillCoins(Session& session, net::Connection& connection) {
+    if (!session.authenticated()) return;
+    const auto refuse = [&](const std::string& why) {
+        sendShopResult(connection, net::ShopResultKind::KillCoinRoll, false, 0, why);
+    };
+    // Not from inside the ring, for the reason handleBuyPetal gives: the
+    // petal would go to the account's bag, out of reach until the run ends.
+    const cluster::ClientState& there = session.elsewhere.state;
+    if ((session.playing() && (session.realm == Realm::Arena || session.eventKit)) ||
+        (there.playing && (there.arena || there.eventKit))) {
+        refuse("The shop is closed in the arena.");
+        return;
+    }
+    // Rolled at the Bounty Keeper and nowhere else. On a sharded game the
+    // body is on another server, which said at the fence whether it was
+    // standing there (Session::Elsewhere::atKillCoins).
+    if (playingElsewhere(session)) {
+        if (!session.elsewhere.atKillCoins) {
+            refuse("You are too far from the " + std::string(kKillCoinNpcName) + ".");
+            return;
+        }
+    } else if (serviceAtHand(session, NpcService::KillCoins,
+                             "the " + std::string(kKillCoinNpcName), refuse) == NULL_ENTITY) {
+        return;
+    }
+    // Read first, so a refusal does not mark the row for the journal.
+    const PlayerRecord* held = database_.findProgress(session.userId);
+    if (held == nullptr || held->killCoins < kKillCoinRollCost) {
+        refuse("Not enough Kill Coins.");
+        return;
+    }
+    const KillCoinRoll roll = rollKillCoinPetal(killCoinRng_);
+    if (roll.petalIndex == kNoPetal) {
+        refuse("There is nothing to roll.");
+        return;
+    }
+
+    PlayerRecord& record = database_.progress(session.userId);
+    record.killCoins -= kKillCoinRollCost;
+    giveToInventory(record, roll.petalIndex, roll.rarity, 1);
+    database_.markDirty();
+    sendProfile(session, connection);
+    sendShopResult(connection, net::ShopResultKind::KillCoinRoll, true, 0, {}, roll.petalIndex,
+                   roll.rarity);
 }
 
 /// Redeems a star code.

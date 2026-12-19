@@ -296,9 +296,11 @@ TEST(a_glitch_petals_hits_are_green_and_come_at_the_three_rolled_amounts) {
     for (int i = 0; i < 4000; ++i) {
         const double before = sim.world.get<Health>(mob).current;
         sim.step();
-        // One number per exchange (kPetalContactExchanges), each rolled.
+        // One number per exchange (kPetalContactExchanges) of each of the
+        // tick's contact bites, each rolled.
         const std::vector<WireEvent> numbers = sim.numbersOn(mob);
-        CHECK_EQ(numbers.size(), std::size_t(kPetalContactExchanges));
+        CHECK_EQ(numbers.size(),
+                 std::size_t(kPetalContactExchanges * sim.combat.contactBites()));
         double lost = 0.0;
         for (const WireEvent& number : numbers) {
             CHECK(isGreen(number));
@@ -308,7 +310,7 @@ TEST(a_glitch_petals_hits_are_green_and_come_at_the_three_rolled_amounts) {
         // The numbers are what the bar actually lost, not repainted labels.
         CHECK_NEAR(before - sim.world.get<Health>(mob).current, lost, 1e-6);
     }
-    CHECK_EQ(tally.total(), 4000 * kPetalContactExchanges);
+    CHECK(tally.total() >= 4000 * kPetalContactExchanges);
     checkShares(tally);
 }
 
@@ -323,7 +325,8 @@ TEST(an_ordinary_petals_hits_are_never_green_and_never_rolled) {
     for (int i = 0; i < 200; ++i) {
         sim.step();
         const std::vector<WireEvent> numbers = sim.numbersOn(mob);
-        CHECK_EQ(numbers.size(), std::size_t(kPetalContactExchanges));
+        CHECK_EQ(numbers.size(),
+                 std::size_t(kPetalContactExchanges * sim.combat.contactBites()));
         for (const WireEvent& number : numbers) {
             CHECK(!isGreen(number));
             CHECK_NEAR(number.amount, kPetalDamage, 1e-9);
@@ -483,8 +486,10 @@ TEST(a_colony_shares_one_glitch_roll_rather_than_rolling_per_termite) {
         const std::vector<WireEvent> a = sim.numbersOn(struck);
         const std::vector<WireEvent> b = sim.numbersOn(left);
         const std::vector<WireEvent> c = sim.numbersOn(right);
-        // One number per exchange (kPetalContactExchanges) on each.
-        const std::size_t hits = std::size_t(kPetalContactExchanges);
+        // One number per exchange (kPetalContactExchanges) of each of the
+        // tick's contact bites, on each.
+        const std::size_t hits =
+            std::size_t(kPetalContactExchanges * sim.combat.contactBites());
         CHECK_EQ(a.size(), hits);
         CHECK_EQ(b.size(), hits);
         CHECK_EQ(c.size(), hits);
@@ -499,7 +504,7 @@ TEST(a_colony_shares_one_glitch_roll_rather_than_rolling_per_termite) {
             tally.add(a[h].amount + b[h].amount + c[h].amount);
         }
     }
-    CHECK_EQ(tally.total(), 4000 * kPetalContactExchanges);
+    CHECK(tally.total() >= 4000 * kPetalContactExchanges);
     checkShares(tally);
 }
 

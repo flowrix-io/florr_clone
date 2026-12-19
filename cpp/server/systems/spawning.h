@@ -169,7 +169,8 @@ struct LatentMob {
 // Tuning
 // ---------------------------------------------------------------------------
 
-/// The DEFAULT buffered viewport: half a 1920x1080 screen plus 500 units of
+/// The DEFAULT buffered viewport: half a default screen (kViewportWidth x
+/// kViewportHeight, gardn's 1920x1080 at camera zoom 0.9) plus 500 units of
 /// buffer on each side. It is the box a mob has to be inside to count as seen,
 /// and it is what decides which bands are worth waking.
 ///

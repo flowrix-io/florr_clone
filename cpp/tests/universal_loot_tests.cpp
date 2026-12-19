@@ -127,69 +127,62 @@ std::vector<DropItem> rolledRewards(const ContentRegistry& registry, const std::
 
 } // namespace
 
-TEST(universal_loot_solo_and_squad_floors_include_the_exact_boundary) {
-    for (unsigned count = 1; count <= 4; ++count) {
-        UniversalDamageLedger ledger;
-        std::vector<UniversalParticipant> roster;
-        for (unsigned i = 1; i <= count; ++i) roster.push_back(participant(i));
-        const double threshold = 10000.0 * universalDamageFloorPercent(count) / 100.0;
-        recordUniversalDamage(ledger, roster.front(), roster, threshold - 1.0, 10000.0);
-        CHECK(selectUniversalRecipients(ledger).empty());
-        recordUniversalDamage(ledger, roster.front(), roster, 1.0, 10000.0);
-        CHECK_EQ(selectUniversalRecipients(ledger).size(), std::size_t{count});
-    }
-    CHECK_EQ(universalDamageFloorPercent(5), 86.25);
-    CHECK_EQ(universalDamageFloorPercent(6), 88.125);
+TEST(universal_loot_pays_each_account_on_its_own_damage_at_the_exact_boundary) {
+    UniversalDamageLedger ledger;
+    const auto a = participant(1), b = participant(2);
+    const double floor = 10000.0 * kUniversalDamageFloorPercent / 100.0;
+    CHECK_EQ(floor, 150.0);
+    recordUniversalDamage(ledger, a, floor - 1.0, 10000.0);
+    recordUniversalDamage(ledger, b, 9000.0, 10000.0);
+    // b's damage carries nobody else: a is paid only once a's own damage
+    // reaches the floor.
+    auto recipients = selectUniversalRecipients(ledger);
+    CHECK_EQ(recipients.size(), std::size_t{1});
+    CHECK_EQ(recipients.front().userId, b.userId);
+    recordUniversalDamage(ledger, a, 1.0, 10000.0);
+    CHECK_EQ(selectUniversalRecipients(ledger).size(), std::size_t{2});
+    CHECK_EQ(universalDamageFor(ledger, a.userId), floor);
 }
 
-TEST(universal_loot_squad_changes_merge_history_without_lowering_the_floor) {
+TEST(universal_loot_has_no_player_cap_beyond_the_damage_floor) {
     UniversalDamageLedger ledger;
-    const auto a = participant(1), b = participant(2), c = participant(3), d = participant(4);
-    recordUniversalDamage(ledger, a, {a, b}, 4900, 10000);
-    // Leaving the squad and dealing another one percent still needs the
-    // original two-person floor, and cannot award a second solo copy.
-    recordUniversalDamage(ledger, a, {a}, 100, 10000);
-    CHECK_EQ(selectUniversalRecipients(ledger).size(), std::size_t{2});
-    recordUniversalDamage(ledger, c, {c, d}, 3200, 10000);
-    CHECK_EQ(ledger.cohorts.size(), std::size_t{2});
-    // Joining after all damage was dealt must still merge both historical
-    // squads; even their departed members count toward the new requirement.
-    refreshUniversalRoster(ledger, {a, c});
-    CHECK_EQ(ledger.cohorts.size(), std::size_t{1});
-    CHECK_EQ(ledger.cohorts.front().members.size(), std::size_t{4});
-    CHECK(selectUniversalRecipients(ledger).empty());
-    recordUniversalDamage(ledger, a, {a, c}, 50, 10000);
-    CHECK_EQ(selectUniversalRecipients(ledger).size(), std::size_t{4});
-    CHECK_EQ(universalCohortDamageFor(ledger, a.userId), 8250.0);
+    // Sixty-six accounts at exactly 1.5% each are all paid; the 67th, with
+    // what health is left, is under the floor.
+    for (unsigned i = 1; i <= 66; ++i) recordUniversalDamage(ledger, participant(i), 150.0, 10000.0);
+    recordUniversalDamage(ledger, participant(67), 100.0, 10000.0);
+    CHECK_EQ(selectUniversalRecipients(ledger).size(), std::size_t{66});
 }
 
 TEST(universal_loot_accounts_survive_respawn_reconnect_and_splitter_without_duplicate_rewards) {
     UniversalDamageLedger ledger;
     auto a = participant(1);
-    recordUniversalDamage(ledger, a, {a}, 100, 10000);
+    recordUniversalDamage(ledger, a, 100, 10000);
     a.body = 99;
     a.owner = 88;
     auto otherHalf = a;
     otherHalf.body = 100;
-    recordUniversalDamage(ledger, a, {a, otherHalf}, 50, 10000);
+    recordUniversalDamage(ledger, a, 25, 10000);
+    recordUniversalDamage(ledger, otherHalf, 25, 10000);
     const auto recipients = selectUniversalRecipients(ledger);
     CHECK_EQ(recipients.size(), std::size_t{1});
     CHECK_EQ(recipients.front().owner, 88u);
-    CHECK_EQ(ledger.cohorts.front().members.size(), std::size_t{1});
-    CHECK_EQ(universalCohortDamageFor(ledger, a.userId), 150.0);
+    CHECK_EQ(ledger.members.size(), std::size_t{1});
+    CHECK_EQ(universalDamageFor(ledger, a.userId), 150.0);
 }
 
-TEST(universal_loot_bots_count_as_members_but_do_not_receive_inventory_rewards) {
+TEST(universal_loot_bots_do_not_receive_inventory_rewards_or_carry_their_squad) {
     UniversalDamageLedger ledger;
     const auto a = participant(1);
     const UniversalParticipant bot{"bot:2", 2, 0};
-    recordUniversalDamage(ledger, bot, {a, bot}, 5000, 10000);
+    recordUniversalDamage(ledger, bot, 5000, 10000);
+    CHECK(selectUniversalRecipients(ledger).empty());
+    recordUniversalDamage(ledger, a, 150, 10000);
     const auto recipients = selectUniversalRecipients(ledger);
     CHECK_EQ(recipients.size(), std::size_t{1});
     CHECK_EQ(recipients.front().userId, a.userId);
-    recordUniversalDamage(ledger, a, {a}, -50, 10000);
-    recordUniversalDamage(ledger, a, {a}, std::numeric_limits<double>::infinity(), 10000);
-    CHECK_EQ(ledger.creditedDamage, 5000.0);
+    recordUniversalDamage(ledger, a, -50, 10000);
+    recordUniversalDamage(ledger, a, std::numeric_limits<double>::infinity(), 10000);
+    CHECK_EQ(ledger.creditedDamage, 5150.0);
 }
 
 TEST(universal_combat_credits_only_applied_damage_not_heals_overkill_or_dead_hits) {
@@ -255,6 +248,21 @@ TEST(universal_spawn_pool_uses_eternal_compatible_apex_drop_types) {
     CHECK_EQ(pool.size(), std::size_t{3});
     CHECK(std::find(pool.begin(), pool.end(), fixture.content.petalIndex("corruption")) != pool.end());
     CHECK(std::find(pool.begin(), pool.end(), fixture.content.petalIndex("apex_only")) == pool.end());
+}
+
+TEST(boss_ant_holes_drop_full_soldier_egg_clutches_only) {
+    ContentRegistry registry;
+    std::string error;
+    CHECK(registry.load(testsupport::dataDir(), error));
+    const auto path = testsupport::dataFile("mob_drops.json");
+    for (bool universal : {false, true}) {
+        const auto drops = rolledRewards(registry, path, registry.mobIndex("ant_hole"), universal, 19);
+        std::map<std::uint16_t, int> counts;
+        for (const auto& drop : drops) ++counts[drop.configIndex];
+        CHECK_EQ(counts[registry.petalIndex("soldier_ant_egg")], universal ? 300 : 100);
+        CHECK_EQ(counts[registry.petalIndex("soil")], universal ? 30 : 10);
+        CHECK_EQ(counts[registry.petalIndex("shovel")], universal ? 30 : 10);
+    }
 }
 
 TEST(universal_normal_batches_use_apex_rules_with_their_own_grading_and_thirty_copies) {

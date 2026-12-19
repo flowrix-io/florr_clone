@@ -182,9 +182,9 @@ TEST(a_sponge_queues_a_direct_hit_and_repays_it_after_invulnerability) {
     CHECK_NEAR(arena.health(player), 100.0, 1e-9);
     CHECK_EQ(arena.world.get<SpongeDamageState>(player).effects.size(), std::size_t(1));
 
-    arena.step(1000.0 + net::kTickMillis);
+    arena.step(1000.0 + 0.5 * kPostHitInvulnerabilityMillis);
     CHECK_NEAR(arena.health(player), 100.0, 1e-9);
-    arena.step(1000.0 + 2.0 * net::kTickMillis);
+    arena.step(1000.0 + kPostHitInvulnerabilityMillis + net::kTickMillis);
     CHECK_NEAR(arena.health(player), 100.0 - 10.0 * net::kTickSeconds, 1e-9);
 }
 
@@ -798,13 +798,15 @@ TEST(mob_contact_is_paced_by_the_flowers_post_hit_window_alone) {
     CHECK_NEAR(a.world.get<Health>(player).hitCooldownUntilMillis,
                kPostHitInvulnerabilityMillis, 1e-9);
 
-    // The window spans one tick but not two, so resting contact costs a hit
-    // every other tick -- not one a tick, and not one every 500 ms.
+    // The window spans one contact bite but not two, so resting contact
+    // costs a hit every other bite -- not one a bite, and not one every
+    // 500 ms. Half a second after the first is fifteen more bites
+    // (kContactBitesPerSecond), seven of them landing.
     for (int tick = 1; tick <= 10; ++tick) a.step(tick * net::kTickMillis);
-    CHECK_NEAR(a.health(player), 40.0, 1e-9);
+    CHECK_NEAR(a.health(player), 20.0, 1e-9);
 
     a.step(1000.0);
-    CHECK_NEAR(a.health(player), 30.0, 1e-9);
+    CHECK_NEAR(a.health(player), 10.0, 1e-9);
 }
 
 TEST(a_disc_cuts_mob_contact_and_nothing_else) {
@@ -2248,16 +2250,52 @@ Entity equipPetal(Arena& a, Entity owner, std::uint16_t configIndex, Rarity rari
 } // namespace
 
 TEST(the_contact_clock_bites_as_often_a_second_at_any_tick_rate) {
+    // The first tick bites once, at its own time; every whole second of ticks
+    // after it holds the rate exactly.
     ContactClock clock;
+    clock.advance();
+    CHECK_EQ(clock.bites(), 1);
+    CHECK_NEAR(clock.agoMillis(0), 0.0, 1e-12);
     int bites = 0;
-    bool first = false;
     for (int tick = 0; tick < net::kTicksPerSecond * 3; ++tick) {
         clock.advance();
-        if (tick == 0) first = clock.bites();
-        if (clock.bites()) ++bites;
+        bites += clock.bites();
     }
-    CHECK(first);
     CHECK_EQ(bites, kContactBitesPerSecond * 3);
+}
+
+TEST(the_contact_pace_goes_as_often_a_second_at_any_tick_rate) {
+    ContactPaceClock clock;
+    clock.advance();
+    CHECK_EQ(clock.bites(), 1);
+    int goes = 0;
+    for (int tick = 0; tick < net::kTicksPerSecond * 3; ++tick) {
+        clock.advance();
+        CHECK(clock.bites() <= 1);
+        goes += clock.bites();
+    }
+    CHECK_EQ(goes, kContactPacePerSecond * 3);
+}
+
+TEST(the_contact_clock_puts_every_bite_on_its_own_even_beat) {
+    // Two bites landing on one tick are not two at the same instant: each is
+    // placed where it fell, a bite apart, all of them inside the tick -- which
+    // is what lets the flower's post-hit window refuse the right one.
+    ContactClock clock;
+    std::vector<double> times;
+    for (int tick = 0; tick < net::kTicksPerSecond * 2; ++tick) {
+        clock.advance();
+        const double now = tick * net::kTickMillis;
+        for (int k = 0; k < clock.bites(); ++k) {
+            const double ago = clock.agoMillis(k);
+            CHECK(ago >= 0.0 && ago < net::kTickMillis);
+            times.push_back(now - ago);
+        }
+    }
+    CHECK(static_cast<int>(times.size()) >= kContactBitesPerSecond * 2 - 1);
+    for (std::size_t i = 0; i < times.size(); ++i) {
+        CHECK_NEAR(times[i], static_cast<double>(i) * kContactBiteMillis, 1e-9);
+    }
 }
 
 TEST(a_petal_resting_on_a_mob_deals_the_same_damage_a_second_at_any_tick_rate) {
@@ -2271,15 +2309,20 @@ TEST(a_petal_resting_on_a_mob_deals_the_same_damage_a_second_at_any_tick_rate) {
     const Entity player = a.player({1000, 1000});
     const Entity mob = a.mob({1040, 1000}, 100000.0);
     equipPetal(a, player, f.plain, Rarity::Common, {1025, 1000});
-    for (int tick = 0; tick < net::kTicksPerSecond; ++tick) {
+    // A tick to bite at its own time first, then a whole second of ticks:
+    // the bites of (0, 1 s] after it.
+    a.step(1000.0, f.registry);
+    a.world.get<Transform>(mob).position = {1040, 1000};
+    const double before = a.health(mob);
+    for (int tick = 1; tick <= net::kTicksPerSecond; ++tick) {
         a.step(1000.0 + tick * net::kTickMillis, f.registry);
         a.world.get<Transform>(mob).position = {1040, 1000};
     }
-    CHECK_NEAR(a.health(mob),
-               100000.0 - 10.0 * kPetalContactExchanges * kContactBitesPerSecond, 1e-6);
+    CHECK_NEAR(before - a.health(mob), 10.0 * kPetalContactExchanges * kContactBitesPerSecond,
+               1e-6);
 }
 
-TEST(a_mob_resting_on_a_flower_bites_ten_times_a_second_at_any_tick_rate) {
+TEST(a_mob_resting_on_a_flower_bites_on_every_other_bite_at_any_tick_rate) {
     // Paced by the flower's post-hit window, which is a bite and a half: every
     // other bite of the contact clock lands, whatever the tick rate.
     Arena a;
@@ -2920,11 +2963,12 @@ TEST(a_mob_leaning_on_a_salted_flower_pays_for_every_bite) {
     CHECK_NEAR(a.health(player), 90.0, 1e-9);
     CHECK_NEAR(a.health(mob), 97.5, 1e-9);
 
-    // The same cadence the flower's post-hit window sets: a bite every other
-    // tick, and a quarter of each back.
+    // The same cadence the flower's post-hit window sets: every other contact
+    // bite lands -- seven more in the half second -- and a quarter of each
+    // comes back.
     for (int tick = 1; tick <= 10; ++tick) a.step(tick * net::kTickMillis);
-    CHECK_NEAR(a.health(player), 40.0, 1e-9);
-    CHECK_NEAR(a.health(mob), 100.0 - 60.0 * 0.25, 1e-9);
+    CHECK_NEAR(a.health(player), 20.0, 1e-9);
+    CHECK_NEAR(a.health(mob), 100.0 - 80.0 * 0.25, 1e-9);
 }
 
 TEST(a_petal_never_hits_its_own_flower) {
@@ -3365,7 +3409,7 @@ TEST(a_dandelion_hit_locks_healing_on_what_it_touches) {
 // Privet: extra poison, spent on the hit
 // ---------------------------------------------------------------------------
 
-TEST(extra_poison_deals_every_live_stacks_damage_at_once_and_never_poisons) {
+TEST(extra_poison_deals_the_wearers_own_live_poison_at_once_and_never_poisons) {
     Arena a;
     const Entity player = a.player({1000, 1000});
     const Entity other = a.player({2000, 1000});
@@ -3373,9 +3417,11 @@ TEST(extra_poison_deals_every_live_stacks_damage_at_once_and_never_poisons) {
 
     a.combat.applyPoison(a.world, mob, player, 5.0, 1000.0, 0.0);
     a.combat.applyPoison(a.world, mob, other, 3.0, 2000.0, 0.0);
-    a.combat.applyExtraPoison(a.world, mob, 200.0, 500.0);
-    // 0.2 s of both stacks, (5 + 3) x 0.2, landed now...
-    CHECK_NEAR(a.health(mob), 1000.0 - 1.6, 1e-9);
+    a.combat.applyExtraPoison(a.world, mob, player, 200.0, 500.0);
+    // 0.2 s of the wearer's own stack, 5 x 0.2, landed now. The other
+    // flower's poison is theirs: a privet that dripped it too credited them
+    // with the privet's work, and a target dummy read it as their DPS.
+    CHECK_NEAR(a.health(mob), 1000.0 - 1.0, 1e-9);
     // ...and neither poison runs any longer for it.
     const Afflictions& afflictions = a.world.get<Afflictions>(mob);
     CHECK_EQ(afflictions.poisonStacks.size(), std::size_t{2});
@@ -3383,27 +3429,53 @@ TEST(extra_poison_deals_every_live_stacks_damage_at_once_and_never_poisons) {
         CHECK_NEAR(stack.untilMillis, stack.source == player ? 1000.0 : 2000.0, 1e-9);
     }
     // Each hit pays again: privets stack.
-    a.combat.applyExtraPoison(a.world, mob, 200.0, 600.0);
-    CHECK_NEAR(a.health(mob), 1000.0 - 3.2, 1e-9);
+    a.combat.applyExtraPoison(a.world, mob, player, 200.0, 600.0);
+    CHECK_NEAR(a.health(mob), 1000.0 - 2.0, 1e-9);
 
-    // A lapsed stack pays nothing.
-    a.combat.applyExtraPoison(a.world, mob, 200.0, 1500.0);
-    CHECK_NEAR(a.health(mob), 1000.0 - 3.2 - 0.6, 1e-9);
+    // A lapsed stack pays nothing, though somebody else's is still live.
+    a.combat.applyExtraPoison(a.world, mob, player, 200.0, 1500.0);
+    CHECK_NEAR(a.health(mob), 1000.0 - 2.0, 1e-9);
+    // The other flower's privet pays its own.
+    a.combat.applyExtraPoison(a.world, mob, other, 200.0, 1500.0);
+    CHECK_NEAR(a.health(mob), 1000.0 - 2.0 - 0.6, 1e-9);
 
     // A victim nobody poisoned gains nothing, not even an Afflictions row.
     const Entity clean = a.mob({1200, 1000}, 100.0);
-    a.combat.applyExtraPoison(a.world, clean, 200.0, 500.0);
+    a.combat.applyExtraPoison(a.world, clean, player, 200.0, 500.0);
     CHECK(!a.world.has<Afflictions>(clean));
     CHECK_NEAR(a.health(clean), 100.0, 1e-9);
 
-    // A flower's single bite pays only while it is live, and lasts no longer.
+    // A flower's single bite pays only while it is live, lasts no longer, and
+    // only to a privet of whoever bit it.
     const Entity flower = a.player({3000, 1000});
     a.combat.applyPoison(a.world, flower, mob, 4.0, 1000.0, 0.0);
-    a.combat.applyExtraPoison(a.world, flower, 200.0, 500.0);
+    a.combat.applyExtraPoison(a.world, flower, player, 200.0, 500.0);
+    CHECK_NEAR(a.health(flower), 100.0, 1e-9);
+    a.combat.applyExtraPoison(a.world, flower, mob, 200.0, 500.0);
     CHECK_NEAR(a.health(flower), 100.0 - 0.8, 1e-9);
     CHECK_NEAR(a.world.get<Afflictions>(flower).poisonUntilMillis, 1000.0, 1e-9);
-    a.combat.applyExtraPoison(a.world, flower, 200.0, 5000.0);
+    a.combat.applyExtraPoison(a.world, flower, mob, 200.0, 5000.0);
     CHECK_NEAR(a.health(flower), 100.0 - 0.8, 1e-9);
+}
+
+TEST(extra_poison_pays_on_every_stack_the_wearers_petals_laid) {
+    // Poison is one stack per petal, so a privet's hit pays 0.2 s of all of
+    // its wearer's -- and still none of another flower's.
+    Arena a;
+    const Entity player = a.player({1000, 1000});
+    const Entity other = a.player({2000, 1000});
+    const Entity mob = a.mob({1000, 1000}, 1000.0);
+    const auto petalOf = [&](Entity owner) {
+        const Entity petal = a.world.create();
+        a.world.add<PetalInstance>(petal, PetalInstance{});
+        a.world.get<PetalInstance>(petal).owner = owner;
+        return petal;
+    };
+    a.combat.applyPoison(a.world, mob, petalOf(player), 5.0, 1000.0, 0.0);
+    a.combat.applyPoison(a.world, mob, petalOf(player), 10.0, 1000.0, 0.0);
+    a.combat.applyPoison(a.world, mob, petalOf(other), 50.0, 1000.0, 0.0);
+    a.combat.applyExtraPoison(a.world, mob, petalOf(player), 200.0, 500.0);
+    CHECK_NEAR(a.health(mob), 1000.0 - (5.0 + 10.0) * 0.2, 1e-9);
 }
 
 TEST(an_underground_flower_and_its_petals_neither_take_nor_deal_damage) {
@@ -4360,15 +4432,22 @@ TEST(a_bones_armor_blunts_the_bite_it_pays_for_every_hit) {
     // A bite the armour covers whole costs the bone nothing at all.
     Arena a;
     const Entity player = a.player({1000, 1000});
-    const Entity mob = a.mob({1040, 1000}, 1000.0);
+    const Entity mob = a.mob({1040, 1000}, 5000.0);
     a.world.add<ContactDamage>(mob, ContactDamage{4.0, 0.0});
     const Entity bone = equipPetal(a, player, f.boney, Rarity::Common, {1025, 1000});
     a.world.add<Health>(bone, Health{10.0, 10.0, 0.0, 0.0});
     a.world.add<Armor>(bone, Armor{10.0});
-    for (int tick = 0; tick < 30; ++tick) a.step(tick * net::kTickMillis, f.registry);
+    ContactClock clock;
+    int bites = 0;
+    for (int tick = 0; tick < 30; ++tick) {
+        clock.advance();
+        bites += clock.bites();
+        a.step(tick * net::kTickMillis, f.registry);
+    }
     CHECK_NEAR(a.health(bone), 10.0, 1e-9);
-    // And it kept swinging the whole time: 14 an exchange, thirty ticks.
-    CHECK_NEAR(a.health(mob), 1000.0 - kPetalContactExchanges * 14.0 * 30, 1e-9);
+    // And it kept swinging the whole time: 14 an exchange, every bite of
+    // thirty ticks.
+    CHECK_NEAR(a.health(mob), 5000.0 - kPetalContactExchanges * 14.0 * bites, 1e-9);
 }
 
 TEST(an_apex_mob_bites_petals_and_pets_on_the_petal_ladder_and_flowers_in_full) {

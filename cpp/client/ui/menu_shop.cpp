@@ -3,6 +3,12 @@
 // Three tabs over one window: the store's ten rotating offers, the challenges
 // that pay the stars to buy them with, and the code redeemer.
 //
+// The window is also two NPCs' menus, each with tabs of its own in place of
+// the shop's: Mr. Bee's market, and the Bounty Keeper's kill-coin roll -- the
+// second currency, which eternal-and-better kills pay and which buys one
+// random petal a roll (shared/game/shop.h). The server rolls only for a
+// flower standing at the Bounty Keeper (NpcService::KillCoins).
+//
 // It is florr's premium shop window, measured out of florr's own client rather
 // than off screenshots: its draw (0x1008f84a0, called from the screen render)
 // was run under ~/florr_images/emulator/shop.py and every Skia call recorded --
@@ -40,6 +46,7 @@
 #include "client/ui/text_input.h"
 #include "shared/core/text.h"
 #include "shared/game/config.h"
+#include "shared/game/npc.h"
 #include "shared/game/shop.h"
 
 namespace flix {
@@ -228,6 +235,24 @@ const std::array<StarChallenge, 5> kChallenges = {{
     {Rarity::Apex, starsForKill(Rarity::Apex)},
 }};
 
+/// The Bounty Keeper's tab: the odds row -- one swatch a ladder tier, its chance
+/// under it -- the last roll's card, and the Roll button.
+constexpr std::uint32_t kCoinFace = kKillCoinsSkin.fill;   // copper, against the stars' gold
+constexpr double kOddsSwatchWidth = 66.0;
+constexpr double kOddsSwatchHeight = 44.0;
+constexpr double kOddsGap = 6.0;
+constexpr double kOddsLabelSize = 10.5;
+constexpr double kOddsPercentSize = 14.0;
+constexpr double kRollCardWidth = 260.0;
+constexpr double kRollCardHeight = 130.0;
+constexpr double kRollButtonWidth = 180.0;
+constexpr double kRollButtonHeight = 40.0;
+constexpr double kRollButtonSize = 18.0;
+/// A rolled card pops in: it starts this much larger and settles at this rate
+/// (per second).
+constexpr double kRollPop = 0.35;
+constexpr double kRollPopRate = 9.0;
+
 // ---------------------------------------------------------------------------
 // State the panel cannot hold
 // ---------------------------------------------------------------------------
@@ -292,6 +317,15 @@ struct ShopState {
 
     /// The shower a redeemed code sets off (client/ui/star_shower.h).
     StarShower stars;
+
+    /// The last kill-coin roll's petal, kNoPetal before the first, and when
+    /// it landed (MenuContext::timeSeconds) for its pop.
+    std::uint16_t rolledPetal = kNoPetal;
+    Rarity rolledRarity = Rarity::Common;
+    double rolledAt = -1e9;
+    /// A roll is out and unanswered: Roll waits for it rather than queueing
+    /// a second behind it.
+    bool rollPending = false;
 };
 
 ShopState& stateFor(const ShopPanel* panel) {
@@ -375,6 +409,25 @@ void drawStarRow(Canvas& canvas, Rect button, const std::string& number, double 
     const double inset = (iconBox - star) * 0.5;
     drawStarIcon(canvas, x + inset, button.y + (button.h - star) * 0.5, star);
     text(canvas, number, x + iconBox + textPad(size) * 0.5, button.y + button.h * 0.5,
+         shopText(size, Align::Left));
+}
+
+/// The kill coin, in a `size` square whose top-left corner is (x, y): a copper
+/// disc on its own border shade with a K on it.
+void drawCoinIcon(Canvas& canvas, double x, double y, double size) {
+    const Vec2 centre{x + size * 0.5, y + size * 0.5};
+    disc(canvas, centre, size * 0.5 - 1.0, kCoinFace, borderOf(kCoinFace), std::max(1.5, size * 0.1));
+    text(canvas, "K", centre.x, centre.y, shopText(size * 0.55));
+}
+
+/// drawStarRow with the coin in place of the star.
+void drawCoinRow(Canvas& canvas, Rect button, const std::string& label, double iconBox,
+                 double coin, double size) {
+    const double row = iconBox + measure(label, size) + textPad(size);
+    const double x = button.x + (button.w - row) * 0.5;
+    const double inset = (iconBox - coin) * 0.5;
+    drawCoinIcon(canvas, x + inset, button.y + (button.h - coin) * 0.5, coin);
+    text(canvas, label, x + iconBox + textPad(size) * 0.5, button.y + button.h * 0.5,
          shopText(size, Align::Left));
 }
 
@@ -509,7 +562,8 @@ double ShopPanel::preferredWidth() { return kWindowWidth; }
 double ShopPanel::preferredHeight() { return kWindowHeight; }
 
 void ShopPanel::reset() {
-    marketMode_=false;tab_=Tab::Offers;
+    mode_ = Mode::Shop;
+    tab_ = Tab::Offers;
     refreshMarketUi();
     // Whatever was typed into the code field is kept for the panel's whole
     // lifetime; closing it drops only the focus and any open dialog.
@@ -529,6 +583,8 @@ void ShopPanel::reset() {
     // drawn while the window is up, and a shower that resumed mid-air an hour
     // later would be a ghost of a reward already given.
     state.stars.clear();
+    // An answer that never came must not leave Roll waiting for good.
+    state.rollPending = false;
 }
 
 bool ShopPanel::render(MenuContext& ctx) {
@@ -555,11 +611,17 @@ bool ShopPanel::render(MenuContext& ctx) {
     ShopOutcome& answer = ctx.net.shopOutcome();
     if (answer.pending) {
         answer.pending = false;
+        if (answer.killCoinRoll) state.rollPending = false;
         if (!answer.ok) {
             state.modal = ShopState::Modal::Alert;
-            state.lines = wrapMessage(
-                (answer.redeem ? "Code redemption failed: " : "Purchase failed: ") + answer.message,
-                kDialogLineSize, 260.0);
+            const char* prefix = answer.redeem         ? "Code redemption failed: "
+                                 : answer.killCoinRoll ? "Roll failed: "
+                                                       : "Purchase failed: ";
+            state.lines = wrapMessage(prefix + answer.message, kDialogLineSize, 260.0);
+        } else if (answer.killCoinRoll) {
+            state.rolledPetal = answer.petalIndex;
+            state.rolledRarity = answer.rarity;
+            state.rolledAt = ctx.timeSeconds;
         } else if (answer.redeem) {
             // The field was already cleared when the code was sent; the stars
             // are the whole confirmation.
@@ -601,7 +663,10 @@ bool ShopPanel::render(MenuContext& ctx) {
     // --- window -------------------------------------------------------------
     drawFlorrPanel(canvas, panel, kWindowFill);
 
-    text(canvas, marketMode_?"Mr. Bee's Market":"Shop", panel.x + panel.w * 0.5, panel.y + kTitleMiddle, shopText(kTitleSize));
+    const char* title = mode_ == Mode::Market      ? "Mr. Bee's Market"
+                        : mode_ == Mode::KillCoins ? kKillCoinNpcName
+                                                   : "Shop";
+    text(canvas, title, panel.x + panel.w * 0.5, panel.y + kTitleMiddle, shopText(kTitleSize));
 
     const Rect closeRect{panel.right() - kCloseFromRight, panel.y + kCloseTop, kCloseSide,
                          kCloseSide};
@@ -613,12 +678,20 @@ bool ShopPanel::render(MenuContext& ctx) {
     setFill(canvas, kWindowRim);
     canvas.fillRect(static_cast<float>(panel.x), static_cast<float>(panel.y + kStripTop),
                     static_cast<float>(panel.w), static_cast<float>(kStripHeight));
-    static constexpr std::array<const char*, 5> kTabLabels{"Shop", "Challenge", "Bonus", "Market", "Orders"};
-    const int tabCount=marketMode_?2:3;
+    static constexpr std::array<const char*, 6> kTabLabels{"Shop",   "Challenge", "Bonus",
+                                                           "Market", "Orders",    "Kill Coins"};
+    // Which run of Tab this window shows: [firstTab, firstTab + tabCount).
+    const Tab firstOf = mode_ == Mode::Market      ? Tab::Market
+                        : mode_ == Mode::KillCoins ? Tab::KillCoins
+                                                   : Tab::Offers;
+    const int firstTab = static_cast<int>(firstOf);
+    const int tabCount = mode_ == Mode::Market      ? 2
+                         : mode_ == Mode::KillCoins ? 1
+                                                    : static_cast<int>(Tab::Market);
     const double tabsWidth = tabCount * kTabWidth + (tabCount-1) * kTabGap;
-    std::array<Rect, 5> tabRects{};
+    std::array<Rect, kTabLabels.size()> tabRects{};
     for (int j = 0; j < tabCount; ++j) {
-        const int i=marketMode_?j+3:j;
+        const int i = firstTab + j;
         const Rect rect{panel.x + (panel.w - tabsWidth) * 0.5 + j * (kTabWidth + kTabGap),
                         panel.y + kStripTop + 10.0, kTabWidth, kTabHeight};
         tabRects[static_cast<std::size_t>(i)] = rect;
@@ -634,24 +707,35 @@ bool ShopPanel::render(MenuContext& ctx) {
     // --- the footer, on every tab -------------------------------------------
     // The balance is the one number all three tabs are about, so it is the
     // window's footer rather than the store's.
+    // The Kill Coins tab shows its own currency there instead.
     if(tab_!=Tab::Market&&tab_!=Tab::Orders){
-        const std::string balance = withSeparators(stars);
+        const bool coins = tab_ == Tab::KillCoins;
+        const std::string balance = withSeparators(coins ? profile.killCoins : stars);
         const double width = kBalanceInset + kBalanceStar + measure(balance, kBalanceSize) +
                              textPad(kBalanceSize) + kBalanceInset;
         const Rect plate{panel.right() - kWindowPad - width,
                          panel.y + kFooterMiddle - kBalanceHeight * 0.5, width, kBalanceHeight};
         fillQuadRound(canvas, plate, kPlateRadius, kWindowRim);
-        drawStarIcon(canvas, plate.x + kBalanceInset, plate.y + (plate.h - kBalanceStar) * 0.5,
-                     kBalanceStar);
+        if (coins) {
+            drawCoinIcon(canvas, plate.x + kBalanceInset, plate.y + (plate.h - kBalanceStar) * 0.5,
+                         kBalanceStar);
+        } else {
+            drawStarIcon(canvas, plate.x + kBalanceInset, plate.y + (plate.h - kBalanceStar) * 0.5,
+                         kBalanceStar);
+        }
         text(canvas, balance, plate.x + kBalanceInset + kBalanceStar + textPad(kBalanceSize) * 0.5,
              plate.y + plate.h * 0.5, shopText(kBalanceSize, Align::Left));
 
         const double right = plate.x - 10.0;
         const double line = kFooterSize * kLineHeight;
-        text(canvas, "You gain stars by completing challenges, or by", right,
-             panel.y + kFooterTop + line * 0.5, shopText(kFooterSize, Align::Right));
-        text(canvas, "redeeming a code on the Bonus tab.", right,
-             panel.y + kFooterTop + line * 1.5, shopText(kFooterSize, Align::Right));
+        text(canvas,
+             coins ? "You gain Kill Coins by defeating Eternal, Apex"
+                   : "You gain stars by completing challenges, or by",
+             right, panel.y + kFooterTop + line * 0.5, shopText(kFooterSize, Align::Right));
+        text(canvas,
+             coins ? "and Universal mobs."
+                   : "redeeming a code on the Bonus tab.",
+             right, panel.y + kFooterTop + line * 1.5, shopText(kFooterSize, Align::Right));
     }
 
     // --- tab contents -------------------------------------------------------
@@ -662,6 +746,7 @@ bool ShopPanel::render(MenuContext& ctx) {
     Rect codeField{};
     Rect redeemButton{};
     Rect lockButton{};
+    Rect rollButton{};
 
     // Where the account's store stands. Asked for once each opening, and kept
     // in step afterwards by the answer every Lock and Unlock press gets back.
@@ -834,6 +919,85 @@ bool ShopPanel::render(MenuContext& ctx) {
                         usable && !modalUp && pressing(redeemButton));
         text(canvas, "Redeem", redeemButton.x + redeemButton.w * 0.5,
              redeemButton.y + redeemButton.h * 0.5, shopText(kTabSize));
+    } else if (tab_ == Tab::KillCoins) {
+        text(canvas, "Roll a Random Petal", panel.x + panel.w * 0.5, panel.y + kHeadingMiddle,
+             shopText(kOffersHeadingSize));
+        const std::string earn = "Kill Coins: +" +
+                                 std::to_string(killCoinsForKill(Rarity::Eternal)) + " Eternal, +" +
+                                 std::to_string(killCoinsForKill(Rarity::Apex)) + " Apex, +" +
+                                 std::to_string(killCoinsForKill(Rarity::Universal)) +
+                                 " Universal kill. The rarer the tier, the rarer the roll.";
+        text(canvas, earn, panel.x + panel.w * 0.5, panel.y + kSubMiddle, shopText(kSubSize));
+
+        // The odds: one swatch a tier, its chance under it.
+        const double rowWidth = kLadderRarityCount * kOddsSwatchWidth +
+                                (kLadderRarityCount - 1) * kOddsGap;
+        const double rowLeft = panel.x + (panel.w - rowWidth) * 0.5;
+        const double rowTop = panel.y + kGridTop;
+        const double half = kButtonBorder * 0.5;
+        for (int i = 0; i < kLadderRarityCount; ++i) {
+            const Rarity tier = static_cast<Rarity>(i);
+            const Rect swatch{rowLeft + i * (kOddsSwatchWidth + kOddsGap) + half, rowTop + half,
+                              kOddsSwatchWidth - kButtonBorder, kOddsSwatchHeight - kButtonBorder};
+            drawFlorrButton(canvas, swatch, rarityColor(tier), kButtonBorder, kButtonRadius, false,
+                            false);
+            text(canvas, rarityLabel(tier), swatch.x + swatch.w * 0.5, swatch.y + swatch.h * 0.5,
+                 shopText(kOddsLabelSize));
+            char percent[16];
+            const double odds = kKillCoinRollOdds[static_cast<std::size_t>(i)];
+            std::snprintf(percent, sizeof percent, odds < 1.0 ? "%.1f%%" : "%.0f%%", odds);
+            text(canvas, percent, swatch.x + swatch.w * 0.5,
+                 rowTop + kOddsSwatchHeight + kOddsPercentSize * kLineHeight * 0.5,
+                 shopText(kOddsPercentSize));
+        }
+
+        // The last roll's card: the petal, popping in as it lands, and its name.
+        const double cardTop = rowTop + kOddsSwatchHeight + kOddsPercentSize * kLineHeight + 16.0;
+        const Rect card{panel.x + (panel.w - kRollCardWidth) * 0.5, cardTop, kRollCardWidth,
+                        kRollCardHeight};
+        fillQuadRound(canvas, card, kPlateRadius, kWindowRim);
+        const Rect tileRect{card.x + (card.w - kTile) * 0.5, card.y + 10.0, kTile, kTile};
+        if (state.rolledPetal != kNoPetal && state.rolledPetal < content().petalCount()) {
+            const double since = std::max(0.0, ctx.timeSeconds - state.rolledAt);
+            const double scale = 1.0 + kRollPop * std::exp(-kRollPopRate * since);
+            const Vec2 middle{tileRect.x + tileRect.w * 0.5, tileRect.y + tileRect.h * 0.5};
+            canvas.save();
+            canvas.translate(static_cast<float>(middle.x), static_cast<float>(middle.y));
+            canvas.scale(static_cast<float>(scale), static_cast<float>(scale));
+            canvas.translate(static_cast<float>(-middle.x), static_cast<float>(-middle.y));
+            ItemTile tile;
+            tile.petalIndex = state.rolledPetal;
+            tile.rarity = state.rolledRarity;
+            tile.timeSeconds = ctx.timeSeconds;
+            drawItemTile(canvas, ctx.sprites, tileRect, tile);
+            canvas.restore();
+            const std::string name = std::string(rarityLabel(state.rolledRarity)) + " " +
+                                     content().petal(state.rolledPetal).name;
+            text(canvas, name, card.x + card.w * 0.5, tileRect.bottom() + 20.0,
+                 shopText(kTabSize, Align::Centre, rarityColor(state.rolledRarity)));
+        } else {
+            drawFlorrButton(canvas,
+                            {tileRect.x + half, tileRect.y + half, tileRect.w - kButtonBorder,
+                             tileRect.h - kButtonBorder},
+                            kDialogGrey, kButtonBorder, kButtonRadius, false, false);
+            text(canvas, "?", tileRect.x + tileRect.w * 0.5, tileRect.y + tileRect.h * 0.5,
+                 shopText(40.0));
+            text(canvas, "Your roll shows up here", card.x + card.w * 0.5,
+                 tileRect.bottom() + 20.0, shopText(kSubSize));
+        }
+
+        // Roll. Live whatever the balance, as the store's buttons are: the
+        // server's refusal says why a roll could not be made. It waits for
+        // the answer to one roll before it sends the next.
+        rollButton = Rect{panel.x + (panel.w - kRollButtonWidth) * 0.5, card.bottom() + 14.0,
+                          kRollButtonWidth, kRollButtonHeight};
+        const bool hot = !state.rollPending && rollButton.contains(under);
+        if (hot) cursor = CursorShape::Hand;
+        drawFlorrButton(canvas, rollButton, state.rollPending ? kButtonIdle : kCoinFace,
+                        kButtonBorder, kButtonRadius, hot,
+                        !modalUp && !state.rollPending && pressing(rollButton));
+        drawCoinRow(canvas, rollButton, "Roll  " + std::to_string(kKillCoinRollCost),
+                    kPriceIconBox, kPriceStar, kRollButtonSize);
     } else {
         text(canvas, "Earn Stars by Defeating Mythic+ Mobs", panel.x + panel.w * 0.5,
              panel.y + kHeadingMiddle, shopText(kOffersHeadingSize));
@@ -1263,7 +1427,7 @@ bool ShopPanel::render(MenuContext& ctx) {
     if (clicked(closeRect)) return false;
 
     for (int j = 0; j < tabCount; ++j) {
-        const int i=marketMode_?j+3:j;
+        const int i = firstTab + j;
         if (!clicked(tabRects[static_cast<std::size_t>(i)])) continue;
         // Leaving the code field behind clears its focus, or the shop would go
         // on eating keystrokes from a tab with no field on it.
@@ -1279,6 +1443,12 @@ bool ShopPanel::render(MenuContext& ctx) {
 
     if (clicked(lockButton)) {
         sendShop(storeLocked ? "unlock" : "lock");
+        return true;
+    }
+
+    if (!state.rollPending && clicked(rollButton)) {
+        state.rollPending = true;
+        ctx.net.requestRollKillCoins();
         return true;
     }
 

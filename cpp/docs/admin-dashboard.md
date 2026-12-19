@@ -360,8 +360,8 @@ A `<username>` is an account name, or a bot's name; there is no lookup by id.
 
 ### Account commands take a search
 
-`mute`, `unmute`, `grant_mod`, `revoke_mod`, `block_guests`, `unblock_guests`
-and `clear_skin_votes` act on `<accounts>`: one or more usernames, each an
+`mute`, `unmute`, `grant_mod`, `revoke_mod`, `block_guests`, `unblock_guests`,
+`block_signups`, `unblock_signups` and `clear_skin_votes` act on `<accounts>`: one or more usernames, each an
 account exactly, or a search in the database editor's grammar (below). The
 line is a search once any word holds `:`, `<`, `>` or `=`, which no username
 can; plain words stay exact names, so a mistyped name is refused rather than
@@ -369,7 +369,7 @@ read as "every name holding it" (`username:alt` asks for that).
 
 A search is shown before it acts: how many accounts it finds, the first 20 of
 them, and what it would do (`clear_skin_votes` counts their votes,
-`block_guests` their ip hashes). Nothing changes until the same line is sent
+`block_guests` and `block_signups` their ip hashes). Nothing changes until the same line is sent
 again with `--confirm`:
 
 ```
@@ -381,7 +381,15 @@ again with `--confirm`:
 
 Each account goes through the command's own rules (an active full admin is
 still never muted); with several, the first ten answers are listed, then a
-count. `block_guests` and `unblock_guests` still take a bare ip hash.
+count. `block_guests`, `unblock_guests`, `block_signups` and `unblock_signups`
+still take a bare ip hash.
+
+`block_guests` stops an ip hash making guest accounts; registering a named
+account from it still works. `block_signups` stops every kind of account
+creation from it, registered and guest alike (the `signupBlocks` table, next to
+`guestBlocks`). The two are separate: `unblock_signups` leaves a guest block in
+place. Logging in to an existing account is never blocked. `list_guest_blocks`
+and `list_signup_blocks` show each list. All six are tier 1 only.
 
 ## Searching the database editor
 

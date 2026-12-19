@@ -33,6 +33,7 @@
 #include <utility>
 
 #include "client/app_internal.h"
+#include "client/console_log.h"
 #include "client/ease.h"
 #include "client/interpolation.h"
 #include "client/ui/draw.h"
@@ -154,6 +155,8 @@ bool App::openWindow(const AppConfig& config, std::string& errorOut) {
     // Drops what an extension or injected script adds to the page from here
     // on. Not under a boot script: its tools build their own elements as they
     // go, and it already runs with the page's whole trust.
+    window_.setTitle("flowrix.sussybite.dev");
+    window_.setTitleBar(TitleBar::System);
     window_.setDomGuard(web::bootedThrough().empty());
     return true;
 }
@@ -174,7 +177,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
         return false;
     }
     for (const std::string& warning : sprites_.warnings()) {
-        std::fprintf(stderr, "[sprites] %s\n", warning.c_str());
+        clientLog(LogLevel::Warning, "[sprites] %s", warning.c_str());
     }
 
 
@@ -236,8 +239,8 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     // world its art and the client its exact edges, not its start.
     std::string mapWarning;
     if (!worldMaps_.load(config.dataDir, nullptr, mapWarning)) {
-        std::fprintf(stderr, "[map] %s; the spawn picker will offer the default only\n",
-                     mapWarning.c_str());
+        clientLog(LogLevel::Warning, "[map] %s; the spawn picker will offer the default only",
+                  mapWarning.c_str());
     }
     // Everything the picker can name: the generated realms that have
     // no map file, and then every pickable player spawn rectangle a map
@@ -292,8 +295,10 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
         bool offered = saved.empty();
         for (const SpawnChoice& choice : spawnChoices_) offered |= choice.id == saved;
         if (!offered) {
-            std::fprintf(stderr, "[spawn] the saved spawn point \"%s\" is not on this build's "
-                                 "maps; starting at the default\n", saved.c_str());
+            clientLog(LogLevel::Warning,
+                      "[spawn] the saved spawn point \"%s\" is not on this build's maps; "
+                      "starting at the default",
+                      saved.c_str());
             menus_.settings().spawnChoice.clear();
         }
     }
@@ -310,6 +315,12 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     // default resolution whatever the file says.
     window_.setRenderScale(cappedRenderScale(window_, menus_.settings().renderScale));
     window_.setDesynchronized(menus_.settings().desynchronizedCanvas);
+#ifdef __EMSCRIPTEN__
+    // Off is the page's default already (the shell's cppCanvasGpu), and
+    // saying it again would undo ?canvas-gpu=1.
+    gpuAccelerationApplied_ = menus_.settings().gpuAcceleration;
+    if (gpuAccelerationApplied_) window_.setAccelerated(true);
+#endif
     if (!net_.connect(config.host, config.port)) {
         errorOut = net_.lastError();
         return false;
@@ -720,6 +731,17 @@ void App::frame(double dt) {
     // frame takes hold of it.
     window_.setRenderScale(cappedRenderScale(window_, menus_.settings().renderScale));
     window_.setDesynchronized(menus_.settings().desynchronizedCanvas);
+#ifdef __EMSCRIPTEN__
+    // GPU Acceleration: what ?canvas-gpu=1 does, switched on the open page
+    // (the canvas element is swapped for a fresh one, as for the line above).
+    if (menus_.settings().gpuAcceleration != gpuAccelerationApplied_) {
+        gpuAccelerationApplied_ = menus_.settings().gpuAcceleration;
+        window_.setAccelerated(gpuAccelerationApplied_);
+    }
+#endif
+    // A phone switching loadouts always saves the one it leaves: there is no
+    // Shift to save with. See MenuSystem::autoSaveLoadouts.
+    menus_.setTouchControls(touchControlsWanted());
 
 #ifdef __EMSCRIPTEN__
     // A GPU process that died took the pixels of every canvas with it, and the
@@ -884,6 +906,13 @@ void App::frame(double dt) {
         hudHidden_ = false;
     }
 
+    // Ctrl+Shift+K (Cmd+Shift+K on a Mac) swaps the window between the
+    // system title bar and the one cpp_canvas draws itself.
+    if (window_.ctrlHeld() && window_.shiftHeld() && window_.keyPressed(Key::K)) {
+        window_.setTitleBar(window_.titleBar() == TitleBar::System ? TitleBar::Custom
+                                                                   : TitleBar::System);
+    }
+
     switch (screen_) {
         case Screen::Connecting:   updateConnecting(); break;
         case Screen::Login:        updateLogin(dt); break;
@@ -920,7 +949,13 @@ void App::frame(double dt) {
     const bool altHeld = window_.keyDown(Key::LeftAlt) || window_.keyDown(Key::RightAlt);
     renderer_.options.rarityGlow = altHeld;
     renderer_.options.handles = altHeld;
-    camera_.userZoom = menus_.settings().zoom;
+    // The setting starts from the reference's camera, not from 1:1: gardn
+    // draws the world at 0.9 (kDefaultCameraZoom), so a 1920x1080 frame
+    // shows kViewportWidth x kViewportHeight of world -- the extent the
+    // server streams and spawns against. Everything downstream that reads
+    // userZoom (the zoom-cache hints below, the viewport each input frame
+    // reports) takes it with the base already folded in.
+    camera_.userZoom = menus_.settings().zoom * kDefaultCameraZoom;
     // The petals' share of the zoom, read off the account's own loadout. It is
     // not on the wire, as in the browser: the server works the same figure
     // out only to bound the viewport a client may claim (claimableViewport).
@@ -1144,6 +1179,7 @@ void App::frame(double dt) {
         // Ping and the rest live here and nowhere else: the reference has no
         // always-on latency readout, only this opt-in corner.
         if (statsVisible() && !hudHidden_) drawStatsCounters(canvas, false);
+        if (!hudHidden_) drawConsoleLogs(canvas, true);
         // Over every other layer but the wipe: the tutorial box is z-index
         // 9999, above the panels, the strip, the loadout bar and the death
         // card. Its one anchored step rings the crafting panel, which is the
@@ -1174,6 +1210,9 @@ void App::frame(double dt) {
             // Under the panels, as the game's HUD puts it: a player picking a
             // door is still somebody an announcement is for.
             drawAdminAnnouncement(canvas);
+            // Part of the lobby, under the panels and the strip: a menu that
+            // opens over the corner covers it rather than the other way round.
+            drawDailyStreak(canvas, timeSeconds_);
             if (trialPickerOpen_) {
                 // A route picker is a real modal. Painting it after the menu
                 // system would only fix the visible overlap: the loadout bar
@@ -1184,8 +1223,6 @@ void App::frame(double dt) {
                 // The same menus, on the title screen. The panels read the account
                 // rather than the world, so there is nothing for them to miss here.
                 menus_.render(canvas, window_, net_, sprites_, renderer_, timeSeconds_, dt);
-                // Over the panels, as the reference's own always-on-top widget is.
-                drawDailyStreak(canvas, timeSeconds_);
             }
         }
         else if (screen_ == Screen::Replaced) drawSessionReplaced(canvas, timeSeconds_);
@@ -1195,6 +1232,7 @@ void App::frame(double dt) {
         if ((screen_ == Screen::Login || screen_ == Screen::Lobby) && connectionLost()) {
             drawDisconnectBanner(canvas);
         }
+        drawConsoleLogs(canvas, false);
     }
 
     // After every panel and the chat have painted, so the runs a selection is

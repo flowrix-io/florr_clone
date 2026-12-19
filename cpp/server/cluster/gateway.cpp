@@ -18,6 +18,7 @@
 #include "server/routine_log_policy.h"
 #include "server/text.h"
 #include "shared/game/config.h"
+#include "shared/game/shop.h"
 
 namespace flix {
 
@@ -424,7 +425,7 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
         }
         case ToGateway::FromClient: {
             const net::ConnectionId id = reader.u32();
-            const bool atMarket = reader.boolean();
+            const std::uint8_t access = reader.u8();
             Session* session = clientOf(id);
             net::Connection* client = listener_.find(id);
             // From where it is, or from where it was: what it sent there
@@ -447,7 +448,8 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             const auto kind = static_cast<net::ClientMessage>(reader.rest()[0]);
             ByteReader frame(reader.rest(), reader.remaining());
             session->elsewhere.viaCarrier = true;
-            session->elsewhere.carrierAtMarket = atMarket;
+            session->elsewhere.carrierAtMarket = (access & cluster::kAtMarket) != 0;
+            session->elsewhere.carrierAtKillCoins = (access & cluster::kAtKillCoins) != 0;
             onMessage(*client, frame);
             if (Session* still = sessionFor(id)) still->elsewhere.viaCarrier = false;
             if (cluster::awaitsGateway(kind)) {
@@ -510,11 +512,12 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
         case ToGateway::FenceAck: {
             const net::ConnectionId id = reader.u32();
             const std::uint32_t fence = reader.u32();
-            const bool atMarket = reader.boolean();
+            const std::uint8_t access = reader.u8();
             Session* session = sessionFor(id);
             if (session == nullptr || !reader.ok() || session->elsewhere.fenceSeq != fence) break;
             Session::Elsewhere& e = session->elsewhere;
-            e.atMarket = atMarket;
+            e.atMarket = (access & cluster::kAtMarket) != 0;
+            e.atKillCoins = (access & cluster::kAtKillCoins) != 0;
             if (e.leaving) {
                 e.leaving = false;
             } else if (e.fenced) {
@@ -604,7 +607,8 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
         case ToGateway::Notification: {
             const std::string type = reader.str();
             const std::string text = reader.str();
-            if (reader.ok()) addNotification(type, text);
+            const std::string subject = reader.str();
+            if (reader.ok()) addNotification(type, text, subject);
             break;
         }
         case ToGateway::TitanForged: {
@@ -649,6 +653,9 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             PlayerRecord& record = database_.progress(user);
             record.recordKill(mob, rarity);
             record.stars += std::max(0.0, stars);
+            // Derived here from the tier rather than sent: the two servers
+            // ship together, so they agree on what a kill pays.
+            record.killCoins += killCoinsForKill(rarity);
             database_.markDirty();
             gwPassEdits();
             for (auto& entry : sessions_) {
@@ -992,6 +999,7 @@ bool GameServer::gwRoute(Session& session, net::Connection& connection, net::Cli
             // everything before it and put the rows ahead of it on the link:
             // the fence is already behind it.
             e.atMarket = e.carrierAtMarket;
+            e.atKillCoins = e.carrierAtKillCoins;
             return false;
         }
         e.held.emplace_front(frame.begin(), frame.begin() + frame.size());

@@ -1001,16 +1001,37 @@ constexpr ChangelogEntry kChangelog[] = {
         "Petal changes:",
         "  Sawblade recipe: 5 Fragment and 10 Triangle (no more RAM)",
         "  Mjölnir spins like other petals instead of always facing outward",
-        "  C++: Damage 40 -> 80. C++ and C-- are meant to be the top damage petals, with Sawblade next",
+        "  C++: Damage 40 -> 80. C++ and C-- are meant to be the top damage petals",
         "  C--: Damage 40 -> 90, Health 30 -> 35 (a bit stronger than C++)",
         "  Elemental sticks: Damage and elemental damage x0.75 (15 -> 11.25), Mana 5 -> 6",
-        "  Blueberries: Damage 120 -> 75",
-        "  Golden Leaf: Damage 16 -> 12",
-        "  Paperclip: Damage 10 -> 30, Health 10 -> 25",
         "  Domino: Damage 1 -> 2",
-        "  Wing: Damage 20 -> 30",
         "  Pincer: slows mobs of its rarity or lower by 80% (was 50%), still a lot less on higher rarity mobs",
         "  Jelly: pushes mobs of its rarity or lower much further, and a lot less on higher rarity mobs"
+      }
+    },
+    {"December 17, 2026",
+      {
+        "Buffed some petals",
+        "Fixed Universal mobs not giving loot to some players",
+        "Fixed some settings not working",
+        "Fixed mobile loadouts not saving",
+        "Buffed rainbow",
+        "Changed button colors in Achievements menu",
+        #ifdef __EMSCRIPTEN__
+        "Your DPS is now 1½ of what it was before", // 1½ does not render on native versions, so there is ifdef emscripten
+        #else
+        "Your DPS is now 3/2 of what it was before",
+        #endif
+        "Added \"Hide Other Players' Damage\" setting",
+        "Fixed privet"
+      }
+    },
+    {"December 18, 2026",
+      {
+        "Increased DPS of some petals",
+        "Better leaderboard UI",
+        "Better notifications UI",
+        "Better mob gallery UI",
       }
     }
 };

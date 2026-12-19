@@ -1106,7 +1106,10 @@ struct PetalConfig {
     /// damage per second". Damage, not time: the poison runs no longer. A
     /// victim nobody has poisoned gains nothing.
     /// Flat across the ladder, as florr's is (its builder passes one constant
-    /// at every tier); the privet climbs on its reload instead.
+    /// at every tier); the privet climbs on its reload instead. A hit pays on
+    /// every petal's stack the wearer has there, so a per-tier climb on top
+    /// (x5 at apex, from when a player had one poison on a mob) put a blue
+    /// iris and privet ring level with C--.
     double extraPoisonMillis = 0;
 
     /// How long a hit from this petal stops the victim healing. gardn's
@@ -1143,6 +1146,15 @@ struct PetalConfig {
     /// and the rest fan out beyond it. World only, like clumpSpacing.
     bool clumpOutsideRing = false;
     bool independentHealth = false;  ///< each petal of a cluster breaks alone
+    /// petals.json `perPieceStats`: for a petal that fields several pieces,
+    /// `damage`, `poison` and `health` are what ONE piece has, not what the
+    /// whole cluster shares. Nothing is divided by the count -- not the damage
+    /// and poison every multi-piece petal otherwise splits, nor the health the
+    /// pieces a tier adds otherwise share -- so the slot hits for the figure
+    /// times the count. Each piece then owns that health and breaks alone, as
+    /// with `independentHealth`: a pool shared across the cluster would make
+    /// the authored health the cluster's again.
+    bool perPieceStats = false;
     bool wallCollide = false;
     bool emissive = false;
 
@@ -1686,6 +1698,7 @@ inline bool petalWardsHits(const PetalConfig& config) { return config.id == "naz
 /// a flat 1-point pool, so anything that touches it breaks it, and its
 /// landing charges it the rest (CombatSystem::resolveMelee).
 inline bool petalSpentOnHit(const PetalConfig& config) { return config.id == "privet"; }
+
 /// A shovel puts its flower underground (Burrowed) when popped. florr's
 /// slot 14 runs 15 s at common down to 2 s at tier 8, 1.625 s a tier.
 inline bool petalBurrows(const PetalConfig& config) { return config.burrowMillis > 0.0; }

@@ -61,8 +61,8 @@ struct PetalSlotState {
         /// why no per-instance previous-health array is needed.
         double syncedHealth = 0;
 
-        /// Clumped or `independentHealth`: each instance owns its health and
-        /// breaks alone. The pool is then unused and instanceReadyAtMillis
+        /// Clumped, `independentHealth` or `perPieceStats`: each instance owns
+        /// its health and breaks alone. The pool is then unused and instanceReadyAtMillis
         /// drives reloading, one grain at a time.
         bool independent = false;
 
@@ -823,8 +823,8 @@ private:
     double explodedTickMillis_ = -1.0;
 
     /// Advanced once a tick by run(): what paces a glitch healing its pets
-    /// when it names no interval (kContactBitesPerSecond).
-    ContactClock contactClock_;
+    /// when it names no interval (kContactPacePerSecond).
+    ContactPaceClock paceClock_;
 
     /// Pet spawn jitter and the flower petal's corruption roll. Neither has to
     /// agree with the client, and a fixed seed makes a failing test

@@ -11,12 +11,7 @@ If the game is blocked at your school, try using
 
 ![Title Screen](img/title_screen.png)
 
-> **License notice:** As of October 2026 this project is licensed under the
-> [GNU Affero General Public License v3.0 or later](LICENSE) (previously GPL v3
-> or later, and before that ISC), because it contains code adapted from gardn:
-> [trigonal-bacon/gardn](https://github.com/trigonal-bacon/gardn)
-
-## Local server:
+## Local server (Requires Node.js):
 
 Run
 ```bash
@@ -24,6 +19,10 @@ npm run start_nobuild
 ```
 to run from dist folder
 open <http://localhost:3000>.
+
+## Local server (HTML file):
+
+Download the single-file html file from github releases and open in browser
 
 **Like the game? Star the GitHub repository!**
 

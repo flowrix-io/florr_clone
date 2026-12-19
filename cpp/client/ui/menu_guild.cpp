@@ -476,7 +476,7 @@ bool GuildPanel::render(MenuContext& ctx) {
         fields.push_back({&f.editAbout, aboutField, kDescriptionLimit, false});
     } else if (aboutLines.empty()) {
         textAtAlpha(canvas,
-                    canManage ? "No description yet. Edit to add one." : "No description.",
+                    canManage ? "Press 'Edit' to add a description." : "No description.",
                     aboutBox.x + kAboutInset,
                     aboutBox.y + kAboutPad + kAboutLine * 0.5 + kMiddleNudge,
                     cardText(kAboutTextSize), 0.6);
@@ -727,7 +727,7 @@ bool GuildPanel::render(MenuContext& ctx) {
                 // of one that is not.
                 rightButtons({{"Leave", GuildAction::Leave}}, kCloseFace, kCloseRim);
                 double x = panel.x + kButtonMargin;
-                x = footerButton(x, "Squad up", kGuildFrame, kGuildThumb, GuildAction::SquadAll)
+                x = footerButton(x, "Squad", kGuildFrame, kGuildThumb, GuildAction::SquadAll)
                         .right() +
                     kButtonGap;
                 if (canManage) {

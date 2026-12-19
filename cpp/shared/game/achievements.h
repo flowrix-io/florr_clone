@@ -86,6 +86,10 @@ enum class AchievementGoal : std::uint8_t {
     MazeLevel,        ///< the maze track's level
     SkinEquipped,     ///< 1 once a skin is worn
     AchievementsClaimed, ///< other achievements already claimed
+    /// 1 once a petal of `rarity` or above has been crafted (the craft table
+    /// or an oracle). Kept on the record from the first craft after this
+    /// goal existed (kBestCraftKey in server/achievements.h).
+    CraftedAtRarity,
 };
 
 struct AchievementDef {
@@ -204,11 +208,25 @@ inline constexpr AchievementDef kAchievements[] = {
     {"kill_apex", "Apex Predator", "Kill an Apex mob.",
      Rarity::Apex, AchievementDifficulty::Insane, AchievementGoal::KillsAtRarity, 1, Rarity::Apex},
     {"completionist", "Completionist", "Claim every other achievement.",
-     Rarity::Apex, AchievementDifficulty::Insane, AchievementGoal::AchievementsClaimed, 42},
+     Rarity::Apex, AchievementDifficulty::Insane, AchievementGoal::AchievementsClaimed, 45},
 
     // --- Secret (Universal) ---------------------------------------------------
     {"apex_500", "Beyond the Apex", "Kill 500 Apex mobs.",
      Rarity::Universal, AchievementDifficulty::Insane, AchievementGoal::KillsAtRarity, 500,
+     Rarity::Apex, "", true},
+
+    // --- Appended (the wire order is append-only; the panel sorts them) ------
+    {"species_50", "Field Guide", "Kill 50 different kinds of mob.",
+     Rarity::Mythic, AchievementDifficulty::Expert, AchievementGoal::SpeciesKilled, 50},
+    {"level_150", "Ancient Tree", "Reach level 150.",
+     Rarity::Ultra, AchievementDifficulty::Insane, AchievementGoal::Level, 150},
+    {"craft_ultra", "Master Crafter", "Craft an Ultra petal or better.",
+     Rarity::Ultra, AchievementDifficulty::Insane, AchievementGoal::CraftedAtRarity, 1, Rarity::Ultra},
+    {"petal_universal", "Hold the Universe", "Hold a Universal petal.",
+     Rarity::Universal, AchievementDifficulty::Insane, AchievementGoal::PetalAtRarity, 1,
+     Rarity::Universal, "", true},
+    {"apex_hoard", "Apex Hoarder", "Hold 5 Apex petals or better, of any kind.",
+     Rarity::Universal, AchievementDifficulty::Insane, AchievementGoal::PetalAtRarity, 5,
      Rarity::Apex, "", true},
 };
 

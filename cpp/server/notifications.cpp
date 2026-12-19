@@ -4,7 +4,10 @@
 #include "server/game_server.h"
 
 #include <algorithm>
+#include <string>
 #include <vector>
+
+#include "shared/game/config.h"
 
 namespace flix {
 
@@ -29,12 +32,82 @@ net::NotificationKind notificationKind(const std::string& type) {
     if (type == "apex_craft") return net::NotificationKind::ApexCraft;
     if (type == "star_code") return net::NotificationKind::StarCode;
     if (type == "universal_craft") return net::NotificationKind::UniversalCraft;
+    if (type == "universal_spawn") return net::NotificationKind::UniversalSpawn;
     return net::NotificationKind::Generic;
 }
 
-void GameServer::addNotification(const std::string& type, const std::string& message) {
+namespace {
+
+bool isCraft(net::NotificationKind kind) {
+    return kind == net::NotificationKind::SuperCraft ||
+           kind == net::NotificationKind::EternalCraft ||
+           kind == net::NotificationKind::ApexCraft ||
+           kind == net::NotificationKind::UniversalCraft;
+}
+
+/// The petal a craft row written before rows carried a `subject` names, read
+/// back out of its sentence: "<A|An|The> <Tier> <Petal>[ xN] has been
+/// crafted|forged by ...". kNoPetal when the sentence is not that shape.
+std::uint16_t craftedPetalOf(const ContentRegistry& content, const std::string& message) {
+    std::size_t end = message.find(" has been crafted by ");
+    if (end == std::string::npos) end = message.find(" has been forged by ");
+    if (end == std::string::npos) return kNoPetal;
+    // Past the article and the tier, both one word.
+    std::size_t start = message.find(' ');
+    if (start == std::string::npos || start >= end) return kNoPetal;
+    start = message.find(' ', start + 1);
+    if (start == std::string::npos || start >= end) return kNoPetal;
+    std::string name = message.substr(start + 1, end - start - 1);
+    // A stack's " xN".
+    const std::size_t x = name.rfind(" x");
+    if (x != std::string::npos && x + 2 < name.size() &&
+        name.find_first_not_of("0123456789", x + 2) == std::string::npos) {
+        name.erase(x);
+    }
+    for (std::size_t i = 0; i < content.petalCount(); ++i) {
+        const auto index = static_cast<std::uint16_t>(i);
+        if (content.petal(index).name == name) return index;
+    }
+    return kNoPetal;
+}
+
+/// The same, for a universal spawn: "A Universal <Mob> has spawned in ...".
+std::uint16_t spawnedMobOf(const ContentRegistry& content, const std::string& message) {
+    const std::string lead = "A Universal ";
+    const std::size_t end = message.find(" has spawned in ");
+    if (message.compare(0, lead.size(), lead) != 0 || end == std::string::npos ||
+        end <= lead.size()) {
+        return kInvalidIndex;
+    }
+    const std::string name = message.substr(lead.size(), end - lead.size());
+    for (std::size_t i = 0; i < content.mobCount(); ++i) {
+        const auto index = static_cast<std::uint16_t>(i);
+        if (content.mob(index).name == name) return index;
+    }
+    return kInvalidIndex;
+}
+
+/// What the panel draws a row's icon from: the index of the petal a craft
+/// made, or of the mob a universal spawn placed, and kInvalidIndex for
+/// anything else -- or for a subject this build's content no longer has.
+std::uint16_t subjectIndex(const ContentRegistry& content, const Json& entry,
+                           net::NotificationKind kind) {
+    const bool craft = isCraft(kind);
+    if (!craft && kind != net::NotificationKind::UniversalSpawn) return kInvalidIndex;
+    const std::string subject = entry["subject"].asString();
+    if (!subject.empty()) {
+        return craft ? content.petalIndex(subject) : content.mobIndex(subject);
+    }
+    const std::string message = entry["message"].asString();
+    return craft ? craftedPetalOf(content, message) : spawnedMobOf(content, message);
+}
+
+} // namespace
+
+void GameServer::addNotification(const std::string& type, const std::string& message,
+                                 const std::string& subject) {
     if (shard_) {
-        shNotify(type, message);
+        shNotify(type, message, subject);
         return;
     }
     // rawArrayTable, never rawTable: this is the one unmodelled table stored
@@ -46,6 +119,7 @@ void GameServer::addNotification(const std::string& type, const std::string& mes
     entry["id"] = std::to_string(now) + "-" + std::to_string(++notificationSequence_);
     entry["type"] = type;
     entry["message"] = message;
+    if (!subject.empty()) entry["subject"] = subject;
     entry["timestamp"] = static_cast<double>(now);
     feed.push(std::move(entry));
 
@@ -100,7 +174,9 @@ void GameServer::handleNotifications(net::Connection& connection, ByteReader& re
     for (std::size_t i = 0; i < shown; ++i) {
         const Json& entry = *rows[i].entry;
         w.str(entry["id"].asString());
-        w.u8(static_cast<std::uint8_t>(notificationKind(entry["type"].asString())));
+        const net::NotificationKind kind = notificationKind(entry["type"].asString());
+        w.u8(static_cast<std::uint8_t>(kind));
+        w.u16(subjectIndex(content(), entry, kind));
         w.str(entry["message"].asString());
         w.f64(rows[i].stamp);
     }
