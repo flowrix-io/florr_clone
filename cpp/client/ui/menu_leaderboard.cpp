@@ -231,7 +231,7 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
         stats.size = 13.0;
         stats.baseline = Baseline::Top;
         stats.strokeWidth = 0.0;
-        std::string line = std::to_string(ctx.net.totalAccounts()) + " accounts";
+        std::string line = std::to_string(ctx.net.totalAccounts()) + " total players";
         if (ctx.net.dailyActiveUsers() > 0) {
             // U+00B7, a middle dot, not a hyphen.
             line += " · " + std::to_string(ctx.net.dailyActiveUsers()) + " active today";
@@ -255,7 +255,7 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
         empty.align = Align::Centre;
         empty.baseline = Baseline::Top;
         empty.strokeWidth = 0.0;
-        textAtAlpha(canvas, pending ? "Loading..." : "No accounts found",
+        textAtAlpha(canvas, pending ? "Loading..." : "Nothing here",
                     panel.x + panel.w * 0.5, y + 20.0, empty, 0.7);
     } else {
         // The rank sits centred in a small bubble, so 1 to 50 line up.
@@ -314,35 +314,14 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
             cell.size = 15.0;
             text(canvas, displayName(rows[i].name), nameX, middle, cell);
 
-            // The level travels with the row; the panel does not re-derive it
-            // from XP with a curve that could drift from the server's.
-            const double levelW = std::max(kLevelBubbleW,
-                                           textWidth(canvas, std::to_string(rows[i].level), 15.0) + 18.0);
-            setFill(canvas, kLeaderboardSkin.border, 0.6);
-            canvas.beginPath();
-            canvas.roundRect(static_cast<float>(levelX - levelW * 0.5),
-                             static_cast<float>(middle - kLevelBubbleH * 0.5),
-                             static_cast<float>(levelW), static_cast<float>(kLevelBubbleH),
-                             static_cast<float>(kLevelBubbleH * 0.5));
-            canvas.fill();
             cell.fill = kPaper;
             cell.align = Align::Centre;
             text(canvas, std::to_string(rows[i].level), levelX, middle, cell);
 
-            // The XP's bubble is as wide as its number, plus a margin, and
-            // grows with it; its right edge stays put.
             const std::string xp = formatXp(rows[i].totalXp);
             cell.align = Align::Right;
             cell.size = 14.0;
-            const double xpW = textWidth(canvas, xp, cell.size) + 18.0;
-            setFill(canvas, kLeaderboardSkin.border, 0.6);
-            canvas.beginPath();
-            canvas.roundRect(static_cast<float>(xpX + 9.0 - xpW),
-                             static_cast<float>(middle - kLevelBubbleH * 0.5),
-                             static_cast<float>(xpW), static_cast<float>(kLevelBubbleH),
-                             static_cast<float>(kLevelBubbleH * 0.5));
-            canvas.fill();
-            textAtAlpha(canvas, xp, xpX, middle, cell, 0.9);
+            text(canvas, xp, xpX, middle, cell);
         }
     }
     canvas.restore();
