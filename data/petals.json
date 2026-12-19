@@ -60,7 +60,7 @@
     },
     "light": {
         "name": "Light",
-        "damage": 25,
+        "damage": 5,
         "health": 5,
         "size": 1,
         "cooldown": 400,
@@ -69,6 +69,7 @@
         "color": "#90EE90",
         "count": 1,
         "independentHealth": true,
+        "perPieceStats": true,
         "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" fill=\"none\">\n<circle cx=\"16\" cy=\"16\" r=\"14\" fill=\"white\" stroke-width=\"4\" stroke=\"#cfcfcf\"/>\n</svg>"
     },
     "rock": {
@@ -94,6 +95,7 @@
         "color": "#8B0000",
         "count": 4,
         "clumped": true,
+        "perPieceStats": true,
         "image": "<svg width=\"32\" height=\"32\" viewBox=\"-10 -10 20 20\" xmlns=\"http://www.w3.org/2000/svg\">\n  <path\n    d=\"M 7 0 L 3.5 6.062 L -3.5 6.062 L -7 0 L -3.5 -6.062 L 3.5 -6.062 Z\"\n    fill=\"#e0c85c\"\n    stroke=\"#b5a24b\"\n    stroke-width=\"3\"\n    stroke-linecap=\"round\"\n    stroke-linejoin=\"round\"\n  />\n</svg>"
     },
     "yggdrasil": {
