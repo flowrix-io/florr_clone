@@ -77,7 +77,7 @@
         "damage": 15,
         "health": 45,
         "size": 1,
-        "cooldown": 400,
+        "cooldown": 2000,
         "price": 18,
         "description": "Extremely durable, but takes a bit longer to recharge.",
         "color": "#8B0000",
