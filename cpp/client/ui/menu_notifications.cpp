@@ -268,7 +268,6 @@ void drawNoticeIcon(MenuContext& ctx, Rect box, const NotificationEntry& notice)
         ItemTile tile;
         tile.petalIndex = notice.subject;
         tile.rarity = subjectRarity(notice.kind);
-        tile.showName = false;
         tile.timeSeconds = ctx.timeSeconds;
         drawItemTile(canvas, ctx.sprites, box, tile);
         return;
