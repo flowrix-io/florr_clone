@@ -49,12 +49,10 @@ constexpr double kWheelStep = 100.0;
 /// Gold, silver, bronze. The only three rows that get a colour, because a
 /// board where every row is coloured has no podium.
 std::uint32_t rankColor(int rank) {
-    switch (rank) {
-        case 1: return 0xFFD700u;
-        case 2: return 0xC0C0C0u;
-        case 3: return 0xCD7F32u;
-        default: return 0xFFFFFFu;
+    if (rank <= 3) {
+        return kRarityColors[10 - rank];
     }
+    return 0xFFFFFFu;
 }
 
 /// The board's own number format: tenths of a K, M, B or T (it stopped at M,
@@ -292,32 +290,20 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
             if (row.bottom() < view.y || row.y > view.bottom()) continue;
 
             const bool mine = !self.empty() && rows[i].name == self;
+            const int rank = static_cast<int>(i) + 1;
             // Alternating bands. Both are white at low alpha rather than one
             // being the panel colour, so the stripe survives any panel hue.
             // The row under the pointer is a shade brighter: it can be
             // clicked. Your own row is brighter again.
             double band = (i % 2 == 0) ? 0.15 : 0.08;
             if (static_cast<int>(i) == pointedRow) band += 0.1;
-            if (mine) band += 0.12;
-            setFill(canvas, kPaper, band);
+            if (rank <= 3 || mine) band = 1.0;
+            const uint32_t bandColor = rank <= 3 ? rankColor(rank) : (mine ? kStatGeneric : kPaper);
+            setFill(canvas, bandColor, band);
             canvas.fillRect(static_cast<float>(row.x), static_cast<float>(row.y),
                             static_cast<float>(row.w), static_cast<float>(row.h));
 
-            const int rank = static_cast<int>(i) + 1;
             const double middle = row.y + kRowHeight * 0.5;
-
-            // The bubbles are the frame's brown; a podium rank's is ringed in
-            // its medal colour.
-            setFill(canvas, kLeaderboardSkin.border, 0.6);
-            canvas.beginPath();
-            canvas.arc(static_cast<float>(rankX), static_cast<float>(middle),
-                       static_cast<float>(kRankBubble), 0.0f, static_cast<float>(2.0 * kPi));
-            canvas.fill();
-            if (rank <= 3) {
-                setStroke(canvas, rankColor(rank));
-                canvas.setLineWidth(2.0f);
-                canvas.stroke();
-            }
             TextStyle cell;
             cell.size = rank >= 10 ? 14.0 : 16.0;
             cell.fill = rankColor(rank);
