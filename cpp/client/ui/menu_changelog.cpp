@@ -987,6 +987,14 @@ constexpr ChangelogEntry kChangelog[] = {
         "Added \"Hide Other Players' Damage\" setting",
         "Fixed privet"
       }
+    },
+    {"December 18, 2026",
+      {
+        "Increased DPS of some petals",
+        "Better leaderboard UI",
+        "Better notifications UI",
+        "Better mob gallery UI",
+      }
     }
 };
 
