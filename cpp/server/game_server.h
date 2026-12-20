@@ -2056,6 +2056,10 @@ private:
     /// holds there, bag and ring, Basic excepted, fall where it died for
     /// anybody to take.
     void settleCustomDeath(Session& victim);
+    /// Every kCustomPetalDropIntervalMillis while a flower is in the Custom
+    /// mode: one Petal design, of a tier from common to apex, on open ground
+    /// somewhere on the square, for whoever gets there first.
+    void runCustomPetalDrops(double nowMillis);
     /// Registers (or updates) a Petal design as a runtime petal type, or a
     /// Mob design as a runtime mob type. False for a Skin, or a design that
     /// would not parse -- why, in `problemOut` when given; true with what the
@@ -2571,6 +2575,9 @@ private:
     /// by user id. Memory only: the Custom mode's progress is wiped by a
     /// restart, by design.
     std::unordered_map<std::string, std::unique_ptr<PlayerRecord>> customRuns_;
+    /// When runCustomPetalDrops places its next petal; 0 while nobody is in
+    /// the mode, so the clock starts afresh with the first flower in.
+    double nextCustomPetalDropMillis_ = 0.0;
     /// skinTally's counts, by skin id. Kept in step by handleVoteSkin; set
     /// stale by whatever rewrites account rows wholesale -- the start, the
     /// guest sweep, the admin editor -- and recounted on the next read.

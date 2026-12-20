@@ -3,7 +3,9 @@
 // whose only mobs are the Mob designs players publish in the skin studio --
 // common to ultra, and an apex every five minutes (ModeSpawner::runCustom) --
 // dropping what their designers chose: the game's petals, or Petal designs
-// from the studio.
+// from the studio. Every thirty seconds somebody is playing, a random Petal
+// design of a random tier, common to apex, also turns up on open ground
+// (runCustomPetalDrops).
 //
 // Two halves live here.
 //
@@ -19,23 +21,25 @@
 // never removed: whatever of it is already standing or held stays valid.
 //
 // The progress. A flower in the Custom mode plays on a record of its own --
-// starter ring, empty bag, level 1, no stars -- that is not the account. It
-// rides on Session::arena, so every rule that keeps a PVP run off the real
-// account (the shop, the market, the sacrifice, the universals, pickups)
-// keeps this off it too, but unlike a ring run it is not dropped when the
-// body goes: it waits in customRuns_ for the next visit. Only memory holds it,
-// so a server restart wipes everybody's Custom-mode progress, by design. Death
-// there costs the three highest-rarity petals held -- never a Basic -- which
-// fall for anybody.
+// a ring of ten random Petal designs, empty bag, level 1, no stars -- that is
+// not the account. It rides on Session::arena, so every rule that keeps a PVP
+// run off the real account (the shop, the market, the sacrifice, the
+// universals, pickups) keeps this off it too, but unlike a ring run it is not
+// dropped when the body goes: it waits in customRuns_ for the next visit.
+// Only memory holds it, so a server restart wipes everybody's Custom-mode
+// progress, by design. Death there costs the three highest-rarity petals held
+// -- never a Basic -- which fall for anybody.
 
 #include "server/game_server.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <utility>
 
 #include "server/game_server_internal.h"
 #include "server/systems/loot.h"
+#include "server/systems/mode_spawning.h"
 #include "shared/game/creation.h"
 #include "shared/game/skin_format.h"
 
@@ -49,6 +53,14 @@ constexpr int kCustomDeathDrops = 3;
 constexpr const char* kNeverDroppedPetalId = "basic";
 /// How far from the corpse they land: apart enough to read as three.
 constexpr double kCustomDeathScatter = 40.0;
+
+/// The tiers runCustomPetalDrops rolls, by index (Rarity::Common ..
+/// Rarity::Apex): every one equally likely.
+constexpr std::array<double, rarityIndex(Rarity::Apex) + 1> kCustomPetalDropTierWeights = {
+    {1, 1, 1, 1, 1, 1, 1, 1, 1, 1}};
+
+/// How many Petal designs a fresh run wears: the whole active bar.
+constexpr int kCustomStarterPetals = kLoadoutActiveSlots;
 
 /// A reply's designs are packed under this, like the skin catalogue's.
 constexpr std::size_t kCreationFrameBudget = net::kMaxFrameBytes - 64 * 1024;
@@ -72,6 +84,52 @@ void writeEntry(ByteWriter& w, std::uint8_t kind, std::uint16_t index, const Cus
 bool isDesign(const CustomSkin& skin) {
     return !skin.id.empty() && !skin.shapes.empty() &&
            (skin.kind == SkinKind::Petal || skin.kind == SkinKind::Mob);
+}
+
+/// Puts `count` common Petal designs, drawn at random from the published
+/// ones, on the first active slots and clears the rest. Each design is
+/// drawn once before any is drawn again, so a catalogue of ten or more
+/// fills the bar with ten different ones. False, and the record untouched,
+/// when no design is published.
+/// Every Petal design that is not retired, by petal index.
+std::vector<std::uint16_t> livePetalDesigns() {
+    const ContentRegistry& registry = content();
+    std::vector<std::uint16_t> designs;
+    for (std::size_t i = registry.filePetalCount(); i < registry.petalCount(); ++i) {
+        const PetalConfig& petal = registry.petal(static_cast<std::uint16_t>(i));
+        if (petal.creation && !petal.creationRetired && !petal.creationSkinId.empty()) {
+            designs.push_back(static_cast<std::uint16_t>(i));
+        }
+    }
+    return designs;
+}
+
+Rarity rollCustomPetalDropTier(Rng& rng) {
+    double total = 0.0;
+    for (const double w : kCustomPetalDropTierWeights) total += w;
+    double roll = rng.unit() * total;
+    for (std::size_t i = 0; i < kCustomPetalDropTierWeights.size(); ++i) {
+        roll -= kCustomPetalDropTierWeights[i];
+        if (roll < 0.0) return static_cast<Rarity>(i);
+    }
+    return Rarity::Apex;
+}
+
+bool wearRandomDesigns(PlayerRecord& record, int count, Rng& rng) {
+    const ContentRegistry& registry = content();
+    const std::vector<std::uint16_t> designs = livePetalDesigns();
+    if (designs.empty()) return false;
+    record.loadout.assign(kLoadoutSlots, std::nullopt);
+    std::vector<std::uint16_t> deck;
+    for (int slot = 0; slot < count && slot < kLoadoutActiveSlots; ++slot) {
+        if (deck.empty()) deck = designs;
+        const std::size_t pick = rng.below(static_cast<std::uint32_t>(deck.size()));
+        std::swap(deck[pick], deck.back());
+        record.loadout[static_cast<std::size_t>(slot)] =
+            petalItem(registry.petal(deck.back()).id, Rarity::Common);
+        deck.pop_back();
+    }
+    return true;
 }
 
 } // namespace
@@ -269,10 +327,13 @@ std::unique_ptr<PlayerRecord> GameServer::takeCustomRun(const Session& session) 
         run = std::move(held->second);
         customRuns_.erase(held);
     } else {
-        // A fresh start: the arena's starter ring, an empty bag, level 1 and
-        // no stars. Nothing of the account's but its looks.
+        // A fresh start: a ring of random Petal designs, an empty bag, level
+        // 1 and no stars. Nothing of the account's but its looks. With no
+        // design published yet, the arena's starter ring of Basics.
         run = std::make_unique<PlayerRecord>();
-        wearStarterKit(*run, kArenaStarterPetals);
+        if (!wearRandomDesigns(*run, kCustomStarterPetals, rng_)) {
+            wearStarterKit(*run, kArenaStarterPetals);
+        }
     }
     // The looks follow the account every visit: a skin worn since is worn here.
     if (const PlayerRecord* account = std::as_const(database_).findProgress(session.userId)) {
@@ -293,6 +354,33 @@ void GameServer::stashCustomRun(Session& session) {
         return;
     }
     customRuns_[session.userId] = std::move(session.arena);
+}
+
+void GameServer::runCustomPetalDrops(double nowMillis) {
+    bool anyoneIn = false;
+    for (const RealmPoint& player : humanPlayers_) {
+        if (player.realm == kCustomRealm) anyoneIn = true;
+    }
+    if (!anyoneIn) {
+        nextCustomPetalDropMillis_ = 0.0;
+        return;
+    }
+    if (nextCustomPetalDropMillis_ <= 0.0) {
+        nextCustomPetalDropMillis_ = nowMillis + kCustomPetalDropIntervalMillis;
+    }
+    if (nowMillis < nextCustomPetalDropMillis_) return;
+    nextCustomPetalDropMillis_ = nowMillis + kCustomPetalDropIntervalMillis;
+
+    const std::vector<std::uint16_t> designs = livePetalDesigns();
+    if (designs.empty()) return;
+    const std::uint16_t petal = designs[rng_.below(static_cast<std::uint32_t>(designs.size()))];
+    const Rarity rarity = rollCustomPetalDropTier(rng_);
+    // One copy in all, like a death's: whoever reaches it first.
+    const Entity drop =
+        loot_->spawnDrop(world_, petal, rarity, customSpawnPoint(), kCustomRealm, {});
+    if (drop != NULL_ENTITY) {
+        if (DropItem* item = world_.tryGet<DropItem>(drop)) item->singleCopy = true;
+    }
 }
 
 void GameServer::settleCustomDeath(Session& victim) {

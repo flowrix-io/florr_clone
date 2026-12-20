@@ -1237,6 +1237,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     // while someone is in them.
     modes_->run(world_, *terrain_, content(), *spawning_, grid_, humanPlayers_, humanLaps_, rng_,
                 nowMillis);
+    runCustomPetalDrops(nowMillis);
     // Every flower, bots included, is somebody an NPC can turn to look at.
     npcs_->run(world_, *terrain_, content(), activePlayers_, nowMillis);
     if(nowMillis>=nextMarketGiftCheckMillis_){

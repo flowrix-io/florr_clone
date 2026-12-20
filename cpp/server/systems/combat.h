@@ -455,7 +455,8 @@ public:
 
     /// What `victim` actually subtracts from a direct hit right now: its armour
     /// less whatever a bur has stripped. Negative means the strip out-ran the
-    /// armour and the victim takes EXTRA, which is bur's whole purpose.
+    /// armour and the victim takes EXTRA, which is bur's whole purpose. A mob
+    /// in the Custom mode wears none: there only the strip counts.
     static double effectiveArmor(const World& world, Entity victim, double nowMillis);
 
     /// The chance, 0..1, that a direct hit on `victim` misses: a mob's Evasion,

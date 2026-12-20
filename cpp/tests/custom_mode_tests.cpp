@@ -429,6 +429,70 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     if (!session->arena) return;
     CHECK_NEAR(session->arena->totalXp, 0.0, 1e-9);
     CHECK_NEAR(session->arena->stars, 0.0, 1e-9);
+    // The ring is the whole active bar of random Petal designs, all common:
+    // Zap is the only one published, so ten Zaps.
+    CHECK_EQ(session->arena->loadout.size(), static_cast<std::size_t>(kLoadoutSlots));
+    for (std::size_t slot = 0; slot < session->arena->loadout.size(); ++slot) {
+        const std::optional<StoredItem>& item = session->arena->loadout[slot];
+        if (slot < static_cast<std::size_t>(kLoadoutActiveSlots)) {
+            CHECK(item.has_value());
+            if (!item) continue;
+            CHECK_EQ(item->petalType, zapId);
+            CHECK(item->rarity == Rarity::Common);
+        } else {
+            CHECK(!item.has_value());
+        }
+    }
+    // A Petal design turns up on the ground every thirty seconds somebody is
+    // playing, of any tier from common to apex, one copy for whoever gets
+    // there first. Made due again and again, it lays one each time.
+    {
+        double& clock = GameServerPeer::customPetalDropClock(h.server);
+        const double now = GameServerPeer::clockMillis(h.server);
+        CHECK(clock > now);
+        CHECK(clock <= now + kCustomPetalDropIntervalMillis);
+        const auto zapDrops = [&] {
+            std::vector<Entity> found;
+            Query<DropTag, Transform, DropItem> items{h.server.world()};
+            items.each([&](Entity e, DropTag&, Transform& t, DropItem& item) {
+                if (t.realm == kCustomRealm && item.configIndex == zap && item.singleCopy) {
+                    found.push_back(e);
+                }
+            });
+            return found;
+        };
+        const std::size_t before = zapDrops().size();
+        constexpr int kForced = 40;
+        for (int i = 0; i < kForced; ++i) {
+            clock = GameServerPeer::clockMillis(h.server);
+            h.step(1, {&artist, &rival});
+            CHECK(clock > GameServerPeer::clockMillis(h.server));
+        }
+        const std::vector<Entity> laid = zapDrops();
+        // A drop that landed under the flower may be in its bag already.
+        int bagged = 0;
+        for (int t = 0; t < kRarityCount; ++t) {
+            bagged += session->arena->itemCount(static_cast<Rarity>(t), zapId);
+        }
+        CHECK_EQ(laid.size() - before + static_cast<std::size_t>(bagged),
+                 static_cast<std::size_t>(kForced));
+        std::array<int, kRarityCount> dropTiers{};
+        for (const Entity e : laid) {
+            const Rarity tier = h.server.world().get<DropItem>(e).rarity;
+            CHECK(rarityIndex(tier) <= rarityIndex(Rarity::Apex));
+            ++dropTiers[static_cast<std::size_t>(rarityIndex(tier))];
+            // Cleared away, and the clock put off: the rest of this test
+            // counts drops and Zaps of its own.
+            h.server.world().get<Lifetime>(e).remainingSeconds = 0.0;
+        }
+        int dropDistinct = 0;
+        for (const int n : dropTiers) dropDistinct += n > 0 ? 1 : 0;
+        CHECK(dropDistinct >= 4);
+        session->arena->inventory = Json::object();
+        clock = GameServerPeer::clockMillis(h.server) + 1e12;
+        h.step(2, {&artist, &rival});
+        CHECK(zapDrops().empty());
+    }
     // PVP is on in the mode.
     const Entity body = GameServerPeer::bodyOf(h.server, "artist");
     CHECK(h.server.world().get<Faction>(body).friendlyFireEnabled);
@@ -573,8 +637,8 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
           std::string::npos);
 
     // Three petals better than the rest: the death costs those three. A
-    // Basic, however rare, is never taken -- nor the starter ring's. The bag
-    // is emptied first: the Bug killed above may have been any tier, and so
+    // Basic, however rare, is never taken -- nor the ring's common Zaps,
+    // outranked by all three. The bag is emptied first: the Bug killed above may have been any tier, and so
     // may the Zap it left.
     run.inventory = Json::object();
     run.addItem(Rarity::Apex, "petal_basic", 1);

@@ -113,6 +113,9 @@ inline constexpr std::array<double, 7> kCustomTierWeights = {{30, 24, 18, 12, 8,
 /// nobody is fighting in does not fill with them.
 inline constexpr double kCustomApexIntervalMillis = 5.0 * 60.0 * 1000.0;
 inline constexpr int kCustomMaxApex = 3;
+/// And a Petal design on the ground, of a tier from common to apex, every
+/// thirty seconds somebody is playing (GameServer::runCustomPetalDrops).
+inline constexpr double kCustomPetalDropIntervalMillis = 30.0 * 1000.0;
 /// Kept clear of the square's edge, past the mob's own radius.
 inline constexpr double kCustomSpawnEdgeMargin = 200.0;
 /// The most of a body that must find open ground where it is placed: an apex

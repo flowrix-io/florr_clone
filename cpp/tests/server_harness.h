@@ -1041,6 +1041,9 @@ struct GameServerPeer {
     }
     static LootSystem& loot(GameServer& server) { return *server.loot_; }
     static auto& customRuns(GameServer& server) { return server.customRuns_; }
+    static double& customPetalDropClock(GameServer& server) {
+        return server.nextCustomPetalDropMillis_;
+    }
     static ModeSpawner& modes(GameServer& server) { return *server.modes_; }
     /// Snapshots held back from backed-up connections (GameServer::replicate).
     /// Only the live loop's log line resets it, and tick() never prints it.

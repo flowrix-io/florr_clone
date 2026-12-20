@@ -2481,11 +2481,18 @@ void CombatSystem::landHeal(World& world, Entity entity, Health& health, double 
 double CombatSystem::effectiveArmor(const World& world, Entity victim, double nowMillis) {
     const Armor* armor = world.tryGet<Armor>(victim);
     if (armor == nullptr) return 0.0;
+    // No mob wears armour in the Custom mode: whatever its design, its tier
+    // or the realm it was spawned in says, where it stands now decides.
+    double amount = armor->amount;
+    if (world.has<MobTag>(victim)) {
+        const Transform* transform = world.tryGet<Transform>(victim);
+        if (transform != nullptr && transform->realm == kCustomRealm) amount = 0.0;
+    }
     const Afflictions* afflictions = world.tryGet<Afflictions>(victim);
     const double shred = afflictions != nullptr ? afflictions->shred(nowMillis) : 0.0;
     // Not clamped at zero: past it the mob takes EXTRA, which is the whole
     // reason a bur strips 1.5x what the tier it matches is wearing.
-    return armor->amount - shred;
+    return amount - shred;
 }
 
 double CombatSystem::evasionOf(const World& world, Entity victim) {

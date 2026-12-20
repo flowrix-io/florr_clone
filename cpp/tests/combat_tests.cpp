@@ -3087,6 +3087,27 @@ TEST(negative_effective_armor_adds_to_every_hit) {
     CHECK_NEAR(a.health(mob), 85.0, 1e-9);
 }
 
+TEST(no_mob_wears_armor_in_the_custom_mode) {
+    Arena a;
+    const Entity player = a.player({1000, 1000});
+    const Entity mob = a.mob({1000, 1000}, 100.0, 60.0);
+    a.world.add<Armor>(mob, Armor{4.0});
+    a.world.get<Transform>(player).realm = kCustomRealm;
+    a.world.get<Transform>(mob).realm = kCustomRealm;
+
+    // The whole swing lands, armour or not.
+    CHECK_NEAR(CombatSystem::effectiveArmor(a.world, mob, 1000.0), 0.0, 1e-12);
+    a.combat.applyDamage(a.world, mob, player, 10.0, 1000.0);
+    CHECK_NEAR(a.health(mob), 90.0, 1e-9);
+    // A bur's strip still counts: past zero it is extra, as anywhere.
+    a.combat.applyArmorShred(a.world, mob, 3.0, 1100.0);
+    CHECK_NEAR(CombatSystem::effectiveArmor(a.world, mob, 1100.0), -3.0, 1e-9);
+
+    // The same mob anywhere else wears what it carries.
+    a.world.get<Transform>(mob).realm = Realm::Overworld;
+    CHECK_NEAR(CombatSystem::effectiveArmor(a.world, mob, 1100.0), 1.0, 1e-9);
+}
+
 TEST(an_armor_strip_takes_the_deepest_and_grows_back) {
     Arena a;
     a.player({1000, 1000});   // the fight's other half; nothing below reads it
