@@ -485,6 +485,7 @@ void App::drawMinimap(Canvas& canvas) {
             drawArenaLeaderboard(canvas);
             return;
         case kWavesRealm:
+        case kCustomRealm:
             // A disc small enough to read without one; flooooio has none.
             return;
         case Realm::Overworld:

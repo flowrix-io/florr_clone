@@ -152,6 +152,30 @@ void GameServer::handleJoin(Session& session, net::Connection& connection, ByteR
     } else if (where == kMazeSpawnChoice) {
         // The generated maze has no authored spawn rectangle.
         session.spawnChoice = where;
+    } else if (where == kCustomSpawnChoice) {
+        // The designs and the Custom-mode records are one process's: a
+        // sharded game has nowhere that holds them both.
+        if (gateway_) {
+            sendNotice(connection, net::NoticeSeverity::Bad,
+                       "The Custom mode is not available on this server.");
+            return;
+        }
+        if (session.userId.empty()) {
+            sendNotice(connection, net::NoticeSeverity::Bad, "Sign in to play the Custom mode.");
+            return;
+        }
+        session.spawnChoice = where;
+        // Allowed in all the same -- PVP needs no mobs -- but said, so an
+        // empty disc does not look broken.
+        bool designs = false;
+        for (std::size_t i = content().fileMobCount(); i < content().mobCount() && !designs; ++i) {
+            designs = !content().mob(static_cast<std::uint16_t>(i)).creationRetired;
+        }
+        if (!designs) {
+            sendNotice(connection, net::NoticeSeverity::Warning,
+                       "No mob designs yet: publish one from the Skin Studio's Mob tab to fill "
+                       "the Custom mode.");
+        }
     } else if (!where.empty() && where != "default") {
         if (worldMaps_.choice(where) != nullptr) {
             session.spawnChoice = where;
@@ -178,7 +202,7 @@ void GameServer::handleJoin(Session& session, net::Connection& connection, ByteR
     // dropped rather than refused: the picker hides both while it is set.
     session.prestige = false;
     if (wantsPrestige && session.trialFloor == 0 && session.spawnChoice != kAdminArenaSpawnChoice && session.spawnChoice != kArenaSpawnChoice &&
-        session.spawnChoice != kMazeSpawnChoice) {
+        session.spawnChoice != kMazeSpawnChoice && session.spawnChoice != kCustomSpawnChoice) {
         if (database_.progress(session.userId).skills.prestigeUnlocked()) {
             session.prestige = true;
         } else {
@@ -446,6 +470,9 @@ Entity GameServer::spawnPlayer(Session& session) {
         spawn = terrain_->findOpenSpawn(rng_, terrain_->spawnPoint(realm), kTileSize, realm);
     } else if (realm == Realm::Arena) {
         spawn = kArenaSpawn;
+    } else if (realm == kCustomRealm) {
+        // Anywhere on the square: PVP ground with no fixed door to camp.
+        spawn = customSpawnPoint();
     } else if (realm == Realm::Maze) {
         // Inside the entrance room, jittered so a party does not stack on one
         // point (src/server/playerManager.ts:168-179), and on floor whatever
@@ -475,8 +502,14 @@ Entity GameServer::spawnPlayer(Session& session) {
     // The realm is settled on the session BEFORE the account is applied, and
     // the arena's scratch record with it: applyAccountToEntity reads both.
     session.realm = realm;
+    // A Custom-mode record is kept between bodies, never dropped with one.
+    stashCustomRun(session);
     session.arena.reset();
     if (realm == Realm::Arena) session.arena = startArenaRun(database_.progress(session.userId));
+    if (realm == kCustomRealm) {
+        session.arena = takeCustomRun(session);
+        session.customRun = true;
+    }
     if (realm == kAdminArenaRealm) applyHostedKit(session);
     else { session.eventKit.reset(); session.eventRestricted.reset(); }
 
@@ -529,7 +562,7 @@ Entity GameServer::createPlayerBody(Session& session, Realm realm, Vec2 spawn) {
     world_.add<Knockback>(entity);
     // In the ring players are hostile to each other; everywhere else they are
     // not. Petals and pets copy this Faction, so the whole kit follows.
-    world_.add<Faction>(entity, Faction{Team::Players, realm == Realm::Arena || (realm == kAdminArenaRealm && hostedArenaPvp_)});
+    world_.add<Faction>(entity, Faction{Team::Players, realm == Realm::Arena || realm == kCustomRealm || (realm == kAdminArenaRealm && hostedArenaPvp_)});
     if(realm==kAdminArenaRealm)world_.get<Faction>(entity).hostedTeam=hostedTeamFor(session);
     if (realm == Realm::Arena) world_.add<ArenaScore>(entity);
     world_.add<PlayerInput>(entity);
@@ -689,6 +722,14 @@ void GameServer::persistPlayer(const Session& session) {
     if (!session.playing() || !world_.isAlive(session.entity)) return;
     const PlayerProgress* progress = world_.tryGet<PlayerProgress>(session.entity);
     if (!progress) return;
+    // The Custom mode's progress is its own record's, never the account's.
+    if (session.customRun) {
+        if (session.arena) {
+            session.arena->totalXp = progress->totalXp;
+            session.arena->stars = progress->stars;
+        }
+        return;
+    }
 
     // Onto the track the body was playing on: a maze run's XP is the maze's,
     // and writing it into totalXP would destroy the outside level

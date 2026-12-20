@@ -126,6 +126,10 @@ struct Session {
     /// The fullscreen map's Explore setting (net::SetExploring): only then
     /// does this flower discover the Infinite's areas (server/discovery.cpp).
     bool exploring = false;
+    /// What the title screen's picker has selected (net::SetTitlePick): who
+    /// hears the Custom mode's news while not playing
+    /// (GameServer::hearsCustomNews).
+    std::string titlePick;
     /// The attack/defend bits the half of a split flower that is NOT being
     /// steered holds: what this player's flower does with no button held,
     /// from the InputInvertAttack / InputInvertDefend bits of their last input
@@ -245,6 +249,12 @@ struct Session {
     /// the run's loot reaches the real account when the run ends
     /// (src/server/playerManager.ts:99-158). Null outside the ring.
     std::unique_ptr<PlayerRecord> arena;
+    /// True while `arena` holds the Custom mode's record rather than a PVP
+    /// ring run. The Custom mode borrows the arena's whole scratch-record
+    /// path -- every "not the real account" rule reads `arena` -- but its
+    /// record outlives the body: it goes back to GameServer::customRuns_ when
+    /// the flower leaves or dies, and only a server restart wipes it.
+    bool customRun = false;
     std::uint32_t adminToolsRevision = 0;
     bool marketAccess = false; // Granted near Mr. Bee; revoked on leave/respawn.
     std::unique_ptr<PlayerRecord> eventKit; // Never persisted or refunded.

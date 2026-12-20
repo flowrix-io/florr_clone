@@ -33,6 +33,7 @@
 namespace flix {
 
 class ContentRegistry;
+class GeneratedWorld;
 class MapData;
 class TiledMap;
 class Terrain;
@@ -557,7 +558,9 @@ private:
     /// 48x48 chunks on screen, painted from their Tiled documents through the
     /// same chunk cache a map file's cells go through when it is on, and
     /// straight when it is off.
-    void drawEndlessTerrain(Canvas&, const Camera&, const MapData& realmMap) const;
+    /// The ground `world` bakes, `reachTiles` each way from (0, 0): the whole
+    /// endless realm, or the Custom mode's square (kCustomReachTiles).
+    void drawEndlessTerrain(Canvas&, const Camera&, GeneratedWorld* world, int reachTiles) const;
     /// The maze realm: its biome's flat ground colour under rrolf-style walls,
     /// every corridor junction rounded by a quarter-circle fillet, and the
     /// void beyond its square left black. The maze has no map file and so no

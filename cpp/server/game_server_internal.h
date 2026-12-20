@@ -39,6 +39,9 @@ inline double waitLeft(std::unordered_map<std::string, double>& readyAt, const s
 
 /// The key a stack of `petalIndex` is filed under in the bag ("petal_rose").
 std::string inventoryKey(std::uint16_t petalIndex);
+/// The bag key for a petal id: `petal_<id>`, or a petal design's own
+/// `custom_petal:<skin id>` as it is (kCustomPetalPrefix).
+std::string inventoryKeyForPetalId(const std::string& petalId);
 
 /// Takes `count` from the bag, or nothing at all when short.
 bool takeFromInventory(PlayerRecord& record, std::uint16_t petalIndex, Rarity rarity, int count);

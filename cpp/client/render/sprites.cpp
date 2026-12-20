@@ -535,6 +535,112 @@ std::shared_ptr<SvgDocument> SpriteCache::compileArt(const std::string& source,
     return document;
 }
 
+void SpriteCache::compileSprite(const std::string& source, std::uint32_t colorRgba,
+                                const std::string& label, Sprite& out) {
+    out.color = rgbOf(colorRgba);
+    if (source.empty()) {
+        warnings_.push_back(label + ": no artwork, drawing a plain disc");
+        return;
+    }
+    // A marker naming a painter is artwork the same way a document is:
+    // resolved once, here, so a frame never compares a string to find out
+    // how to draw a mob it has drawn a thousand times.
+    out.art = mobArtFor(source);
+    if (out.art != MobArt::None) {
+        out.usable = true;
+        return;
+    }
+    const std::string art = resolveArtwork(source);
+    auto document = compileArt(art, label);
+    if (!document) {
+        out.blank = !declaresArtwork(art);
+        return;
+    }
+    out.document = std::move(document);
+    out.usable = true;
+}
+
+void SpriteCache::compileMob(const ContentRegistry& content, std::size_t i) {
+    mobs_[i] = Sprite{};
+    const auto compile = [this](const std::string& source, std::uint32_t colorRgba,
+                                const std::string& label, Sprite& out) {
+        compileSprite(source, colorRgba, label, out);
+    };
+    const MobConfig& config = content.mob(static_cast<std::uint16_t>(i));
+    mobs_[i].volley = loadedVolley(content, static_cast<std::uint16_t>(i));
+    // `$petal:<id>`: the mob is that petal's picture, drawn by the petal's
+    // own sprite at the mob's tier -- so whatever the petal looks like at a
+    // tier, repaint included, the mob does too, with nothing copied.
+    if (config.image.compare(0, kPetalArtMarker.size(), kPetalArtMarker) == 0) {
+        const std::string id = config.image.substr(kPetalArtMarker.size());
+        const std::uint16_t petal = content.petalIndex(id);
+        mobs_[i].color = rgbOf(config.colorRgba);
+        if (petal >= petals_.size()) {
+            warnings_.push_back("mob " + config.id + ": draws petal '" + id +
+                                "', which does not exist; drawing a plain disc");
+            return;
+        }
+        mobs_[i].petal = petal;
+        mobs_[i].usable = petals_[petal].usable;
+        return;
+    }
+    compile(config.image, config.colorRgba, "mob " + config.id, mobs_[i]);
+    if (!mobs_[i].document) return;
+    const std::string petArt = petArtwork(config.image);
+    if (!petArt.empty()) {
+        mobs_[i].petDocument = compileArt(resolveArtwork(petArt), "mob " + config.id + " (pet)");
+    }
+    const std::vector<std::string> palettes = artworkPalettes(config.image);
+    if (palettes.size() < 2) return;
+    mobs_[i].palettes.push_back(mobs_[i].document);
+    for (std::size_t p = 1; p < palettes.size(); ++p) {
+        auto document = compileArt(resolveArtwork(palettes[p]),
+                                   "mob " + config.id + " (palette " + std::to_string(p) + ")");
+        // A palette that will not build wears the first one's colours,
+        // rather than leaving a hole in the netId rotation.
+        mobs_[i].palettes.push_back(document ? std::move(document) : mobs_[i].document);
+    }
+}
+
+void SpriteCache::compilePetal(const ContentRegistry& content, std::size_t i) {
+    petals_[i] = Sprite{};
+    petalRepaints_[i].clear();
+    petalCoverage_[i] = 0.0;
+    const PetalConfig& config = content.petal(static_cast<std::uint16_t>(i));
+    compileSprite(config.image, config.colorRgba, "petal " + config.id, petals_[i]);
+    // One more document per tier that repaints the art. Only a document
+    // can be repainted: a painter or a failed compile keeps its base.
+    if (!petals_[i].document) return;
+    for (const PetalConfig::RarityFill& fill : config.rarityFills) {
+        const std::uint32_t rgb = rgbOf(fill.fillRgba);
+        Sprite repainted;
+        compileSprite(repaintArtwork(resolveArtwork(config.image), rgb, outlineOf(rgb)),
+                      config.colorRgba, "petal " + config.id + " (" + rarityName(fill.from) + ")",
+                      repainted);
+        if (repainted.document) petalRepaints_[i].push_back({fill.from, std::move(repainted)});
+    }
+}
+
+void SpriteCache::refreshPetal(const ContentRegistry& content, std::uint16_t index) {
+    if (index >= content.petalCount()) return;
+    if (petals_.size() < content.petalCount()) {
+        petals_.resize(content.petalCount());
+        petalRepaints_.resize(content.petalCount());
+        petalCoverage_.resize(content.petalCount(), 0.0);
+    }
+    compilePetal(content, index);
+}
+
+void SpriteCache::refreshMob(const ContentRegistry& content, std::uint16_t index) {
+    if (index >= content.mobCount()) return;
+    if (mobs_.size() < content.mobCount()) {
+        mobs_.resize(content.mobCount());
+        mobPictureBounds_.resize(content.mobCount());
+    }
+    compileMob(content, index);
+    mobPictureBounds_[index] = PictureBounds{};
+}
+
 bool SpriteCache::build(const ContentRegistry& content, const std::string& dataDir) {
     warnings_.clear();
     dataDir_ = dataDir;
@@ -544,85 +650,11 @@ bool SpriteCache::build(const ContentRegistry& content, const std::string& dataD
     petals_.assign(content.petalCount(), Sprite{});
     petalCoverage_.assign(content.petalCount(), 0.0);
 
-    const auto compile = [this](const std::string& source, std::uint32_t colorRgba,
-                                const std::string& label, Sprite& out) {
-        out.color = rgbOf(colorRgba);
-        if (source.empty()) {
-            warnings_.push_back(label + ": no artwork, drawing a plain disc");
-            return;
-        }
-        // A marker naming a painter is artwork the same way a document is:
-        // resolved once, here, so a frame never compares a string to find out
-        // how to draw a mob it has drawn a thousand times.
-        out.art = mobArtFor(source);
-        if (out.art != MobArt::None) {
-            out.usable = true;
-            return;
-        }
-        const std::string art = resolveArtwork(source);
-        auto document = compileArt(art, label);
-        if (!document) {
-            out.blank = !declaresArtwork(art);
-            return;
-        }
-        out.document = std::move(document);
-        out.usable = true;
-    };
-
     // Petals first: a mob drawn as a petal is only as drawable as that petal.
     petalRepaints_.assign(petals_.size(), {});
-    for (std::size_t i = 0; i < petals_.size(); ++i) {
-        const PetalConfig& config = content.petal(static_cast<std::uint16_t>(i));
-        compile(config.image, config.colorRgba, "petal " + config.id, petals_[i]);
-        // One more document per tier that repaints the art. Only a document
-        // can be repainted: a painter or a failed compile keeps its base.
-        if (!petals_[i].document) continue;
-        for (const PetalConfig::RarityFill& fill : config.rarityFills) {
-            const std::uint32_t rgb = rgbOf(fill.fillRgba);
-            Sprite repainted;
-            compile(repaintArtwork(resolveArtwork(config.image), rgb, outlineOf(rgb)),
-                    config.colorRgba,
-                    "petal " + config.id + " (" + rarityName(fill.from) + ")", repainted);
-            if (repainted.document) petalRepaints_[i].push_back({fill.from, std::move(repainted)});
-        }
-    }
+    for (std::size_t i = 0; i < petals_.size(); ++i) compilePetal(content, i);
 
-    for (std::size_t i = 0; i < mobs_.size(); ++i) {
-        const MobConfig& config = content.mob(static_cast<std::uint16_t>(i));
-        mobs_[i].volley = loadedVolley(content, static_cast<std::uint16_t>(i));
-        // `$petal:<id>`: the mob is that petal's picture, drawn by the petal's
-        // own sprite at the mob's tier -- so whatever the petal looks like at a
-        // tier, repaint included, the mob does too, with nothing copied.
-        if (config.image.compare(0, kPetalArtMarker.size(), kPetalArtMarker) == 0) {
-            const std::string id = config.image.substr(kPetalArtMarker.size());
-            const std::uint16_t petal = content.petalIndex(id);
-            mobs_[i].color = rgbOf(config.colorRgba);
-            if (petal >= petals_.size()) {
-                warnings_.push_back("mob " + config.id + ": draws petal '" + id +
-                                    "', which does not exist; drawing a plain disc");
-                continue;
-            }
-            mobs_[i].petal = petal;
-            mobs_[i].usable = petals_[petal].usable;
-            continue;
-        }
-        compile(config.image, config.colorRgba, "mob " + config.id, mobs_[i]);
-        if (!mobs_[i].document) continue;
-        const std::string petArt = petArtwork(config.image);
-        if (!petArt.empty()) {
-            mobs_[i].petDocument = compileArt(resolveArtwork(petArt), "mob " + config.id + " (pet)");
-        }
-        const std::vector<std::string> palettes = artworkPalettes(config.image);
-        if (palettes.size() < 2) continue;
-        mobs_[i].palettes.push_back(mobs_[i].document);
-        for (std::size_t p = 1; p < palettes.size(); ++p) {
-            auto document = compileArt(resolveArtwork(palettes[p]),
-                                       "mob " + config.id + " (palette " + std::to_string(p) + ")");
-            // A palette that will not build wears the first one's colours,
-            // rather than leaving a hole in the netId rotation.
-            mobs_[i].palettes.push_back(document ? std::move(document) : mobs_[i].document);
-        }
-    }
+    for (std::size_t i = 0; i < mobs_.size(); ++i) compileMob(content, i);
 
     return !mobs_.empty() && !petals_.empty();
 }

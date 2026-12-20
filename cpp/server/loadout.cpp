@@ -39,7 +39,7 @@ PresetLoad equipPreset(PlayerRecord& record, const std::vector<std::optional<Sto
         // Under its raw key, not via the index: a petal this build no longer
         // knows still belongs to the account, and the bag keeps unknown keys.
         if (worn && !worn->petalType.empty()) {
-            record.addItem(worn->rarity, "petal_" + worn->petalType, 1);
+            record.addItem(worn->rarity, inventoryKeyForPetalId(worn->petalType), 1);
         }
     }
 

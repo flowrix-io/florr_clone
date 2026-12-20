@@ -13,7 +13,7 @@ inline std::vector<int> collectionBaseRanks(const ContentRegistry& content,const
     std::vector<double> availability(content.petalCount(),0);
     for(std::uint16_t mob=0;mob<content.mobCount();++mob) {
         const auto& m=content.mob(mob);
-        if(m.npc.service!=NpcService::None)continue;
+        if(m.npc.service!=NpcService::None||m.creation)continue;
         const int tier=ladderIndex(m.minRarity);
         double weight=std::clamp(m.spawnWeight,0.000001,1.0);
         if(m.replacesMobs())weight=std::clamp(m.replaceChance[tier],0.000001,1.0);

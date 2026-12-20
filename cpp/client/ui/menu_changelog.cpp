@@ -1000,6 +1000,11 @@ constexpr ChangelogEntry kChangelog[] = {
       {
         "Reverted the DPS nerfs (stats will be final if players like it)"
       }
+    },
+    {"December 19, 2026",
+      {
+        "Added Custom gamemode"
+      }
     }
 };
 

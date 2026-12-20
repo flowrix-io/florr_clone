@@ -1,0 +1,640 @@
+// The Custom mode (server/custom_mode.cpp): the skin studio's Mob designs as
+// runtime mob types, their drop rows, and a PVP disc with progress of its own.
+//
+// What these hold to: a design's drop table survives the studio's sanitiser,
+// the wire and the database as it was set; a design is a real mob after the
+// file's, edited in place and retired rather than removed; its drop rows reach
+// the loot tables, filtered to what a mob may drop; the offline page files
+// them in mob_drops.json; and a flower in the mode plays on a record that is
+// not its account's, keeps it between visits, and loses its three best petals
+// to the ground when it dies.
+
+#include "test.h"
+
+#include "client/net_client.h"
+#include "server/db.h"
+#include "server/systems/loot.h"
+#include "server/systems/mode_spawning.h"
+#include "server_harness.h"
+#include "shared/core/file.h"
+#include "shared/game/config.h"
+#include "shared/game/creation.h"
+#include "shared/game/realm.h"
+#include "shared/game/skin_format.h"
+#include "shared/net/bytebuffer.h"
+
+#include <string>
+#include <vector>
+
+using namespace flix;
+using flix::testsupport::GameServerPeer;
+using flix::testsupport::Harness;
+using flix::testsupport::loginAs;
+using flix::testsupport::sawText;
+
+namespace {
+
+std::vector<SkinShape> bugShapes(const char* fill = "#c0399b") {
+    SkinShape body;
+    body.t = SkinShapeType::Circle;
+    body.r = 20;
+    body.fill = fill;
+    body.stroke = "#111111";
+    body.sw = 3;
+    SkinShape spot;
+    spot.t = SkinShapeType::Ellipse;
+    spot.x = 6;
+    spot.y = -4;
+    spot.rx = 7;
+    spot.ry = 4;
+    spot.fill = "#ffffff";
+    SkinShape horn;
+    horn.t = SkinShapeType::Polygon;
+    horn.points = {0, -24, 6, -14, -6, -14};
+    horn.fill = "#ffe763";
+    return {body, spot, horn};
+}
+
+CreationStats bugStats() {
+    CreationStats stats = defaultCreationStats(SkinKind::Mob);
+    stats.health = 200;
+    stats.ai = CreationAi::Neutral;
+    stats.drops = {{"rose", 0.25}, {"stinger", 0.6}};
+    return stats;
+}
+
+/// A fresh registry from the staged data: never the process-wide one, which
+/// every other test reads.
+bool loadRegistry(ContentRegistry& registry) {
+    std::string error;
+    return registry.load(flix::testsupport::dataDir(), error);
+}
+
+std::vector<CreationDrop> rows(const CreationStats& stats) { return stats.drops; }
+
+/// `artist`, `rival`, `picker` and `elsewhere`, all password hunter2!.
+void seedAccounts(const std::string& path) {
+    Database db;
+    std::string error;
+    db.load(path, error);
+    db.setPasswordCost(4);
+    db.createUser("artist", "hunter2!");
+    db.createUser("rival", "hunter2!");
+    db.createUser("picker", "hunter2!");
+    db.createUser("elsewhere", "hunter2!");
+    db.markDirty();
+    db.save();
+}
+
+} // namespace
+
+TEST(a_designs_drop_rows_are_sanitised_and_cross_the_wire_and_the_database) {
+    CreationStats stats = defaultCreationStats(SkinKind::Mob);
+    stats.drops = {{"c++", 2.0},     {"  c-- ", -1.0},          {" \t\"", 0.5},
+                   {"rose", 0.0005}, {"custom_petal:sk_a1_b2", 0.25}};
+    for (int i = 0; i < 10; ++i) stats.drops.push_back({"leaf", 0.1234});
+    const CreationStats clean = sanitizeCreationStats(SkinKind::Mob, stats);
+    // The id kept as written but for spaces, control bytes and quotes (an
+    // empty one dropped), the chance into 0..1 to a tenth of a percent, and
+    // no more than kMaxCreationDrops.
+    CHECK_EQ(clean.drops.size(), static_cast<std::size_t>(kMaxCreationDrops));
+    CHECK_EQ(clean.drops[0].petal, std::string("c++"));
+    CHECK_NEAR(clean.drops[0].chance, 1.0, 1e-9);
+    CHECK_EQ(clean.drops[1].petal, std::string("c--"));
+    CHECK_NEAR(clean.drops[1].chance, 0.0, 1e-9);
+    CHECK_EQ(clean.drops[2].petal, std::string("rose"));
+    CHECK_NEAR(clean.drops[2].chance, 0.001, 1e-9);
+    CHECK_EQ(clean.drops[3].petal, std::string("custom_petal:sk_a1_b2"));
+    CHECK_EQ(clean.drops[4].petal, std::string("leaf"));
+    CHECK_NEAR(clean.drops[4].chance, 0.123, 1e-9);
+    // Sanitising is idempotent: what the server stores is what it checks.
+    CHECK(sanitizeCreationStats(SkinKind::Mob, clean) == clean);
+    // A petal design has no drop table.
+    CHECK(sanitizeCreationStats(SkinKind::Petal, stats).drops.empty());
+
+    CustomSkin design;
+    design.id = "sk_bug";
+    design.name = "Bug";
+    design.author = "artist";
+    design.shapes = bugShapes();
+    design.kind = SkinKind::Mob;
+    design.stats = bugStats();
+    ByteWriter w;
+    writeCustomSkin(w, design);
+    ByteReader r(w.buffer().data(), w.buffer().size());
+    CustomSkin wire;
+    CHECK(readCustomSkin(r, wire));
+    CHECK(wire.stats == design.stats);
+    CHECK_EQ(r.remaining(), std::size_t(0));
+    CHECK(skinFromJson(skinToJson(design)).stats == design.stats);
+
+    // A design that never had drops is written as it always was.
+    CustomSkin bare = design;
+    bare.stats.drops.clear();
+    CHECK(!skinToJson(bare)["stats"].contains("drops"));
+}
+
+TEST(a_design_is_a_mob_after_the_files_edited_in_place_and_retired_not_removed) {
+    ContentRegistry registry;
+    CHECK(loadRegistry(registry));
+    if (!registry.loaded()) return;
+    const std::size_t files = registry.mobCount();
+    CHECK_EQ(registry.fileMobCount(), files);
+    const std::uint32_t revision = registry.creationRevision();
+    const MobConfig* firstFileMob = &registry.mob(0);
+
+    std::string error;
+    CreationStats stats = bugStats();
+    stats.group = "garden";
+    const std::uint16_t bug = registry.putCreationMob(
+        kInvalidIndex, "sk_bug", creationEntry(SkinKind::Mob, "Bug", bugShapes(), stats), false,
+        rows(stats), error);
+    CHECK_EQ(static_cast<std::size_t>(bug), files);
+    CHECK(error.empty());
+    CHECK(registry.creationRevision() != revision);
+    // Room was reserved at load: nothing a caller held has moved.
+    CHECK(firstFileMob == &registry.mob(0));
+    const MobConfig& config = registry.mob(bug);
+    CHECK(config.creation);
+    CHECK(!config.creationRetired);
+    CHECK_EQ(config.name, std::string("Bug"));
+    CHECK_EQ(config.creationSkinId, std::string("sk_bug"));
+    CHECK(config.noEggDrop);
+    // Its group is the offline export's: a design joins no map's bands.
+    CHECK(config.groups.empty());
+    CHECK_EQ(config.creationDrops.size(), std::size_t(2));
+    CHECK_EQ(registry.creationMobIndex("sk_bug"), bug);
+    // In a namespace of its own: `custom_mob:<skin id>`, resolved through the
+    // designs' table and never the files'.
+    CHECK_EQ(ContentRegistry::creationMobId("sk_bug"), std::string("custom_mob:sk_bug"));
+    CHECK_EQ(registry.mobIndex("custom_mob:sk_bug"), bug);
+    CHECK_EQ(config.id, std::string("custom_mob:sk_bug"));
+    CHECK(registry.mobIndex("sk_bug") == kInvalidIndex);
+    CHECK(registry.mobIndex("custom_mob:sk_nobody") == kInvalidIndex);
+    CHECK(registry.creationMobIndex("sk_nobody") == kInvalidIndex);
+    const double commonHealth = registry.mobStats(bug, Rarity::Common).health;
+
+    // An edit: the same index, the new numbers.
+    stats.health = 800;
+    CHECK_EQ(registry.putCreationMob(bug, "sk_bug",
+                                     creationEntry(SkinKind::Mob, "Bug", bugShapes(), stats),
+                                     false, rows(stats), error),
+             bug);
+    CHECK_EQ(registry.mobCount(), files + 1);
+    CHECK(registry.mobStats(bug, Rarity::Common).health > commonHealth);
+
+    // The file's mobs are never overwritten, and a design is not filed twice.
+    CHECK(registry.putCreationMob(0, "sk_other", creationEntry(SkinKind::Mob, "Other", bugShapes(),
+                                                               stats),
+                                  false, {}, error) == kInvalidIndex);
+    CHECK(registry.putCreationMob(kInvalidIndex, "sk_bug",
+                                  creationEntry(SkinKind::Mob, "Bug", bugShapes(), stats), false,
+                                  {}, error) == kInvalidIndex);
+
+    // Retired: still a mob, for whatever of it stands.
+    registry.retireCreationMob(bug, true);
+    CHECK(registry.mob(bug).creationRetired);
+    CHECK_EQ(registry.mobCount(), files + 1);
+
+    // A client told of an index past its end pads the gap with blanks.
+    const auto far = static_cast<std::uint16_t>(files + 3);
+    CHECK_EQ(registry.putCreationMob(far, "sk_far",
+                                     creationEntry(SkinKind::Mob, "Far", bugShapes(), stats),
+                                     false, {}, error),
+             far);
+    CHECK_EQ(registry.mobCount(), files + 4);
+    CHECK(registry.mob(static_cast<std::uint16_t>(files + 1)).creationRetired);
+    // A design met again at another index (a restarted server numbers them
+    // afresh) moves there when the caller allows it, and its old one blanks.
+    const auto moved = static_cast<std::uint16_t>(files + 1);
+    CHECK_EQ(registry.putCreationMob(moved, "sk_far",
+                                     creationEntry(SkinKind::Mob, "Far", bugShapes(), stats),
+                                     false, {}, error, /*relocate=*/true),
+             moved);
+    CHECK_EQ(registry.creationMobIndex("sk_far"), moved);
+    CHECK(registry.mob(far).creationRetired);
+    CHECK(registry.mob(far).creationSkinId.empty());
+
+    // A reload is the files again.
+    CHECK(loadRegistry(registry));
+    CHECK_EQ(registry.mobCount(), files);
+}
+
+TEST(a_designs_drop_rows_reach_the_loot_tables_as_common_rows) {
+    ContentRegistry registry;
+    CHECK(loadRegistry(registry));
+    if (!registry.loaded()) return;
+    DropTables tables;
+    std::string error;
+    CHECK(tables.load(registry, flix::testsupport::dataDir() + "/mob_drops.json", error));
+
+    CreationStats stats = bugStats();
+    // An admin petal and an id the content lacks are kept on the design but
+    // never dropped.
+    stats.drops.push_back({"sparkle", 1.0});
+    stats.drops.push_back({"no_such_petal", 1.0});
+    stats.drops.push_back({"stinger", 0.0});
+    // An id that is not a word is still the petal it names.
+    stats.drops.push_back({"c++", 0.3});
+    stats = sanitizeCreationStats(SkinKind::Mob, stats);
+    const std::uint16_t bug = registry.putCreationMob(
+        kInvalidIndex, "sk_bug", creationEntry(SkinKind::Mob, "Bug", bugShapes(), stats), false,
+        rows(stats), error);
+    CHECK(bug != kInvalidIndex);
+    // Put after the tables were linked: they notice and resolve again.
+    CHECK(!tables.linkedTo(registry));
+    tables.link(registry);
+    CHECK(tables.linkedTo(registry));
+
+    const std::vector<DropTables::Entry>& table = tables.forMob(bug);
+    CHECK_EQ(table.size(), std::size_t(3));
+    bool rose = false, stinger = false, cpp = false;
+    for (const DropTables::Entry& row : table) {
+        CHECK(row.kind == DropTables::Kind::Petal);
+        CHECK_EQ(row.rarityOffset, rarityIndex(Rarity::Common));
+        if (row.petalIndex == registry.petalIndex("rose")) {
+            rose = true;
+            CHECK_NEAR(row.probability, 0.25, 1e-9);
+        }
+        if (row.petalIndex == registry.petalIndex("stinger")) {
+            stinger = true;
+            CHECK_NEAR(row.probability, 0.6, 1e-9);
+        }
+        if (row.petalIndex == registry.petalIndex("c++")) {
+            cpp = true;
+            CHECK_NEAR(row.probability, 0.3, 1e-9);
+        }
+    }
+    CHECK(rose);
+    CHECK(stinger);
+    CHECK(cpp);
+    // No egg for a design: it lays none.
+    CHECK(registry.petalIndex(ContentRegistry::creationMobId("sk_bug") + "_egg") == kInvalidIndex);
+}
+
+TEST(a_petal_design_is_a_petal_after_the_files_and_only_a_design_drops_it) {
+    ContentRegistry registry;
+    CHECK(loadRegistry(registry));
+    if (!registry.loaded()) return;
+    const std::size_t files = registry.petalCount();
+    CHECK_EQ(registry.filePetalCount(), files);
+    const PetalConfig* firstFilePetal = &registry.petal(0);
+    const std::vector<std::uint16_t> catalogue = registry.petalDisplayOrder();
+
+    std::string error;
+    CreationStats stats = defaultCreationStats(SkinKind::Petal);
+    stats.damage = 40;
+    stats.count = 3;
+    const std::uint16_t zap = registry.putCreationPetal(
+        kInvalidIndex, "sk_zap", creationEntry(SkinKind::Petal, "Zap", bugShapes("#ffe763"), stats),
+        false, error);
+    CHECK_EQ(static_cast<std::size_t>(zap), files);
+    CHECK(error.empty());
+    CHECK(firstFilePetal == &registry.petal(0));
+    const PetalConfig& config = registry.petal(zap);
+    CHECK(config.creation);
+    CHECK_EQ(config.name, std::string("Zap"));
+    CHECK_EQ(config.creationSkinId, std::string("sk_zap"));
+    CHECK_EQ(registry.creationPetalIndex("sk_zap"), zap);
+    CHECK_EQ(ContentRegistry::creationPetalId("sk_zap"), std::string("custom_petal:sk_zap"));
+    CHECK_EQ(registry.petalIndex("custom_petal:sk_zap"), zap);
+    CHECK_EQ(config.id, std::string("custom_petal:sk_zap"));
+    CHECK(registry.petalIndex("sk_zap") == kInvalidIndex);
+    // The petal and mob namespaces are apart too.
+    CHECK(registry.mobIndex("custom_mob:sk_zap") == kInvalidIndex);
+    CHECK(registry.petalStats(zap, Rarity::Common).damage > 0.0);
+    // In no catalogue walk, and so in no shop, gallery or random pool...
+    CHECK(registry.petalDisplayOrder() == catalogue);
+    CHECK(!petalIsMobLoot(registry, zap));
+    // ...but a design's drop row may name it.
+    CHECK(petalIsDesignDrop(registry, zap));
+
+    // Edited in place; refused over a file petal; retired, never removed.
+    stats.damage = 80;
+    CHECK_EQ(registry.putCreationPetal(zap, "sk_zap",
+                                       creationEntry(SkinKind::Petal, "Zap", bugShapes(), stats),
+                                       false, error),
+             zap);
+    CHECK_EQ(registry.petalCount(), files + 1);
+    CHECK(registry.putCreationPetal(0, "sk_other",
+                                    creationEntry(SkinKind::Petal, "Other", bugShapes(), stats),
+                                    false, error) == kInvalidIndex);
+
+    // A mob design drops it through DropTables like any petal.
+    DropTables tables;
+    CHECK(tables.load(registry, flix::testsupport::dataDir() + "/mob_drops.json", error));
+    CreationStats bug = bugStats();
+    bug.drops = {{ContentRegistry::creationPetalId("sk_zap"), 0.4}};
+    const std::uint16_t mob = registry.putCreationMob(
+        kInvalidIndex, "sk_bug", creationEntry(SkinKind::Mob, "Bug", bugShapes(), bug), false,
+        rows(bug), error);
+    tables.link(registry);
+    CHECK_EQ(tables.forMob(mob).size(), std::size_t(1));
+    if (!tables.forMob(mob).empty()) CHECK_EQ(tables.forMob(mob)[0].petalIndex, zap);
+
+    // Deleted: copies held still work, but no more drop.
+    registry.retireCreationPetal(zap, true);
+    CHECK(!petalIsDesignDrop(registry, zap));
+    CHECK(!tables.linkedTo(registry));
+    tables.link(registry);
+    CHECK(tables.forMob(mob).empty());
+    CHECK_EQ(registry.petalCount(), files + 1);
+}
+
+TEST(the_offline_merge_files_a_designs_drops_in_the_drop_table) {
+    const std::string dir = flix::testsupport::tempDir("creation-drops-merge");
+    CHECK(flix::testsupport::writeText(dir + "/petals.json",
+                                       "{\"basic\": {\"name\": \"Basic\", \"price\": 10}}"));
+    CHECK(flix::testsupport::writeText(dir + "/mobs.json", "{\"bee\": {\"name\": \"Bee\"}}"));
+    CHECK(flix::testsupport::writeText(dir + "/mob_drops.json", "{\"bee\": {\"drops\": []}}"));
+    CreationStore store;
+    Json entry = creationEntry(SkinKind::Mob, "Zap Bug", bugShapes(), bugStats());
+    entry[kCreationDropsKey] = creationDropEntry(bugStats());
+    store.mobs["zap_bug"] = entry;
+    std::string error;
+    CHECK(mergeCreations(dir, CreationStore::parse(store.text()), error));
+    Json mobs, drops;
+    CHECK(Json::parseFile(dir + "/mobs.json", mobs, error));
+    CHECK(Json::parseFile(dir + "/mob_drops.json", drops, error));
+    CHECK_EQ(mobs["zap_bug"]["name"].asString(), std::string("Zap Bug"));
+    CHECK(!mobs["zap_bug"].contains(kCreationDropsKey));
+    CHECK_EQ(drops["zap_bug"]["drops"].size(), std::size_t(2));
+    CHECK_EQ(drops["zap_bug"]["drops"][std::size_t(0)]["itemType"].asString(), std::string("rose"));
+    CHECK_NEAR(drops["zap_bug"]["drops"][std::size_t(0)]["probability"].asDouble(), 0.25, 1e-9);
+    CHECK(drops["bee"].isObject());
+    // No rows, no entry.
+    CHECK(creationDropEntry(defaultCreationStats(SkinKind::Mob)).isNull());
+}
+
+TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_petals) {
+    Harness h("custom-mode", seedAccounts, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+
+    NetClient artist;
+    NetClient rival;
+    // Two players on the title screen: one with the Custom mode picked, one
+    // with the garden.
+    NetClient picker;
+    NetClient elsewhere;
+    CHECK(loginAs(h, artist, "artist", "hunter2!"));
+    CHECK(loginAs(h, rival, "rival", "hunter2!"));
+    CHECK(loginAs(h, picker, "picker", "hunter2!"));
+    CHECK(loginAs(h, elsewhere, "elsewhere", "hunter2!"));
+    picker.setTitlePick(kCustomSpawnChoice);
+    elsewhere.setTitlePick("garden");
+    const std::size_t files = content().fileMobCount();
+    const std::size_t filePetals = content().filePetalCount();
+
+    // A published Petal design is a petal type at once.
+    h.step(static_cast<int>(3 * net::kTicksPerSecond), {&artist, &rival});
+    std::uint64_t mark = artist.chatSequence();
+    artist.publishSkin("Zap", bugShapes("#ffe763"), SkinKind::Petal,
+                       defaultCreationStats(SkinKind::Petal));
+    CHECK(h.stepUntil({&artist, &rival}, [&] { return artist.chatSequence() != mark; }));
+    CHECK(sawText(artist, "a mob design can drop it"));
+    CHECK_EQ(content().petalCount(), filePetals + 1);
+    const auto zap = static_cast<std::uint16_t>(filePetals);
+    CHECK(content().petal(zap).creation);
+    CHECK_EQ(content().petal(zap).name, std::string("Zap"));
+    const std::string zapId = content().petal(zap).id;
+    CHECK(isCustomPetalId(zapId));
+
+    // A published Mob design is a mob type at once, on both ends -- dropping
+    // the petal design every time.
+    mark = artist.chatSequence();
+    CreationStats bugDrops = bugStats();
+    bugDrops.drops.push_back({zapId, 1.0});
+    artist.publishSkin("Bug", bugShapes(), SkinKind::Mob, bugDrops);
+    CHECK(h.stepUntil({&artist, &rival}, [&] { return artist.chatSequence() != mark; }));
+    CHECK(sawText(artist, "spawns in the Custom mode"));
+    CHECK_EQ(content().mobCount(), files + 1);
+    const auto bug = static_cast<std::uint16_t>(files);
+    CHECK(content().mob(bug).creation);
+    CHECK_EQ(content().mob(bug).name, std::string("Bug"));
+
+    // Into the mode: a separate record, nothing of the account's.
+    PlayerRecord& account = GameServerPeer::record(h.server, "artist");
+    account.totalXp = 50000;
+    account.stars = 700;
+    const std::string accountBag = account.inventory.dump();
+    artist.joinGame(1000, 800, kCustomSpawnChoice, "Artist");
+    CHECK(h.stepUntil({&artist, &rival},
+                      [&] { return artist.status() == NetClient::Status::Playing; }));
+    Session* session = GameServerPeer::sessionOf(h.server, "artist");
+    CHECK(session != nullptr);
+    if (session == nullptr) return;
+    CHECK(session->realm == kCustomRealm);
+    CHECK(session->customRun);
+    CHECK(session->arena != nullptr);
+    if (!session->arena) return;
+    CHECK_NEAR(session->arena->totalXp, 0.0, 1e-9);
+    CHECK_NEAR(session->arena->stars, 0.0, 1e-9);
+    // PVP is on in the mode.
+    const Entity body = GameServerPeer::bodyOf(h.server, "artist");
+    CHECK(h.server.world().get<Faction>(body).friendlyFireEnabled);
+
+    // The ground is the endless generator's, cut to a square four times the
+    // arena across, centred on the generator's origin; the flower stands on
+    // open ground inside it.
+    const Terrain& terrain = h.server.terrain();
+    CHECK(terrain.isEndless(kCustomRealm));
+    const Rect bounds = terrain.realmBounds(kCustomRealm);
+    CHECK_NEAR(bounds.x, -kCustomReachTiles * kTileSize, 1e-9);
+    CHECK_NEAR(bounds.w, 2.0 * kCustomReachTiles * kTileSize, 1e-9);
+    CHECK(bounds.w >= 4.0 * 2.0 * kArenaRadius);
+    const Vec2 arrived = h.server.world().get<Transform>(body).position;
+    CHECK(arrived.x > bounds.left() && arrived.x < bounds.right());
+    CHECK(arrived.y > bounds.top() && arrived.y < bounds.bottom());
+    CHECK(!terrain.blocked(arrived, kCustomRealm));
+    // Past the edge is solid, and nothing is let out.
+    CHECK(terrain.blocked({bounds.right() + 100.0, 0.0}, kCustomRealm));
+    const Vec2 held = terrain.clampInside({bounds.right() + 5000.0, 0.0}, 20.0, kCustomRealm);
+    CHECK(held.x < bounds.right());
+    // Its own world, not the Infinite's: another seed's ground.
+    bool infinite = false;
+    for (int r = 0; r < kMaxRealms; ++r) {
+        const Realm other = static_cast<Realm>(r);
+        if (other != kCustomRealm && terrain.isEndless(other)) {
+            infinite = true;
+            CHECK(terrain.endlessWorld(other) != terrain.endlessWorld(kCustomRealm));
+        }
+    }
+    CHECK(infinite);
+
+    // Its mobs are the designs: the square fills with Bugs, of every tier
+    // from common to ultra and none above, each on open ground inside it.
+    std::array<int, kRarityCount> tiers{};
+    CHECK(h.stepUntil({&artist, &rival}, [&] {
+        int count = 0;
+        tiers.fill(0);
+        Query<MobTag, Transform, MobType> mobs{h.server.world()};
+        mobs.each([&](Entity, MobTag&, Transform& t, MobType& type) {
+            if (t.realm != kCustomRealm) return;
+            CHECK_EQ(type.configIndex, bug);
+            CHECK(rarityIndex(type.rarity) <= rarityIndex(Rarity::Ultra));
+            CHECK(t.position.x > bounds.left() && t.position.x < bounds.right());
+            ++tiers[static_cast<std::size_t>(rarityIndex(type.rarity))];
+            ++count;
+        });
+        return count >= 20;
+    }, static_cast<int>(30 * net::kTicksPerSecond)));
+    int distinct = 0;
+    for (const int n : tiers) distinct += n > 0 ? 1 : 0;
+    CHECK(distinct >= 3);
+    // The server bakes no chunk of the square's outside.
+    CHECK(terrain.residentChunkCount(kCustomRealm) <= 4);
+
+    // The apex clock: started by the first flower in, five minutes out. Made
+    // due, it puts an apex Bug on the square, says so to everyone, and
+    // starts again.
+    ModeSpawner& modes = GameServerPeer::modes(h.server);
+    const double now = GameServerPeer::clockMillis(h.server);
+    CHECK(modes.nextCustomApexMillis() > now);
+    CHECK(modes.nextCustomApexMillis() <= now + kCustomApexIntervalMillis);
+    modes.scheduleCustomApex(now);
+    const auto apexCount = [&] {
+        int n = 0;
+        Query<MobTag, Transform, MobType> mobs{h.server.world()};
+        mobs.each([&](Entity, MobTag&, Transform& t, MobType& type) {
+            if (t.realm == kCustomRealm && type.rarity == Rarity::Apex) ++n;
+        });
+        return n;
+    };
+    CHECK(h.stepUntil({&artist, &rival, &picker, &elsewhere}, [&] { return apexCount() == 1; }));
+    // Told to the mode: whoever is in it (the artist), and whoever has it
+    // picked on the title screen -- and to nobody else: not a player with
+    // another mode picked, nor the rival, signed in but never in the mode.
+    CHECK(h.stepUntil({&artist, &rival, &picker, &elsewhere}, [&] {
+        return sawText(artist, "in the Custom mode") && sawText(picker, "in the Custom mode");
+    }));
+    h.step(10, {&artist, &rival, &picker, &elsewhere});
+    CHECK(!sawText(elsewhere, "in the Custom mode"));
+    CHECK(!sawText(rival, "in the Custom mode"));
+    CHECK(modes.nextCustomApexMillis() >
+          GameServerPeer::clockMillis(h.server) + kCustomApexIntervalMillis * 0.9);
+    // And not another one before the clock comes round again.
+    h.step(static_cast<int>(2 * net::kTicksPerSecond), {&artist, &rival});
+    CHECK_EQ(apexCount(), 1);
+
+    // The loot system has run since: the design's rows are in its tables.
+    CHECK_EQ(GameServerPeer::loot(h.server).dropTables().forMob(bug).size(), std::size_t(3));
+
+    // A Bug killed by the flower leaves the petal design: on the ground, or
+    // already in the bag of a flower standing on it.
+    PlayerRecord& run = *session->arena;
+    const auto zapHeld = [&] {
+        int held = 0;
+        for (int t = 0; t < kRarityCount; ++t) {
+            held += run.itemCount(static_cast<Rarity>(t), zapId);
+        }
+        Query<DropTag, DropItem> items{h.server.world()};
+        items.each([&](Entity, DropTag&, DropItem& item) {
+            if (item.configIndex == zap) ++held;
+        });
+        return held;
+    };
+    {
+        Entity victim = NULL_ENTITY;
+        Query<MobTag, Transform, MobType> mobs{h.server.world()};
+        mobs.each([&](Entity e, MobTag&, Transform& t, MobType& type) {
+            if (t.realm == kCustomRealm && type.configIndex == bug && victim == NULL_ENTITY) {
+                victim = e;
+            }
+        });
+        CHECK(victim != NULL_ENTITY);
+        if (victim != NULL_ENTITY) {
+            World& world = h.server.world();
+            world.get<Transform>(victim).position =
+                world.get<Transform>(body).position + Vec2{300.0, 0.0};
+            Health& health = world.get<Health>(victim);
+            world.get<Bounty>(victim).credit(body, health.max);
+            health.current = 0.0;
+            world.add<Dead>(victim, Dead{body});
+            CHECK(h.stepUntil({&artist, &rival}, [&] { return zapHeld() > 0; }));
+        }
+    }
+
+    // Picked up, it is banked under its own key -- `custom_petal:<skin id>`,
+    // not a `petal_` one -- in the mode's record, never the account's.
+    const auto bagged = [&] {
+        int n = 0;
+        for (int t = 0; t < kRarityCount; ++t) n += run.itemCount(static_cast<Rarity>(t), zapId);
+        return n;
+    };
+    CHECK(h.stepUntil({&artist, &rival}, [&] {
+        Query<DropTag, Transform, DropItem> items{h.server.world()};
+        items.each([&](Entity, DropTag&, Transform& t, DropItem& item) {
+            if (item.configIndex == zap) h.server.world().get<Transform>(body).position = t.position;
+        });
+        return bagged() > 0;
+    }));
+    CHECK(run.inventory.dump().find("petal_custom") == std::string::npos);
+    CHECK(GameServerPeer::record(h.server, "artist").inventory.dump().find("custom_petal") ==
+          std::string::npos);
+
+    // Three petals better than the rest: the death costs those three. A
+    // Basic, however rare, is never taken -- nor the starter ring's. The bag
+    // is emptied first: the Bug killed above may have been any tier, and so
+    // may the Zap it left.
+    run.inventory = Json::object();
+    run.addItem(Rarity::Apex, "petal_basic", 1);
+    const std::string ringBefore = [&] {
+        std::string out;
+        for (const auto& slot : run.loadout) out += slot ? slot->petalType + "," : "-,";
+        return out;
+    }();
+    run.addItem(Rarity::Mythic, "petal_rose", 1);
+    run.addItem(Rarity::Legendary, "petal_stinger", 2);
+    run.addItem(Rarity::Rare, "petal_leaf", 1);
+    const auto countDrops = [&] {
+        int drops = 0;
+        Query<DropTag, Transform, DropItem> items{h.server.world()};
+        items.each([&](Entity, DropTag&, Transform& t, DropItem& item) {
+            // A mob's loot is a copy per flower; a death's is one in all.
+            if (t.realm != kCustomRealm || !item.singleCopy) return;
+            ++drops;
+        });
+        return drops;
+    };
+    const int before = countDrops();
+    Health& health = h.server.world().get<Health>(body);
+    health.invulnerableUntilMillis = 0;
+    health.current = 0;
+    h.server.world().add<Dead>(body, Dead{NULL_ENTITY});
+    CHECK(h.stepUntil({&artist, &rival}, [&] { return countDrops() >= before + 3; }));
+    CHECK_EQ(countDrops(), before + 3);
+    CHECK_EQ(run.itemCount(Rarity::Mythic, "petal_rose"), 0);
+    CHECK_EQ(run.itemCount(Rarity::Legendary, "petal_stinger"), 0);
+    CHECK_EQ(run.itemCount(Rarity::Rare, "petal_leaf"), 1);
+    CHECK_EQ(run.itemCount(Rarity::Apex, "petal_basic"), 1);
+    {
+        std::string ringAfter;
+        for (const auto& slot : run.loadout) ringAfter += slot ? slot->petalType + "," : "-,";
+        CHECK_EQ(ringAfter, ringBefore);
+    }
+    CHECK(sawText(artist, "You dropped"));
+
+    // Leaving keeps the record for the next visit; the account never saw any
+    // of it.
+    artist.leaveGame();
+    CHECK(h.stepUntil({&artist, &rival}, [&] { return !session->playing(); }));
+    CHECK(!session->customRun);
+    CHECK(GameServerPeer::customRuns(h.server).count(session->userId) == 1);
+    CHECK_EQ(GameServerPeer::record(h.server, "artist").inventory.dump(), accountBag);
+    CHECK_NEAR(GameServerPeer::record(h.server, "artist").stars, 700.0, 1e-9);
+    artist.joinGame(1000, 800, kCustomSpawnChoice, "Artist");
+    CHECK(h.stepUntil({&artist, &rival},
+                      [&] { return artist.status() == NetClient::Status::Playing; }));
+    CHECK(session->customRun && session->arena);
+    if (session->arena) CHECK_EQ(session->arena->itemCount(Rarity::Rare, "petal_leaf"), 1);
+
+    // A deleted design is retired: no more of it, but it is still a mob.
+    const std::string skinId = content().mob(bug).creationSkinId;
+    artist.deleteSkin(skinId);
+    CHECK(h.stepUntil({&artist, &rival}, [&] { return content().mob(bug).creationRetired; }));
+    CHECK_EQ(content().mobCount(), files + 1);
+
+    // The process-wide registry is every later test's: back to the files.
+    std::string error;
+    loadContent(flix::testsupport::dataDir(), error);
+}

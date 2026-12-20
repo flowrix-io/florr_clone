@@ -37,13 +37,14 @@ enum class Realm : std::uint8_t {
 /// runtime, and a fixed-size array indexed by realm is what keeps the
 /// broadphase and the terrain grids allocation-free per tick.
 ///
-/// Sixty-four because the realm travels as a byte; the shipped manifest stages
-/// twenty-six map realms (nine maps, their nine prestige twins -- see
-/// shared/game/prestige.h -- and eight copies of the termite mound), and
-/// this leaves room to grow. Raising it costs one broadphase Layer and one
-/// tile grid header per realm, and nothing on the wire; a realm nothing was
-/// staged for keeps a one-cell layer and an empty grid.
-inline constexpr int kMaxRealms = 64;
+/// At most 256, because the realm travels as a byte. Sixty-five: the shipped
+/// manifest fills every one of the kMaxWorldMaps map slots (its maps, their
+/// prestige twins -- see shared/game/prestige.h -- and the termite mound's
+/// copies), and the Custom mode's realm was added on top of them rather than
+/// taken from them. Raising it costs one broadphase Layer and one tile grid
+/// header per realm, and nothing on the wire; a realm nothing was staged for
+/// keeps a one-cell layer and an empty grid.
+inline constexpr int kMaxRealms = 65;
 
 /// How many world MAPS can be staged: every realm that is not the arena, the
 /// maze, the waves or a hosted game.
@@ -51,7 +52,7 @@ inline constexpr int kMaxRealms = 64;
 // run structurally isolated: replication, collision, AI targeting and loot
 // can never cross from one player's chamber into another's.
 inline constexpr int kTrialRealmCount = 24;
-inline constexpr int kMaxWorldMaps = kMaxRealms - 4 - kTrialRealmCount;
+inline constexpr int kMaxWorldMaps = kMaxRealms - 5 - kTrialRealmCount;
 inline constexpr Realm kFirstTrialRealm = static_cast<Realm>(kMaxWorldMaps + 2);
 // Last realm is reserved for admin-hosted games, never a manifest slot.
 inline constexpr Realm kAdminArenaRealm = static_cast<Realm>(kMaxRealms - 1);
@@ -61,6 +62,17 @@ inline constexpr const char* kAdminArenaSpawnChoice = "admin_arena";
 // of open floor with no grid and no map file.
 inline constexpr Realm kWavesRealm = static_cast<Realm>(kMaxRealms - 2);
 inline constexpr const char* kWavesBiomeId = "waves";
+// And the one below that is the Custom mode's: PVP ground baked by the
+// endless realm's generator (shared/game/generated_map.h), but bounded -- a
+// square kCustomReachTiles each way from the generator's origin -- and
+// populated only with the mobs players designed in the skin studio
+// (server/custom_mode.cpp). No map file: WorldMaps makes its world.
+inline constexpr Realm kCustomRealm = static_cast<Realm>(kMaxRealms - 3);
+inline constexpr const char* kCustomSpawnChoice = "custom";
+/// How far the Custom realm runs from (0, 0) on every side, in tiles: 40
+/// tiles of 256 units, so the square is 20480 units across -- four times
+/// the PVP arena's ring (kArenaRadius, 5000 across).
+inline constexpr int kCustomReachTiles = 40;
 
 /// A byte off the wire or out of a file, made safe.
 inline constexpr Realm realmFromByte(std::uint8_t value) {
@@ -96,7 +108,7 @@ inline constexpr Realm worldRealm(int mapSlot) {
 inline constexpr int worldMapSlot(Realm realm) {
     if (realm == Realm::Overworld) return 0;
     if (realm == Realm::Arena || realm == Realm::Maze || realm == kWavesRealm ||
-        realm == kAdminArenaRealm || isTrialRealm(realm)) return -1;
+        realm == kCustomRealm || realm == kAdminArenaRealm || isTrialRealm(realm)) return -1;
     return static_cast<int>(realm) - 2;
 }
 

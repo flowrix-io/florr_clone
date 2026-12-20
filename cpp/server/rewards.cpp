@@ -56,7 +56,10 @@ void GameServer::announceBossSpawns() {
         // produces one the server says nothing about.
         // Not a wave's: no bot can reach the disc, and one it is told about
         // would hold a callout slot until the wave killed it.
-        if (boss.realm != kWavesRealm) noteBossSighting(boss.entity, clockMillis_);
+        // Nor the Custom mode's: bots never play it.
+        if (boss.realm != kWavesRealm && boss.realm != kCustomRealm) {
+            noteBossSighting(boss.entity, clockMillis_);
+        }
         // A sacrifice's mob was announced as summoned by the ritual that
         // brought it (announceSacrificeSummon), at any tier.
         const Replicated* replicated = world_.tryGet<Replicated>(boss.entity);
@@ -93,6 +96,12 @@ void GameServer::announceBossSpawns() {
                                                   sectionAt(transform->position) == section));
         };
         const std::string line = opening + "A " + tier + " " + name + " has spawned";
+        // The Custom mode's apexes are news to the mode alone: the flowers in
+        // it, and whoever has it picked on the title screen.
+        if (boss.realm == kCustomRealm) {
+            announceToCustom(line + " in the Custom mode!</b>");
+            continue;
+        }
         // The Infinite has no sections to be "here" in, but every point of it
         // is in a named area: everyone is told which.
         if (const MapData* map = worldMaps_.forRealm(boss.realm); map != nullptr && map->endless() != nullptr) {
@@ -135,6 +144,9 @@ void GameServer::bankPickups() {
         // Database::addItem, which keeps the other tiers of the row rendered.
         if (session->eventKit || session->arena) {
             giveToInventory(liveRecord(*session), pickup.petalIndex, pickup.rarity, 1);
+        } else if (content().petal(pickup.petalIndex).creation) {
+            // A petal design is the Custom mode's alone, never an account's.
+            continue;
         } else {
             database_.addItem(session->userId, pickup.rarity, inventoryKey(pickup.petalIndex), 1);
         }
@@ -160,8 +172,9 @@ void GameServer::payKillCoins(Session& session, Rarity mobRarity) {
     // progress(), not recordKill's row: the kill's journal patch carries XP,
     // stars and the kill count, and kill coins are none of those. Taking the
     // row this way writes it whole, once per eternal-or-better kill.
-    PlayerRecord& record =
-        session.eventKit ? *session.eventKit : database_.progress(session.userId);
+    PlayerRecord& record = session.eventKit                     ? *session.eventKit
+                           : session.customRun && session.arena ? *session.arena
+                                                                : database_.progress(session.userId);
     record.killCoins += coins;
 }
 
@@ -287,10 +300,13 @@ void GameServer::bankKills() {
             // Through the database's own recordKill for the account: it keeps
             // the rest of the row rendered, and a farming flower's row is
             // written to the journal on every kill.
-            PlayerRecord& record = session->eventKit
-                                       ? *session->eventKit
-                                       : database_.recordKill(session->userId, mobId, type->rarity);
-            if (session->eventKit) record.recordKill(mobId, type->rarity);
+            // The Custom mode's kills, like its stars, are its own record's.
+            const bool scratch = session->eventKit || (session->customRun && session->arena);
+            PlayerRecord& record = session->eventKit ? *session->eventKit
+                                   : scratch         ? *session->arena
+                                                     : database_.recordKill(session->userId, mobId,
+                                                                            type->rarity);
+            if (scratch) record.recordKill(mobId, type->rarity);
 
             // Stars are the mythic-and-above bounty. Awarded on the live entity
             // rather than the record so the HUD sees them this tick;
@@ -423,6 +439,12 @@ void GameServer::announceBossDefeat(Entity mob, const MobType& type,
     const std::string& name = content().mob(type.configIndex).name;
     const std::string opening = rarityBoldTag(type.rarity) + "A " + rarityLabel(type.rarity) + " " +
                                 name + " has been defeated";
+    // As its spawn was, so its fall: only to the Custom mode's own.
+    const bool custom = at != nullptr && at->realm == kCustomRealm;
+    const auto announce = [&](const std::string& line) {
+        if (custom) announceToCustom(line);
+        else broadcastChat(net::ChatChannel::System, "", line);
+    };
 
     // Credited to the top damage dealer alone, whatever the kill was shared
     // with: `ranked` is already sorted by damage, so that is its first row.
@@ -433,12 +455,11 @@ void GameServer::announceBossDefeat(Entity mob, const MobType& type,
     const Session* session =
         ranked.empty() ? nullptr : creditedSession(ranked.front().player);
     if (session == nullptr || !session->authenticated()) {
-        broadcastChat(net::ChatChannel::System, "", opening + "!</b>");
+        announce(opening + "!</b>");
         return;
     }
 
-    broadcastChat(net::ChatChannel::System, "",
-                  opening + " by " + creditedPlayerMarkup(*session) + "</b>");
+    announce(opening + " by " + creditedPlayerMarkup(*session) + "</b>");
 }
 
 void GameServer::announceRarePickup(const Session& session, std::uint16_t petalIndex,
@@ -458,10 +479,15 @@ void GameServer::announceRarePickup(const Session& session, std::uint16_t petalI
     // "The Universal", as the forge says it: there is only ever one of each
     // petal at universal.
     const char* article = rarity == Rarity::Universal ? "The" : "An";
-    broadcastChat(net::ChatChannel::System, "",
-                  rarityBoldTag(rarity) + article + " " +
-                      rarityLabel(rarity) + " " + content().petal(petalIndex).name +
-                      " has been collected by " + creditedPlayerMarkup(session) + "!</b>");
+    const std::string line = rarityBoldTag(rarity) + article + " " + rarityLabel(rarity) + " " +
+                             content().petal(petalIndex).name + " has been collected by " +
+                             creditedPlayerMarkup(session) + "!</b>";
+    // An apex's loot in the Custom mode is the mode's news, as the apex was.
+    if (session.customRun) {
+        announceToCustom(line);
+        return;
+    }
+    broadcastChat(net::ChatChannel::System, "", line);
 }
 
 } // namespace flix

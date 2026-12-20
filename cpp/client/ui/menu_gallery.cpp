@@ -301,9 +301,11 @@ const MobRows& mobRows() {
         }
         // A partial read would silently hide mobs; fall back to the whole
         // registry rather than to a truncated bestiary.
-        if (out.order.size() != content().mobCount()) {
+        // The file's mobs only: a skin-studio design (MobConfig::creation)
+        // is the Custom mode's, not the bestiary's.
+        if (out.order.size() != content().fileMobCount()) {
             out.order.clear();
-            for (std::size_t i = 0; i < content().mobCount(); ++i) {
+            for (std::size_t i = 0; i < content().fileMobCount(); ++i) {
                 out.order.push_back(static_cast<std::uint16_t>(i));
             }
         }

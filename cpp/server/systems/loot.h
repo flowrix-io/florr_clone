@@ -217,6 +217,9 @@ private:
     std::uint16_t basicPetal_ = kNoPetal;   ///< the fallback when nothing is droppable
     const ContentRegistry* content_ = nullptr;
     std::uint32_t contentHash_ = 0;
+    /// ContentRegistry::creationRevision() as of the last resolve: a design
+    /// put or retired re-resolves the tables, its drop rows included.
+    std::uint32_t creationRevision_ = 0;
     bool loaded_ = false;
 };
 

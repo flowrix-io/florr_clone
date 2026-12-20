@@ -1947,6 +1947,20 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
         errorOut = "content has more entries than an index can name";
         return false;
     }
+    // The designs' namespaces (kCustomMobPrefix) are theirs alone: a file id
+    // in one would be unreachable, shadowed by the design lookup.
+    for (const std::string& key : mobKeys.sorted) {
+        if (isCustomMobId(key) || isCustomPetalId(key)) {
+            errorOut = "mob '" + key + "' uses a skin-studio design prefix";
+            return false;
+        }
+    }
+    for (const std::string& key : petalIdList) {
+        if (isCustomMobId(key) || isCustomPetalId(key)) {
+            errorOut = "petal '" + key + "' uses a skin-studio design prefix";
+            return false;
+        }
+    }
 
     // Ids are mapped before anything is parsed so that cross-references
     // (a nest's escorts, a petal's pet, a mob's ammunition) resolve in one
@@ -1963,8 +1977,9 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
     std::vector<PetalConfig> petals;
     std::vector<MobGroup> mobGroups;
     std::unordered_map<std::string, std::uint16_t> mobGroupIds;
-    mobs.reserve(mobKeys.sorted.size());
-    petals.reserve(petalIdList.size());
+    // Room for the skin-studio designs too: see putCreationMob.
+    mobs.reserve(mobKeys.sorted.size() + kMaxCreationMobs);
+    petals.reserve(petalIdList.size() + kMaxCreationPetals);
 
     // Mobs are walked in SORTED key order, so the group table's order -- first
     // mention wins -- is a function of the file's contents rather than of its
@@ -2039,6 +2054,11 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
 
     mobs_ = std::move(mobs);
     petals_ = std::move(petals);
+    // The files are everything again: no design survives a load.
+    creationMobIds_.clear();
+    creationPetalIds_.clear();
+    creationMobSources_.clear();
+    creationPetalSources_.clear();
     mobGroups_ = std::move(mobGroups);
     mobGroupIds_ = std::move(mobGroupIds);
     mobIds_ = std::move(mobIds);
@@ -2081,7 +2101,10 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
     buildForms("magic_", magicForm_, magicSource_);
     buildForms("glitch_", glitchForm_, glitchSource_);
     // Likewise every petal's stats at every tier: see petalStats().
+    petalStats_.clear();
+    petalStats_.reserve(petals_.size() + kMaxCreationPetals);
     petalStats_.resize(petals_.size());
+    filePetalCount_ = petals_.size();
     for (std::size_t i = 0; i < petals_.size(); ++i) {
         for (int t = 0; t < kRarityCount; ++t) {
             petalStats_[i][static_cast<std::size_t>(t)] =
@@ -2089,7 +2112,11 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
         }
     }
     // And every mob's: see mobStats().
+    mobStats_.clear();
+    mobStats_.reserve(mobs_.size() + kMaxCreationMobs);
     mobStats_.resize(mobs_.size());
+    fileMobCount_ = mobs_.size();
+    ++creationRevision_;
     for (std::size_t i = 0; i < mobs_.size(); ++i) {
         for (int t = 0; t < kRarityCount; ++t) {
             mobStats_[i][static_cast<std::size_t>(t)] =
@@ -2105,6 +2132,342 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
 std::uint16_t ContentRegistry::mobGroupIndex(const std::string& id) const {
     const auto found = mobGroupIds_.find(id);
     return found == mobGroupIds_.end() ? kInvalidIndex : found->second;
+}
+
+std::unordered_map<std::string, std::uint16_t> ContentRegistry::creationLinkMobs(
+    const std::string& selfMob, std::uint16_t selfIndex) const {
+    std::unordered_map<std::string, std::uint16_t> ids;
+    for (const auto& [skinId, index] : creationMobIds_) {
+        if (index < mobs_.size() && !mobs_[index].creationRetired) ids[creationMobId(skinId)] = index;
+    }
+    if (!selfMob.empty()) ids[selfMob] = selfIndex;
+    return ids;
+}
+
+std::unordered_map<std::string, std::uint16_t> ContentRegistry::creationLinkPetals(
+    const std::string& selfPetal, std::uint16_t selfIndex) const {
+    std::unordered_map<std::string, std::uint16_t> ids = petalIds_;
+    for (const auto& [skinId, index] : creationPetalIds_) {
+        if (index < petals_.size() && !petals_[index].creationRetired) {
+            ids[creationPetalId(skinId)] = index;
+        }
+    }
+    if (!selfPetal.empty()) ids[selfPetal] = selfIndex;
+    return ids;
+}
+
+bool ContentRegistry::parseCreationMob(std::uint16_t index, const std::string& skinId,
+                                       const Json& entry, MobConfig& out, std::string& errorOut,
+                                       std::vector<std::string>* warningsOut) const {
+    // Parsed by the file's own reader, against a scratch group table so the
+    // design joins none of the file's groups.
+    const std::string id = creationMobId(skinId);
+    Json source = entry;
+    source.erase("groups");
+    source["noEggDrop"] = true;
+    std::vector<std::string> warnings, errors;
+    Ctx ctx{warnings, errors, "design '" + skinId + "'"};
+    std::vector<MobGroup> scratchGroups;
+    std::unordered_map<std::string, std::uint16_t> scratchGroupIds;
+    out = parseMob(ctx, id, source, creationLinkMobs(id, index), creationLinkPetals({}, 0),
+                   scratchGroups, scratchGroupIds);
+    if (warningsOut != nullptr) *warningsOut = std::move(warnings);
+    if (!errors.empty()) {
+        errorOut = errors.front();
+        return false;
+    }
+    out.groups.clear();
+    out.noEggDrop = true;
+    out.creation = true;
+    out.creationSkinId = skinId;
+    return true;
+}
+
+bool ContentRegistry::parseCreationPetal(std::uint16_t index, const std::string& skinId,
+                                         const Json& entry, PetalConfig& out,
+                                         std::string& errorOut,
+                                         std::vector<std::string>* warningsOut) const {
+    std::vector<std::string> warnings, errors;
+    Ctx ctx{warnings, errors, "design '" + skinId + "'"};
+    // The petal's own id is not among what it links to: a design petal
+    // naming itself as its own ammunition would be a loop, not a shot.
+    (void)index;
+    out = parsePetal(ctx, creationPetalId(skinId), entry, creationLinkMobs({}, 0));
+    if (warningsOut != nullptr) *warningsOut = std::move(warnings);
+    if (!errors.empty()) {
+        errorOut = errors.front();
+        return false;
+    }
+    // Nothing a design can name reaches past its own numbers.
+    out.bonusMobGroup.clear();
+    out.creation = true;
+    out.creationSkinId = skinId;
+    return true;
+}
+
+void ContentRegistry::relinkCreations(const std::string& id, std::uint16_t exceptMob,
+                                      std::uint16_t exceptPetal) {
+    const std::string needle = jsonEscape(id);
+    for (auto& [index, source] : creationMobSources_) {
+        if (index == exceptMob || index >= mobs_.size()) continue;
+        MobConfig& held = mobs_[index];
+        if (held.creationRetired || held.creationSkinId.empty()) continue;
+        if (source.text.find(needle) == std::string::npos) continue;
+        MobConfig config;
+        std::string error;
+        if (!parseCreationMob(index, held.creationSkinId, source.entry, config, error)) continue;
+        config.creationRetired = held.creationRetired;
+        config.creationDrops = held.creationDrops;
+        held = std::move(config);
+        for (int t = 0; t < kRarityCount; ++t) {
+            mobStats_[index][static_cast<std::size_t>(t)] =
+                buildMobStats(held, static_cast<Rarity>(t));
+        }
+        ++creationRevision_;
+    }
+    for (auto& [index, source] : creationPetalSources_) {
+        if (index == exceptPetal || index >= petals_.size()) continue;
+        PetalConfig& held = petals_[index];
+        if (held.creationRetired || held.creationSkinId.empty()) continue;
+        if (source.text.find(needle) == std::string::npos) continue;
+        PetalConfig config;
+        std::string error;
+        if (!parseCreationPetal(index, held.creationSkinId, source.entry, config, error)) continue;
+        config.creationRetired = held.creationRetired;
+        held = std::move(config);
+        for (int t = 0; t < kRarityCount; ++t) {
+            petalStats_[index][static_cast<std::size_t>(t)] =
+                buildPetalStats(held, static_cast<Rarity>(t));
+        }
+        ++creationRevision_;
+    }
+}
+
+std::uint16_t ContentRegistry::putCreationMob(std::uint16_t index, const std::string& skinId,
+                                              const Json& entry, bool retired,
+                                              std::vector<CreationDrop> drops,
+                                              std::string& errorOut, bool relocate) {
+    if (index != kInvalidIndex && index < fileMobCount_) {
+        errorOut = "index " + std::to_string(index) + " is one of the file's mobs";
+        return kInvalidIndex;
+    }
+    if (index == kInvalidIndex) index = static_cast<std::uint16_t>(mobs_.size());
+    if (index >= fileMobCount_ + kMaxCreationMobs) {
+        errorOut = "the design table is full";
+        return kInvalidIndex;
+    }
+    if (!entry.isObject() || skinId.empty()) {
+        errorOut = "not a mob entry";
+        return kInvalidIndex;
+    }
+    const std::string id = creationMobId(skinId);
+    // The same design somewhere else would leave two indices answering to it.
+    const auto held = creationMobIds_.find(skinId);
+    if (held != creationMobIds_.end() && held->second != index) {
+        if (!relocate) {
+            errorOut = "design " + skinId + " is already at index " + std::to_string(held->second);
+            return kInvalidIndex;
+        }
+        const std::uint16_t was = held->second;
+        creationMobIds_.erase(held);
+        creationMobSources_.erase(was);
+        MobConfig& old = mobs_[was];
+        old.id = kCustomMobPrefix;
+        old.creationSkinId.clear();
+        old.creationRetired = true;
+    }
+
+    MobConfig config;
+    creationWarnings_.clear();
+    if (!parseCreationMob(index, skinId, entry, config, errorOut, &creationWarnings_)) {
+        return kInvalidIndex;
+    }
+    config.creationRetired = retired;
+    config.creationDrops = std::move(drops);
+
+    // A gap -- an index past the end -- is filled with retired blanks, so
+    // every index below this one still names something.
+    padCreationBlanks(index);
+    std::array<MobStats, kRarityCount> stats;
+    for (int t = 0; t < kRarityCount; ++t) {
+        stats[static_cast<std::size_t>(t)] = buildMobStats(config, static_cast<Rarity>(t));
+    }
+    if (index == mobs_.size()) {
+        mobs_.push_back(std::move(config));
+        mobStats_.push_back(stats);
+    } else {
+        // An edit, or a blank being filled: in place, so the index and every
+        // entity carrying it stay put.
+        const std::string& was = mobs_[index].creationSkinId;
+        if (!was.empty() && was != skinId) creationMobIds_.erase(was);
+        mobs_[index] = std::move(config);
+        mobStats_[index] = stats;
+    }
+    creationMobIds_[skinId] = index;
+    creationMobSources_[index] = CreationSource{entry, entry.dump()};
+    ++creationRevision_;
+    relinkCreations(id, index, kInvalidIndex);
+    errorOut.clear();
+    return index;
+}
+
+bool petalIsDesignDrop(const ContentRegistry& content, std::uint16_t index) {
+    if (index >= content.petalCount()) return false;
+    const PetalConfig& petal = content.petal(index);
+    if (petal.creation) return !petal.creationRetired && !petal.creationSkinId.empty();
+    return petalIsMobLoot(content, index);
+}
+
+std::uint16_t ContentRegistry::putCreationPetal(std::uint16_t index, const std::string& skinId,
+                                                const Json& entry, bool retired,
+                                                std::string& errorOut, bool relocate) {
+    if (index != kInvalidIndex && index < filePetalCount_) {
+        errorOut = "index " + std::to_string(index) + " is one of the file's petals";
+        return kInvalidIndex;
+    }
+    if (index == kInvalidIndex) index = static_cast<std::uint16_t>(petals_.size());
+    if (index >= filePetalCount_ + kMaxCreationPetals) {
+        errorOut = "the petal design table is full";
+        return kInvalidIndex;
+    }
+    if (!entry.isObject() || skinId.empty()) {
+        errorOut = "not a petal entry";
+        return kInvalidIndex;
+    }
+    const std::string id = creationPetalId(skinId);
+    const auto held = creationPetalIds_.find(skinId);
+    if (held != creationPetalIds_.end() && held->second != index) {
+        if (!relocate) {
+            errorOut = "design " + skinId + " is already at index " + std::to_string(held->second);
+            return kInvalidIndex;
+        }
+        const std::uint16_t was = held->second;
+        creationPetalIds_.erase(held);
+        creationPetalSources_.erase(was);
+        PetalConfig& old = petals_[was];
+        old.id = kCustomPetalPrefix;
+        old.creationSkinId.clear();
+        old.creationRetired = true;
+    }
+
+    PetalConfig config;
+    creationWarnings_.clear();
+    if (!parseCreationPetal(index, skinId, entry, config, errorOut, &creationWarnings_)) {
+        return kInvalidIndex;
+    }
+    config.creationRetired = retired;
+
+    padCreationPetalBlanks(index);
+    std::array<PetalStats, kRarityCount> stats;
+    for (int t = 0; t < kRarityCount; ++t) {
+        stats[static_cast<std::size_t>(t)] = buildPetalStats(config, static_cast<Rarity>(t));
+    }
+    if (index == petals_.size()) {
+        petals_.push_back(std::move(config));
+        petalStats_.push_back(stats);
+    } else {
+        const std::string& was = petals_[index].creationSkinId;
+        if (!was.empty() && was != skinId) creationPetalIds_.erase(was);
+        petals_[index] = std::move(config);
+        petalStats_[index] = stats;
+    }
+    creationPetalIds_[skinId] = index;
+    creationPetalSources_[index] = CreationSource{entry, entry.dump()};
+    ++creationRevision_;
+    relinkCreations(id, kInvalidIndex, index);
+    errorOut.clear();
+    return index;
+}
+
+void ContentRegistry::padCreationPetalBlanks(std::size_t size) {
+    size = std::min(size, filePetalCount_ + kMaxCreationPetals);
+    while (petals_.size() < size) {
+        PetalConfig blank;
+        // A blank answers to no id: it holds a place, nothing more.
+        blank.id = kCustomPetalPrefix;
+        blank.name = "Unknown";
+        blank.creation = true;
+        blank.creationRetired = true;
+        std::array<PetalStats, kRarityCount> stats;
+        for (int t = 0; t < kRarityCount; ++t) {
+            stats[static_cast<std::size_t>(t)] = buildPetalStats(blank, static_cast<Rarity>(t));
+        }
+        petals_.push_back(std::move(blank));
+        petalStats_.push_back(stats);
+        ++creationRevision_;
+    }
+}
+
+void ContentRegistry::retireCreationPetal(std::uint16_t index, bool retired) {
+    if (index < filePetalCount_) return;
+    if (index >= petals_.size()) padCreationPetalBlanks(static_cast<std::size_t>(index) + 1);
+    if (index >= petals_.size()) return;
+    if (petals_[index].creationRetired == retired) return;
+    petals_[index].creationRetired = retired;
+    ++creationRevision_;
+}
+
+std::uint16_t ContentRegistry::creationPetalIndex(const std::string& skinId) const {
+    const auto found = creationPetalIds_.find(skinId);
+    return found == creationPetalIds_.end() ? kInvalidIndex : found->second;
+}
+
+void ContentRegistry::padCreationBlanks(std::size_t size) {
+    size = std::min(size, fileMobCount_ + kMaxCreationMobs);
+    while (mobs_.size() < size) {
+        MobConfig blank;
+        // A blank answers to no id: it holds a place, nothing more.
+        blank.id = kCustomMobPrefix;
+        blank.name = "Unknown";
+        blank.noEggDrop = true;
+        blank.creation = true;
+        blank.creationRetired = true;
+        std::array<MobStats, kRarityCount> stats;
+        for (int t = 0; t < kRarityCount; ++t) {
+            stats[static_cast<std::size_t>(t)] = buildMobStats(blank, static_cast<Rarity>(t));
+        }
+        mobs_.push_back(std::move(blank));
+        mobStats_.push_back(stats);
+        ++creationRevision_;
+    }
+}
+
+void ContentRegistry::retireCreationMob(std::uint16_t index, bool retired) {
+    if (index < fileMobCount_) return;
+    // A client told only that an index it never had is retired keeps the
+    // indices above it in step with a blank.
+    if (index >= mobs_.size()) padCreationBlanks(static_cast<std::size_t>(index) + 1);
+    if (index >= mobs_.size()) return;
+    if (mobs_[index].creationRetired == retired) return;
+    mobs_[index].creationRetired = retired;
+    ++creationRevision_;
+}
+
+std::uint16_t ContentRegistry::creationMobIndex(const std::string& skinId) const {
+    const auto found = creationMobIds_.find(skinId);
+    return found == creationMobIds_.end() ? kInvalidIndex : found->second;
+}
+
+bool petalIsMobLoot(const ContentRegistry& content, std::uint16_t index) {
+    if (index >= content.petalCount()) return false;
+    const PetalConfig& petal = content.petal(index);
+    if (petal.creation) return false;
+    if (petal.isAdminPetal) return false;
+    if (petal.id == "cutter" || petal.id == "lightning_cutter") return false;
+    // Prism is made from Glass in the crafting panel, not mob loot.
+    if (petal.id == "prism_mirror") return false;
+    // Handed out by a rule of their own: the sacrifice, the crown.
+    if (petalHasOwnSource(petal)) return false;
+    // A magic petal is CONVERTED into, never dropped. Leaving it in the
+    // pool would put an apex magic leaf in front of a flower wearing a
+    // common orb, straight past the gate the orb exists to be. A glitch
+    // petal likewise.
+    if (content.isMagicForm(index) || content.isGlitchForm(index)) return false;
+    if (petal.id.size() > 4 && petal.id.compare(petal.id.size() - 4, 4, "_egg") == 0) {
+        const std::uint16_t layer = content.mobIndex(petal.id.substr(0, petal.id.size() - 4));
+        if (layer != kInvalidIndex && content.mob(layer).noEggDrop) return false;
+    }
+    return true;
 }
 
 const MobGroup& ContentRegistry::mobGroup(std::uint16_t index) const {
@@ -2135,11 +2498,15 @@ const PetalConfig& ContentRegistry::petal(std::uint16_t index) const {
 }
 
 std::uint16_t ContentRegistry::mobIndex(const std::string& id) const {
+    if (isCustomMobId(id)) return creationMobIndex(id.substr(std::string(kCustomMobPrefix).size()));
     auto it = mobIds_.find(id);
     return it == mobIds_.end() ? kInvalidIndex : it->second;
 }
 
 std::uint16_t ContentRegistry::petalIndex(const std::string& id) const {
+    if (isCustomPetalId(id)) {
+        return creationPetalIndex(id.substr(std::string(kCustomPetalPrefix).size()));
+    }
     auto it = petalIds_.find(id);
     if (it == petalIds_.end() && id == kLegacyMagicEyePetalId) it = petalIds_.find(kMagicEyePetalId);
     return it == petalIds_.end() ? kInvalidIndex : it->second;
@@ -2702,6 +3069,7 @@ double petalCameraZoom(const ContentRegistry& registry, std::uint16_t petalIndex
 }
 
 const ContentRegistry& content() { return registry(); }
+ContentRegistry& mutableContent() { return registry(); }
 
 bool loadContent(const std::string& dataDir, std::string& errorOut) {
     return registry().load(dataDir, errorOut);

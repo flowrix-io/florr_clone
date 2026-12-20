@@ -25,14 +25,17 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <unordered_map>
 #include <vector>
 
 #include "shared/game/elements.h"
 
+#include "shared/core/json.h"
 #include "shared/core/types.h"
 #include "shared/game/components.h"
 #include "shared/game/rarity.h"
+#include "shared/game/skin_format.h"
 
 namespace flix {
 
@@ -40,6 +43,20 @@ namespace flix {
 /// Deliberately the same sentinel as an empty loadout slot: "no petal" and
 /// "a petal nobody has heard of" mean the same thing to everything downstream.
 inline constexpr std::uint16_t kInvalidIndex = kNoPetal;
+
+/// The skin studio's designs have namespaces of their own, apart from the
+/// files' ids (and from the `petal_` bag keys those make): a Mob design is
+/// `custom_mob:<skin id>` and a Petal design `custom_petal:<skin id>`, which is
+/// also its whole bag key. mobIndex()/petalIndex() resolve them through the
+/// designs' own tables, never the files', and no file may use either prefix.
+inline constexpr const char* kCustomMobPrefix = "custom_mob:";
+inline constexpr const char* kCustomPetalPrefix = "custom_petal:";
+inline bool isCustomMobId(const std::string& id) {
+    return id.rfind(kCustomMobPrefix, 0) == 0;
+}
+inline bool isCustomPetalId(const std::string& id) {
+    return id.rfind(kCustomPetalPrefix, 0) == 0;
+}
 
 // ---------------------------------------------------------------------------
 // Shared sub-structures
@@ -683,6 +700,19 @@ struct MobConfig {
 
     bool hideRotation = false;   ///< draw upright regardless of heading
     bool noEggDrop = false;
+    /// A skin-studio mob design, added at run time rather than loaded from
+    /// mobs.json (ContentRegistry::putCreationMob). Such a mob spawns only in
+    /// the Custom mode, is left out of the gallery, the collection and every
+    /// pool built from the file's mobs, and lays no egg. `creationSkinId` is
+    /// the catalogue id it was made from.
+    bool creation = false;
+    std::string creationSkinId;
+    /// The design was deleted: what is already standing stays a valid mob,
+    /// but no more of it spawn.
+    bool creationRetired = false;
+    /// A design's drop table, a mob_drops.json row each (CreationDrop),
+    /// resolved by the server's DropTables like the file's rows.
+    std::vector<CreationDrop> creationDrops;
     bool reversed = false;       ///< art is mirrored horizontally
     bool noMobCollision = false;
     /// Exception to noMobCollision (`collides_with_own_kind`): this mob still
@@ -1323,6 +1353,18 @@ struct PetalConfig {
     /// modifier or an emitter and can never be broken; it is NOT a petal with
     /// zero health, which would break on the first tick.
     bool breakable = true;
+
+    /// A skin-studio petal design, added at run time rather than loaded from
+    /// petals.json (ContentRegistry::putCreationPetal). It is only ever
+    /// obtained from a mob design's drop rows in the Custom mode: it is left
+    /// out of the catalogue order and so of the gallery, the shop, the daily
+    /// reward and every random-petal pool. `creationSkinId` is the catalogue
+    /// id it was made from.
+    bool creation = false;
+    std::string creationSkinId;
+    /// The design was deleted: copies already held still work, but no more
+    /// of it drop.
+    bool creationRetired = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -2047,6 +2089,75 @@ public:
     /// The group `id` names, or kInvalidIndex.
     std::uint16_t mobGroupIndex(const std::string& id) const;
 
+    // --- Skin-studio mob designs ------------------------------------------
+    //
+    // The Custom mode's mobs are the Mob designs players publish in the skin
+    // studio. Each one becomes a real mob type -- indexed, with stats at every
+    // tier, drawn from its own SVG -- appended after the file's mobs, so every
+    // system that takes a mob index takes one of these unchanged. They are
+    // not content: no file holds them and they are not in contentHash(). The
+    // server adds them as the catalogue changes and tells every client the
+    // index each landed on (ServerMessage::CreationMobs), and the client puts
+    // them at the same index, so both ends agree without the handshake.
+
+    /// Puts design `skinId` at `index`: kInvalidIndex appends it, an index
+    /// already holding a design replaces that one in place (an edit), and an
+    /// index past the end pads the gap with retired blanks first (a client
+    /// that missed a message). `entry` is creationEntry()'s mobs.json shape;
+    /// its `groups` are ignored, so a design never joins a map's bands.
+    /// Returns the index, or kInvalidIndex -- with `errorOut` -- for an entry
+    /// that does not parse, a full table (kMaxCreationMobs), or an index that
+    /// holds one of the file's mobs. A design already at another index is
+    /// refused too, unless `relocate`: a client that met it under a server
+    /// since restarted, which numbers them afresh -- the old index then
+    /// becomes a retired blank. (A client never clears the designs instead:
+    /// on the offline page it shares this registry with the server.)
+    ///
+    /// Every mob the entry names must be a live design (kCustomMobPrefix):
+    /// the file's mobs are not linked. A design named before it was put --
+    /// one published later, a mob a petal names (petals are put first) -- is
+    /// linked when it is: every live design whose entry names the one put is
+    /// parsed again in place (relinkCreations), on both ends alike.
+    std::uint16_t putCreationMob(std::uint16_t index, const std::string& skinId,
+                                 const Json& entry, bool retired,
+                                 std::vector<CreationDrop> drops,
+                                 std::string& errorOut, bool relocate = false);
+    /// Marks the design at `index` retired, or brings it back.
+    void retireCreationMob(std::uint16_t index, bool retired);
+    /// The index design `skinId` is at, or kInvalidIndex.
+    std::uint16_t creationMobIndex(const std::string& skinId) const;
+    /// How many mobs came from the files; designs are at this index and up.
+    std::size_t fileMobCount() const { return fileMobCount_; }
+    /// What the reader warned about in the last design put (a key it
+    /// ignored, a mob id it could not link), for the designer to hear.
+    const std::vector<std::string>& lastCreationWarnings() const { return creationWarnings_; }
+    /// Moves every time a design is put or retired, so a cache built per mob
+    /// (the AI's drives, the drop tables) knows to rebuild.
+    std::uint32_t creationRevision() const { return creationRevision_; }
+
+    /// The mob id a design is filed under: never one the files can use.
+    static std::string creationMobId(const std::string& skinId) {
+        return kCustomMobPrefix + skinId;
+    }
+
+    /// putCreationMob's twin for a Petal design: the entry is creationEntry()'s
+    /// petals.json shape, and the petal joins no catalogue order (see
+    /// PetalConfig::creation). Same index rules, same refusals, same
+    /// `relocate`; the table holds kMaxCreationPetals.
+    std::uint16_t putCreationPetal(std::uint16_t index, const std::string& skinId,
+                                   const Json& entry, bool retired, std::string& errorOut,
+                                   bool relocate = false);
+    void retireCreationPetal(std::uint16_t index, bool retired);
+    std::uint16_t creationPetalIndex(const std::string& skinId) const;
+    /// How many petals came from the files (eggs included); designs are at
+    /// this index and up.
+    std::size_t filePetalCount() const { return filePetalCount_; }
+    /// The petal id a design is filed under, what a drop row names it by, and
+    /// its bag key.
+    static std::string creationPetalId(const std::string& skinId) {
+        return kCustomPetalPrefix + skinId;
+    }
+
     /// An out-of-range index yields a shared empty group, for the same reason
     /// mob() yields a placeholder: these indices come out of map files.
     const MobGroup& mobGroup(std::uint16_t index) const;
@@ -2075,6 +2186,46 @@ private:
     std::vector<std::array<MobStats, kRarityCount>> mobStats_;
     std::vector<std::string> warnings_;
     std::uint32_t hash_ = 0;
+    /// The designs' own id tables, by skin id: see kCustomMobPrefix.
+    std::unordered_map<std::string, std::uint16_t> creationMobIds_;
+    std::unordered_map<std::string, std::uint16_t> creationPetalIds_;
+    /// Each design's entry as it was put, by index, and as compact text: what
+    /// relinkCreations parses again, and searches for an id.
+    struct CreationSource {
+        Json entry;
+        std::string text;
+    };
+    std::unordered_map<std::uint16_t, CreationSource> creationMobSources_;
+    std::unordered_map<std::uint16_t, CreationSource> creationPetalSources_;
+    std::size_t fileMobCount_ = 0;
+    std::size_t filePetalCount_ = 0;
+    std::uint32_t creationRevision_ = 0;
+
+    /// Appends retired blank designs until there are `size` mobs: see
+    /// putCreationMob.
+    void padCreationBlanks(std::size_t size);
+    /// What a design's entry may link to: the live mob designs (never the
+    /// file's mobs), and every petal, the live petal designs included.
+    /// `selfMob` / `selfIndex` add the design being put under its own id.
+    std::unordered_map<std::string, std::uint16_t> creationLinkMobs(const std::string& selfMob,
+                                                                    std::uint16_t selfIndex) const;
+    std::unordered_map<std::string, std::uint16_t> creationLinkPetals(
+        const std::string& selfPetal, std::uint16_t selfIndex) const;
+    /// A design's entry through the file's reader: false, with `errorOut`,
+    /// for one that does not parse.
+    bool parseCreationMob(std::uint16_t index, const std::string& skinId, const Json& entry,
+                          MobConfig& out, std::string& errorOut,
+                          std::vector<std::string>* warnings = nullptr) const;
+    bool parseCreationPetal(std::uint16_t index, const std::string& skinId, const Json& entry,
+                            PetalConfig& out, std::string& errorOut,
+                            std::vector<std::string>* warnings = nullptr) const;
+    std::vector<std::string> creationWarnings_;
+    /// Parses again, in place, every live design other than `except` whose
+    /// entry names `id`: see putCreationMob.
+    void relinkCreations(const std::string& id, std::uint16_t exceptMob,
+                         std::uint16_t exceptPetal);
+    /// The same for petals: see putCreationPetal.
+    void padCreationPetalBlanks(std::size_t size);
 
     /// The maps half of load(): see there.
     void foldMapsIntoHash(const std::string& dataDir);
@@ -2280,8 +2431,26 @@ int bestCopySlot(std::uint16_t configIndex, EquippedAt&& equippedAt) {
 
 /// The loaded content. Reachable from anywhere so that a system does not have
 /// to thread a registry reference through every call it makes; content is
-/// immutable after load, so there is nothing to synchronise.
+/// immutable after load, so there is nothing to synchronise -- apart from the
+/// skin-studio designs, which the game thread adds between ticks or messages
+/// through mutableContent() (ContentRegistry::putCreationMob).
 const ContentRegistry& content();
+ContentRegistry& mutableContent();
+
+/// How many mob designs the registry holds at most. Room for them is reserved
+/// at load, so adding one never moves a MobConfig a caller holds.
+inline constexpr std::size_t kMaxCreationMobs = 2048;
+/// How many petal designs the registry holds room for.
+inline constexpr std::size_t kMaxCreationPetals = 1024;
+
+/// Whether a mob may drop this petal through an ordinary drop row -- what a
+/// `random` row draws from: no admin petal, no cutter, nothing handed out by a
+/// rule of its own, no magic or glitch form, no egg of a mob that lays none,
+/// and no skin-studio petal design.
+bool petalIsMobLoot(const ContentRegistry& content, std::uint16_t petalIndex);
+/// What a mob design's drop row may name: petalIsMobLoot(), or a petal design
+/// that has not been deleted.
+bool petalIsDesignDrop(const ContentRegistry& content, std::uint16_t petalIndex);
 
 /// Loads (or reloads) the process-wide registry. False leaves the previous
 /// content in place and fills `errorOut`.

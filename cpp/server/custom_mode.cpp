@@ -1,0 +1,365 @@
+// The Custom mode: PVP ground (kCustomRealm) baked by the endless realm's
+// generator but bounded, four times the arena across (WorldMaps::customWorld),
+// whose only mobs are the Mob designs players publish in the skin studio --
+// common to ultra, and an apex every five minutes (ModeSpawner::runCustom) --
+// dropping what their designers chose: the game's petals, or Petal designs
+// from the studio.
+//
+// Two halves live here.
+//
+// The designs. Every published Mob design is a runtime mob type
+// (ContentRegistry::putCreationMob): its picture as the mob's SVG, its
+// numbers as the entry creationEntry() writes for mobs.json, its drop rows
+// resolved by DropTables like any mob_drops.json row. Every published Petal
+// design is likewise a runtime petal type (putCreationPetal), and what a mob
+// design's drop rows may name besides the ordinary loot. The server puts each
+// on an index after the file's and tells every client which
+// (ServerMessage::CreationDesigns), so the same index means the same type at
+// both ends without touching the content hash. A deleted design is retired,
+// never removed: whatever of it is already standing or held stays valid.
+//
+// The progress. A flower in the Custom mode plays on a record of its own --
+// starter ring, empty bag, level 1, no stars -- that is not the account. It
+// rides on Session::arena, so every rule that keeps a PVP run off the real
+// account (the shop, the market, the sacrifice, the universals, pickups)
+// keeps this off it too, but unlike a ring run it is not dropped when the
+// body goes: it waits in customRuns_ for the next visit. Only memory holds it,
+// so a server restart wipes everybody's Custom-mode progress, by design. Death
+// there costs the three highest-rarity petals held -- never a Basic -- which
+// fall for anybody.
+
+#include "server/game_server.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <utility>
+
+#include "server/game_server_internal.h"
+#include "server/systems/loot.h"
+#include "shared/game/creation.h"
+#include "shared/game/skin_format.h"
+
+namespace flix {
+
+namespace {
+
+/// How many petals a death in the Custom mode drops.
+constexpr int kCustomDeathDrops = 3;
+/// Never among them: the petal every flower starts with is not a prize.
+constexpr const char* kNeverDroppedPetalId = "basic";
+/// How far from the corpse they land: apart enough to read as three.
+constexpr double kCustomDeathScatter = 40.0;
+
+/// A reply's designs are packed under this, like the skin catalogue's.
+constexpr std::size_t kCreationFrameBudget = net::kMaxFrameBytes - 64 * 1024;
+
+
+std::uint8_t designKind(SkinKind kind) {
+    return kind == SkinKind::Petal ? net::kCreationDesignPetal : net::kCreationDesignMob;
+}
+
+void writeEntry(ByteWriter& w, std::uint8_t kind, std::uint16_t index, const CustomSkin* skin,
+                bool retired) {
+    w.u8(kind);
+    w.u16(index);
+    std::uint8_t flags = 0;
+    if (retired) flags |= net::kCreationDesignRetired;
+    if (skin != nullptr) flags |= net::kCreationDesignHasSkin;
+    w.u8(flags);
+    if (skin != nullptr) writeCustomSkin(w, *skin);
+}
+
+bool isDesign(const CustomSkin& skin) {
+    return !skin.id.empty() && !skin.shapes.empty() &&
+           (skin.kind == SkinKind::Petal || skin.kind == SkinKind::Mob);
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// The designs
+// ---------------------------------------------------------------------------
+
+bool GameServer::putCreationDesign(const CustomSkin& skin, std::string* problemOut) {
+    if (!isDesign(skin)) return false;
+    const Json entry = creationEntry(skin.kind, skin.name, skin.shapes, skin.stats);
+    std::string error;
+    std::uint16_t index = kInvalidIndex;
+    if (skin.kind == SkinKind::Petal) {
+        index = mutableContent().putCreationPetal(content().creationPetalIndex(skin.id), skin.id,
+                                                  entry, /*retired=*/false, error);
+    } else {
+        index = mutableContent().putCreationMob(content().creationMobIndex(skin.id), skin.id,
+                                                entry, /*retired=*/false, skin.stats.drops,
+                                                error);
+    }
+    if (index == kInvalidIndex) {
+        std::printf("[custom] %s design \"%s\" (%s) was not added: %s\n",
+                    skinKindName(skin.kind), skin.name.c_str(), skin.id.c_str(), error.c_str());
+        if (problemOut != nullptr) *problemOut = error;
+        return false;
+    }
+    // Loaded, but with something of it ignored: the designer hears the first.
+    if (problemOut != nullptr) {
+        const std::vector<std::string>& warnings = content().lastCreationWarnings();
+        problemOut->clear();
+        if (!warnings.empty()) {
+            *problemOut = warnings.front();
+            if (warnings.size() > 1) {
+                *problemOut += " (and " + std::to_string(warnings.size() - 1) + " more)";
+            }
+        }
+    }
+    CustomSkin sent = skin;
+    fillTally(sent);
+    broadcastCreationDesign(designKind(skin.kind), index, &sent);
+    return true;
+}
+
+void GameServer::loadCreationDesigns() {
+    const Json& table = database_.storedTable("customSkins");
+    if (!table.isObject()) return;
+    std::vector<CustomSkin> designs;
+    for (const std::string& id : table.keys()) {
+        CustomSkin skin = skinFromJson(table[id]);
+        if (isDesign(skin)) designs.push_back(std::move(skin));
+    }
+    // Petals first -- a mob's drop rows name them, though DropTables resolves
+    // whenever either moves -- then oldest first, ties to the id: the same
+    // catalogue numbers its designs the same way every start.
+    std::sort(designs.begin(), designs.end(), [](const CustomSkin& a, const CustomSkin& b) {
+        if (a.kind != b.kind) return a.kind == SkinKind::Petal;
+        if (a.createdAt != b.createdAt) return a.createdAt < b.createdAt;
+        return a.id < b.id;
+    });
+    int petals = 0, mobs = 0;
+    for (const CustomSkin& skin : designs) {
+        const bool petal = skin.kind == SkinKind::Petal;
+        if (petal && static_cast<std::size_t>(petals) >= kMaxCreationPetals) continue;
+        if (!petal && static_cast<std::size_t>(mobs) >= kMaxCreationMobs) continue;
+        if (!putCreationDesign(skin)) continue;
+        ++(petal ? petals : mobs);
+    }
+    if (petals + mobs > 0) {
+        std::printf("[custom] %d petal and %d mob design(s) loaded for the Custom mode\n", petals,
+                    mobs);
+    }
+}
+
+void GameServer::retireCreationDesign(const std::string& skinId) {
+    const std::uint16_t petal = content().creationPetalIndex(skinId);
+    if (petal != kInvalidIndex) {
+        mutableContent().retireCreationPetal(petal, true);
+        broadcastCreationDesign(net::kCreationDesignPetal, petal, nullptr);
+    }
+    const std::uint16_t mob = content().creationMobIndex(skinId);
+    if (mob != kInvalidIndex) {
+        mutableContent().retireCreationMob(mob, true);
+        broadcastCreationDesign(net::kCreationDesignMob, mob, nullptr);
+    }
+}
+
+void GameServer::broadcastCreationDesign(std::uint8_t kind, std::uint16_t index,
+                                         const CustomSkin* skin) {
+    const bool retired = kind == net::kCreationDesignPetal
+                             ? content().petal(index).creationRetired
+                             : content().mob(index).creationRetired;
+    ByteWriter w;
+    w.u8(static_cast<std::uint8_t>(net::ServerMessage::CreationDesigns));
+    w.u16(1);
+    writeEntry(w, kind, index, skin, skin == nullptr || retired);
+    // Every connection past its Welcome, signed in or not: each was sent
+    // the whole list then (sendCreationDesigns), and this keeps it current.
+    listener_.each([&](net::Connection& connection) {
+        const Session* session = sessionFor(connection.id());
+        if (session != nullptr && session->stage != SessionStage::Greeting) connection.send(w);
+    });
+}
+
+void GameServer::sendCreationDesigns(net::Connection& connection) {
+    const ContentRegistry& registry = content();
+    if (registry.mobCount() <= registry.fileMobCount() &&
+        registry.petalCount() <= registry.filePetalCount()) {
+        return;
+    }
+    const Json& table = database_.storedTable("customSkins");
+
+    ByteWriter w;
+    std::size_t countAt = 0;
+    std::uint16_t count = 0;
+    const auto begin = [&] {
+        w = ByteWriter();
+        w.u8(static_cast<std::uint8_t>(net::ServerMessage::CreationDesigns));
+        countAt = w.reserveU16();
+        count = 0;
+    };
+    const auto flush = [&] {
+        if (count == 0) return;
+        w.patchU16(countAt, count);
+        connection.send(w);
+    };
+    const auto add = [&](std::uint8_t kind, std::uint16_t index, const std::string& skinId,
+                         bool retired) {
+        CustomSkin skin;
+        if (!skinId.empty()) skin = skinFromJson(table[skinId]);
+        const SkinKind want = kind == net::kCreationDesignPetal ? SkinKind::Petal : SkinKind::Mob;
+        const bool known = isDesign(skin) && skin.kind == want;
+        if (known) fillTally(skin);
+        const std::size_t before = w.size();
+        writeEntry(w, kind, index, known ? &skin : nullptr, retired || !known);
+        if (w.size() > kCreationFrameBudget && count > 0) {
+            w.buffer().resize(before);
+            flush();
+            begin();
+            writeEntry(w, kind, index, known ? &skin : nullptr, retired || !known);
+        }
+        ++count;
+    };
+    begin();
+    for (std::size_t i = registry.filePetalCount(); i < registry.petalCount(); ++i) {
+        const PetalConfig& config = registry.petal(static_cast<std::uint16_t>(i));
+        add(net::kCreationDesignPetal, static_cast<std::uint16_t>(i), config.creationSkinId,
+            config.creationRetired);
+    }
+    for (std::size_t i = registry.fileMobCount(); i < registry.mobCount(); ++i) {
+        const MobConfig& config = registry.mob(static_cast<std::uint16_t>(i));
+        add(net::kCreationDesignMob, static_cast<std::uint16_t>(i), config.creationSkinId,
+            config.creationRetired);
+    }
+    flush();
+}
+
+// ---------------------------------------------------------------------------
+// The progress
+// ---------------------------------------------------------------------------
+
+Vec2 GameServer::customSpawnPoint() {
+    const Rect bounds = terrain_->realmBounds(kCustomRealm);
+    // A random point of the square, then the open ground nearest it: the
+    // generator's walls and water are no place to arrive.
+    const double inset = std::min(bounds.w, bounds.h) * 0.1;
+    const Vec2 around{rng_.range(bounds.left() + inset, bounds.right() - inset),
+                      rng_.range(bounds.top() + inset, bounds.bottom() - inset)};
+    return terrain_->findOpenSpawn(rng_, around, 3.0 * kTileSize, kCustomRealm);
+}
+
+bool GameServer::hearsCustomNews(const Session& session) const {
+    if (!session.authenticated()) return false;
+    if (session.playing()) {
+        // Where the body is, not where it joined: a body an admin carried to
+        // a hosted game is not in the mode any more.
+        const Transform* transform = world_.tryGet<Transform>(session.entity);
+        return transform != nullptr && transform->realm == kCustomRealm;
+    }
+    return session.titlePick == kCustomSpawnChoice;
+}
+
+void GameServer::announceToCustom(const std::string& line) {
+    for (auto& entry : sessions_) {
+        if (!hearsCustomNews(entry.second)) continue;
+        net::Connection* connection = listener_.find(entry.first);
+        if (connection != nullptr) sendChatTo(*connection, net::ChatChannel::System, "", line);
+    }
+}
+
+std::unique_ptr<PlayerRecord> GameServer::takeCustomRun(const Session& session) {
+    std::unique_ptr<PlayerRecord> run;
+    const auto held = customRuns_.find(session.userId);
+    if (held != customRuns_.end() && held->second) {
+        run = std::move(held->second);
+        customRuns_.erase(held);
+    } else {
+        // A fresh start: the arena's starter ring, an empty bag, level 1 and
+        // no stars. Nothing of the account's but its looks.
+        run = std::make_unique<PlayerRecord>();
+        wearStarterKit(*run, kArenaStarterPetals);
+    }
+    // The looks follow the account every visit: a skin worn since is worn here.
+    if (const PlayerRecord* account = std::as_const(database_).findProgress(session.userId)) {
+        run->renderFlags = account->renderFlags;
+        run->equippedSkinId = account->equippedSkinId;
+    }
+    return run;
+}
+
+void GameServer::stashCustomRun(Session& session) {
+    if (!session.customRun) return;
+    session.customRun = false;
+    if (!session.arena) return;
+    // A guest's name is its id for this process too; one with no account
+    // at all has nowhere to keep anything.
+    if (session.userId.empty()) {
+        session.arena.reset();
+        return;
+    }
+    customRuns_[session.userId] = std::move(session.arena);
+}
+
+void GameServer::settleCustomDeath(Session& victim) {
+    if (!victim.customRun || !victim.arena) return;
+    PlayerRecord& run = *victim.arena;
+
+    // Every petal held, bag and ring, as candidates; the three best go. Basic
+    // is never one of them, so a death costs only what was won.
+    const std::uint16_t basic = content().petalIndex(kNeverDroppedPetalId);
+    struct Held {
+        std::uint16_t petal = kInvalidIndex;
+        Rarity rarity = Rarity::Common;
+        int slot = -1;   ///< the loadout slot it is worn in, -1 for the bag
+    };
+    std::vector<Held> held;
+    forEachBagStack(run.inventory, [&](Rarity rarity, const std::string& key, int count) {
+        const std::uint16_t petal = petalIndexFromInventoryKey(key);
+        if (petal == kInvalidIndex || petal == basic) return;
+        for (int i = 0; i < std::min(count, kCustomDeathDrops); ++i) {
+            held.push_back({petal, rarity, -1});
+        }
+    });
+    for (std::size_t slot = 0; slot < run.loadout.size(); ++slot) {
+        const std::optional<StoredItem>& item = run.loadout[slot];
+        if (!item || item->type != "petal") continue;
+        const std::uint16_t petal = content().petalIndex(item->petalType);
+        if (petal == kInvalidIndex || petal == basic) continue;
+        held.push_back({petal, item->rarity, static_cast<int>(slot)});
+    }
+    // Highest rarity first; on a tie the bag goes before the ring, so a
+    // spare is lost before the petal a flower fights with.
+    std::stable_sort(held.begin(), held.end(), [](const Held& a, const Held& b) {
+        if (a.rarity != b.rarity) return rarityIndex(a.rarity) > rarityIndex(b.rarity);
+        return (a.slot < 0) && (b.slot >= 0);
+    });
+    if (held.size() > static_cast<std::size_t>(kCustomDeathDrops)) held.resize(kCustomDeathDrops);
+    if (held.empty()) return;
+
+    const Transform* transform = world_.tryGet<Transform>(victim.entity);
+    const Vec2 at = transform != nullptr ? transform->position : terrain_->spawnPoint(kCustomRealm);
+    const Realm realm = transform != nullptr ? transform->realm : kCustomRealm;
+    std::string lost;
+    for (std::size_t i = 0; i < held.size(); ++i) {
+        const Held& petal = held[i];
+        if (petal.slot >= 0) {
+            run.loadout[static_cast<std::size_t>(petal.slot)].reset();
+        } else if (!takeFromInventory(run, petal.petal, petal.rarity, 1)) {
+            continue;
+        }
+        const double angle = kPi * 2.0 * static_cast<double>(i) / static_cast<double>(held.size());
+        const Vec2 spot{at.x + std::cos(angle) * kCustomDeathScatter,
+                        at.y + std::sin(angle) * kCustomDeathScatter};
+        // Nobody's reservation, and one copy in all: the flower that won the
+        // fight, a passer-by or the victim back from the dead, whoever gets
+        // there first. (An open drop is otherwise one copy PER flower.)
+        const Entity drop = loot_->spawnDrop(world_, petal.petal, petal.rarity,
+                                             terrain_->clampInside(spot, 0.0, realm), realm, {});
+        if (drop != NULL_ENTITY) {
+            if (DropItem* item = world_.tryGet<DropItem>(drop)) item->singleCopy = true;
+        }
+        if (!lost.empty()) lost += ", ";
+        lost += std::string(rarityName(petal.rarity)) + " " + content().petal(petal.petal).name;
+    }
+    sendProfile(victim);
+    if (net::Connection* connection = listener_.find(victim.connection); connection && !lost.empty()) {
+        sendNotice(*connection, net::NoticeSeverity::Warning, "You dropped " + lost + ".");
+    }
+}
+
+} // namespace flix

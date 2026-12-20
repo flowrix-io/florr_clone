@@ -3705,7 +3705,8 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
                 return;
             }
             PlayerRecord& record = database_.progress(userId);
-            for (std::size_t i = 0; i < content().petalCount(); ++i) {
+            // The files' petals: a petal design is the Custom mode's alone.
+            for (std::size_t i = 0; i < content().filePetalCount(); ++i) {
                 if (excluded[i]) continue;
                 record.addItem(rarity, "petal_" + content().petal(i).id, amount);
             }
@@ -3748,7 +3749,10 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
             out("Invalid rarity. Valid rarities: " + rarityList());
             return;
         }
-        const std::uint16_t petalIndex = content().petalIndex(itemType);
+        // A skin-studio petal design lives only in the Custom mode's records,
+        // never an account's bag: it is no item type here.
+        const std::uint16_t petalIndex =
+            isCustomPetalId(itemType) ? kInvalidIndex : content().petalIndex(itemType);
         if (petalIndex == kInvalidIndex) {
             out("Petal type \"" + itemType + "\" does not exist or does not have rarity \"" +
                 rarityText + "\"");
@@ -3808,7 +3812,10 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
             return;
         }
         const std::string itemType = lowerCase(words[2]);
-        const std::uint16_t petalIndex = content().petalIndex(itemType);
+        // A skin-studio petal design lives only in the Custom mode's records,
+        // never an account's bag: it is no item type here.
+        const std::uint16_t petalIndex =
+            isCustomPetalId(itemType) ? kInvalidIndex : content().petalIndex(itemType);
         if (petalIndex == kInvalidIndex) {
             out("Petal type \"" + itemType + "\" does not exist.");
             return;

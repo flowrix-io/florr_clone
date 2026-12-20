@@ -16,6 +16,7 @@
 #include "client/web/reload.h"
 #include "shared/game/absorb.h"
 #include "shared/game/achievements.h"
+#include "shared/game/creation.h"
 #include "shared/core/text.h"
 #include "shared/game/map_elements.h"
 #include "shared/game/tiled_map.h"
@@ -105,6 +106,7 @@ const char* clientMessageName(std::uint8_t id) {
         case net::ClientMessage::ClaimAchievement:    return "claimAchievement";
         case net::ClientMessage::SetNameStyle:        return "setNameStyle";
         case net::ClientMessage::RollKillCoins:       return "rollKillCoins";
+        case net::ClientMessage::SetTitlePick:        return "setTitlePick";
     }
     return "unknown";
 }
@@ -172,6 +174,7 @@ const char* serverMessageName(std::uint8_t id) {
         case net::ServerMessage::DiscoveredAreas:     return "discoveredAreas";
         case net::ServerMessage::AreaDiscovered:      return "areaDiscovered";
         case net::ServerMessage::Achievements:        return "achievements";
+        case net::ServerMessage::CreationDesigns:     return "creationDesigns";
     }
     return "unknown";
 }
@@ -332,6 +335,8 @@ void NetClient::onConnect(net::Connection&) {
     // playing. Only a fresh dial starts over at the handshake.
     if (!attaching_) status_ = Status::Handshaking;
     forgetSkinRequests();
+    // A new session has heard nothing of the picker.
+    if (!attaching_) titlePickSent_.reset();
     // The handshake goes out unprompted: the server answers with Welcome, and
     // until then nothing else this client sends will be accepted.
     ByteWriter w;
@@ -794,6 +799,20 @@ void NetClient::requestCheckpoint(CheckpointOp op, int slot) {
     beginMessage(w, net::ClientMessage::Checkpoint);
     w.u8(static_cast<std::uint8_t>(op));
     w.u8(static_cast<std::uint8_t>(std::clamp(slot, 0, 255)));
+    send(w);
+}
+
+void NetClient::setTitlePick(const std::string& spawnChoice) {
+    // Only once the handshake is through: before the Welcome the server takes
+    // nothing else, and the dedup below would never send it again.
+    if (status_ != Status::Ready && status_ != Status::LoggedIn && status_ != Status::Playing) {
+        return;
+    }
+    if (titlePickSent_ && *titlePickSent_ == spawnChoice) return;
+    titlePickSent_ = spawnChoice;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::SetTitlePick);
+    w.str(spawnChoice.substr(0, net::kMaxTitlePickLength));
     send(w);
 }
 
@@ -1359,6 +1378,9 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
             case net::ServerMessage::Pong:
             case net::ServerMessage::Redirect:
             case net::ServerMessage::Attached:
+            // Content rather than an account's: sent straight after the
+            // Welcome, long before a sign-in.
+            case net::ServerMessage::CreationDesigns:
                 break;
             default:
                 return;
@@ -1391,6 +1413,7 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ServerMessage::DiscoveredAreas: handleDiscoveredAreas(reader); break;
         case net::ServerMessage::AreaDiscovered: handleAreaDiscovered(reader); break;
         case net::ServerMessage::Achievements: handleAchievements(reader); break;
+        case net::ServerMessage::CreationDesigns: handleCreationDesigns(reader); break;
         // Timed from when the bytes arrived, not from this read of them. The
         // client reads once a frame, so a reply that came straight back still
         // sat in the page until the next one, and the readout said the frame
@@ -2475,6 +2498,16 @@ void NetClient::installLocalCollision(Realm realm) {
         return;
     }
 
+    if (realm == kCustomRealm) {
+        // The Custom mode's ground: no map entry and no grid, but the endless
+        // generator, bounded, from the world this client's own WorldMaps made
+        // off the same manifest the server's did.
+        if (worldMaps_ != nullptr && worldMaps_->customWorld()) {
+            terrain_.setEndlessWorld(realm, worldMaps_->customWorld(), kCustomReachTiles);
+        }
+        return;
+    }
+
     const MapData* map = worldMaps_ != nullptr ? worldMaps_->forRealm(realm) : nullptr;
     const std::string path = map != nullptr ? map->sourcePath() : std::string();
     if (path.empty()) {
@@ -3001,6 +3034,53 @@ void NetClient::handleSkinPublished(ByteReader& reader) {
     std::vector<CustomSkin> one;
     one.push_back(std::move(skin));
     rememberSkins(std::move(one));
+}
+
+void NetClient::handleCreationDesigns(ByteReader& reader) {
+    const std::uint16_t count = reader.u16();
+    for (std::uint16_t i = 0; i < count && reader.ok(); ++i) {
+        const std::uint8_t kind = reader.u8();
+        const std::uint16_t index = reader.u16();
+        const std::uint8_t flags = reader.u8();
+        if (!reader.ok()) return;
+        // A kind this build does not know cannot be skipped: its record's
+        // length is unknown. Nothing after it is read.
+        if (kind != net::kCreationDesignPetal && kind != net::kCreationDesignMob) return;
+        const bool petal = kind == net::kCreationDesignPetal;
+        const bool retired = (flags & net::kCreationDesignRetired) != 0;
+        if ((flags & net::kCreationDesignHasSkin) != 0) {
+            CustomSkin skin;
+            // A record that will not decode leaves the reader out of step:
+            // nothing after it can be trusted either.
+            if (!readCustomSkin(reader, skin)) return;
+            std::string error;
+            // The very entry the server built it from, so both ends hold the
+            // same type at the same index.
+            const Json entry = creationEntry(petal ? SkinKind::Petal : SkinKind::Mob, skin.name,
+                                             skin.shapes, skin.stats);
+            std::uint16_t put = kInvalidIndex;
+            if (petal) {
+                put = mutableContent().putCreationPetal(index, skin.id, entry, retired, error,
+                                                        /*relocate=*/true);
+            } else {
+                put = mutableContent().putCreationMob(index, skin.id, entry, retired,
+                                                      skin.stats.drops, error, /*relocate=*/true);
+            }
+            if (put == kInvalidIndex) {
+                clientLog(LogLevel::Warning, "[custom] %s design %s at %u: %s",
+                          petal ? "petal" : "mob", skin.id.c_str(), static_cast<unsigned>(index),
+                          error.c_str());
+                // Still a type at that index, so the ones above stay in step.
+                if (petal) mutableContent().retireCreationPetal(index, true);
+                else mutableContent().retireCreationMob(index, true);
+            }
+        } else if (petal) {
+            mutableContent().retireCreationPetal(index, retired);
+        } else {
+            mutableContent().retireCreationMob(index, retired);
+        }
+        creationDesignsChanged_.push_back({petal, index});
+    }
 }
 
 void NetClient::handleSkinDeleted(ByteReader& reader) {

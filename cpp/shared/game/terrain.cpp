@@ -1006,7 +1006,8 @@ std::uint64_t endlessKey(int cx, int cy) {
 }
 } // namespace
 
-void Terrain::setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world) {
+void Terrain::setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world,
+                              int reachTiles) {
     Endless& e = endless_[realmIndex(realm)];
     e = Endless();
     e.world = std::move(world);
@@ -1015,11 +1016,14 @@ void Terrain::setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world
     g = Grid();
     if (e.world) {
         // The dimensions every bounded scan clamps to, with no tiles behind
-        // them: atTile() and the shape lookups ask the chunks instead.
-        g.cols = kEndlessTiles;
-        g.rows = kEndlessTiles;
-        g.x0 = -kEndlessReachTiles;
-        g.y0 = -kEndlessReachTiles;
+        // them: atTile() and the shape lookups ask the chunks instead. A
+        // bounded realm's are its square; past them is outside, and solid.
+        const int reach = reachTiles > 0 ? std::min(reachTiles, kEndlessReachTiles)
+                                         : kEndlessReachTiles;
+        g.cols = 2 * reach;
+        g.rows = 2 * reach;
+        g.x0 = -reach;
+        g.y0 = -reach;
     }
 }
 
@@ -1109,6 +1113,9 @@ int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radi
     const auto chunkOf = [](double world) {
         return static_cast<int>(clamp(std::floor(world / (kEndlessChunkTiles * kTileSize)), -1e9, 1e9));
     };
+    const Grid& g = grid(realm);
+    const int chunkLo = endlessChunkOf(g.x0);
+    const int chunkHi = endlessChunkOf(g.x0 + g.cols - 1);
     ++e.pass;
     // Forget what nobody is near and nothing has read lately. Whatever is
     // baked again later bakes the same.
@@ -1142,6 +1149,9 @@ int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radi
         for (int cy = pcy - radiusChunks; cy <= pcy + radiusChunks; ++cy) {
             for (int cx = pcx - radiusChunks; cx <= pcx + radiusChunks; ++cx) {
                 if (!endlessChunkInRealm(cx) || !endlessChunkInRealm(cy)) continue;
+                // A bounded realm's (the Custom mode's) chunks past its edge
+                // hold nothing anybody can reach.
+                if (cx < chunkLo || cx > chunkHi || cy < chunkLo || cy > chunkHi) continue;
                 if (e.chunks.count(endlessKey(cx, cy))) continue;
                 want.push_back({cx, cy, std::max(std::abs(cx - pcx), std::abs(cy - pcy))});
             }

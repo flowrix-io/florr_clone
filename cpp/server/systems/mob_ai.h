@@ -1087,6 +1087,7 @@ private:
 
     std::vector<Drive> drives_;
     std::uint32_t drivesHash_ = 0;
+    std::uint32_t drivesRevision_ = 0;   ///< ContentRegistry::creationRevision()
 
     /// Damage recorded against each animal the last time it thought, keyed by
     /// the entity that steers it. Provocation is a CHANGE in this rather than

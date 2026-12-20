@@ -93,6 +93,34 @@ inline constexpr std::array<const char*, 6> kMazeExcludedMobs = {{
     "ant_hole", "fire_ant_hole", "termite_mound", "target_dummy", "item_spawner", "garbage",
 }};
 
+// ---------------------------------------------------------------------------
+// Custom mode tuning
+// ---------------------------------------------------------------------------
+
+/// The Custom mode's ground (kCustomRealm, four times the arena across) is
+/// filled the arena's way -- a crowd that scales with the flowers in it,
+/// anywhere open on the square -- but only with the skin studio's mob designs
+/// (ContentRegistry::putCreationMob), every one that is not retired equally
+/// likely, at every tier from common to ultra (kCustomTierWeights).
+inline constexpr int kCustomMobsPerPlayer = 30;
+inline constexpr int kCustomMaxMobs = 160;
+inline constexpr int kCustomSpawnsPerPass = 6;
+/// Common to ultra, by index (Rarity::Common .. Rarity::Ultra): the low tiers
+/// most often, an ultra now and then.
+inline constexpr std::array<double, 7> kCustomTierWeights = {{30, 24, 18, 12, 8, 5, 3}};
+/// And an apex design, every five minutes somebody is playing, wherever there
+/// is room -- at most kCustomMaxApex of them standing at once, so a mode
+/// nobody is fighting in does not fill with them.
+inline constexpr double kCustomApexIntervalMillis = 5.0 * 60.0 * 1000.0;
+inline constexpr int kCustomMaxApex = 3;
+/// Kept clear of the square's edge, past the mob's own radius.
+inline constexpr double kCustomSpawnEdgeMargin = 200.0;
+/// The most of a body that must find open ground where it is placed: an apex
+/// design is several tiles across, and the generator's ground seldom opens
+/// that wide. A bigger body is put where this much fits, and the walls push
+/// the rest of it out as they push any mob.
+inline constexpr double kCustomSpawnFitRadius = 1.5 * 256.0;
+
 /// Both passes run on the population cadence: the arena's crowd and the
 /// maze's corridors are counted, and topped up by a handful, twice a second.
 inline constexpr double kModeSpawnIntervalMillis = kPopulationIntervalMillis;
@@ -109,6 +137,12 @@ public:
              SpawnSystem& spawner, const SpatialGrid& grid,
              const std::vector<RealmPoint>& players, const std::vector<RealmPoint>& laps,
              Rng& rng, double nowMillis);
+
+    /// When the Custom mode's next apex design is due (0 until somebody has
+    /// played it), and a way to move that: the tests' handle on a five-minute
+    /// clock.
+    double nextCustomApexMillis() const { return nextCustomApexMillis_; }
+    void scheduleCustomApex(double atMillis) { nextCustomApexMillis_ = atMillis; }
 
     /// Destroys every mob in the maze. Called on rotation: yesterday's mobs
     /// would be standing inside today's walls.
@@ -127,6 +161,9 @@ private:
         int mazeMobs = 0;
         int mazeBosses = 0;
         int mazeTarget = 0;
+        int customPlayers = 0;
+        int customMobs = 0;
+        int customApex = 0;
     };
 
     struct PoolEntry {
@@ -141,6 +178,8 @@ private:
                const std::vector<RealmPoint>& laps);
     void runArena(World& world, const Terrain& terrain, const ContentRegistry& content,
                   SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis);
+    void runCustom(World& world, const Terrain& terrain, const ContentRegistry& content,
+                   SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis);
     void runMaze(World& world, const Terrain& terrain, const ContentRegistry& content,
                  SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis);
     void runMazeBosses(World& world, const Terrain& terrain, const ContentRegistry& content,
@@ -156,6 +195,18 @@ private:
 
     std::vector<PoolEntry> arenaPool_;
     std::vector<PoolEntry> mazePool_;
+    /// The designs, rebuilt whenever one is put or retired.
+    std::vector<PoolEntry> customPool_;
+    std::uint32_t customPoolRevision_ = 0;
+    bool customPoolReady_ = false;
+    /// When the next apex design is due; 0 until somebody first plays.
+    double nextCustomApexMillis_ = 0.0;
+
+    Rarity rollCustomTier(Rng& rng) const;
+    /// A random open point on the Custom square a body of `radius` fits at,
+    /// clear of the flowers and the mobs; false when none turned up.
+    bool customSpot(World& world, const Terrain& terrain, const SpatialGrid& grid, Rng& rng,
+                    double radius, Vec2& out);
     bool arenaPoolReady_ = false;
     MazeBiome mazePoolBiome_ = MazeBiome::Garden;
     bool mazePoolReady_ = false;

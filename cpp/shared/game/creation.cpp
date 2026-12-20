@@ -40,6 +40,36 @@ std::string num(double v) {
 /// a stepper's 0.30000000000000004.
 double tidy(double v) { return std::round(v * 1000.0) / 1000.0; }
 
+/// The design's own extra keys (CreationStats::entry, already sanitised) over
+/// what the studio derived: the JSON editor's word is the last.
+void layEntryOver(Json& out, const std::string& entry) {
+    if (entry.empty()) return;
+    Json extra;
+    std::string error;
+    if (!Json::parse(entry, extra, error) || !extra.isObject()) return;
+    for (const std::string& key : extra.keys()) out[key] = extra[key];
+}
+
+/// One drop row as data/mob_drops.json writes it: the six fields every row
+/// has, and the bonus options only where they are set.
+Json dropRow(const CreationDrop& drop) {
+    Json row = Json::object();
+    row["type"] = "petal";
+    row["itemType"] = drop.petal;
+    row["rarity"] = rarityName(drop.rarity);
+    row["probability"] = drop.chance;
+    row["minQuantity"] = drop.minQuantity;
+    row["maxQuantity"] = drop.maxQuantity;
+    if (drop.bonus) row["bonus"] = true;
+    if (drop.minMobRarity != Rarity::Common) row["minMobRarity"] = rarityName(drop.minMobRarity);
+    if (drop.bonus && drop.maxMobRarity != kTopLadderRarity) {
+        row["maxMobRarity"] = rarityName(drop.maxMobRarity);
+    }
+    if (drop.sameTier) row["sameTier"] = true;
+    if (drop.fixedRarity) row["fixedRarity"] = true;
+    return row;
+}
+
 /// The renderer's fallback for a zero radius.
 double orOne(double v) { return v != 0 ? v : 1.0; }
 
@@ -170,6 +200,7 @@ Json creationEntry(SkinKind kind, const std::string& name, const std::vector<Ski
             groups.push(Json(s.group));
             out["groups"] = std::move(groups);
         }
+        layEntryOver(out, s.entry);
         return out;
     }
     out["cooldown"] = tidy(s.reloadSeconds * 1000.0);
@@ -178,6 +209,17 @@ Json creationEntry(SkinKind kind, const std::string& name, const std::vector<Ski
     out["color"] = color;
     out["count"] = s.count;
     out["image"] = creationSvg(shapes);
+    layEntryOver(out, s.entry);
+    return out;
+}
+
+Json creationDropEntry(const CreationStats& raw) {
+    const CreationStats s = sanitizeCreationStats(SkinKind::Mob, raw);
+    if (s.drops.empty()) return Json();
+    Json rows = Json::array();
+    for (const CreationDrop& drop : s.drops) rows.push(dropRow(drop));
+    Json out = Json::object();
+    out["drops"] = std::move(rows);
     return out;
 }
 
@@ -218,6 +260,281 @@ std::string creationIdRefusal(SkinKind kind, const std::string& id) {
     return {};
 }
 
+// --- the studio's JSON editor ----------------------------------------------
+
+namespace {
+
+/// What the JSON editor leaves out of the entry it shows: the picture (the
+/// board is the picture), the name (the footer's box) and a petal's price
+/// (worked out from its numbers).
+Json editorEntry(SkinKind kind, const std::string& name, const std::vector<SkinShape>& shapes,
+                 const CreationStats& stats) {
+    Json entry = creationEntry(kind, name, shapes, stats);
+    entry.erase("image");
+    entry.erase("name");
+    if (kind == SkinKind::Petal) entry.erase("price");
+    return entry;
+}
+
+bool readNumber(const Json& value, const std::string& key, double& out,
+                std::vector<std::string>& notes) {
+    if (value.isNumber() && std::isfinite(value.asDouble())) {
+        out = value.asDouble();
+        return true;
+    }
+    notes.push_back("\"" + key + "\" must be a number; left as it was");
+    return false;
+}
+
+std::string figure(double v) { return num(v); }
+
+/// Notes for every studio number the sanitiser moved.
+void noteClamps(const CreationStats& asked, const CreationStats& kept, SkinKind kind,
+                std::vector<std::string>& notes) {
+    const auto check = [&](const char* key, double a, double k) {
+        if (a != k) {
+            notes.push_back(std::string("\"") + key + "\" " + figure(a) +
+                            " is past what a design may use; " + figure(k) + " instead");
+        }
+    };
+    check("damage", asked.damage, kept.damage);
+    check("health", asked.health, kept.health);
+    check("size", asked.size, kept.size);
+    if (kind == SkinKind::Petal) {
+        check("cooldown", asked.reloadSeconds * 1000.0, kept.reloadSeconds * 1000.0);
+        check("count", asked.count, kept.count);
+    } else {
+        check("speed", asked.speed, kept.speed);
+        check("xp", asked.xp, kept.xp);
+    }
+}
+
+} // namespace
+
+std::string creationEditorText(SkinKind kind, const std::string& name,
+                               const std::vector<SkinShape>& shapes, const CreationStats& stats) {
+    return editorEntry(kind, name, shapes, stats).dump(2);
+}
+
+bool applyCreationEditorText(SkinKind kind, const std::string& name,
+                             const std::vector<SkinShape>& shapes, const std::string& text,
+                             const CreationStats& shownFrom, CreationStats& stats,
+                             std::vector<std::string>& notes, std::string& error) {
+    notes.clear();
+    Json doc;
+    if (!Json::parse(text, doc, error)) return false;
+    if (!doc.isObject()) {
+        error = "the entry must be one JSON object: { ... }";
+        return false;
+    }
+    error.clear();
+    const bool mob = kind == SkinKind::Mob;
+    CreationStats next = stats;
+    next.entry.clear();
+    Json extra = Json::object();
+    Json xpTable;
+    for (const std::string& key : doc.keys()) {
+        const Json& value = doc[key];
+        if (key == "name") {
+            notes.push_back("\"name\" is the name box under the board; ignored here");
+        } else if (key == "image") {
+            notes.push_back("\"image\" is drawn on the board; ignored here");
+        } else if (!mob && key == "price") {
+            notes.push_back("\"price\" is worked out from the petal's numbers; ignored");
+        } else if (key == "description") {
+            if (value.isString()) next.description = value.asString();
+            else notes.push_back("\"description\" must be text; left as it was");
+        } else if (key == "damage") {
+            readNumber(value, key, next.damage, notes);
+        } else if (key == "health") {
+            readNumber(value, key, next.health, notes);
+        } else if (key == "size") {
+            readNumber(value, key, next.size, notes);
+        } else if (!mob && key == "cooldown") {
+            double millis = next.reloadSeconds * 1000.0;
+            if (readNumber(value, key, millis, notes)) next.reloadSeconds = millis / 1000.0;
+        } else if (!mob && key == "count") {
+            double count = next.count;
+            if (readNumber(value, key, count, notes)) {
+                next.count = static_cast<int>(std::lround(std::clamp(count, -1e6, 1e6)));
+            }
+        } else if (mob && key == "speed") {
+            readNumber(value, key, next.speed, notes);
+        } else if (mob && key == "xp") {
+            if (value.isObject()) {
+                readNumber(value["common"], "xp.common", next.xp, notes);
+                xpTable = value;
+            } else {
+                readNumber(value, key, next.xp, notes);
+            }
+        } else if (mob && key == "groups") {
+            if (value.isArray() && value.size() == 0) {
+                next.group.clear();
+            } else if (value.isArray() && value[std::size_t(0)].isString()) {
+                next.group = value[std::size_t(0)].asString();
+                if (value.size() > 1) notes.push_back("a design joins one group; the first kept");
+            } else {
+                notes.push_back("\"groups\" must be a list of group names; left as it was");
+            }
+        } else if (mob && key == "ai_type" && value.isString() &&
+                   (value.asString() == "passive" || value.asString() == "neutral" ||
+                    value.asString() == "hostile")) {
+            const std::string ai = value.asString();
+            next.ai = ai == "hostile" ? CreationAi::Hostile
+                    : ai == "neutral" ? CreationAi::Neutral
+                                      : CreationAi::Passive;
+        } else {
+            extra[key] = value;
+        }
+    }
+    CreationStats kept = sanitizeCreationStats(kind, next);
+    noteClamps(next, kept, kind, notes);
+    // What the studio derives is no extra of the design's: a key the text
+    // holds as the studio would write it now, or as it showed it -- a mob's
+    // chase speed, its range, a colour -- follows the numbers when they
+    // change, rather than being pinned where it stood. Only a key that was
+    // the design's own when shown stays its own as it was.
+    const Json derived = creationEntry(kind, name, shapes, kept);
+    CreationStats bare = shownFrom;
+    bare.entry.clear();
+    const Json shown = creationEntry(kind, name, shapes, bare);
+    Json shownOwn;
+    std::string ignored;
+    if (shownFrom.entry.empty() || !Json::parse(shownFrom.entry, shownOwn, ignored)) {
+        shownOwn = Json::object();
+    }
+    const auto same = [](const Json& a, const Json& b) { return a.dump() == b.dump(); };
+    Json own = Json::object();
+    for (const std::string& key : extra.keys()) {
+        if (derived.contains(key) && same(derived[key], extra[key])) continue;
+        if (!shownOwn.contains(key) && shown.contains(key) && same(shown[key], extra[key])) continue;
+        own[key] = extra[key];
+    }
+    if (xpTable.isObject() && !same(xpTable, derived["xp"]) && !same(xpTable, shown["xp"])) {
+        notes.push_back("only \"xp.common\" is read: the other tiers follow the usual ladder "
+                        "from it");
+    }
+    kept.entry = own.size() > 0 ? sanitizeCreationEntry(kind, own.dump(), &notes) : std::string();
+    stats = kept;
+    return true;
+}
+
+std::string creationDropsEditorText(const CreationStats& stats) {
+    Json rows = Json::array();
+    for (const CreationDrop& drop : stats.drops) rows.push(dropRow(drop));
+    Json doc = Json::object();
+    doc["drops"] = std::move(rows);
+    return doc.dump(2);
+}
+
+bool applyCreationDropsEditorText(const std::string& text, CreationStats& stats,
+                                  std::vector<std::string>& notes, std::string& error) {
+    notes.clear();
+    Json doc;
+    if (!Json::parse(text, doc, error)) return false;
+    const Json* rows = nullptr;
+    if (doc.isArray()) rows = &doc;
+    else if (doc.isObject() && doc["drops"].isArray()) rows = &doc["drops"];
+    if (rows == nullptr) {
+        error = "write the table as { \"drops\": [ ... ] }, one object per row";
+        return false;
+    }
+    if (doc.isObject()) {
+        for (const std::string& key : doc.keys()) {
+            if (key == "drops") continue;
+            if (key == "guaranteed") {
+                notes.push_back("\"guaranteed\" is the file's own bookkeeping; ignored");
+            } else {
+                notes.push_back("\"" + key + "\" is not part of a drop table; ignored");
+            }
+        }
+    }
+    error.clear();
+    static const char* const kRowKeys[] = {
+        "type",  "itemType",     "rarity",       "probability", "minQuantity", "maxQuantity",
+        "bonus", "minMobRarity", "maxMobRarity", "sameTier",    "fixedRarity",
+    };
+    std::vector<CreationDrop> drops;
+    int number = 0;
+    for (const Json& row : rows->items()) {
+        ++number;
+        const std::string where = "row " + std::to_string(number) + ": ";
+        if (!row.isObject()) {
+            notes.push_back(where + "not an object; skipped");
+            continue;
+        }
+        for (const std::string& key : row.keys()) {
+            bool known = false;
+            for (const char* k : kRowKeys) known = known || key == k;
+            if (key == "universalProbability") {
+                notes.push_back(where + "\"universalProbability\" is for Universal events, which "
+                                        "the Custom mode has none of; ignored");
+            } else if (!known) {
+                notes.push_back(where + "\"" + key + "\" is not a drop row key; ignored");
+            }
+        }
+        if (row.contains("type") && row["type"].asString() != "petal") {
+            notes.push_back(where + "only \"petal\" rows drop from a mob; skipped");
+            continue;
+        }
+        if (!row["itemType"].isString() || row["itemType"].asString().empty()) {
+            notes.push_back(where + "\"itemType\" names the petal it drops; skipped without one");
+            continue;
+        }
+        if (!row["probability"].isNumber()) {
+            notes.push_back(where + "\"probability\" (0 to 1) is missing; skipped");
+            continue;
+        }
+        CreationDrop drop;
+        drop.petal = row["itemType"].asString();
+        drop.chance = row["probability"].asDouble();
+        const auto tier = [&](const char* key, Rarity& out) {
+            if (!row.contains(key)) return;
+            Rarity parsed = out;
+            if (!row[key].isString() || !tryParseRarity(row[key].asString(), parsed) ||
+                rarityIndex(parsed) >= kLadderRarityCount) {
+                notes.push_back(where + "\"" + key + "\" must be a tier from \"common\" to "
+                                        "\"apex\"; left at " + rarityName(out));
+                return;
+            }
+            out = parsed;
+        };
+        tier("rarity", drop.rarity);
+        tier("minMobRarity", drop.minMobRarity);
+        tier("maxMobRarity", drop.maxMobRarity);
+        drop.minQuantity = row["minQuantity"].asInt(drop.minQuantity);
+        drop.maxQuantity = row["maxQuantity"].asInt(drop.minQuantity);
+        drop.bonus = row["bonus"].asBool();
+        drop.sameTier = row["sameTier"].asBool();
+        drop.fixedRarity = row["fixedRarity"].asBool();
+        if (!drop.bonus && (row.contains("maxMobRarity") || drop.sameTier || drop.fixedRarity)) {
+            notes.push_back(where + "\"maxMobRarity\", \"sameTier\" and \"fixedRarity\" are for "
+                                    "\"bonus\": true rows only; ignored");
+        }
+        if (drop.sameTier && drop.fixedRarity) {
+            notes.push_back(where + "\"fixedRarity\" and \"sameTier\" don't go together; "
+                                    "sameTier kept");
+        }
+        if (drop.maxQuantity > kMaxCreationDropQuantity || drop.minQuantity < 1) {
+            notes.push_back(where + "quantities run from 1 to " +
+                            std::to_string(kMaxCreationDropQuantity));
+        }
+        if (!(drop.chance >= 0.0 && drop.chance <= 1.0)) {
+            notes.push_back(where + "\"probability\" runs from 0 to 1");
+        }
+        if (static_cast<int>(drops.size()) >= kMaxCreationDrops) {
+            notes.push_back("a design drops at most " + std::to_string(kMaxCreationDrops) +
+                            " rows; the rest dropped");
+            break;
+        }
+        drops.push_back(std::move(drop));
+    }
+    CreationStats next = stats;
+    next.drops = std::move(drops);
+    stats = sanitizeCreationStats(SkinKind::Mob, std::move(next));
+    return true;
+}
+
 CreationStore CreationStore::parse(const std::string& text) {
     CreationStore store;
     Json doc;
@@ -247,12 +564,27 @@ bool mergeCreations(const std::string& dataDir, const CreationStore& store,
         std::string original;
         int added = 0;
     };
+    // A mob's drop rows ride inside its entry (kCreationDropsKey) and are
+    // filed in mob_drops.json, the one place the loot tables read.
+    Json drops = Json::object();
+    Json mobs = Json::object();
+    for (const std::string& id : store.mobs.keys()) {
+        Json entry = store.mobs[id];
+        if (entry.isObject() && entry.contains(kCreationDropsKey)) {
+            if (entry[kCreationDropsKey].isObject()) drops[id] = entry[kCreationDropsKey];
+            entry.erase(kCreationDropsKey);
+        }
+        mobs[id] = std::move(entry);
+    }
     File files[] = {{"petals.json", &store.petals, {}, {}, {}, 0},
-                    {"mobs.json", &store.mobs, {}, {}, {}, 0}};
+                    {"mobs.json", &mobs, {}, {}, {}, 0},
+                    {"mob_drops.json", &drops, {}, {}, {}, 0}};
     // Everything read and parsed before anything is written, so a bad file
     // leaves both as they were.
     for (File& file : files) {
         file.path = dataDir + "/" + file.name;
+        // No drop rows to file: the drop table need not even be there.
+        if (file.entries->size() == 0) continue;
         if (!readFile(file.path, file.original)) {
             errorOut = "cannot read " + file.path;
             return false;

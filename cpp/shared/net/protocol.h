@@ -22,7 +22,16 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 126; // Universal phase events/snapshots plus dev's notification subjects (125).
+inline constexpr std::uint16_t kProtocolVersion = 128; // Design stats carry full mob_drops.json drop rows and the JSON editor's entry keys (127: Custom mode: CreationDesigns, SetTitlePick, design drop rows and kCustomRealm; 126: universal phase events/snapshots plus dev's notification subjects (125)).
+
+/// The longest SetTitlePick a server keeps: a spawn choice id.
+inline constexpr std::size_t kMaxTitlePickLength = 64;
+/// CreationDesigns' per-entry kind byte...
+inline constexpr std::uint8_t kCreationDesignPetal = 1;
+inline constexpr std::uint8_t kCreationDesignMob = 2;
+/// ...and flags byte.
+inline constexpr std::uint8_t kCreationDesignRetired = 1u << 0;
+inline constexpr std::uint8_t kCreationDesignHasSkin = 1u << 1;
 
 /// LoadLoadoutPreset's flags byte.
 /// Save the ring into the account's active preset before loading another.
@@ -339,6 +348,11 @@ enum class ClientMessage : std::uint8_t {
                         ///< one random petal (shared/game/shop.h
                         ///< rollKillCoinPetal). Answered with a ShopResult of
                         ///< kind KillCoinRoll naming the petal. (Version 124.)
+    SetTitlePick,       ///< str spawnChoice -- what the title screen's picker
+                        ///< has selected, sent when it changes. Only the
+                        ///< Custom mode's news reads it: an apex there is
+                        ///< told to the flowers in it and to whoever has it
+                        ///< picked. Unanswered. (Version 127.)
 };
 
 enum class ServerMessage : std::uint8_t {
@@ -698,6 +712,17 @@ enum class ServerMessage : std::uint8_t {
                         ///< worn. Sent at sign-in and in answer to
                         ///< RequestAchievements, ClaimAchievement and
                         ///< SetNameStyle. (Version 120.)
+    CreationDesigns,    ///< u16 count, { u8 kind (kCreationDesignPetal or
+                        ///< kCreationDesignMob), u16 index, u8 flags (bit 0
+                        ///< retired, bit 1 has a skin), [CustomSkin] }*count
+                        ///< -- the skin studio's petal and mob designs as
+                        ///< runtime petal and mob types
+                        ///< (ContentRegistry::putCreationPetal / Mob), at the
+                        ///< index the server put each on. Every design on
+                        ///< connect, in as many frames as it takes, petals
+                        ///< first, each kind ascending; then one entry
+                        ///< whenever a design is published, edited or
+                        ///< deleted (no skin: only retired). (Version 127.)
 };
 
 /// Achievements' per-entry flags.
@@ -732,7 +757,7 @@ enum PlayerProfileViewFlags : std::uint8_t {
 // sheared diagonally. The encoding is there because a raw grid of a large map
 // is a quarter of a megabyte -- far past the socket's backpressure ceiling.
 //
-// Hosted arena (realm 63) appends u8 floorTheme, u8 wallTheme after bytes[].
+// Hosted arena (kAdminArenaRealm, realm 64) appends u8 floorTheme, u8 wallTheme after bytes[].
 // Other realms carry COLLISION ONLY. What a cell looks like is not on this wire: the
 // artwork is the map file's own tile layers, which the client reads out of the
 // staged data directory for itself (shared/game/tiled_map.h), and this grid is

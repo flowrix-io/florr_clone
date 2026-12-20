@@ -183,9 +183,10 @@ void applyStoredCreations() {
     if (!flix::readFile(g_creationsPath, text) || text.empty()) return;
     const flix::CreationStore store = flix::CreationStore::parse(text);
     if (store.empty()) return;
-    std::string petals, mobs;
+    std::string petals, mobs, drops;
     flix::readFile("data/petals.json", petals);
     flix::readFile("data/mobs.json", mobs);
+    flix::readFile("data/mob_drops.json", drops);
     std::string error;
     if (!flix::mergeCreations("data", store, error)) {
         std::fprintf(stderr, "[creations] %s; starting without them\n", error.c_str());
@@ -201,6 +202,7 @@ void applyStoredCreations() {
                  error.c_str());
     writeText("data/petals.json", petals);
     writeText("data/mobs.json", mobs);
+    if (!drops.empty()) writeText("data/mob_drops.json", drops);
 }
 
 /// AppConfig::addCreation. Everything is checked before anything is kept:

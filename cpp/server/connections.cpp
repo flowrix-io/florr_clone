@@ -521,6 +521,12 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
             if (reader.ok()) session->exploring = on != 0;
             break;
         }
+        case net::ClientMessage::SetTitlePick: {
+            std::string pick = reader.str();
+            // An id, never more: a spawn choice is a short word.
+            if (reader.ok() && pick.size() <= net::kMaxTitlePickLength) session->titlePick = std::move(pick);
+            break;
+        }
         case net::ClientMessage::Checkpoint:    handleCheckpoint(*session, connection, reader); break;
         case net::ClientMessage::RequestDiscoveredAreas:
             handleRequestDiscoveredAreas(*session, connection, reader);
@@ -604,6 +610,10 @@ void GameServer::handleHello(Session& session, net::Connection& connection, Byte
         return;
     }
     session.stage = SessionStage::Anonymous;
+    // The skin studio's petal and mob designs, before anything could show
+    // one: they are types the client's content does not have
+    // (custom_mode.cpp).
+    sendCreationDesigns(connection);
 }
 
 bool GameServer::writeWelcome(ByteWriter& w, std::uint16_t version, std::uint32_t clientContent) const {

@@ -14,7 +14,8 @@ namespace flix {
 // ---------------------------------------------------------------------------
 
 bool DropTables::linkedTo(const ContentRegistry& content) const {
-    return loaded_ && content_ == &content && contentHash_ == content.contentHash();
+    return loaded_ && content_ == &content && contentHash_ == content.contentHash() &&
+           creationRevision_ == content.creationRevision();
 }
 
 bool DropTables::load(const ContentRegistry& content, const std::string& path, std::string& errorOut) {
@@ -163,6 +164,7 @@ void DropTables::link(const ContentRegistry& content) {
 void DropTables::resolve(const ContentRegistry& content) {
     content_ = &content;
     contentHash_ = content.contentHash();
+    creationRevision_ = content.creationRevision();
 
     byMob_.assign(content.mobCount(), std::vector<Entry>{});
     bonusByMob_.assign(content.mobCount(), std::vector<Entry>{});
@@ -200,6 +202,41 @@ void DropTables::resolve(const ContentRegistry& content) {
         // A bonus row is no part of the mob's table: not a common mob's
         // independent rolls, not a row the featured draw weighs.
         (source.bonus ? bonusByMob_ : byMob_)[mobIndex].push_back(resolved);
+    }
+
+    // The skin-studio designs' own tables (ContentRegistry::putCreationMob):
+    // mob_drops.json rows written in the studio, already held to the file's
+    // rules (sanitizeCreationStats), graded by the mob's tier like any
+    // authored row. Only a petal a mob may drop at all, or a petal design not
+    // deleted, is honoured -- or the file's `random` and `elemental_stick`
+    // sentinels; a design naming an admin petal, a magic form or an id this
+    // build lacks simply has one row fewer.
+    for (std::size_t i = content.fileMobCount(); i < content.mobCount(); ++i) {
+        const MobConfig& mob = content.mob(static_cast<std::uint16_t>(i));
+        if (!mob.creation) continue;
+        for (const CreationDrop& drop : mob.creationDrops) {
+            if (!(drop.chance > 0.0)) continue;
+            Entry row;
+            row.kind = drop.petal == "random"                ? Kind::RandomPetal
+                       : drop.petal == kElementalStickDropId ? Kind::ElementalStick
+                                                             : Kind::Petal;
+            if (row.kind == Kind::Petal) {
+                row.petalIndex = content.petalIndex(drop.petal);
+                if (!petalIsDesignDrop(content, row.petalIndex)) continue;
+            }
+            row.rarityOffset = std::min(rarityIndex(drop.rarity), kLadderRarityCount - 1);
+            row.probability = std::clamp(drop.chance, 0.0, 1.0);
+            row.minCount = std::clamp(drop.minQuantity, 1, kMaxCreationDropQuantity);
+            row.maxCount = std::clamp(drop.maxQuantity, row.minCount, kMaxCreationDropQuantity);
+            row.bonus = drop.bonus;
+            row.minMobRarity = drop.minMobRarity;
+            if (drop.bonus) {
+                row.maxMobRarity = drop.maxMobRarity;
+                row.sameTier = drop.sameTier;
+                row.fixedRarity = drop.fixedRarity && !drop.sameTier;
+            }
+            (row.bonus ? bonusByMob_ : byMob_)[i].push_back(row);
+        }
     }
 
     // The TypeScript registry auto-generates a guaranteed common egg row for
@@ -273,22 +310,7 @@ void DropTables::resolve(const ContentRegistry& content) {
     // authored, and every other petal is equally likely.
     droppable_.clear();
     for (const std::uint16_t index : content.petalDisplayOrder()) {
-        const PetalConfig& petal = content.petal(index);
-        if (petal.isAdminPetal) continue;
-        if (petal.id == "cutter" || petal.id == "lightning_cutter") continue;
-        // Prism is made from Glass in the crafting panel, not mob loot.
-        if (petal.id == "prism_mirror") continue;
-        // Handed out by a rule of their own: the sacrifice, the crown.
-        if (petalHasOwnSource(petal)) continue;
-        // A magic petal is CONVERTED into, never dropped. Leaving it in the
-        // pool would put an apex magic leaf in front of a flower wearing a
-        // common orb, straight past the gate the orb exists to be. A glitch
-        // petal likewise.
-        if (content.isMagicForm(index) || content.isGlitchForm(index)) continue;
-        if (petal.id.size() > 4 && petal.id.compare(petal.id.size() - 4, 4, "_egg") == 0) {
-            const std::uint16_t layer = content.mobIndex(petal.id.substr(0, petal.id.size() - 4));
-            if (layer != kInvalidIndex && content.mob(layer).noEggDrop) continue;
-        }
+        if (!petalIsMobLoot(content, index)) continue;
         droppable_.push_back(index);
     }
     basicPetal_ = content.petalIndex("basic");
