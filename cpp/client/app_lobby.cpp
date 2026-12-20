@@ -199,6 +199,10 @@ double levelFraction(const LevelProgress& progress) {
 } // namespace
 
 void App::updateLobby() {
+    // Who hears the Custom mode's news off the title screen is whoever has it
+    // picked: the server is told what is.
+    net_.setTitlePick(menus_.settings().spawnChoice);
+
     // The XP gauge eases toward the profile rather than jumping to it: in from
     // empty the first time the screen shows, and on from where it stood when
     // a game comes back with more. Nothing moves until the profile is here --

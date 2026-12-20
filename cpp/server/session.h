@@ -126,6 +126,10 @@ struct Session {
     /// The fullscreen map's Explore setting (net::SetExploring): only then
     /// does this flower discover the Infinite's areas (server/discovery.cpp).
     bool exploring = false;
+    /// What the title screen's picker has selected (net::SetTitlePick): who
+    /// hears the Custom mode's news while not playing
+    /// (GameServer::hearsCustomNews).
+    std::string titlePick;
     /// The attack/defend bits the half of a split flower that is NOT being
     /// steered holds: what this player's flower does with no button held,
     /// from the InputInvertAttack / InputInvertDefend bits of their last input

@@ -22,8 +22,10 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 127; // Custom mode: CreationDesigns, design drop rows and kCustomRealm (126: universal phase events/snapshots plus dev's notification subjects (125)).
+inline constexpr std::uint16_t kProtocolVersion = 127; // Custom mode: CreationDesigns, SetTitlePick, design drop rows and kCustomRealm (126: universal phase events/snapshots plus dev's notification subjects (125)).
 
+/// The longest SetTitlePick a server keeps: a spawn choice id.
+inline constexpr std::size_t kMaxTitlePickLength = 64;
 /// CreationDesigns' per-entry kind byte...
 inline constexpr std::uint8_t kCreationDesignPetal = 1;
 inline constexpr std::uint8_t kCreationDesignMob = 2;
@@ -346,6 +348,11 @@ enum class ClientMessage : std::uint8_t {
                         ///< one random petal (shared/game/shop.h
                         ///< rollKillCoinPetal). Answered with a ShopResult of
                         ///< kind KillCoinRoll naming the petal. (Version 124.)
+    SetTitlePick,       ///< str spawnChoice -- what the title screen's picker
+                        ///< has selected, sent when it changes. Only the
+                        ///< Custom mode's news reads it: an apex there is
+                        ///< told to the flowers in it and to whoever has it
+                        ///< picked. Unanswered. (Version 127.)
 };
 
 enum class ServerMessage : std::uint8_t {

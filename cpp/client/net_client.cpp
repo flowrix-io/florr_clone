@@ -106,6 +106,7 @@ const char* clientMessageName(std::uint8_t id) {
         case net::ClientMessage::ClaimAchievement:    return "claimAchievement";
         case net::ClientMessage::SetNameStyle:        return "setNameStyle";
         case net::ClientMessage::RollKillCoins:       return "rollKillCoins";
+        case net::ClientMessage::SetTitlePick:        return "setTitlePick";
     }
     return "unknown";
 }
@@ -334,6 +335,8 @@ void NetClient::onConnect(net::Connection&) {
     // playing. Only a fresh dial starts over at the handshake.
     if (!attaching_) status_ = Status::Handshaking;
     forgetSkinRequests();
+    // A new session has heard nothing of the picker.
+    if (!attaching_) titlePickSent_.reset();
     // The handshake goes out unprompted: the server answers with Welcome, and
     // until then nothing else this client sends will be accepted.
     ByteWriter w;
@@ -796,6 +799,20 @@ void NetClient::requestCheckpoint(CheckpointOp op, int slot) {
     beginMessage(w, net::ClientMessage::Checkpoint);
     w.u8(static_cast<std::uint8_t>(op));
     w.u8(static_cast<std::uint8_t>(std::clamp(slot, 0, 255)));
+    send(w);
+}
+
+void NetClient::setTitlePick(const std::string& spawnChoice) {
+    // Only once the handshake is through: before the Welcome the server takes
+    // nothing else, and the dedup below would never send it again.
+    if (status_ != Status::Ready && status_ != Status::LoggedIn && status_ != Status::Playing) {
+        return;
+    }
+    if (titlePickSent_ && *titlePickSent_ == spawnChoice) return;
+    titlePickSent_ = spawnChoice;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::SetTitlePick);
+    w.str(spawnChoice.substr(0, net::kMaxTitlePickLength));
     send(w);
 }
 

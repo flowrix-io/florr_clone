@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -775,6 +776,9 @@ public:
     /// changes, after every join and on entering another realm. Cheap to call
     /// every frame.
     void setExploring(bool on);
+    /// The title screen picker's selection (net::SetTitlePick): sent when it
+    /// changes, and again on every new connection. Cheap to call every frame.
+    void setTitlePick(const std::string& spawnChoice);
     /// The areas this player's flower has discovered since the last call
     /// (AreaDiscovered), oldest first, for the minimap and the map to
     /// celebrate; each is handed out once.
@@ -1621,6 +1625,8 @@ private:
     /// What setExploring last sent (-1 nothing since the join) and the realm
     /// it was sent in.
     int exploringSent_ = -1;
+    /// What SetTitlePick last told this connection; unset until it has.
+    std::optional<std::string> titlePickSent_;
     int exploringSentRealm_ = -1;
     std::uint8_t mobDamageBoardPrefsSent_ = 3;
     bool leaderboardPending_ = false;

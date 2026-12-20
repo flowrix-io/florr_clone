@@ -96,10 +96,10 @@ void GameServer::announceBossSpawns() {
                                                   sectionAt(transform->position) == section));
         };
         const std::string line = opening + "A " + tier + " " + name + " has spawned";
-        // The Custom mode is one place, and a design's apex is news to all.
+        // The Custom mode's apexes are news to the mode alone: the flowers in
+        // it, and whoever has it picked on the title screen.
         if (boss.realm == kCustomRealm) {
-            const std::string there = line + " in the Custom mode!</b>";
-            announceByPlace(there, there, isHere);
+            announceToCustom(line + " in the Custom mode!</b>");
             continue;
         }
         // The Infinite has no sections to be "here" in, but every point of it
@@ -439,6 +439,12 @@ void GameServer::announceBossDefeat(Entity mob, const MobType& type,
     const std::string& name = content().mob(type.configIndex).name;
     const std::string opening = rarityBoldTag(type.rarity) + "A " + rarityLabel(type.rarity) + " " +
                                 name + " has been defeated";
+    // As its spawn was, so its fall: only to the Custom mode's own.
+    const bool custom = at != nullptr && at->realm == kCustomRealm;
+    const auto announce = [&](const std::string& line) {
+        if (custom) announceToCustom(line);
+        else broadcastChat(net::ChatChannel::System, "", line);
+    };
 
     // Credited to the top damage dealer alone, whatever the kill was shared
     // with: `ranked` is already sorted by damage, so that is its first row.
@@ -449,12 +455,11 @@ void GameServer::announceBossDefeat(Entity mob, const MobType& type,
     const Session* session =
         ranked.empty() ? nullptr : creditedSession(ranked.front().player);
     if (session == nullptr || !session->authenticated()) {
-        broadcastChat(net::ChatChannel::System, "", opening + "!</b>");
+        announce(opening + "!</b>");
         return;
     }
 
-    broadcastChat(net::ChatChannel::System, "",
-                  opening + " by " + creditedPlayerMarkup(*session) + "</b>");
+    announce(opening + " by " + creditedPlayerMarkup(*session) + "</b>");
 }
 
 void GameServer::announceRarePickup(const Session& session, std::uint16_t petalIndex,
@@ -474,10 +479,15 @@ void GameServer::announceRarePickup(const Session& session, std::uint16_t petalI
     // "The Universal", as the forge says it: there is only ever one of each
     // petal at universal.
     const char* article = rarity == Rarity::Universal ? "The" : "An";
-    broadcastChat(net::ChatChannel::System, "",
-                  rarityBoldTag(rarity) + article + " " +
-                      rarityLabel(rarity) + " " + content().petal(petalIndex).name +
-                      " has been collected by " + creditedPlayerMarkup(session) + "!</b>");
+    const std::string line = rarityBoldTag(rarity) + article + " " + rarityLabel(rarity) + " " +
+                             content().petal(petalIndex).name + " has been collected by " +
+                             creditedPlayerMarkup(session) + "!</b>";
+    // An apex's loot in the Custom mode is the mode's news, as the apex was.
+    if (session.customRun) {
+        announceToCustom(line);
+        return;
+    }
+    broadcastChat(net::ChatChannel::System, "", line);
 }
 
 } // namespace flix

@@ -2029,6 +2029,12 @@ private:
     /// Where a flower arrives in the Custom mode: open ground somewhere on
     /// the square, never one fixed door.
     Vec2 customSpawnPoint();
+    /// Whether `session` hears the Custom mode's news -- its apexes spawning
+    /// and falling, and what they drop: a flower playing there, or a signed-in
+    /// player on the title screen with it picked (Session::titlePick).
+    bool hearsCustomNews(const Session& session) const;
+    /// `line` to everyone hearsCustomNews picks out, and nobody else.
+    void announceToCustom(const std::string& line);
     /// A flower died in the Custom mode: the three highest-rarity petals it
     /// holds there, bag and ring, Basic excepted, fall where it died for
     /// anybody to take.

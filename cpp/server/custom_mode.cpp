@@ -238,6 +238,25 @@ Vec2 GameServer::customSpawnPoint() {
     return terrain_->findOpenSpawn(rng_, around, 3.0 * kTileSize, kCustomRealm);
 }
 
+bool GameServer::hearsCustomNews(const Session& session) const {
+    if (!session.authenticated()) return false;
+    if (session.playing()) {
+        // Where the body is, not where it joined: a body an admin carried to
+        // a hosted game is not in the mode any more.
+        const Transform* transform = world_.tryGet<Transform>(session.entity);
+        return transform != nullptr && transform->realm == kCustomRealm;
+    }
+    return session.titlePick == kCustomSpawnChoice;
+}
+
+void GameServer::announceToCustom(const std::string& line) {
+    for (auto& entry : sessions_) {
+        if (!hearsCustomNews(entry.second)) continue;
+        net::Connection* connection = listener_.find(entry.first);
+        if (connection != nullptr) sendChatTo(*connection, net::ChatChannel::System, "", line);
+    }
+}
+
 std::unique_ptr<PlayerRecord> GameServer::takeCustomRun(const Session& session) {
     std::unique_ptr<PlayerRecord> run;
     const auto held = customRuns_.find(session.userId);

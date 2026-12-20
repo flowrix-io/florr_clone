@@ -76,7 +76,7 @@ std::vector<std::pair<std::string, double>> rows(const CreationStats& stats) {
     return out;
 }
 
-/// `artist` and `rival`, both password hunter2!.
+/// `artist`, `rival`, `picker` and `elsewhere`, all password hunter2!.
 void seedAccounts(const std::string& path) {
     Database db;
     std::string error;
@@ -84,6 +84,8 @@ void seedAccounts(const std::string& path) {
     db.setPasswordCost(4);
     db.createUser("artist", "hunter2!");
     db.createUser("rival", "hunter2!");
+    db.createUser("picker", "hunter2!");
+    db.createUser("elsewhere", "hunter2!");
     db.markDirty();
     db.save();
 }
@@ -374,8 +376,16 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
 
     NetClient artist;
     NetClient rival;
+    // Two players on the title screen: one with the Custom mode picked, one
+    // with the garden.
+    NetClient picker;
+    NetClient elsewhere;
     CHECK(loginAs(h, artist, "artist", "hunter2!"));
     CHECK(loginAs(h, rival, "rival", "hunter2!"));
+    CHECK(loginAs(h, picker, "picker", "hunter2!"));
+    CHECK(loginAs(h, elsewhere, "elsewhere", "hunter2!"));
+    picker.setTitlePick(kCustomSpawnChoice);
+    elsewhere.setTitlePick("garden");
     const std::size_t files = content().fileMobCount();
     const std::size_t filePetals = content().filePetalCount();
 
@@ -494,8 +504,16 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
         });
         return n;
     };
-    CHECK(h.stepUntil({&artist, &rival}, [&] { return apexCount() == 1; }));
-    CHECK(h.stepUntil({&artist, &rival}, [&] { return sawText(rival, "in the Custom mode"); }));
+    CHECK(h.stepUntil({&artist, &rival, &picker, &elsewhere}, [&] { return apexCount() == 1; }));
+    // Told to the mode: whoever is in it (the artist), and whoever has it
+    // picked on the title screen -- and to nobody else: not a player with
+    // another mode picked, nor the rival, signed in but never in the mode.
+    CHECK(h.stepUntil({&artist, &rival, &picker, &elsewhere}, [&] {
+        return sawText(artist, "in the Custom mode") && sawText(picker, "in the Custom mode");
+    }));
+    h.step(10, {&artist, &rival, &picker, &elsewhere});
+    CHECK(!sawText(elsewhere, "in the Custom mode"));
+    CHECK(!sawText(rival, "in the Custom mode"));
     CHECK(modes.nextCustomApexMillis() >
           GameServerPeer::clockMillis(h.server) + kCustomApexIntervalMillis * 0.9);
     // And not another one before the clock comes round again.

@@ -521,6 +521,12 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
             if (reader.ok()) session->exploring = on != 0;
             break;
         }
+        case net::ClientMessage::SetTitlePick: {
+            std::string pick = reader.str();
+            // An id, never more: a spawn choice is a short word.
+            if (reader.ok() && pick.size() <= net::kMaxTitlePickLength) session->titlePick = std::move(pick);
+            break;
+        }
         case net::ClientMessage::Checkpoint:    handleCheckpoint(*session, connection, reader); break;
         case net::ClientMessage::RequestDiscoveredAreas:
             handleRequestDiscoveredAreas(*session, connection, reader);

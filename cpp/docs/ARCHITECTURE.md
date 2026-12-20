@@ -287,7 +287,10 @@ the endless realm's generator, seeded off the manifest's generated entry
 there is streamed or drawn). Like the Infinite, its ground never travels: each
 side bakes it from the same seed. `ModeSpawner::runCustom` fills it with
 designs from common to ultra (`kCustomTierWeights`) and, every five minutes
-someone plays, an apex one (`kCustomApexIntervalMillis`). Its mobs are the
+someone plays, an apex one (`kCustomApexIntervalMillis`). Its apexes -- spawned,
+defeated, and what they drop -- are told only to the flowers in it and to
+players whose title-screen picker has it selected (`SetTitlePick`,
+`GameServer::hearsCustomNews`). Its mobs are the
 skin studio's Mob designs: each published design is a mob type
 appended after the files' (`ContentRegistry::putCreationMob`, indices from
 `fileMobCount()` up), with the drop rows set in the studio's Drops view. Petal
