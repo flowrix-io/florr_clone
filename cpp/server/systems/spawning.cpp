@@ -573,7 +573,7 @@ void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
         if (seats[i] != NULL_ENTITY || (i < reloads.size() && nowMillis < reloads[i])) continue;
         const auto petalIndex = spec.petalIndices.empty() ? spec.petalIndex
             : spec.petalIndices[i % spec.petalIndices.size()];
-        const PetalStats seed = content.petalStats(petalIndex, rarity);
+        const PetalStats seed = content.petalStats(petalIndex, rarity, scalingIn(realm));
         const double bearing = phase + i * (kTau / static_cast<double>(count));
         const Entity e = world.create();
         world.add<MobRingPetal>(e, MobRingPetal{mob, i, seed.noHealDurationMillis});
@@ -1367,8 +1367,10 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
         return NULL_ENTITY;
     }
 
-    const MobStats stats = rarity == Rarity::Universal ? content.universalMobStats(mobIndex)
-                                                      : content.mobStats(mobIndex, rarity);
+    // On the Rift's ladders in the Custom mode (scalingIn).
+    const MobStats stats = rarity == Rarity::Universal
+                               ? content.universalMobStats(mobIndex)
+                               : content.mobStats(mobIndex, rarity, scalingIn(realm));
 
     const double jitter = rollSizeJitter(config, rarity, rng);
     const double radius = spawnRadius(stats.radius * jitter, config.visualScale, options.sizeScale,
@@ -1589,7 +1591,8 @@ void SpawnSystem::spawnBodyChain(World& world, const Terrain& terrain,
     // mythic animal, not a big head towing a string of common beads.
     const MobStats bodyStats = rarity == Rarity::Universal
                                   ? content.universalMobStats(config.segmentBodyIndex)
-                                  : content.mobStats(config.segmentBodyIndex, rarity);
+                                  : content.mobStats(config.segmentBodyIndex, rarity,
+                                                     scalingIn(realm));
     const UniversalEvent* encounter = world.tryGet<UniversalEvent>(head);
     const Entity universalRoot = encounter != nullptr ? encounter->root : NULL_ENTITY;
     if (!(bodyStats.radius > 0.0)) return;

@@ -283,6 +283,30 @@ inline double strengthBoost(Rarity r) {
          : r == Rarity::Universal ? kUniversalStrengthBoost : 1.0;
 }
 
+/// Which set of rarity ladders a stat is figured on. Normal is the game's;
+/// Rift is florr's Rift (the Custom mode plays on it, scalingIn()), where
+/// rarity counts for far less: florr's client picks one ladder or the other
+/// on a flag carried with the rarity (client.wasm, the select between its
+/// tables at 0x6be78 and 0x411690).
+enum class StatScaling : std::uint8_t { Normal, Rift };
+
+/// florr's Rift ladder, common through its tenth tier (client.wasm data at
+/// 0x6be78). It stands in for EVERY rarity ladder there: petal damage,
+/// health, armour, poison, heals and mana, and mob damage and armour; mob
+/// health takes its cube (riftMobHealthScale).
+inline constexpr std::array<double, kLadderRarityCount> kRiftScale = {
+    1.0, 1.3, 1.8, 2.3, 2.9, 3.6, 4.4, 5.4, 6.4, 6.4,
+};
+inline double riftScale(Rarity r) {
+    return kRiftScale[static_cast<std::size_t>(ladderIndex(clampRarity(rarityIndex(r))))];
+}
+/// Mob health on the Rift: the ladder cubed, as florr's mob health getter
+/// takes pow(rift, 3) where it would read its own table.
+inline double riftMobHealthScale(Rarity r) {
+    const double rung = riftScale(r);
+    return rung * rung * rung;
+}
+
 /// Petal HEALTH and DAMAGE per tier -- petalStatScale, with universal at
 /// 3 times apex and Admin at kAdminStrengthBoost times it.
 inline double petalStrengthScale(Rarity r) {

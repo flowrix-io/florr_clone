@@ -673,6 +673,9 @@ void GameServer::applyAccountToEntity(const PlayerRecord& record, Entity entity)
     world_.get<ContactDamage>(entity).intervalMillis = 0.0;
 
     Loadout& loadout = world_.ensure<Loadout>(entity);
+    // The Rift's ladders in the Custom mode: what every petal of the bar
+    // fields is read through this (equippedPetal).
+    loadout.scaling = scalingIn(realm);
     for (std::size_t i = 0; i < kLoadoutSlots; ++i) {
         const WornSlot worn = wornSlot(record, i, realm);
         loadout.slots[i].configIndex = worn.petalIndex;

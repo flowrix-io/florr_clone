@@ -724,6 +724,7 @@ private:
         std::uint16_t configIndex = kNoPetal;
         Rarity rarity = Rarity::Common;
         Vec2 at;
+        StatScaling scaling = StatScaling::Normal;
     };
 
     World* bound_ = nullptr;

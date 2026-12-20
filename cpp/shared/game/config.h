@@ -2021,6 +2021,9 @@ public:
     /// at a tier is a page of ladders and id compares, and the server asks it
     /// for every mob body every tick (combat's contact gather alone).
     const MobStats& mobStats(std::uint16_t index, Rarity r) const;
+    /// On a chosen set of ladders: the Rift's for the Custom mode
+    /// (scalingIn()), where a tier counts for far less.
+    const MobStats& mobStats(std::uint16_t index, Rarity r, StatScaling scaling) const;
     /// Initial Universal boss stats: ten times Apex health, twice its damage,
     /// and its ordinary size and speed. Later phases are per-entity state.
     MobStats universalMobStats(std::uint16_t index) const;
@@ -2029,6 +2032,7 @@ public:
     /// it a few thousand times a tick -- each worn slot twice over just to
     /// fold the flower's modifiers.
     const PetalStats& petalStats(std::uint16_t index, Rarity r) const;
+    const PetalStats& petalStats(std::uint16_t index, Rarity r, StatScaling scaling) const;
 
     /// The mob groups, in first-mention order. A map's spawn band names one of
     /// these, or a mob id; the group is looked up first, so a group and a mob
@@ -2184,6 +2188,10 @@ private:
     std::vector<std::array<PetalStats, kRarityCount>> petalStats_;
     /// Mob index -> mobStats() at every tier. See there.
     std::vector<std::array<MobStats, kRarityCount>> mobStats_;
+    /// The same two tables on the Rift's ladders (StatScaling::Rift), kept in
+    /// step with them everywhere they are written.
+    std::vector<std::array<PetalStats, kRarityCount>> riftPetalStats_;
+    std::vector<std::array<MobStats, kRarityCount>> riftMobStats_;
     std::vector<std::string> warnings_;
     std::uint32_t hash_ = 0;
     /// The designs' own id tables, by skin id: see kCustomMobPrefix.
@@ -2269,6 +2277,8 @@ struct EquippedPetal {
     std::uint16_t configIndex = kNoPetal;
     Rarity rarity = Rarity::Common;
     Rarity reloadRarity = Rarity::Common;
+    /// The ladders it is figured on (Loadout::scaling).
+    StatScaling scaling = StatScaling::Normal;
 
     bool empty() const { return configIndex == kNoPetal; }
 };
@@ -2308,7 +2318,7 @@ EquippedPetal resolveEquippedPetal(const ContentRegistry& registry, int slot, Sl
         const std::uint16_t sawblade = registry.petalIndex(kSawbladePetalId);
         if (sawblade != kInvalidIndex) copied = sawblade;
     }
-    return EquippedPetal{copied, self.rarity, source.rarity};
+    return EquippedPetal{copied, self.rarity, source.rarity, self.scaling};
 }
 
 /// The triangle, which grows with every copy of itself on the active row
@@ -2323,7 +2333,7 @@ inline EquippedPetal equippedPetal(const ContentRegistry& registry, const Loadou
     return resolveEquippedPetal(registry, slot, [&](int i) {
         if (i < 0 || i >= kLoadoutSlots) return EquippedPetal{};
         const LoadoutSlot& at = loadout.slots[static_cast<std::size_t>(i)];
-        return EquippedPetal{at.configIndex, at.rarity, at.rarity};
+        return EquippedPetal{at.configIndex, at.rarity, at.rarity, loadout.scaling};
     });
 }
 
@@ -2342,9 +2352,10 @@ inline int equippedCopiesOf(const ContentRegistry& registry, const Loadout& load
 /// The stats a resolved slot fields: the petal's at its tier, with the reload
 /// taken from the tier it pays (resolveEquippedPetal).
 inline PetalStats equippedPetalStats(const ContentRegistry& registry, const EquippedPetal& petal) {
-    PetalStats stats = registry.petalStats(petal.configIndex, petal.rarity);
+    PetalStats stats = registry.petalStats(petal.configIndex, petal.rarity, petal.scaling);
     if (petal.reloadRarity != petal.rarity) {
-        stats.reloadMillis = registry.petalStats(petal.configIndex, petal.reloadRarity).reloadMillis;
+        stats.reloadMillis =
+            registry.petalStats(petal.configIndex, petal.reloadRarity, petal.scaling).reloadMillis;
     }
     return stats;
 }

@@ -566,7 +566,8 @@ bool oneConnection(World& world, Entity a, Entity b) {
 PetalStats instanceStats(const ContentRegistry& registry, const PetalInstance& instance) {
     return equippedPetalStats(
         registry, EquippedPetal{instance.configIndex, instance.rarity,
-                                instance.mimicked ? instance.reloadRarity : instance.rarity});
+                                instance.mimicked ? instance.reloadRarity : instance.rarity,
+                                instance.scaling});
 }
 
 } // namespace
@@ -1452,7 +1453,9 @@ void PetalSystem::serveLentPetal(World& world, const ContentRegistry& registry, 
     // Petal Health, rounded as reconcileSlots rounds it, and Reload -- which
     // takes its golden leaf too.
     const Rarity rarity = lent.lenderRarity;
-    PetalStats stats = registry.petalStats(lentIndex, rarity);
+    const Loadout* bar = world.tryGet<Loadout>(player);
+    PetalStats stats = registry.petalStats(lentIndex, rarity,
+                                           bar != nullptr ? bar->scaling : StatScaling::Normal);
     if (const PlayerSkillTree* tree = world.tryGet<PlayerSkillTree>(player)) {
         stats.health = std::round(stats.health * tree->skills.healthScale(SkillId::PetalHealth));
     }
@@ -1560,6 +1563,7 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
     instance.rarity = rarity;
     instance.mimicked = equipped.reloadRarity != equipped.rarity;
     instance.reloadRarity = equipped.reloadRarity;
+    instance.scaling = equipped.scaling;
     instance.slot = slot;
     instance.subIndex = subIndex;
     instance.subCount = std::max<std::uint8_t>(1, subCount);
@@ -3188,7 +3192,8 @@ void PetalSystem::drainBehaviourQueues(World& world, const ContentRegistry& regi
     // reference's does: the petal that broke is already gone, and the one that
     // replaces it has not been armed yet.
     for (const PendingBreak& broken : pendingBreaks_) {
-        const PetalStats stats = registry.petalStats(broken.configIndex, broken.rarity);
+        const PetalStats stats =
+            registry.petalStats(broken.configIndex, broken.rarity, broken.scaling);
         runBehaviour(world, registry, player, NULL_ENTITY, broken.configIndex, stats,
                      broken.rarity, broken.at, PetalTrigger::Break, nowMillis);
     }
@@ -3204,7 +3209,7 @@ void PetalSystem::drainBehaviourQueues(World& world, const ContentRegistry& regi
         if (instance == nullptr) continue;
         const std::uint16_t configIndex = instance->configIndex;
         const Rarity rarity = instance->rarity;
-        const PetalStats stats = registry.petalStats(configIndex, rarity);
+        const PetalStats stats = registry.petalStats(configIndex, rarity, instance->scaling);
         runBehaviour(world, registry, player, petal, configIndex, stats, rarity, origin,
                      PetalTrigger::Spawn, nowMillis);
     }
@@ -3222,7 +3227,8 @@ void PetalSystem::queueBreakBehaviour(World& world, const ContentRegistry& regis
     // puts it straight on cooldown, and a slot on cooldown never reaches the
     // break branch -- which is what stops a bomb exploding twice for one hit.
     if (behaviour.breaksSelfOnCollision && instance->collisionFired) return;
-    pendingBreaks_.push_back({instance->configIndex, instance->rarity, transform->position});
+    pendingBreaks_.push_back(
+        {instance->configIndex, instance->rarity, transform->position, instance->scaling});
 }
 
 void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, Entity player,
@@ -3694,7 +3700,8 @@ void PetalSystem::applyRaindropAura(World& world, const ContentRegistry& registr
         // Maximised INDEPENDENTLY: a wide common raindrop next to a narrow
         // mythic one projects the common's reach at the mythic's damage.
         bestDamage = std::max(bestDamage,
-                              registry.petalStats(slot.configIndex, slot.rarity).damage);
+                              registry.petalStats(slot.configIndex, slot.rarity, slot.scaling)
+                                  .damage);
         bestRadius = std::max(bestRadius,
                               (kRaindropAuraBaseRadius +
                                   ladderIndex(slot.rarity) * kRaindropAuraRadiusPerRarity) * adminReachScale(slot.rarity));
@@ -3780,7 +3787,8 @@ void PetalSystem::strikeWornLightning(World& world, const ContentRegistry& regis
         if (slot.empty()) continue;
         const PetalConfig& config = registry.petal(slot.configIndex);
         if (config.id != "lightning_cutter") continue;
-        const double bladeDamage = registry.petalStats(slot.configIndex, slot.rarity).damage;
+        const double bladeDamage =
+            registry.petalStats(slot.configIndex, slot.rarity, slot.scaling).damage;
         if (config.elementalDamage && bladeDamage <= 0.0) continue;
         worn = true;
         elemental = config.elementalHit();
@@ -3837,7 +3845,8 @@ void PetalSystem::strikeBatteries(World& world, const ContentRegistry& registry,
         // petal moves it between archetypes, so nothing past this block may
         // reach back through `instance`.
         const Rarity batteryRarity = instance->rarity;
-        const PetalStats stats = registry.petalStats(instance->configIndex, batteryRarity);
+        const PetalStats stats =
+            registry.petalStats(instance->configIndex, batteryRarity, instance->scaling);
         const std::uint8_t slotId = instance->slot;
         const std::uint8_t subIndex = instance->subIndex;
         instance->nextChargeMillis = nowMillis + kBatteryStrikeIntervalMillis;
@@ -3873,7 +3882,8 @@ void PetalSystem::retireSpentNazars(World& world, const ContentRegistry& registr
     }
     for (const Entity petal : spentNazars_) {
         const PetalInstance& instance = world.get<PetalInstance>(petal);
-        const PetalStats stats = registry.petalStats(instance.configIndex, instance.rarity);
+        const PetalStats stats =
+            registry.petalStats(instance.configIndex, instance.rarity, instance.scaling);
         const std::uint8_t slotId = instance.slot;
         const std::uint8_t subIndex = instance.subIndex;
         // No health pool, so spendPetal's by-hand path: off the ring now, back
@@ -3903,7 +3913,8 @@ void PetalSystem::dischargeCapacitors(World& world, const ContentRegistry& regis
         const Transform* transform = world.tryGet<Transform>(petal);
         if (instance == nullptr || transform == nullptr) continue;
         const Rarity rarity = instance->rarity;
-        const PetalStats stats = registry.petalStats(instance->configIndex, rarity);
+        const PetalStats stats = registry.petalStats(instance->configIndex, rarity,
+                                                     instance->scaling);
         const Vec2 at = transform->position;
         const PetalConfig& config = registry.petal(instance->configIndex);
 
@@ -4427,7 +4438,7 @@ Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, 
     const Faction* ownerFaction = world.tryGet<Faction>(player);
     const Faction faction = ownerFaction ? *ownerFaction : Faction{Team::Players, false};
     const MobConfig& config = registry.mob(mobIndex);
-    MobStats mob = registry.mobStats(mobIndex, rarity);
+    MobStats mob = registry.mobStats(mobIndex, rarity, scalingIn(realm));
     // Health and damage climb the PETAL ladder, not the mob one. A pet comes
     // out of an egg worn in the loadout, so a tier of egg is worth what a tier
     // of any other petal is worth: 3x. The wild health ladder is superlinear on
@@ -4435,7 +4446,9 @@ Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, 
     // thousand times what this gives it. Damage is 3x a tier on both ladders
     // up to eternal, the top a pet reaches, so taking it from here is what
     // keeps the two in step rather than a change in what a pet hits for.
-    const double ladder = petalStatScale(rarity);
+    // The Rift's ladder in the Custom mode, as every petal there is on.
+    const double ladder =
+        scalingIn(realm) == StatScaling::Rift ? riftScale(rarity) : petalStatScale(rarity);
     // The summoned-only nerf (MobConfig::petHealthScale/petDamageScale), on
     // top of the ladder: the digger's wild line is tuned for a mob that crawls
     // out of a dying ant hole, and as a permanent escort it outclassed every

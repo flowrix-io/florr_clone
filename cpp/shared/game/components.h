@@ -594,6 +594,10 @@ struct LoadoutSlot {
 
 struct Loadout {
     std::array<LoadoutSlot, kLoadoutSlots> slots{};
+    /// The rarity ladders every petal of this bar is figured on: the Rift's
+    /// while the flower is in the Custom mode (scalingIn), set wherever the
+    /// account is applied to the body. Read through equippedPetal().
+    StatScaling scaling = StatScaling::Normal;
     /// Petal entities currently spawned for each slot. A slot may own several
     /// (clumped petals such as sand spawn as a cluster).
     std::vector<Entity> spawned;
@@ -1620,6 +1624,9 @@ struct PetalInstance {
     /// fire, a spent shot, a pet's hatch cycle). See resolveEquippedPetal.
     bool mimicked = false;
     Rarity reloadRarity = Rarity::Common;
+    /// The ladders its stats are read on: its flower's when it was fielded
+    /// (Loadout::scaling), the Rift's in the Custom mode.
+    StatScaling scaling = StatScaling::Normal;
 };
 
 /// A petal that is a body on the ground rather than a place on the ring --

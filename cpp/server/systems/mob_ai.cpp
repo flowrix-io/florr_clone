@@ -16,6 +16,26 @@
 namespace flix {
 namespace {
 
+/// A mob's ammunition at its tier, on the ladders of the realm it is fired
+/// in. On the Rift (the Custom mode) its damage takes the Rift's ladder, as
+/// every petal there does, and its health that ladder to the 1.3 -- florr's
+/// Rift missile health (client.wasm, pow(rift, 1.3) where its own table
+/// would be read).
+PetalStats ammoStats(const ContentRegistry& registry, std::uint16_t petalIndex, Rarity rarity,
+                     Realm realm) {
+    const StatScaling scaling = scalingIn(realm);
+    PetalStats ammo = registry.petalStats(petalIndex, rarity, scaling);
+    if (scaling == StatScaling::Rift) {
+        const double rung = riftScale(rarity);
+        if (rung > 0.0) ammo.health = ammo.health / rung * std::pow(rung, 1.3);
+    }
+    return ammo;
+}
+
+} // namespace
+
+namespace {
+
 /// Below this a vector carries no usable direction and normalising it would
 /// produce a heading out of pure rounding noise.
 constexpr double kDirectionEpsilonSq = 1e-9;
@@ -562,8 +582,9 @@ void MobAiSystem::dropProjectile(World& world, Entity self, double nowMillis,
     if (clock->nextMillis <= nowMillis) clock->nextMillis = nowMillis + interval;
 
     // Graded at the DROPPER's tier, as a volley's ammunition is.
-    const PetalStats ammo = registry.petalStats(spec.petalIndex,
-        attack.root != NULL_ENTITY ? Rarity::Apex : type->rarity);
+    const PetalStats ammo = ammoStats(registry, spec.petalIndex,
+        attack.root != NULL_ENTITY ? Rarity::Apex : type->rarity,
+        transform != nullptr ? transform->realm : Realm::Overworld);
     // The petal as it looks on a flower's ring, grown with the body that
     // dropped it -- not fireVolley's calibre ladder, which is a THROWN shot's
     // size and would make the pollen a third of the petal it is.
@@ -973,8 +994,10 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
 
     // Ammunition is graded at the SHOOTER's tier rather than at the rarity its
     // config names, so an apex hornet fires apex missiles.
-    const PetalStats ammo = registry.petalStats(spec.ammoPetalIndex,
-        attack.root != NULL_ENTITY ? Rarity::Apex : type.rarity);
+    const Transform* shooterAt = world.tryGet<Transform>(shooter);
+    const PetalStats ammo = ammoStats(registry, spec.ammoPetalIndex,
+        attack.root != NULL_ENTITY ? Rarity::Apex : type.rarity,
+        shooterAt != nullptr ? shooterAt->realm : Realm::Overworld);
 
     const double speed = spec.speed > 0.0 ? spec.speed : kDefaultProjectileSpeed;
     // The same number the standoff is measured against -- taken off the Drive
@@ -2611,8 +2634,8 @@ void MobAiSystem::fireRingPetal(World& world, Entity self, const PetalRingSpec& 
     // for the reason fireVolley states: an apex dandelion sheds apex seeds.
     const UniversalAttack attack = universalAttackOf(world, self);
     const auto phase = universalPhaseStats(attack.phase);
-    const PetalStats ammo = registry.petalStats(spec.petalIndex,
-        attack.root != NULL_ENTITY ? Rarity::Apex : type.rarity);
+    const PetalStats ammo = ammoStats(registry, spec.petalIndex,
+        attack.root != NULL_ENTITY ? Rarity::Apex : type.rarity, realm);
 
     VolleyShot shot;
     // The seed leaves at THE SIZE IT WAS ON THE RING, which is the whole point
@@ -2751,7 +2774,8 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
                 const auto rarity = type->rarity;
                 auto stats = rarity == Rarity::Universal
                                        ? content().universalMobStats(type->configIndex)
-                                       : content().mobStats(type->configIndex, rarity);
+                                       : content().mobStats(type->configIndex, rarity,
+                                                            scalingIn(transform->realm));
                 if (universal.root != NULL_ENTITY) {
                     stats.damage *= phaseStats.bodyDamageScale / universalPhaseStats(1).bodyDamageScale;
                     stats.mass *= phaseStats.sizeScale * phaseStats.sizeScale;

@@ -545,7 +545,8 @@ double bodyDamageOf(const World& world, const ContentRegistry& content, Entity v
     if (world.has<PlayerTag>(victim)) return std::numeric_limits<double>::infinity();
     if (const Projectile* shot = world.tryGet<Projectile>(victim)) return shot->damage;
     if (const PetalInstance* petal = world.tryGet<PetalInstance>(victim)) {
-        const double damage = content.petalStats(petal->configIndex, petal->rarity).damage;
+        const double damage =
+            content.petalStats(petal->configIndex, petal->rarity, petal->scaling).damage;
         return damage > 0.0 ? damage : kProjectileDefaultBodyDamage;
     }
     if (const ContactDamage* contact = world.tryGet<ContactDamage>(victim)) return contact->amount;
@@ -3171,7 +3172,8 @@ void CombatSystem::gatherAuras(World& world, const ContentRegistry& content) {
             // and raindrop reloads slowly, so this is a visible outage rather
             // than a technicality.
             if (loadout.slots[static_cast<std::size_t>(i)].broken) continue;
-            bestDamage = std::max(bestDamage, content.petalStats(raindrop, slot.rarity).damage);
+            bestDamage = std::max(bestDamage,
+                                  content.petalStats(raindrop, slot.rarity, slot.scaling).damage);
             bestRadius = std::max(bestRadius,
                                   kRaindropAuraBaseRadius +
                                       ladderIndex(slot.rarity) * kRaindropAuraRadiusPerRarity);
@@ -3288,7 +3290,8 @@ void CombatSystem::gatherContact(World& world, const ContentRegistry& content) {
                 const MobStats stats = hasType && rarity == Rarity::Universal &&
                                                world.has<UniversalEvent>(e)
                                            ? content.universalMobStats(configIndex)
-                                           : content.mobStats(configIndex, rarity);
+                                           : content.mobStats(configIndex, rarity,
+                                                              scalingIn(transform.realm));
                 source.poisonPerSecond = stats.poisonPerSecond * universalBodyPhaseScale(world, e);
                 source.poisonDurationMillis = stats.poisonDurationMillis;
                 source.rarity = rarity;
@@ -3372,7 +3375,8 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
         if (const Health* health = world.tryGet<Health>(e); health && health->current <= 0.0) return;
         const PetalConfig& config = content.petal(petal.configIndex);
         if (config.noPhysics) return;   // a pure modifier has no body to hit with
-        const PetalStats& stats = content.petalStats(petal.configIndex, petal.rarity);
+        // On its flower's ladders: the Rift's in the Custom mode.
+        const PetalStats& stats = content.petalStats(petal.configIndex, petal.rarity, petal.scaling);
         // A glitch from eternal up has turned its heal on its own side
         // (PetalSystem heals its wearer's pets with it): it no longer swings at
         // the enemy at all, so it cannot top a wild mob up either.
@@ -4129,7 +4133,8 @@ void CombatSystem::gatherMobLightning(World& world, const ContentRegistry& conte
         striker.radius = body.radius + config.lightning.radius;
         const MobStats stats = type.rarity == Rarity::Universal && world.has<UniversalEvent>(e)
                                    ? content.universalMobStats(type.configIndex)
-                                   : content.mobStats(type.configIndex, type.rarity);
+                                   : content.mobStats(type.configIndex, type.rarity,
+                                                      scalingIn(transform.realm));
         striker.damage = lightningDamageOf(config, stats) *
             universalBodyPhaseScale(world, e, config.lightning.damage <= 0.0);
         striker.strikeRange = body.radius + config.lightning.strikeRange;
@@ -4502,8 +4507,8 @@ void CombatSystem::tickProjectiles(World& world, const SpatialGrid& grid,
             double reflectionCap = 0.0;
             if (reflectable && !world.has<Dead>(victim)) {
                 if (const auto* mirror = world.tryGet<PetalInstance>(victim)) {
-                    const PetalStats mirrorStats = content.petalStats(mirror->configIndex,
-                                                                    mirror->rarity);
+                    const PetalStats mirrorStats = content.petalStats(
+                        mirror->configIndex, mirror->rarity, mirror->scaling);
                     reflectionBoost = mirrorStats.reflectionSpeedMultiplier;
                     reflectionDamage = mirrorStats.reflectionDamageMultiplier;
                     reflectionCap = mirrorStats.reflectionDamageCap;

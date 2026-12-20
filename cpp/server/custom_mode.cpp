@@ -32,7 +32,9 @@
 //
 // It plays as florr's Rift does (disable_levels, disable_talents): a flower's
 // level buys no health or body damage there (statLevel) and no talent tree is
-// worn or bought. Its mobs wear no armour (CombatSystem::effectiveArmor). It
+// worn or bought, and every petal and mob there is figured on the Rift's
+// rarity ladders (StatScaling::Rift, scalingIn): a tier counts for far less.
+// Its mobs wear no armour (CombatSystem::effectiveArmor). It
 // has a titan of its own in the middle of its square, and its universals are
 // its own: one of each petal among the mode's runs (takeCustomUniversals),
 // apart from the main game's accounts. Nothing there is announced to the main

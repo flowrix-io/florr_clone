@@ -21,6 +21,7 @@
 #include <cstdint>
 
 #include "shared/core/types.h"
+#include "shared/game/rarity.h"
 
 namespace flix {
 
@@ -82,6 +83,12 @@ inline constexpr bool talentsCountIn(Realm realm) { return realm != kCustomRealm
 /// its own, or level 1 where levels do not count.
 inline constexpr int statLevel(Realm realm, int level) {
     return levelsCountIn(realm) ? level : 1;
+}
+/// The rarity ladders petal and mob stats are figured on in `realm`: the
+/// Rift's in the Custom mode, florr's flattened ones (shared/game/rarity.h
+/// kRiftScale), the game's everywhere else.
+inline constexpr StatScaling scalingIn(Realm realm) {
+    return realm == kCustomRealm ? StatScaling::Rift : StatScaling::Normal;
 }
 
 /// A byte off the wire or out of a file, made safe.

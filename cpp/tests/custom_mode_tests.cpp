@@ -546,6 +546,26 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     int distinct = 0;
     for (const int n : tiers) distinct += n > 0 ? 1 : 0;
     CHECK(distinct >= 3);
+    // On the Rift's ladders, as florr's Rift is: health the ladder cubed and
+    // damage the ladder itself, far below the game's own above common.
+    {
+        int checked = 0;
+        Query<MobTag, Transform, MobType, Health, ContactDamage> mobs{h.server.world()};
+        mobs.each([&](Entity, MobTag&, Transform& t, MobType& type, Health& health,
+                      ContactDamage& contact) {
+            if (t.realm != kCustomRealm || type.configIndex != bug) return;
+            const MobStats& rift = content().mobStats(bug, type.rarity, StatScaling::Rift);
+            CHECK_NEAR(health.max, content().mob(bug).health * riftMobHealthScale(type.rarity),
+                       1e-6);
+            CHECK_NEAR(health.max, rift.health, 1e-6);
+            CHECK_NEAR(contact.amount, rift.damage, 1e-6);
+            if (type.rarity != Rarity::Common) {
+                CHECK(health.max < content().mobStats(bug, type.rarity).health);
+            }
+            ++checked;
+        });
+        CHECK(checked >= 20);
+    }
     // The server bakes no chunk of the square's outside.
     CHECK(terrain.residentChunkCount(kCustomRealm) <= 4);
 
@@ -763,6 +783,11 @@ TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_o
         run->totalXp = 5.0e7;
         run->skills.set(SkillId::PlayerHealth, 3);
         run->addItem(Rarity::Apex, roseKey, 7);
+        // And a legendary Basic on the bar, to see the Rift's ladder on it.
+        StoredItem basic;
+        basic.petalType = "basic";
+        basic.rarity = Rarity::Legendary;
+        run->loadout[0] = basic;
         GameServerPeer::customRuns(h.server)[artistSession->userId] = std::move(run);
     }
 
@@ -780,6 +805,25 @@ TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_o
     CHECK_NEAR(world.get<ContactDamage>(body).amount, bodyDamageForLevel(1), 1e-9);
     CHECK_EQ(world.get<PlayerSkillTree>(body).skills.level(SkillId::PlayerHealth),
              SkillSet{}.level(SkillId::PlayerHealth));
+    // Its petals are fielded on the Rift's ladder: a legendary Basic hits for
+    // 2.9 times a common one, not 81.
+    {
+        const std::uint16_t basicIndex = content().petalIndex("basic");
+        CHECK(world.get<Loadout>(body).scaling == StatScaling::Rift);
+        CHECK(h.stepUntil(both, [&] {
+            bool seen = false;
+            Query<PetalInstance, ContactDamage> petals{world};
+            petals.each([&](Entity, PetalInstance& petal, ContactDamage& contact) {
+                if (petal.owner != body || petal.configIndex != basicIndex) return;
+                CHECK(petal.scaling == StatScaling::Rift);
+                CHECK_NEAR(contact.amount,
+                           content().petal(basicIndex).damage * riftScale(Rarity::Legendary),
+                           1e-6);
+                seen = true;
+            });
+            return seen;
+        }, 200));
+    }
     // A level gained there changes no stat either.
     CombatSystem::grantXp(world, body, 1.0e9);
     CHECK_NEAR(world.get<Health>(body).max, maxHealthForLevel(1), 1e-9);
@@ -862,4 +906,40 @@ TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_o
     CHECK(!sawText(rival, "has been collected by"));
     GameServerPeer::announceRarePickup(h.server, *rivalSession, rose, Rarity::Apex);
     CHECK(h.stepUntil(both, [&] { return sawText(rival, "has been collected by"); }));
+}
+
+TEST(the_rift_ladders_are_florrs) {
+    std::string error;
+    CHECK(loadContent(flix::testsupport::dataDir(), error));
+    // florr's Rift ladder (client.wasm 0x6be78), and what it makes of a
+    // petal and a mob next to the game's own ladders.
+    CHECK_NEAR(riftScale(Rarity::Common), 1.0, 1e-12);
+    CHECK_NEAR(riftScale(Rarity::Mythic), 3.6, 1e-12);
+    CHECK_NEAR(riftScale(Rarity::Super), 5.4, 1e-12);
+    CHECK_NEAR(riftScale(Rarity::Apex), 6.4, 1e-12);
+    CHECK_NEAR(riftMobHealthScale(Rarity::Ultra), 4.4 * 4.4 * 4.4, 1e-9);
+    CHECK(scalingIn(kCustomRealm) == StatScaling::Rift);
+    CHECK(scalingIn(Realm::Overworld) == StatScaling::Normal);
+
+    const std::uint16_t basic = content().petalIndex("basic");
+    const PetalConfig& petal = content().petal(basic);
+    CHECK_NEAR(content().petalStats(basic, Rarity::Mythic, StatScaling::Rift).damage,
+               petal.damage * 3.6, 1e-9);
+    CHECK_NEAR(content().petalStats(basic, Rarity::Mythic, StatScaling::Rift).health,
+               petal.health * 3.6, 1e-9);
+    CHECK_NEAR(content().petalStats(basic, Rarity::Mythic).damage, petal.damage * 243.0, 1e-9);
+    // Universal keeps its boost over apex on the Rift's ladder too.
+    CHECK_NEAR(content().petalStats(basic, Rarity::Universal, StatScaling::Rift).damage,
+               petal.damage * 6.4 * kUniversalStrengthBoost, 1e-9);
+    // What does not climb with rarity is the same on both.
+    CHECK_NEAR(content().petalStats(basic, Rarity::Mythic, StatScaling::Rift).reloadMillis,
+               content().petalStats(basic, Rarity::Mythic).reloadMillis, 1e-9);
+
+    const std::uint16_t ladybug = content().mobIndex("ladybug");
+    const MobConfig& mob = content().mob(ladybug);
+    const MobStats& rift = content().mobStats(ladybug, Rarity::Legendary, StatScaling::Rift);
+    CHECK_NEAR(rift.health, mob.health * 2.9 * 2.9 * 2.9, 1e-6);
+    CHECK_NEAR(rift.damage, mob.damage * 2.9, 1e-9);
+    CHECK_NEAR(rift.radius, content().mobStats(ladybug, Rarity::Legendary).radius, 1e-9);
+    CHECK_NEAR(rift.speed, content().mobStats(ladybug, Rarity::Legendary).speed, 1e-9);
 }

@@ -1879,8 +1879,24 @@ void ContentRegistry::foldMapsIntoHash(const std::string& dataDir) {
 namespace {
 /// What petal `c` fields at `r`, and mob `c`. Defined beside petalStats() and
 /// mobStats(), which read them out of the tables loadFiles() fills with them.
-PetalStats buildPetalStats(const PetalConfig& c, Rarity r);
-MobStats buildMobStats(const MobConfig& c, Rarity r);
+PetalStats buildPetalStats(const PetalConfig& c, Rarity r,
+                           StatScaling scaling = StatScaling::Normal);
+MobStats buildMobStats(const MobConfig& c, Rarity r, StatScaling scaling = StatScaling::Normal);
+/// One petal's or mob's stats at every tier, on one set of ladders.
+std::array<PetalStats, kRarityCount> petalPage(const PetalConfig& c, StatScaling scaling) {
+    std::array<PetalStats, kRarityCount> page;
+    for (int t = 0; t < kRarityCount; ++t) {
+        page[static_cast<std::size_t>(t)] = buildPetalStats(c, static_cast<Rarity>(t), scaling);
+    }
+    return page;
+}
+std::array<MobStats, kRarityCount> mobPage(const MobConfig& c, StatScaling scaling) {
+    std::array<MobStats, kRarityCount> page;
+    for (int t = 0; t < kRarityCount; ++t) {
+        page[static_cast<std::size_t>(t)] = buildMobStats(c, static_cast<Rarity>(t), scaling);
+    }
+    return page;
+}
 } // namespace
 
 bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& petalsPath,
@@ -2101,27 +2117,26 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
     buildForms("magic_", magicForm_, magicSource_);
     buildForms("glitch_", glitchForm_, glitchSource_);
     // Likewise every petal's stats at every tier: see petalStats().
+    // Each on the game's ladders and on the Rift's (StatScaling).
     petalStats_.clear();
     petalStats_.reserve(petals_.size() + kMaxCreationPetals);
-    petalStats_.resize(petals_.size());
+    riftPetalStats_.clear();
+    riftPetalStats_.reserve(petals_.size() + kMaxCreationPetals);
     filePetalCount_ = petals_.size();
     for (std::size_t i = 0; i < petals_.size(); ++i) {
-        for (int t = 0; t < kRarityCount; ++t) {
-            petalStats_[i][static_cast<std::size_t>(t)] =
-                buildPetalStats(petals_[i], static_cast<Rarity>(t));
-        }
+        petalStats_.push_back(petalPage(petals_[i], StatScaling::Normal));
+        riftPetalStats_.push_back(petalPage(petals_[i], StatScaling::Rift));
     }
     // And every mob's: see mobStats().
     mobStats_.clear();
     mobStats_.reserve(mobs_.size() + kMaxCreationMobs);
-    mobStats_.resize(mobs_.size());
+    riftMobStats_.clear();
+    riftMobStats_.reserve(mobs_.size() + kMaxCreationMobs);
     fileMobCount_ = mobs_.size();
     ++creationRevision_;
     for (std::size_t i = 0; i < mobs_.size(); ++i) {
-        for (int t = 0; t < kRarityCount; ++t) {
-            mobStats_[i][static_cast<std::size_t>(t)] =
-                buildMobStats(mobs_[i], static_cast<Rarity>(t));
-        }
+        mobStats_.push_back(mobPage(mobs_[i], StatScaling::Normal));
+        riftMobStats_.push_back(mobPage(mobs_[i], StatScaling::Rift));
     }
     warnings_ = std::move(warnings);
     hash_ = hash;
@@ -2219,10 +2234,8 @@ void ContentRegistry::relinkCreations(const std::string& id, std::uint16_t excep
         config.creationRetired = held.creationRetired;
         config.creationDrops = held.creationDrops;
         held = std::move(config);
-        for (int t = 0; t < kRarityCount; ++t) {
-            mobStats_[index][static_cast<std::size_t>(t)] =
-                buildMobStats(held, static_cast<Rarity>(t));
-        }
+        mobStats_[index] = mobPage(held, StatScaling::Normal);
+        riftMobStats_[index] = mobPage(held, StatScaling::Rift);
         ++creationRevision_;
     }
     for (auto& [index, source] : creationPetalSources_) {
@@ -2235,10 +2248,8 @@ void ContentRegistry::relinkCreations(const std::string& id, std::uint16_t excep
         if (!parseCreationPetal(index, held.creationSkinId, source.entry, config, error)) continue;
         config.creationRetired = held.creationRetired;
         held = std::move(config);
-        for (int t = 0; t < kRarityCount; ++t) {
-            petalStats_[index][static_cast<std::size_t>(t)] =
-                buildPetalStats(held, static_cast<Rarity>(t));
-        }
+        petalStats_[index] = petalPage(held, StatScaling::Normal);
+        riftPetalStats_[index] = petalPage(held, StatScaling::Rift);
         ++creationRevision_;
     }
 }
@@ -2288,13 +2299,12 @@ std::uint16_t ContentRegistry::putCreationMob(std::uint16_t index, const std::st
     // A gap -- an index past the end -- is filled with retired blanks, so
     // every index below this one still names something.
     padCreationBlanks(index);
-    std::array<MobStats, kRarityCount> stats;
-    for (int t = 0; t < kRarityCount; ++t) {
-        stats[static_cast<std::size_t>(t)] = buildMobStats(config, static_cast<Rarity>(t));
-    }
+    const std::array<MobStats, kRarityCount> stats = mobPage(config, StatScaling::Normal);
+    const std::array<MobStats, kRarityCount> rift = mobPage(config, StatScaling::Rift);
     if (index == mobs_.size()) {
         mobs_.push_back(std::move(config));
         mobStats_.push_back(stats);
+        riftMobStats_.push_back(rift);
     } else {
         // An edit, or a blank being filled: in place, so the index and every
         // entity carrying it stay put.
@@ -2302,6 +2312,7 @@ std::uint16_t ContentRegistry::putCreationMob(std::uint16_t index, const std::st
         if (!was.empty() && was != skinId) creationMobIds_.erase(was);
         mobs_[index] = std::move(config);
         mobStats_[index] = stats;
+        riftMobStats_[index] = rift;
     }
     creationMobIds_[skinId] = index;
     creationMobSources_[index] = CreationSource{entry, entry.dump()};
@@ -2358,18 +2369,18 @@ std::uint16_t ContentRegistry::putCreationPetal(std::uint16_t index, const std::
     config.creationRetired = retired;
 
     padCreationPetalBlanks(index);
-    std::array<PetalStats, kRarityCount> stats;
-    for (int t = 0; t < kRarityCount; ++t) {
-        stats[static_cast<std::size_t>(t)] = buildPetalStats(config, static_cast<Rarity>(t));
-    }
+    const std::array<PetalStats, kRarityCount> stats = petalPage(config, StatScaling::Normal);
+    const std::array<PetalStats, kRarityCount> rift = petalPage(config, StatScaling::Rift);
     if (index == petals_.size()) {
         petals_.push_back(std::move(config));
         petalStats_.push_back(stats);
+        riftPetalStats_.push_back(rift);
     } else {
         const std::string& was = petals_[index].creationSkinId;
         if (!was.empty() && was != skinId) creationPetalIds_.erase(was);
         petals_[index] = std::move(config);
         petalStats_[index] = stats;
+        riftPetalStats_[index] = rift;
     }
     creationPetalIds_[skinId] = index;
     creationPetalSources_[index] = CreationSource{entry, entry.dump()};
@@ -2388,12 +2399,9 @@ void ContentRegistry::padCreationPetalBlanks(std::size_t size) {
         blank.name = "Unknown";
         blank.creation = true;
         blank.creationRetired = true;
-        std::array<PetalStats, kRarityCount> stats;
-        for (int t = 0; t < kRarityCount; ++t) {
-            stats[static_cast<std::size_t>(t)] = buildPetalStats(blank, static_cast<Rarity>(t));
-        }
+        petalStats_.push_back(petalPage(blank, StatScaling::Normal));
+        riftPetalStats_.push_back(petalPage(blank, StatScaling::Rift));
         petals_.push_back(std::move(blank));
-        petalStats_.push_back(stats);
         ++creationRevision_;
     }
 }
@@ -2422,12 +2430,9 @@ void ContentRegistry::padCreationBlanks(std::size_t size) {
         blank.noEggDrop = true;
         blank.creation = true;
         blank.creationRetired = true;
-        std::array<MobStats, kRarityCount> stats;
-        for (int t = 0; t < kRarityCount; ++t) {
-            stats[static_cast<std::size_t>(t)] = buildMobStats(blank, static_cast<Rarity>(t));
-        }
+        mobStats_.push_back(mobPage(blank, StatScaling::Normal));
+        riftMobStats_.push_back(mobPage(blank, StatScaling::Rift));
         mobs_.push_back(std::move(blank));
-        mobStats_.push_back(stats);
         ++creationRevision_;
     }
 }
@@ -2537,6 +2542,12 @@ const MobStats& ContentRegistry::mobStats(std::uint16_t index, Rarity r) const {
     return kMissing[tier];
 }
 
+const MobStats& ContentRegistry::mobStats(std::uint16_t index, Rarity r,
+                                          StatScaling scaling) const {
+    if (scaling != StatScaling::Rift || index >= riftMobStats_.size()) return mobStats(index, r);
+    return riftMobStats_[index][static_cast<std::size_t>(rarityIndex(clampRarity(rarityIndex(r))))];
+}
+
 MobStats ContentRegistry::universalMobStats(std::uint16_t index) const {
     MobStats stats = mobStats(index, Rarity::Apex);
     stats.health *= kUniversalBossHealthScale;
@@ -2556,19 +2567,22 @@ MobStats ContentRegistry::universalMobStats(std::uint16_t index) const {
 
 namespace {
 
-MobStats buildMobStats(const MobConfig& c, Rarity r) {
+MobStats buildMobStats(const MobConfig& c, Rarity r, StatScaling scaling) {
     // No mob is universal; one asked for anyway is an apex.
     const int tier = ladderIndex(clampRarity(rarityIndex(r)));
     const std::size_t t = static_cast<std::size_t>(tier);
+    const bool rift = scaling == StatScaling::Rift;
 
     MobStats s;
     // `size` already carries the rarity step, so mass -- gardn's, off the
     // radius -- gets the rarity growth for free and a mythic shrugs off more
     // than a bee does, without becoming a wall.
     const double scaledSize = c.size * kMobSizeScale[t];
-    s.health = c.health * kMobHealthScale[t];
-    s.damage = c.damage * kMobDamageScale[t];
-    s.armor = c.armor * kMobArmorScale[t];
+    // On the Rift every strength ladder is florr's gentle one, and health
+    // its cube; size, speed and the rest climb as anywhere.
+    s.health = c.health * (rift ? riftMobHealthScale(r) : kMobHealthScale[t]);
+    s.damage = c.damage * (rift ? riftScale(r) : kMobDamageScale[t]);
+    s.armor = c.armor * (rift ? riftScale(r) : kMobArmorScale[t]);
     s.evasion = c.evasion;
     s.radius = scaledSize * kMobBaseRadius;
     s.mass = bodyMassForRadius(s.radius) * (c.speed == 0.0 ? kAnchoredMassScale : 1.0);
@@ -2591,7 +2605,7 @@ MobStats buildMobStats(const MobConfig& c, Rarity r) {
     s.attackCooldownMillis = c.cooldownMillis;
     // Poison is damage, so it rides the damage ladder; otherwise an apex
     // centipede's bite would tick for exactly what a common one's does.
-    s.poisonPerSecond = c.poisonPerSecond * kMobDamageScale[t];
+    s.poisonPerSecond = c.poisonPerSecond * (rift ? riftScale(r) : kMobDamageScale[t]);
     s.poisonDurationMillis = c.poisonDurationMillis;
     s.visualScale = c.visualScale;
     s.spawnWeight = c.spawnWeight;
@@ -2617,7 +2631,7 @@ MobStats buildMobStats(const MobConfig& c, Rarity r) {
     return s;
 }
 
-PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
+PetalStats buildPetalStats(const PetalConfig& c, Rarity r, StatScaling scaling) {
     // Universal reads everything below at apex, `tier`, except health and
     // damage, which take `strength` -- apex's times 3. Projectile
     // reflection is an explicit exception: its curves use the actual rarity,
@@ -2627,13 +2641,19 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     // Admin starts from apex times kAdminStrengthBoost / 25 -- what universal
     // was before it became 3x -- and the Admin block at the end multiplies
     // its damage and health by 25, landing on kAdminStrengthBoost exactly.
+    //
+    // On the Rift (florr's Rift, the Custom mode) every one of these ladders
+    // is florr's gentle one: a tier of petal counts for far less there.
+    // Universal and Admin keep their boost over apex on it.
+    const bool rift = scaling == StatScaling::Rift;
+    const double rung = rift ? riftScale(tier) : petalStatScale(tier);
     const double strength = graded == Rarity::Admin
-                                ? petalStatScale(Rarity::Apex) * (kAdminStrengthBoost / 25.0)
-                                : petalStrengthScale(graded);
-    const double stat = petalStatScale(tier);
-    const double heal = petalHealScale(tier);
+                                ? rung * (kAdminStrengthBoost / 25.0)
+                                : rung * strengthBoost(graded);
+    const double stat = rung;
+    const double heal = rift ? rung : petalHealScale(tier);
     const double modifier = petalModifierScale(tier);
-    const double mana = petalManaScale(tier);
+    const double mana = rift ? rung : petalManaScale(tier);
 
     PetalStats s;
     s.damage = c.elementalDamage.value_or(c.damage) * strength;
@@ -2649,7 +2669,7 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r) {
     // Petal armour -- bone's, icosahedron's -- climbs the full 3x ladder at
     // every tier. It used to follow the mob armour ladder, which stops at
     // ultra, so an ultra, super, eternal and apex bone all had the same 7290.
-    s.petalArmor = c.petalArmor * petalStatScale(tier);
+    s.petalArmor = c.petalArmor * stat;
     // A claw's bonus is damage, so it is on the damage ladder beside `damage`.
     s.critDamage = c.clawCritDamage * strength;
     // A fraction of the damage dealt, and that damage already climbs.
@@ -3046,6 +3066,15 @@ const PetalStats& ContentRegistry::petalStats(std::uint16_t index, Rarity r) con
         return stats;
     }();
     return kMissing[tier];
+}
+
+const PetalStats& ContentRegistry::petalStats(std::uint16_t index, Rarity r,
+                                              StatScaling scaling) const {
+    if (scaling != StatScaling::Rift || index >= riftPetalStats_.size()) {
+        return petalStats(index, r);
+    }
+    return riftPetalStats_[index]
+                          [static_cast<std::size_t>(rarityIndex(clampRarity(rarityIndex(r))))];
 }
 
 // ---------------------------------------------------------------------------
