@@ -874,7 +874,7 @@ void GameServer::adminDbRefreshLive(const std::string& userId) {
             // A run in the ring plays on a scratch copy that carries the
             // account's XP and stars; without these the run's copy would put
             // the old figures back at the next save.
-            if (other.arena) {
+            if (other.arena && !other.customRun) {
                 other.arena->totalXp = record.totalXp;
                 other.arena->stars = record.stars;
             }

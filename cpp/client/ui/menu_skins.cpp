@@ -582,6 +582,9 @@ enum class Act : std::uint8_t {
     /// and its spawn group (`dir` -1 or +1), the footer's Export and Add to
     /// game, and a Browse card's Copy JSON and Add to game (`id`).
     Kind, View, Ai, Group, Export, AddToGame, CopyJson, AddCard,
+    /// A mob design's Drops view: pick row `i`, turn its petal (`dir`), step
+    /// its chance (`delta`), remove it, or add one.
+    DropSelect, DropPetal, DropChance, DropRemove, DropAdd,
     /// The selected shape's gradient: `i` a SkinGradient; and the colour
     /// its gradient runs into (`color`, "" for none).
     Gradient, Fill2,
@@ -708,6 +711,14 @@ struct Studio {
     /// A design's right column shows its Stats rather than the selected
     /// shape's properties.
     bool statsView = false;
+    /// ...or, for a mob, its Drops (statsView is then false).
+    bool dropsView = false;
+    /// The Drops view's row the petal search picks for, and the search.
+    int dropSelected = 0;
+    std::string dropSearch;
+    TextFieldState dropSearchField;
+    /// The search box as last drawn, empty when not on screen.
+    Rect dropSearchRect;
     /// The Stats view's description box, as last drawn (empty when not on
     /// screen), and its caret.
     Rect descRect;
@@ -846,6 +857,11 @@ struct Studio {
     void drawProps(Canvas&, Rect, double timeSeconds);
     /// A design's numbers, its behaviour and its description.
     void drawStats(Canvas&, Rect, double timeSeconds);
+    /// A mob design's drop table: petal and chance per row.
+    void drawDrops(Canvas&, Rect, double timeSeconds);
+    /// Turns drop row `row`'s petal `steps` along the petals the search
+    /// matches, or sets it to the first match (steps 0).
+    void turnDropPetal(int row, int steps);
     /// The Shape / Stats switch over a design's right column. Returns the
     /// column under it.
     Rect drawViewSwitch(Canvas&, Rect);
@@ -1427,12 +1443,14 @@ void Studio::drawProps(Canvas& canvas, Rect r, double timeSeconds) {
 }
 
 Rect Studio::drawViewSwitch(Canvas& canvas, Rect r) {
-    static const char* const kLabels[] = {"Shape", "Stats"};
-    for (int i = 0; i < 2; ++i) {
+    static const char* const kLabels[] = {"Shape", "Stats", "Drops"};
+    // Only a mob has a drop table.
+    const int views = kind == SkinKind::Mob ? 3 : 2;
+    for (int i = 0; i < views; ++i) {
         Action pick;
         pick.k = Act::View;
         pick.i = i;
-        const bool active = (i == 1) == statsView;
+        const bool active = i == 2 ? dropsView : i == 1 ? statsView : !statsView && !dropsView;
         actionChip(canvas, {r.x + i * (kViewChipW + kTabGap), r.y, kViewChipW, kViewChipH},
                    kLabels[i], pick, active ? kAccentPurple : kRowFill, kBodySize);
     }
@@ -1527,6 +1545,173 @@ void Studio::drawStats(Canvas& canvas, Rect r, double timeSeconds) {
              installOffered ? "Export copies its JSON; Add to game puts it in this one."
                             : "Export copies it as a JSON entry for the game's data.",
              r.x, cy, label(kCaptionSize));
+}
+
+namespace {
+
+/// The petals a design's drop row may name: the studio's published petal
+/// designs first, newest last, then every catalogue petal a mob may drop --
+/// petalIsDesignDrop, what the server honours. With `search`, only those whose
+/// name or id holds it, case-blind.
+std::vector<std::uint16_t> dropCandidates(const std::string& search) {
+    std::string needle = lowerCase(search);
+    while (!needle.empty() && needle.front() == ' ') needle.erase(0, 1);
+    while (!needle.empty() && needle.back() == ' ') needle.pop_back();
+    const ContentRegistry& registry = content();
+    std::vector<std::uint16_t> out;
+    const auto consider = [&](std::uint16_t index) {
+        if (!petalIsDesignDrop(registry, index)) return;
+        const PetalConfig& petal = registry.petal(index);
+        if (!needle.empty() && lowerCase(petal.name).find(needle) == std::string::npos &&
+            lowerCase(petal.id).find(needle) == std::string::npos) {
+            return;
+        }
+        out.push_back(index);
+    };
+    for (std::size_t i = registry.filePetalCount(); i < registry.petalCount(); ++i) {
+        consider(static_cast<std::uint16_t>(i));
+    }
+    for (const std::uint16_t index : registry.petalDisplayOrder()) consider(index);
+    return out;
+}
+
+} // namespace
+
+void Studio::turnDropPetal(int row, int steps) {
+    if (row < 0 || row >= static_cast<int>(stats.drops.size())) return;
+    // The arrows walk every petal; the search, when it picks (steps 0), picks
+    // its first match. Narrowing the arrows to the search as well stranded
+    // every other row on whatever was last typed.
+    const std::vector<std::uint16_t> candidates = dropCandidates(steps == 0 ? dropSearch : "");
+    if (candidates.empty()) return;
+    CreationDrop& drop = stats.drops[static_cast<std::size_t>(row)];
+    const std::uint16_t current = content().petalIndex(drop.petal);
+    const auto at = std::find(candidates.begin(), candidates.end(), current);
+    int next = 0;
+    if (steps != 0 && at != candidates.end()) {
+        const int count = static_cast<int>(candidates.size());
+        next = ((static_cast<int>(at - candidates.begin()) + steps) % count + count) % count;
+    } else if (steps < 0) {
+        next = static_cast<int>(candidates.size()) - 1;
+    }
+    drop.petal = content().petal(candidates[static_cast<std::size_t>(next)]).id;
+    stats = sanitizeCreationStats(kind, stats);
+}
+
+void Studio::drawDrops(Canvas& canvas, Rect r, double timeSeconds) {
+    ui::text(canvas, "Drops", r.x, r.y + 7.0, label(kSectionSize));
+    double cy = r.y + 22.0;
+    ui::text(canvas, "Each row is a petal and the chance a common one drops it;",
+             r.x, cy, label(kCaptionSize));
+    cy += 15.0;
+    ui::text(canvas, "rarer copies drop rarer petals. Used in the Custom mode.", r.x, cy,
+             label(kCaptionSize));
+    cy += 12.0;
+
+    ui::text(canvas, "Find a petal for the selected row", r.x, cy + 7.0, label(kCaptionSize));
+    dropSearchRect = {r.x, cy + 16.0, r.w, 28.0};
+    inputField(canvas, dropSearchRect, dropSearch, "Type a petal name", dropSearchField.focused,
+               timeSeconds, &dropSearchField);
+    cy = dropSearchRect.bottom() + 10.0;
+
+    constexpr double kRowH = 24.0;
+    constexpr double kGap = 4.0;
+    constexpr double kBtnW = 22.0;
+    constexpr double kChanceW = 52.0;
+    const double nameW = std::max(40.0, r.w - kBtnW * 5 - kChanceW - kGap * 6);
+    if (dropSelected >= static_cast<int>(stats.drops.size())) {
+        dropSelected = std::max(0, static_cast<int>(stats.drops.size()) - 1);
+    }
+    for (std::size_t i = 0; i < stats.drops.size(); ++i) {
+        const CreationDrop& drop = stats.drops[i];
+        const int row = static_cast<int>(i);
+        double x = r.x;
+
+        Action back;
+        back.k = Act::DropPetal;
+        back.i = row;
+        back.dir = -1;
+        actionChip(canvas, {x, cy, kBtnW, kRowH}, "<", back, kRowFill, kBodySize);
+        x += kBtnW + kGap;
+
+        // The petal: picked for the search when it is the selected row.
+        const Rect well{x, cy, nameW, kRowH};
+        const bool chosen = row == dropSelected;
+        fillRound(canvas, well, 3.0, chosen ? kAccentPurple : kWell);
+        const std::uint16_t petal = content().petalIndex(drop.petal);
+        const bool usable = petalIsDesignDrop(content(), petal);
+        const bool design = petal < content().petalCount() && content().petal(petal).creation;
+        std::string name = petal < content().petalCount() ? content().petal(petal).name
+                                                          : drop.petal;
+        // A studio petal is marked, so it is not taken for the game's own of
+        // the same name.
+        if (design && usable) name += " *";
+        canvas.save();
+        canvas.beginPath();
+        canvas.rect(static_cast<float>(well.x + 2.0), static_cast<float>(well.y),
+                    static_cast<float>(well.w - 4.0), static_cast<float>(well.h));
+        canvas.clip();
+        // A petal no mob may drop (an id this build lacks, an admin petal, a
+        // deleted petal design) is kept, as typed, but the server skips it:
+        // said here in its colour.
+        const TextStyle nameStyle = label(kBodySize, Align::Centre, usable ? kPaper : 0xFF8080u);
+        ui::text(canvas, usable ? name : name + " (no drop)", well.x + well.w / 2,
+                 well.y + well.h / 2, nameStyle);
+        canvas.restore();
+        Action select;
+        select.k = Act::DropSelect;
+        select.i = row;
+        addRegion(well, select);
+        x += nameW + kGap;
+
+        Action next = back;
+        next.dir = 1;
+        actionChip(canvas, {x, cy, kBtnW, kRowH}, ">", next, kRowFill, kBodySize);
+        x += kBtnW + kGap;
+
+        Action less;
+        less.k = Act::DropChance;
+        less.i = row;
+        less.delta = -0.01;
+        actionChip(canvas, {x, cy, kBtnW, kRowH}, "-", less, kRowFill, kBodySize);
+        x += kBtnW + kGap;
+        const Rect chance{x, cy, kChanceW, kRowH};
+        fillRound(canvas, chance, 3.0, kWell);
+        ui::text(canvas, numberText(std::round(drop.chance * 1000.0) / 10.0) + "%",
+                 chance.x + chance.w / 2, chance.y + chance.h / 2,
+                 label(kBodySize, Align::Centre));
+        x += kChanceW + kGap;
+        Action more = less;
+        more.delta = 0.01;
+        actionChip(canvas, {x, cy, kBtnW, kRowH}, "+", more, kRowFill, kBodySize);
+        x += kBtnW + kGap;
+
+        Action remove;
+        remove.k = Act::DropRemove;
+        remove.i = row;
+        iconBtn(canvas, {x, cy + 1.0, kBtnW, kRowH - 2.0}, 2, remove);
+        cy += kRowH + 6.0;
+    }
+
+    if (stats.drops.empty()) {
+        ui::text(canvas, "No drops yet: it leaves nothing behind.", r.x, cy + 6.0,
+                 label(kCaptionSize));
+        cy += 18.0;
+    }
+    if (static_cast<int>(stats.drops.size()) < kMaxCreationDrops) {
+        Action add;
+        add.k = Act::DropAdd;
+        actionChip(canvas, {r.x, cy + 2.0, 96.0, kRowH}, "Add drop", add, kRowFill, kBodySize);
+        cy += kRowH + 8.0;
+    } else {
+        ui::text(canvas, "At most " + std::to_string(kMaxCreationDrops) + " drops.", r.x, cy + 6.0,
+                 label(kCaptionSize));
+        cy += 18.0;
+    }
+    ui::text(canvas, "Shift-click < > or - + for ten steps.", r.x, cy + 4.0,
+             label(kCaptionSize));
+    ui::text(canvas, "* your studio's petals: publish a Petal design to drop it.", r.x,
+             cy + 19.0, label(kCaptionSize));
 }
 
 void Studio::drawPicker(Canvas& canvas, Rect r, const std::string& current,
@@ -1960,7 +2145,7 @@ void Studio::draw(MenuContext& ctx) {
     regions.clear();
     // Set again if the picker, or the Stats view's description box, is drawn
     // this frame.
-    pickerSquare = pickerHue = pickerHex = descRect = Rect{};
+    pickerSquare = pickerHue = pickerHex = descRect = dropSearchRect = Rect{};
 
     const Rect panel = layout.panel;
     regionClip = panel;
@@ -2010,8 +2195,10 @@ void Studio::draw(MenuContext& ctx) {
             if (kind == SkinKind::Skin) {
                 drawProps(canvas, layout.right, ctx.timeSeconds);
             } else {
+                if (kind != SkinKind::Mob) dropsView = false;
                 const Rect column = drawViewSwitch(canvas, layout.right);
-                if (statsView) drawStats(canvas, column, ctx.timeSeconds);
+                if (dropsView) drawDrops(canvas, column, ctx.timeSeconds);
+                else if (statsView) drawStats(canvas, column, ctx.timeSeconds);
                 else drawProps(canvas, column, ctx.timeSeconds);
             }
         }
@@ -2289,7 +2476,13 @@ void Studio::requestAddToGame(MenuContext& ctx, SkinKind designKind, const std::
     request.kind = designKind;
     request.id = id;
     request.name = name;
-    request.entry = creationEntry(designKind, name, designShapes, designStats).dump();
+    Json entry = creationEntry(designKind, name, designShapes, designStats);
+    // Its drop rows, for the offline page to file in mob_drops.json.
+    if (designKind == SkinKind::Mob) {
+        Json drops = creationDropEntry(designStats);
+        if (drops.isObject()) entry[kCreationDropsKey] = std::move(drops);
+    }
+    request.entry = entry.dump();
     ctx.creationRequest = std::move(request);
 }
 
@@ -2712,9 +2905,49 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
             break;
         case Act::View:
             statsView = a.i == 1;
+            dropsView = a.i == 2 && kind == SkinKind::Mob;
             closePicker();
             descField.blur();
+            dropSearchField.blur();
             break;
+        case Act::DropSelect:
+            dropSelected = a.i;
+            break;
+        case Act::DropPetal: {
+            const bool shift = ctx.window.keyDown(Key::LeftShift) ||
+                               ctx.window.keyDown(Key::RightShift);
+            dropSelected = a.i;
+            turnDropPetal(a.i, shift ? a.dir * 10 : a.dir);
+            break;
+        }
+        case Act::DropChance: {
+            if (a.i < 0 || a.i >= static_cast<int>(stats.drops.size())) break;
+            const bool shift = ctx.window.keyDown(Key::LeftShift) ||
+                               ctx.window.keyDown(Key::RightShift);
+            CreationDrop& drop = stats.drops[static_cast<std::size_t>(a.i)];
+            drop.chance = std::round((drop.chance + (shift ? a.delta * 10.0 : a.delta)) * 1000.0) /
+                          1000.0;
+            dropSelected = a.i;
+            stats = sanitizeCreationStats(kind, stats);
+            break;
+        }
+        case Act::DropRemove:
+            if (a.i < 0 || a.i >= static_cast<int>(stats.drops.size())) break;
+            stats.drops.erase(stats.drops.begin() + a.i);
+            dropSelected = std::max(0, std::min(dropSelected, static_cast<int>(stats.drops.size()) - 1));
+            break;
+        case Act::DropAdd: {
+            if (static_cast<int>(stats.drops.size()) >= kMaxCreationDrops) break;
+            CreationDrop drop;
+            drop.petal = "basic";
+            drop.chance = 0.5;
+            stats.drops.push_back(drop);
+            dropSelected = static_cast<int>(stats.drops.size()) - 1;
+            // The search's first match, when one is typed: what the player
+            // was looking for.
+            turnDropPetal(dropSelected, 0);
+            break;
+        }
         case Act::Ai:
             stats.ai = static_cast<CreationAi>(a.i);
             stats = sanitizeCreationStats(kind, stats);
@@ -2785,12 +3018,14 @@ bool Studio::handleInput(MenuContext& ctx) {
     if (tab != Tab::Browse || confirming) searchField.blur();
     // The description box only while the Stats view that holds it is drawn.
     if (descRect.w <= 0 || confirming) descField.blur();
+    if (dropSearchRect.w <= 0 || confirming) dropSearchField.blur();
     const bool naming = tab == Tab::Create && !textMode && nameField.focused;
     const bool editing = tab == Tab::Create && textMode;
     const bool hexing = hexField.focused;
     const bool searching = searchField.focused;
     const bool describing = descField.focused;
-    if (naming || editing || hexing || searching || describing) ctx.wantsText = true;
+    const bool findingDrop = dropSearchField.focused;
+    if (naming || editing || hexing || searching || describing || findingDrop) ctx.wantsText = true;
 
     if (naming) {
         TextEditOptions typing;
@@ -2851,6 +3086,23 @@ bool Studio::handleInput(MenuContext& ctx) {
             stats = sanitizeCreationStats(kind, stats);
             descField.blur();
         }
+    }
+    if (findingDrop) {
+        TextEditOptions typing;
+        typing.maxBytes = 32;
+        // Every keystroke picks the first match for the row in hand.
+        if (editText(ctx.window, dropSearch, dropSearchField, ctx.timeSeconds, typing)) {
+            turnDropPetal(dropSelected, 0);
+        }
+        if (ctx.window.keyPressed(Key::Enter) || ctx.window.keyPressed(Key::Escape)) {
+            dropSearchField.blur();
+        }
+    }
+    if (dropSearchRect.w > 0 && !confirming) {
+        trackTextMouse(ctx.window, dropSearchField, dropSearchRect,
+                       inputFieldRun(dropSearchRect, dropSearch, dropSearchField), dropSearch,
+                       ctx.timeSeconds);
+        if (insideInclusive(dropSearchRect, mouse)) ctx.window.setCursorShape(CursorShape::Text);
     }
     if (descRect.w > 0 && !confirming) {
         trackTextMouse(ctx.window, descField, descRect,

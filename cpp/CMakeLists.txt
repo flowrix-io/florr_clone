@@ -180,6 +180,7 @@ add_library(flix_server STATIC
   server/chat.cpp
   server/connections.cpp
   server/crafting.cpp
+  server/custom_mode.cpp
   server/guild_service.cpp
   server/inventory.cpp
   server/leaderboard.cpp

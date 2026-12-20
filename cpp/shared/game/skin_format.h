@@ -99,6 +99,24 @@ inline constexpr std::size_t kMaxCreationDescriptionLen = 120;
 /// A mob group's id, as mobs.json spells them ("garden", "ant_hell").
 inline constexpr std::size_t kMaxCreationGroupLen = 32;
 
+/// How many drop rows a mob design may list, and the id length one may name.
+inline constexpr int kMaxCreationDrops = 8;
+inline constexpr std::size_t kMaxCreationDropIdLen = 64;
+
+/// One row of a mob design's drop table: a petal, and the chance a common one
+/// drops it. Graded exactly as a data/mob_drops.json row is (`rarity`
+/// "common", `probability` this chance), so a rarer copy of the mob drops a
+/// rarer petal. Untrusted like everything else: the id is filtered to
+/// [a-z0-9_], the chance clamped to 0..1, and a petal the content cannot drop
+/// from a mob is skipped where the table is resolved.
+struct CreationDrop {
+    std::string petal;
+    double chance = 0.5;
+
+    bool operator==(const CreationDrop& o) const { return petal == o.petal && chance == o.chance; }
+    bool operator!=(const CreationDrop& o) const { return !(*this == o); }
+};
+
 /// The numbers a Petal or Mob design carries beside its picture: the part of
 /// its petals.json / mobs.json entry a designer chooses. Everything else in
 /// the entry is derived (creation.h). A petal reads damage, health, size,
@@ -124,11 +142,14 @@ struct CreationStats {
     double xp = 1;
     /// The mob group it spawns with, "" for none (spawned only by hand).
     std::string group;
+    /// What it drops, at most kMaxCreationDrops rows. A mob's only.
+    std::vector<CreationDrop> drops;
 
     bool operator==(const CreationStats& o) const {
         return description == o.description && damage == o.damage && health == o.health &&
                size == o.size && reloadSeconds == o.reloadSeconds && count == o.count &&
-               speed == o.speed && ai == o.ai && xp == o.xp && group == o.group;
+               speed == o.speed && ai == o.ai && xp == o.xp && group == o.group &&
+               drops == o.drops;
     }
     bool operator!=(const CreationStats& o) const { return !(*this == o); }
 };
@@ -148,7 +169,10 @@ inline constexpr double kMaxCreationXp = 10000.0;
 CreationStats defaultCreationStats(SkinKind);
 /// Every number clamped into creationLimits() (a NaN becomes the default),
 /// the description cut to printable ASCII and kMaxCreationDescriptionLen, the
-/// group to [a-z0-9_] and kMaxCreationGroupLen.
+/// group to [a-z0-9_] and kMaxCreationGroupLen. A mob's drops are cut to
+/// kMaxCreationDrops, each id cut to printable ASCII with no spaces or quotes
+/// (an empty one dropped; `c++` stays `c++`) and each chance clamped to 0..1;
+/// a petal's are cleared.
 CreationStats sanitizeCreationStats(SkinKind, CreationStats);
 
 /// A published skin. `id` and `createdAt` are the server's to assign; a client

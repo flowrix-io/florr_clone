@@ -674,8 +674,11 @@ public:
     static constexpr std::uint64_t kEndlessIdlePasses = 150;
 
     /// Makes `realm` endless, its chunks baked by `world`; null makes it an
-    /// empty realm again. Drops whatever grid or chunks it held.
-    void setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world);
+    /// empty realm again. Drops whatever grid or chunks it held. `reachTiles`
+    /// bounds it to a square that many tiles each way from (0, 0) -- the
+    /// Custom mode's (kCustomReachTiles) -- and 0, the default, is the whole
+    /// endless realm (kEndlessReachTiles).
+    void setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world, int reachTiles = 0);
     bool isEndless(Realm realm) const;
     const std::shared_ptr<GeneratedWorld>& endlessWorld(Realm realm) const;
 

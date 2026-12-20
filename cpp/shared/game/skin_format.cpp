@@ -128,6 +128,26 @@ CreationStats sanitizeCreationStats(SkinKind kind, CreationStats s) {
         if (word && group.size() < kMaxCreationGroupLen) group += c;
     }
     s.group = std::move(group);
+    std::vector<CreationDrop> drops;
+    if (kind == SkinKind::Mob) {
+        for (const CreationDrop& raw : s.drops) {
+            if (static_cast<int>(drops.size()) >= kMaxCreationDrops) break;
+            CreationDrop drop;
+            // An id is kept as written: petals.json's keys are not all words
+            // (`c++`, `c--`), and a design petal's is `creation:<skin id>`.
+            // Only what no key can hold goes: spaces, control bytes, quotes.
+            for (const char c : raw.petal) {
+                const auto u = static_cast<unsigned char>(c);
+                const bool printable = u > 0x20 && u < 0x7F && c != '"' && c != '\\';
+                if (printable && drop.petal.size() < kMaxCreationDropIdLen) drop.petal += c;
+            }
+            if (drop.petal.empty()) continue;
+            // In tenths of a percent, the finest step the studio shows.
+            drop.chance = std::round(clampNum(raw.chance, 0.0, 1.0, 0.5) * 1000.0) / 1000.0;
+            drops.push_back(std::move(drop));
+        }
+    }
+    s.drops = std::move(drops);
     return s;
 }
 
@@ -394,6 +414,12 @@ void writeCreationStats(ByteWriter& w, const CreationStats& s) {
     w.u8(static_cast<std::uint8_t>(s.ai));
     w.f64(s.xp);
     w.str(s.group);
+    const std::size_t drops = std::min(s.drops.size(), static_cast<std::size_t>(kMaxCreationDrops));
+    w.u8(static_cast<std::uint8_t>(drops));
+    for (std::size_t i = 0; i < drops; ++i) {
+        w.str(s.drops[i].petal);
+        w.f64(s.drops[i].chance);
+    }
 }
 
 bool readCreationStats(ByteReader& r, CreationStats& out) {
@@ -408,6 +434,15 @@ bool readCreationStats(ByteReader& r, CreationStats& out) {
     const std::uint8_t ai = r.u8();
     s.xp = r.f64();
     s.group = r.str();
+    // Every row is read, so the reader stays in step; the sanitiser keeps
+    // kMaxCreationDrops of them.
+    const std::uint8_t drops = r.u8();
+    for (int i = 0; i < drops && r.ok(); ++i) {
+        CreationDrop drop;
+        drop.petal = r.str();
+        drop.chance = r.f64();
+        s.drops.push_back(std::move(drop));
+    }
     if (!r.ok()) return false;
     // An AI this build does not know is a passive one: the record was read
     // whole either way, so the reader is still in step.
@@ -538,6 +573,18 @@ Json creationStatsToJson(const CreationStats& s) {
     out["ai"] = creationAiName(s.ai);
     out["xp"] = s.xp;
     out["group"] = s.group;
+    // Only when there is one, so a design saved before drops existed and
+    // never given any is written as it was.
+    if (!s.drops.empty()) {
+        Json drops = Json::array();
+        for (const CreationDrop& drop : s.drops) {
+            Json row = Json::object();
+            row["petal"] = drop.petal;
+            row["chance"] = drop.chance;
+            drops.push(std::move(row));
+        }
+        out["drops"] = std::move(drops);
+    }
     return out;
 }
 
@@ -557,6 +604,16 @@ CreationStats creationStatsFromJson(SkinKind kind, const Json& value) {
                            : CreationAi::Passive;
     s.xp = value["xp"].asDouble(s.xp);
     s.group = value["group"].asString();
+    const Json& drops = value["drops"];
+    if (drops.isArray()) {
+        for (const Json& row : drops.items()) {
+            if (!row.isObject()) continue;
+            CreationDrop drop;
+            drop.petal = row["petal"].asString();
+            drop.chance = row["chance"].asDouble(drop.chance);
+            s.drops.push_back(std::move(drop));
+        }
+    }
     return sanitizeCreationStats(kind, std::move(s));
 }
 

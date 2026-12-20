@@ -787,7 +787,16 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
                     static_cast<float>(camera.viewportHeight()));
 
     if (map != nullptr && map->endless() != nullptr) {
-        drawEndlessTerrain(canvas, camera, *map);
+        drawEndlessTerrain(canvas, camera, map->endless(), kEndlessReachTiles);
+        return;
+    }
+    // The Custom mode's: the generator's ground, cut to its square. Past the
+    // square stays black, as past any map's edge.
+    if (realm == kCustomRealm) {
+        if (terrain_ != nullptr && terrain_->endlessWorld(realm)) {
+            drawEndlessTerrain(canvas, camera, terrain_->endlessWorld(realm).get(),
+                               kCustomReachTiles);
+        }
         return;
     }
 
@@ -869,8 +878,13 @@ namespace {
 constexpr int kEndlessBakesPerFrame = 2;
 } // namespace
 
-void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, const MapData& realmMap) const {
-    GeneratedWorld* world = realmMap.endless();
+void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, GeneratedWorld* world,
+                                       int reachTiles) const {
+    if (world == nullptr) return;
+    // The tiles drawn: -reach .. reach - 1 on each axis, and the chunks those
+    // are in.
+    const int reach = std::clamp(reachTiles, 1, kEndlessReachTiles);
+    const int chunkLo = endlessChunkOf(-reach), chunkHi = endlessChunkOf(reach - 1);
     if (endlessWorld_ != world) {
         endlessWorld_ = world;
         endlessChunks_.clear();
@@ -881,10 +895,10 @@ void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, con
     const auto chunkOf = [&](double at) {
         return static_cast<int>(std::clamp(std::floor(at / chunkWorld), -1e9, 1e9));
     };
-    const int cx0 = std::max(-kEndlessReachChunks, chunkOf(visible.left()));
-    const int cy0 = std::max(-kEndlessReachChunks, chunkOf(visible.top()));
-    const int cx1 = std::min(kEndlessReachChunks - 1, chunkOf(visible.right()));
-    const int cy1 = std::min(kEndlessReachChunks - 1, chunkOf(visible.bottom()));
+    const int cx0 = std::max(chunkLo, chunkOf(visible.left()));
+    const int cy0 = std::max(chunkLo, chunkOf(visible.top()));
+    const int cx1 = std::min(chunkHi, chunkOf(visible.right()));
+    const int cy1 = std::min(chunkHi, chunkOf(visible.bottom()));
 
     // Let go of what is well off screen; the world bakes it the same again.
     // Two chunks out rather than one with the cache on: a cached chunk of
@@ -927,7 +941,7 @@ void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, con
     const int ring = terrainCache_ ? 1 : 0;
     for (int cy = cy0 - ring; cy <= cy1 + ring; ++cy) {
         for (int cx = cx0 - ring; cx <= cx1 + ring; ++cx) {
-            if (!endlessChunkInRealm(cx) || !endlessChunkInRealm(cy)) continue;
+            if (cx < chunkLo || cx > chunkHi || cy < chunkLo || cy > chunkHi) continue;
             const bool onScreen = cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1;
             const double d =
                 distanceSq(middle, {(cx + 0.5) * chunkWorld, (cy + 0.5) * chunkWorld});
@@ -977,10 +991,10 @@ void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, con
     const auto cellOf = [](double at) {
         return static_cast<int>(std::clamp(std::floor(at / kTileSize), -2e9, 2e9));
     };
-    const int tx0 = std::max(-kEndlessReachTiles, cellOf(visible.left()));
-    const int ty0 = std::max(-kEndlessReachTiles, cellOf(visible.top()));
-    const int tx1 = std::min(kEndlessReachTiles - 1, cellOf(visible.right()));
-    const int ty1 = std::min(kEndlessReachTiles - 1, cellOf(visible.bottom()));
+    const int tx0 = std::max(-reach, cellOf(visible.left()));
+    const int ty0 = std::max(-reach, cellOf(visible.top()));
+    const int tx1 = std::min(reach - 1, cellOf(visible.right()));
+    const int ty1 = std::min(reach - 1, cellOf(visible.bottom()));
     if (tx1 < tx0 || ty1 < ty0) return;
 
     // Through the chunk cache, as a map file's cells are: painting the
@@ -990,10 +1004,10 @@ void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, con
     if (terrainCache_ && !endlessArt_.empty()) {
         TerrainSource source;
         source.key = world;
-        source.x0 = -kEndlessReachTiles;
-        source.y0 = -kEndlessReachTiles;
-        source.x1 = kEndlessReachTiles - 1;
-        source.y1 = kEndlessReachTiles - 1;
+        source.x0 = -reach;
+        source.y0 = -reach;
+        source.x1 = reach - 1;
+        source.y1 = reach - 1;
         source.paint = [&](Canvas& into, int px0, int py0, int px1, int py1, double side,
                            const std::function<Vec2(int, int)>& corner) {
             paintCells(into, px0, py0, px1, py1, side, corner);

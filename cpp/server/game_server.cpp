@@ -217,6 +217,9 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     };
     if (config.passwordCost > 0) database_.setPasswordCost(config.passwordCost);
     if (!shard) foldLookAlikeSkins();
+    // The Custom mode's petals and mobs. A shard holds no catalogue, and the gateway
+    // refuses the mode, so neither has any.
+    if (!shard && config.role != ServerConfig::Role::Gateway) loadCreationDesigns();
 
     // Kept in a file beside the database, never anywhere a client can reach:
     // reading it is what proves an admin also has the machine. A first start
@@ -517,6 +520,11 @@ void GameServer::syncLiveProgress() {
         const Session& session = entry.second;
         if (session.eventKit || session.userId.empty() || !session.playing()) continue;
         if (!world_.isAlive(session.entity)) continue;
+        // Two numbers onto a record in memory: nothing for the journal.
+        if (session.customRun) {
+            persistPlayer(session);
+            continue;
+        }
         const PlayerProgress* live = world_.tryGet<PlayerProgress>(session.entity);
         if (live == nullptr) continue;
         if (const PlayerRecord* record = database_.findProgress(session.userId)) {

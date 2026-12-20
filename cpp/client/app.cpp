@@ -247,6 +247,9 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
     // teleporter first. pickerTabs() files these under one tab per biome.
     spawnChoices_.push_back(
         SpawnChoice{kMazeSpawnChoice, "Maze", 0x573D80u, Realm::Maze, -1, {}, {}});
+    // The Custom mode: a PVP disc of the skin studio's mob designs.
+    spawnChoices_.push_back(
+        SpawnChoice{kCustomSpawnChoice, "Custom", 0xC0399Bu, kCustomRealm, -1, {}, {}});
     spawnChoices_.push_back(
         SpawnChoice{kTrialsSpawnChoice, "Trial Grounds", 0x8A63D2u, kWavesRealm, -1, {}, {}});
     spawnChoices_.push_back(SpawnChoice{kAdminArenaSpawnChoice, "Admin Arena", 0xFFB020u, kAdminArenaRealm, -1, {}, "admin_arena"});
@@ -617,6 +620,11 @@ void App::frame(double dt) {
     framePhases_ = FramePhases{};
 
     pollNetwork();
+    // The skin-studio designs the server put or changed: their pictures.
+    for (const NetClient::ChangedDesign& design : net_.takeChangedCreationDesigns()) {
+        if (design.petal) sprites_.refreshPetal(content(), design.index);
+        else sprites_.refreshMob(content(), design.index);
+    }
     takePhase(framePhases_.net);
     // An endless realm's chunks the minimap read, let go behind the flower.
     net_.trimEndlessTerrain(net_.view().selfDrawnPosition(), 2);

@@ -2019,6 +2019,34 @@ private:
     /// A flower died in the ring: its score and its whole arena bag go to the
     /// flower that killed it, if that was another arena player.
     void settleArenaDeath(Session& victim, Entity killer);
+
+    // --- The Custom mode (server/custom_mode.cpp) -------------------------
+    /// The account's Custom-mode record, taken out of customRuns_ (a fresh
+    /// starter one the first time since the restart) for `session.arena`.
+    std::unique_ptr<PlayerRecord> takeCustomRun(const Session&);
+    /// Puts the session's Custom-mode record back into customRuns_.
+    void stashCustomRun(Session&);
+    /// Where a flower arrives in the Custom mode: open ground somewhere on
+    /// the square, never one fixed door.
+    Vec2 customSpawnPoint();
+    /// A flower died in the Custom mode: the three highest-rarity petals it
+    /// holds there, bag and ring, Basic excepted, fall where it died for
+    /// anybody to take.
+    void settleCustomDeath(Session& victim);
+    /// Registers (or updates) a Petal design as a runtime petal type, or a
+    /// Mob design as a runtime mob type. False for a Skin, or a design that
+    /// would not parse.
+    bool putCreationDesign(const CustomSkin& skin);
+    /// Every Petal and Mob design in the catalogue, petals first, each oldest
+    /// first: run at startup.
+    void loadCreationDesigns();
+    /// Tells every client about one design's index: its whole record, or
+    /// (skin null) only that it is retired. `kind` is net::kCreationDesign*.
+    void broadcastCreationDesign(std::uint8_t kind, std::uint16_t index, const CustomSkin* skin);
+    /// Every design, to one connection.
+    void sendCreationDesigns(net::Connection&);
+    /// The design `skinId` is gone: no more of it spawn or drop.
+    void retireCreationDesign(const std::string& skinId);
     /// Copies the live entity's progress back onto the account record. Called
     /// on leave, on death, and at the end of every tick the figures moved in
     /// (syncLiveProgress) -- so the database journal holds them before the
@@ -2514,6 +2542,10 @@ private:
         SkinLook look;
     };
     std::unordered_map<std::string, CachedSkinLook> skinLooks_;
+    /// Every account's Custom-mode record that is not on a body right now,
+    /// by user id. Memory only: the Custom mode's progress is wiped by a
+    /// restart, by design.
+    std::unordered_map<std::string, std::unique_ptr<PlayerRecord>> customRuns_;
     /// skinTally's counts, by skin id. Kept in step by handleVoteSkin; set
     /// stale by whatever rewrites account rows wholesale -- the start, the
     /// guest sweep, the admin editor -- and recounted on the next read.

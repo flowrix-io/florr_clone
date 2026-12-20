@@ -604,6 +604,10 @@ void GameServer::handleHello(Session& session, net::Connection& connection, Byte
         return;
     }
     session.stage = SessionStage::Anonymous;
+    // The skin studio's petal and mob designs, before anything could show
+    // one: they are types the client's content does not have
+    // (custom_mode.cpp).
+    sendCreationDesigns(connection);
 }
 
 bool GameServer::writeWelcome(ByteWriter& w, std::uint16_t version, std::uint32_t clientContent) const {

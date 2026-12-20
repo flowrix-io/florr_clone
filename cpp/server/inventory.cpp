@@ -20,16 +20,28 @@ namespace flix {
 // Inventory keys additionally carry a "petal_" prefix that loadout entries do
 // not. That is the old schema's one real wart, and it is load-bearing: change
 // either side and every stored loadout is orphaned.
+//
+// A skin-studio petal design is the exception, in a namespace of its own: its
+// id, `custom_petal:<skin id>`, is its whole key, with no `petal_` in front
+// (kCustomPetalPrefix). Only a Custom-mode record ever holds one.
+
+std::string inventoryKeyForPetalId(const std::string& petalId) {
+    return isCustomPetalId(petalId) ? petalId : "petal_" + petalId;
+}
 
 std::string inventoryKey(std::uint16_t petalIndex) {
-    return "petal_" + content().petal(petalIndex).id;
+    return inventoryKeyForPetalId(content().petal(petalIndex).id);
 }
 
 // Declared in game_server.h rather than game_server_internal.h, because the
 // dashboard's view of a bag (server/admin_dashboard.cpp) reads these keys too.
 std::uint16_t petalIndexFromInventoryKey(const std::string& key) {
-    const std::string id = key.rfind("petal_", 0) == 0 ? key.substr(6) : key;
-    return content().petalIndex(id);
+    if (key.rfind("petal_", 0) == 0) {
+        const std::string id = key.substr(6);
+        // `petal_custom_petal:...` is no key: the two namespaces never mix.
+        return isCustomPetalId(id) ? kInvalidIndex : content().petalIndex(id);
+    }
+    return content().petalIndex(key);
 }
 
 /// Takes `count` from the inventory, or nothing at all when short. Never

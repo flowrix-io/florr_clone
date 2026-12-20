@@ -40,6 +40,16 @@ std::string creationColor(const std::vector<SkinShape>& shapes);
 Json creationEntry(SkinKind kind, const std::string& name,
                    const std::vector<SkinShape>& shapes, const CreationStats& stats);
 
+/// A mob design's drop rows as the data/mob_drops.json entry they would be:
+/// `{"drops": [{"type": "petal", "itemType": id, "rarity": "common",
+/// "probability": chance, ...}]}`, or null for a design with none.
+Json creationDropEntry(const CreationStats& stats);
+
+/// The key the offline page's Add to game carries a mob design's
+/// creationDropEntry under, inside its mobs.json entry: mergeCreations takes
+/// it out again and files it in mob_drops.json.
+inline constexpr const char* kCreationDropsKey = "studio_drops";
+
 /// `"<id>": { ... }` -- what Export copies, ready to paste between two
 /// entries of the file (a comma after the one before it is the paster's).
 std::string creationExportText(SkinKind kind, const std::string& name,
@@ -65,7 +75,9 @@ struct CreationStore {
 };
 
 /// Writes every stored design into `dataDir`'s petals.json and mobs.json, an
-/// entry the shipped file already has being left as the file has it. Run
+/// entry the shipped file already has being left as the file has it. A mob
+/// entry's kCreationDropsKey goes into mob_drops.json instead, where the mob
+/// has no table already. Run
 /// before the content is loaded, so every table either half builds from it
 /// counts the designs as it counts anything else. False, with `errorOut`, when
 /// a file cannot be read, parsed or written; the files are then as they were.

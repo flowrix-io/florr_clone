@@ -279,6 +279,30 @@ One more generated realm, `kWavesRealm`, is the disc of the wave survival mode
 (`shared/game/waves.h`, `server/waves.cpp`). It is reached only through the rift
 `/admin start_waves` opens; see `docs/admin-dashboard.md`.
 
+Another, `kCustomRealm`, is the Custom mode's PVP ground (`server/custom_mode.cpp`):
+the endless realm's generator, seeded off the manifest's generated entry
+(`seed + "/custom"`, `WorldMaps::customWorld`), but bounded to a square
+`kCustomReachTiles` each way from the origin -- four times the arena across
+(`Terrain::setEndlessWorld`'s `reachTiles`; past it is solid, and no chunk out
+there is streamed or drawn). Like the Infinite, its ground never travels: each
+side bakes it from the same seed. `ModeSpawner::runCustom` fills it with
+designs from common to ultra (`kCustomTierWeights`) and, every five minutes
+someone plays, an apex one (`kCustomApexIntervalMillis`). Its mobs are the
+skin studio's Mob designs: each published design is a mob type
+appended after the files' (`ContentRegistry::putCreationMob`, indices from
+`fileMobCount()` up), with the drop rows set in the studio's Drops view. Petal
+designs are petal types the same way (`putCreationPetal`), which only those
+drop rows hand out. Designs have namespaces of their own, apart from the files'
+ids: `custom_mob:<skin id>` and `custom_petal:<skin id>` (also a petal design's
+whole bag key, with no `petal_` in front), resolved through the designs' own
+tables, and no file may use either prefix. They are not in the content hash;
+the server sends them in `CreationDesigns` straight after the Welcome and again
+on every publish, edit or delete, and a deleted design is retired in place,
+never removed, so every index stays put. A flower
+there plays on a record of its own, kept in memory between visits
+(`GameServer::customRuns_`) and gone with the process, and a death drops the
+three rarest petals it holds.
+
 The TypeScript version put the arena at (150000, 150000) and the maze at
 (200000, 200000) inside one world space and guarded every clamp, section
 lookup and grid individually. Here nothing in one realm can reach another by

@@ -1090,6 +1090,18 @@ public:
     /// loaded, and every skin published since. The world renderer resolves a
     /// wearer's id through it; the Browse tab lists skinBrowse() instead.
     const std::vector<CustomSkin>& skinCatalog() const { return skinCatalog_; }
+    /// A skin-studio design put, edited or retired: a petal or a mob index.
+    struct ChangedDesign {
+        bool petal = false;
+        std::uint16_t index = 0;
+    };
+    /// The designs changed since the last call: what the sprite cache has to
+    /// compile again.
+    std::vector<ChangedDesign> takeChangedCreationDesigns() {
+        std::vector<ChangedDesign> out;
+        out.swap(creationDesignsChanged_);
+        return out;
+    }
     const CustomSkin* findSkin(const std::string& id) const;
     /// Whether the skin `id` exists, for a caller that needs it and may be
     /// without it: Unknown asks the server (FetchSkins), so call it every
@@ -1496,6 +1508,7 @@ private:
     /// answers none of the old one's requests.
     void forgetSkinRequests();
     void handleSkinPublished(ByteReader&);
+    void handleCreationDesigns(ByteReader&);
     void handleSkinDeleted(ByteReader&);
     void handleSkinVotes(ByteReader&);
     void handleSkinOpinion(ByteReader&);
@@ -1578,6 +1591,8 @@ private:
     double pollDeadlineMillis_ = 0;
     Json adminTools_ = Json::object();
     std::vector<CustomSkin> skinCatalog_;
+    /// See takeChangedCreationDesigns.
+    std::vector<ChangedDesign> creationDesignsChanged_;
     SkinBrowse skinBrowse_;
     /// Whether skinBrowse_ is a listing asked for on this connection.
     bool browseStarted_ = false;

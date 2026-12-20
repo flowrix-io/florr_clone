@@ -245,6 +245,12 @@ struct Session {
     /// the run's loot reaches the real account when the run ends
     /// (src/server/playerManager.ts:99-158). Null outside the ring.
     std::unique_ptr<PlayerRecord> arena;
+    /// True while `arena` holds the Custom mode's record rather than a PVP
+    /// ring run. The Custom mode borrows the arena's whole scratch-record
+    /// path -- every "not the real account" rule reads `arena` -- but its
+    /// record outlives the body: it goes back to GameServer::customRuns_ when
+    /// the flower leaves or dies, and only a server restart wipes it.
+    bool customRun = false;
     std::uint32_t adminToolsRevision = 0;
     bool marketAccess = false; // Granted near Mr. Bee; revoked on leave/respawn.
     std::unique_ptr<PlayerRecord> eventKit; // Never persisted or refunded.

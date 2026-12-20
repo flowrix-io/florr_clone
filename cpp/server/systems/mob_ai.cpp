@@ -368,9 +368,12 @@ MobAiSystem::Drive MobAiSystem::driveFor(std::uint16_t configIndex, Rarity rarit
     // Content is immutable once loaded, so the per-tier numbers can be cached
     // for the life of the process; a hot reload changes the hash and throws the
     // whole table away rather than leaving one stale row behind.
-    if (registry.contentHash() != drivesHash_) {
+    // A skin-studio design edited in place (creationRevision) is a changed
+    // row as much as a reload is.
+    if (registry.contentHash() != drivesHash_ || registry.creationRevision() != drivesRevision_) {
         drives_.clear();
         drivesHash_ = registry.contentHash();
+        drivesRevision_ = registry.creationRevision();
     }
 
     // An index from outside the tables gets an inert Drive and is never given a

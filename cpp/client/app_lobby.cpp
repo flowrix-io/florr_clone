@@ -352,7 +352,8 @@ void App::updateLobby() {
                 // back to the default rather than staying selected behind a
                 // tab that is not there.
                 if (settings.prestige && (settings.spawnChoice == kArenaSpawnChoice ||
-                                          settings.spawnChoice == kMazeSpawnChoice)) {
+                                          settings.spawnChoice == kMazeSpawnChoice ||
+                                          settings.spawnChoice == kCustomSpawnChoice)) {
                     settings.spawnChoice = defaultSpawnChoice();
                 }
                 pickerTab_ = pickerTabOf(settings.spawnChoice);
@@ -623,12 +624,18 @@ std::vector<App::PickerTab> App::pickerTabs() const {
     // reorders it -- and the maze last.
     std::vector<PickerTab> tabs;
     PickerTab maze{kMazeSpawnChoice, "Maze", 0x573D80u, {}};
+    PickerTab custom{kCustomSpawnChoice, "Custom", 0xC0399Bu, {}};
     for (std::size_t i = 0; i < spawnChoices_.size(); ++i) {
         const SpawnChoice& choice = spawnChoices_[i];
         if (choice.id == kAdminArenaSpawnChoice && !net_.isSkinAdmin()) continue;
         if (choice.id == kMazeSpawnChoice) {
             maze.color = choice.color;
             maze.choices.push_back(i);
+            continue;
+        }
+        if (choice.id == kCustomSpawnChoice) {
+            custom.color = choice.color;
+            custom.choices.push_back(i);
             continue;
         }
         // The Trial Grounds are the trophy button at the row's right end,
@@ -656,9 +663,10 @@ std::vector<App::PickerTab> App::pickerTabs() const {
     for (const PickerTab& tab : tabs) {
         if (tab.id == mazeBiome) maze.color = tab.color;
     }
-    // The maze has no prestige version.
+    // The maze has no prestige version, and neither has the Custom mode.
     if (!prestigeOn()) {
         tabs.push_back(std::move(maze));
+        tabs.push_back(std::move(custom));
     }
     return tabs;
 }

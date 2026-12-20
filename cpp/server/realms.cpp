@@ -154,6 +154,7 @@ std::string GameServer::biomeOfRealm(Realm realm) const {
     if (realm == kAdminArenaRealm) return kAdminArenaSpawnChoice;
     if (realm == Realm::Arena) return kArenaSpawnChoice;
     if (realm == Realm::Maze) return kMazeSpawnChoice;
+    if (realm == kCustomRealm) return kCustomSpawnChoice;
     if (realm == kWavesRealm) return kWavesBiomeId;
     if (isTrialRealm(realm)) return kTrialsSpawnChoice;
     const MapData* map = worldMaps_.forRealm(realm);
@@ -174,6 +175,7 @@ std::string GameServer::biomeLabel(const std::string& biome) const {
     if (biome == kAdminArenaSpawnChoice) return "Admin Arena";
     if (biome == kArenaSpawnChoice) return "PVP Arena";
     if (biome == kMazeSpawnChoice) return "Maze";
+    if (biome == kCustomSpawnChoice) return "Custom";
     if (biome == kWavesBiomeId) return "Waves";
     return biome;
 }
@@ -227,6 +229,7 @@ Realm GameServer::spawnRealmFor(const Session& session) const {
     if (session.spawnChoice == kAdminArenaSpawnChoice && (effectiveAdmin(session) || session.adminArenaAdmitted))
         return kAdminArenaRealm;
     if (session.spawnChoice == kMazeSpawnChoice) return Realm::Maze;
+    if (session.spawnChoice == kCustomSpawnChoice && !session.userId.empty()) return kCustomRealm;
     // A spawn point carries the map it is on, so choosing one is how a player
     // joins straight into a map other than the overworld.
     const SpawnChoice* choice = chosenDoor(session);
@@ -269,6 +272,11 @@ std::unique_ptr<PlayerRecord> GameServer::startArenaRun(const PlayerRecord& acco
 }
 
 void GameServer::endArenaRun(Session& session) {
+    // The Custom mode's record is not a run: it waits for the next visit.
+    if (session.customRun) {
+        stashCustomRun(session);
+        return;
+    }
     if (!session.arena) return;
     PlayerRecord& account = database_.progress(session.userId);
     // A quarter of every stack looted in the ring, rounded down, reaches the
@@ -290,6 +298,10 @@ void GameServer::endArenaRun(Session& session) {
 }
 
 void GameServer::settleArenaDeath(Session& victim, Entity killer) {
+    if (victim.customRun) {
+        settleCustomDeath(victim);
+        return;
+    }
     if (!victim.arena) return;
     Session* winner = killer != NULL_ENTITY ? sessionForEntity(killer) : nullptr;
     // Only another flower IN THE RING inherits anything: a mob kill, a bot, or

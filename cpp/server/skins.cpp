@@ -446,6 +446,14 @@ void GameServer::handlePublishSkin(Session& session, net::Connection& connection
     skinLooks_[skin.id] = CachedSkinLook{skinShapesHash(skin.shapes), std::move(look)};
 
     broadcastSkin(skin);
+    if (kind != SkinKind::Skin && !gateway_ && !shard_ && putCreationDesign(skin)) {
+        sendSkinChat(connection,
+                     "Published \"" + skin.name + "\". It's now in the Browse tab, and " +
+                         (kind == SkinKind::Mob
+                              ? "it spawns in the Custom mode."
+                              : "a mob design can drop it in the Custom mode (its Drops view)."));
+        return;
+    }
     sendSkinChat(connection, "Published \"" + skin.name + "\". It's now in the Browse tab.");
 }
 
@@ -523,6 +531,9 @@ void GameServer::handleEditSkin(Session& session, net::Connection& connection,
     // The client replaces its whole copy, tally included.
     fillTally(skin);
     broadcastSkin(skin);
+    // The Custom mode's petal or mob of it changes in place: same index, new
+    // numbers.
+    if (skin.kind != SkinKind::Skin && !gateway_ && !shard_) putCreationDesign(skin);
     sendSkinChat(connection, "Saved \"" + skin.name + "\".");
 }
 
@@ -611,6 +622,7 @@ void GameServer::handleDeleteSkin(Session& session, net::Connection& connection,
     database_.rawTable("customSkins").erase(id);
     skinLooks_.erase(id);
     forgetSkinOpinions({id});
+    retireCreationDesign(id);
     database_.markDirty();
 
     ByteWriter w;

@@ -57,6 +57,13 @@ public:
     /// document never takes the game down.
     bool build(const ContentRegistry& content, const std::string& dataDir = "data");
 
+    /// Compiles mob `index` again from `content`, growing the cache to the
+    /// registry first: a skin-studio design the server has just put there
+    /// (ContentRegistry::putCreationMob), new or edited.
+    void refreshMob(const ContentRegistry& content, std::uint16_t index);
+    /// The same for petal `index` (ContentRegistry::putCreationPetal).
+    void refreshPetal(const ContentRegistry& content, std::uint16_t index);
+
     /// Paints a mob whose picture the WORLD RENDERER owns -- a `$flower`
     /// (drawn by the flower renderer: a face, its ring, a digger's cutter) or
     /// `$garbage` (a pile of petals) -- about the origin at drawn radius
@@ -286,6 +293,13 @@ private:
         double minX = -1.0, minY = -1.0, maxX = 1.0, maxY = 1.0;
     };
     const PictureBounds& pictureBounds(std::uint16_t index, double worldRadius) const;
+
+    /// build()'s steps: one artwork into `out`, one petal's sprites (its
+    /// repaints too), and one mob's sprite.
+    void compileSprite(const std::string& source, std::uint32_t colorRgba,
+                       const std::string& label, Sprite& out);
+    void compilePetal(const ContentRegistry& content, std::size_t index);
+    void compileMob(const ContentRegistry& content, std::size_t index);
 
     /// draw() for mob `index` at `rarity`, except that a mob the world
     /// renderer paints (rendererDrawn) goes to the installed RendererPainter.

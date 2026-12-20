@@ -1169,7 +1169,25 @@ bool WorldMaps::load(const std::string& dataDir, Terrain* terrain, std::string& 
         }
     }
 
+    // The Custom mode's ground: the same generator, seeded off the manifest's
+    // first generated realm (so the content hash covers it, as it covers that
+    // seed) but to a world of its own, bounded to kCustomReachTiles. A
+    // manifest with no generated realm leaves the mode without ground.
+    customWorld_.reset();
+    std::string customError;
+    if (!generated.empty()) {
+        GeneratedMapSpec spec;
+        spec.id = kCustomSpawnChoice;
+        spec.seed = generated.front().second.seed + "/custom";
+        customWorld_ = GeneratedWorld::create(spec, dataDir, customError);
+        if (customWorld_ && terrain != nullptr) {
+            terrain->setEndlessWorld(kCustomRealm, customWorld_, kCustomReachTiles);
+        }
+    }
+
     index();
+    // After index(), which starts the list afresh.
+    if (!customError.empty()) warnings_.push_back("the Custom mode's ground: " + customError);
     return true;
 }
 

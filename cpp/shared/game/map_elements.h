@@ -693,6 +693,12 @@ public:
     /// server operator can act on. Empty on a healthy set of maps.
     const std::vector<std::string>& warnings() const { return warnings_; }
 
+    /// The Custom mode's world (kCustomRealm): the endless generator, seeded
+    /// off the manifest's generated realm, which load() makes the realm's
+    /// ground bounded to kCustomReachTiles. Null when the manifest has no
+    /// generated realm. The client bakes the same ground from its own.
+    const std::shared_ptr<GeneratedWorld>& customWorld() const { return customWorld_; }
+
 private:
     /// Rebuilds spawnChoices_ and warnings_ from the loaded maps.
     void index();
@@ -715,6 +721,7 @@ private:
     std::vector<SpawnChoice> spawnChoices_;
     std::vector<SpawnChoice> doors_;
     std::vector<std::string> warnings_;
+    std::shared_ptr<GeneratedWorld> customWorld_;
 };
 
 } // namespace flix

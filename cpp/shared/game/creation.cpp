@@ -181,6 +181,25 @@ Json creationEntry(SkinKind kind, const std::string& name, const std::vector<Ski
     return out;
 }
 
+Json creationDropEntry(const CreationStats& raw) {
+    const CreationStats s = sanitizeCreationStats(SkinKind::Mob, raw);
+    if (s.drops.empty()) return Json();
+    Json rows = Json::array();
+    for (const CreationDrop& drop : s.drops) {
+        Json row = Json::object();
+        row["type"] = "petal";
+        row["itemType"] = drop.petal;
+        row["rarity"] = "common";
+        row["probability"] = drop.chance;
+        row["minQuantity"] = 1;
+        row["maxQuantity"] = 1;
+        rows.push(std::move(row));
+    }
+    Json out = Json::object();
+    out["drops"] = std::move(rows);
+    return out;
+}
+
 std::string creationExportText(SkinKind kind, const std::string& name,
                                const std::vector<SkinShape>& shapes, const CreationStats& stats) {
     Json doc = Json::object();
@@ -247,12 +266,27 @@ bool mergeCreations(const std::string& dataDir, const CreationStore& store,
         std::string original;
         int added = 0;
     };
+    // A mob's drop rows ride inside its entry (kCreationDropsKey) and are
+    // filed in mob_drops.json, the one place the loot tables read.
+    Json drops = Json::object();
+    Json mobs = Json::object();
+    for (const std::string& id : store.mobs.keys()) {
+        Json entry = store.mobs[id];
+        if (entry.isObject() && entry.contains(kCreationDropsKey)) {
+            if (entry[kCreationDropsKey].isObject()) drops[id] = entry[kCreationDropsKey];
+            entry.erase(kCreationDropsKey);
+        }
+        mobs[id] = std::move(entry);
+    }
     File files[] = {{"petals.json", &store.petals, {}, {}, {}, 0},
-                    {"mobs.json", &store.mobs, {}, {}, {}, 0}};
+                    {"mobs.json", &mobs, {}, {}, {}, 0},
+                    {"mob_drops.json", &drops, {}, {}, {}, 0}};
     // Everything read and parsed before anything is written, so a bad file
     // leaves both as they were.
     for (File& file : files) {
         file.path = dataDir + "/" + file.name;
+        // No drop rows to file: the drop table need not even be there.
+        if (file.entries->size() == 0) continue;
         if (!readFile(file.path, file.original)) {
             errorOut = "cannot read " + file.path;
             return false;

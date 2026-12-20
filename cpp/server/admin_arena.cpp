@@ -186,6 +186,11 @@ bool GameServer::transferHostedArena(Session& player, bool entering) {
         ? player.adminArenaReturnChoice : std::string();
     if (!entering) player.adminArenaHasReturn = false;
     if (destination == Realm::Arena) player.arena = startArenaRun(database_.progress(player.userId));
+    // Back into the Custom mode: onto its own record again.
+    if (destination == kCustomRealm && !player.userId.empty()) {
+        player.arena = takeCustomRun(player);
+        player.customRun = true;
+    }
     moveEntityToRealm(player.entity, destination, point);
     if (!player.playing()) {
         // Gone to the server that has that ground, which dresses it there.
@@ -200,7 +205,7 @@ bool GameServer::transferHostedArena(Session& player, bool entering) {
     progress.level = levelFromTotalXp(progress.totalXp).level;
     applyAccountToSession(player);
     applyHostedTeam(player);
-    syncKitPvp(world_, player.entity, destination == Realm::Arena ||
+    syncKitPvp(world_, player.entity, destination == Realm::Arena || destination == kCustomRealm ||
         (destination == kAdminArenaRealm && hostedArenaPvp_));
     if (auto* peer = listener_.find(player.connection)) {
         sendProfile(player, *peer);

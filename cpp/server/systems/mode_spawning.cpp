@@ -23,6 +23,17 @@ void ModeSpawner::resolvePools(const ContentRegistry& content) {
         arenaPoolReady_ = true;
     }
 
+    if (!customPoolReady_ || customPoolRevision_ != content.creationRevision()) {
+        customPool_.clear();
+        for (std::size_t i = content.fileMobCount(); i < content.mobCount(); ++i) {
+            const MobConfig& config = content.mob(static_cast<std::uint16_t>(i));
+            if (!config.creation || config.creationRetired) continue;
+            customPool_.push_back({static_cast<std::uint16_t>(i), 1.0});
+        }
+        customPoolRevision_ = content.creationRevision();
+        customPoolReady_ = true;
+    }
+
     const MazeBiome biome = activeMaze().biome();
     if (!mazePoolReady_ || mazePoolBiome_ != biome) {
         mazePool_.clear();
@@ -112,6 +123,7 @@ void ModeSpawner::count(World& world, const std::vector<RealmPoint>& players,
     for (const RealmPoint& player : players) {
         if (player.realm == Realm::Arena) ++census_.arenaPlayers;
         if (player.realm == Realm::Maze) ++census_.mazePlayers;
+        if (player.realm == kCustomRealm) ++census_.customPlayers;
     }
     census_.mazeTarget = mazePopulationTarget();
 
@@ -119,6 +131,11 @@ void ModeSpawner::count(World& world, const std::vector<RealmPoint>& players,
     mobs.without<Dead, Pet>();
     mobs.each([&](Entity e, MobTag&, Transform& transform, MobType& type) {
         if (transform.realm == Realm::Arena) ++census_.arenaMobs;
+        if (transform.realm == kCustomRealm) {
+            // An apex is the clock's, not the crowd's: it is counted apart.
+            if (type.rarity == Rarity::Apex) ++census_.customApex;
+            else ++census_.customMobs;
+        }
         if (transform.realm != Realm::Maze) return;
         ++census_.mazeMobs;
         // A centipede's body shares its head's tier, and only the head counts
@@ -140,6 +157,7 @@ void ModeSpawner::run(World& world, const Terrain& terrain, const ContentRegistr
     count(world, players, laps);
 
     if (census_.arenaPlayers > 0) runArena(world, terrain, content, spawner, grid, rng, nowMillis);
+    if (census_.customPlayers > 0) runCustom(world, terrain, content, spawner, grid, rng, nowMillis);
     if (census_.mazePlayers > 0) {
         runMaze(world, terrain, content, spawner, grid, rng, nowMillis);
         runMazeBosses(world, terrain, content, spawner, rng, nowMillis);
@@ -173,6 +191,82 @@ void ModeSpawner::runArena(World& world, const Terrain& terrain, const ContentRe
                 placed = true;
             }
         }
+    }
+}
+
+Rarity ModeSpawner::rollCustomTier(Rng& rng) const {
+    double total = 0.0;
+    for (const double w : kCustomTierWeights) total += w;
+    double roll = rng.unit() * total;
+    for (std::size_t i = 0; i < kCustomTierWeights.size(); ++i) {
+        roll -= kCustomTierWeights[i];
+        if (roll <= 0.0) return static_cast<Rarity>(i);
+    }
+    return Rarity::Ultra;
+}
+
+bool ModeSpawner::customSpot(World& world, const Terrain& terrain, const SpatialGrid& grid,
+                             Rng& rng, double radius, Vec2& out) {
+    const Rect bounds = terrain.realmBounds(kCustomRealm);
+    const double inset = radius + kCustomSpawnEdgeMargin;
+    if (bounds.w <= 2.0 * inset || bounds.h <= 2.0 * inset) return false;
+    const double fit = std::min(radius, kCustomSpawnFitRadius);
+    for (int attempt = 0; attempt < 30; ++attempt) {
+        const Vec2 at{rng.range(bounds.left() + inset, bounds.right() - inset),
+                      rng.range(bounds.top() + inset, bounds.bottom() - inset)};
+        // Open ground the body fits on (up to kCustomSpawnFitRadius of it):
+        // the generator's walls, water and crystals are as solid to a design
+        // as to anything.
+        if (terrain.blocked(at, kCustomRealm)) continue;
+        if (distanceSq(terrain.resolveCircle(at, fit, kCustomRealm), at) >= 1.0) continue;
+        if (nearPlayer(kCustomRealm, at, kArenaSpawnPlayerGap + radius)) continue;
+        if (nearMob(world, grid, kCustomRealm, at, radius, kArenaSpawnMobGap)) continue;
+        out = at;
+        return true;
+    }
+    return false;
+}
+
+void ModeSpawner::runCustom(World& world, const Terrain& terrain, const ContentRegistry& content,
+                            SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng,
+                            double nowMillis) {
+    if (customPool_.empty()) return;
+    const int target = std::min(kCustomMaxMobs, census_.customPlayers * kCustomMobsPerPlayer);
+    const int needed = std::min(kCustomSpawnsPerPass, target - census_.customMobs);
+    for (int i = 0; i < needed; ++i) {
+        const std::uint16_t mobIndex = pickWeighted(customPool_, rng);
+        if (mobIndex == kInvalidIndex) break;
+        const Rarity tier = rollCustomTier(rng);
+        Vec2 at;
+        // A design too big for any opening this pass is simply skipped.
+        if (!customSpot(world, terrain, grid, rng, content.mobStats(mobIndex, tier).radius, at)) {
+            continue;
+        }
+        if (spawner.spawnMob(world, terrain, content, mobIndex, tier, at, kCustomRealm, nowMillis,
+                             rng) != NULL_ENTITY) {
+            ++census_.customMobs;
+        }
+    }
+
+    // The apex clock: started by the first flower in, then every five
+    // minutes. Not the biome boss clock (clockGated false): this is its own.
+    if (nextCustomApexMillis_ <= 0.0) nextCustomApexMillis_ = nowMillis + kCustomApexIntervalMillis;
+    if (nowMillis < nextCustomApexMillis_) return;
+    if (census_.customApex >= kCustomMaxApex) {
+        nextCustomApexMillis_ = nowMillis + kCustomApexIntervalMillis;
+        return;
+    }
+    const std::uint16_t apex = pickWeighted(customPool_, rng);
+    if (apex == kInvalidIndex) return;
+    Vec2 at;
+    // No room this pass: tried again on the next, the clock still due.
+    if (!customSpot(world, terrain, grid, rng, content.mobStats(apex, Rarity::Apex).radius, at)) {
+        return;
+    }
+    if (spawner.spawnMob(world, terrain, content, apex, Rarity::Apex, at, kCustomRealm, nowMillis,
+                         rng, /*clockGated=*/false) != NULL_ENTITY) {
+        ++census_.customApex;
+        nextCustomApexMillis_ = nowMillis + kCustomApexIntervalMillis;
     }
 }
 
