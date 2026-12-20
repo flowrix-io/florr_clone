@@ -301,7 +301,18 @@ whole bag key, with no `petal_` in front), resolved through the designs' own
 tables, and no file may use either prefix. They are not in the content hash;
 the server sends them in `CreationDesigns` straight after the Welcome and again
 on every publish, edit or delete, and a deleted design is retired in place,
-never removed, so every index stays put. A flower
+never removed, so every index stays put. The studio's JSON button shows a
+design's Stats as its petals.json / mobs.json entry and its Drops as
+mob_drops.json rows (`creationEditorText`, `creationDropsEditorText`); the
+keys beyond the studio's own numbers are the design's `CreationStats::entry`,
+laid over the derived entry by `creationEntry`. `sanitizeCreationEntry`
+(`shared/game/creation_json.cpp`) decides what of it loads: keys the loader
+reads, less admin, trade, forge, NPC, dungeon and biome-replacement ones;
+every mob named must be a design; and shots, pets, summons and broods are
+capped. A design names others by those ids, in any order: putting one
+re-parses every live design whose entry names it (`relinkCreations`). Spawns
+in the Custom realm stop at `kCustomRealmMobCeiling`, whatever asks, and a
+retired design never spawns. A flower
 there plays on a record of its own, kept in memory between visits
 (`GameServer::customRuns_`) and gone with the process, and a death drops the
 three rarest petals it holds.

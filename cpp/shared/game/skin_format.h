@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "shared/core/json.h"
+#include "shared/game/rarity.h"
 #include "shared/net/bytebuffer.h"
 
 namespace flix {
@@ -103,19 +104,46 @@ inline constexpr std::size_t kMaxCreationGroupLen = 32;
 inline constexpr int kMaxCreationDrops = 8;
 inline constexpr std::size_t kMaxCreationDropIdLen = 64;
 
-/// One row of a mob design's drop table: a petal, and the chance a common one
-/// drops it. Graded exactly as a data/mob_drops.json row is (`rarity`
-/// "common", `probability` this chance), so a rarer copy of the mob drops a
-/// rarer petal. Untrusted like everything else: the id is filtered to
-/// [a-z0-9_], the chance clamped to 0..1, and a petal the content cannot drop
-/// from a mob is skipped where the table is resolved.
+/// The most copies one drop row may hand out per kill (its maxQuantity).
+inline constexpr int kMaxCreationDropQuantity = 10;
+
+/// One row of a mob design's drop table: a data/mob_drops.json row, field for
+/// field, and graded exactly as one (DropTables). The Drops view sets the
+/// petal and the chance; its JSON editor the rest. Untrusted like everything
+/// else: the id is cut to printable ASCII, the chance clamped to 0..1, the
+/// tiers to the ladder, the quantities to 1..kMaxCreationDropQuantity, and the
+/// options mob_drops.json allows only on a bonus row are cleared on any other
+/// (sanitizeCreationStats). A petal the content cannot drop from a mob is
+/// skipped where the table is resolved.
 struct CreationDrop {
     std::string petal;
+    /// `probability`.
     double chance = 0.5;
+    /// `rarity`: the tier the row is authored at.
+    Rarity rarity = Rarity::Common;
+    /// `minQuantity` / `maxQuantity`.
+    int minQuantity = 1;
+    int maxQuantity = 1;
+    /// `bonus`, `minMobRarity`, `maxMobRarity`, `sameTier`, `fixedRarity`.
+    bool bonus = false;
+    Rarity minMobRarity = Rarity::Common;
+    Rarity maxMobRarity = Rarity::Apex;
+    bool sameTier = false;
+    bool fixedRarity = false;
 
-    bool operator==(const CreationDrop& o) const { return petal == o.petal && chance == o.chance; }
+    bool operator==(const CreationDrop& o) const {
+        return petal == o.petal && chance == o.chance && rarity == o.rarity &&
+               minQuantity == o.minQuantity && maxQuantity == o.maxQuantity &&
+               bonus == o.bonus && minMobRarity == o.minMobRarity &&
+               maxMobRarity == o.maxMobRarity && sameTier == o.sameTier &&
+               fixedRarity == o.fixedRarity;
+    }
     bool operator!=(const CreationDrop& o) const { return !(*this == o); }
 };
+
+/// The longest a design's extra entry keys (CreationStats::entry) may be,
+/// as compact JSON.
+inline constexpr std::size_t kMaxCreationEntryBytes = 4096;
 
 /// The numbers a Petal or Mob design carries beside its picture: the part of
 /// its petals.json / mobs.json entry a designer chooses. Everything else in
@@ -144,12 +172,18 @@ struct CreationStats {
     std::string group;
     /// What it drops, at most kMaxCreationDrops rows. A mob's only.
     std::vector<CreationDrop> drops;
+    /// The rest of its petals.json / mobs.json entry, as compact JSON: the
+    /// keys the studio's JSON editor set beyond the numbers above (poison,
+    /// a projectile, summons, light, ...), laid over the entry creationEntry
+    /// derives. "" for none. Only the keys sanitizeCreationEntry lets
+    /// through, capped where it caps them.
+    std::string entry;
 
     bool operator==(const CreationStats& o) const {
         return description == o.description && damage == o.damage && health == o.health &&
                size == o.size && reloadSeconds == o.reloadSeconds && count == o.count &&
                speed == o.speed && ai == o.ai && xp == o.xp && group == o.group &&
-               drops == o.drops;
+               drops == o.drops && entry == o.entry;
     }
     bool operator!=(const CreationStats& o) const { return !(*this == o); }
 };
@@ -173,7 +207,23 @@ CreationStats defaultCreationStats(SkinKind);
 /// kMaxCreationDrops, each id cut to printable ASCII with no spaces or quotes
 /// (an empty one dropped; `c++` stays `c++`) and each chance clamped to 0..1;
 /// a petal's are cleared.
+/// `entry` cut to sanitizeCreationEntry's.
 CreationStats sanitizeCreationStats(SkinKind, CreationStats);
+
+/// A design's extra entry keys made safe to load (creation_json.cpp): an
+/// object, or nothing. Only keys the loader reads for `kind` are kept, less
+/// the ones the studio owns (the name, the picture, the numbers above) and
+/// the ones a player has no business setting -- admin, trade and forge flags,
+/// NPCs, dungeons, biome replacement. Every mob it names must be a design
+/// (kCustomMobPrefix): the Custom mode's mobs are the studio's. Counts that
+/// multiply bodies -- shots, pets, summons, spawned broods -- are capped.
+/// A note per key dropped or number changed goes to `notes` when given.
+/// Compact JSON, or "" for nothing left or more than kMaxCreationEntryBytes.
+std::string sanitizeCreationEntry(SkinKind kind, const std::string& text,
+                                  std::vector<std::string>* notes = nullptr);
+/// The same over a parsed object; null for nothing left.
+Json sanitizeCreationEntryJson(SkinKind kind, const Json& entry,
+                               std::vector<std::string>* notes = nullptr);
 
 /// A published skin. `id` and `createdAt` are the server's to assign; a client
 /// that invents them gets them overwritten.

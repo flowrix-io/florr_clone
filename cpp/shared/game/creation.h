@@ -45,6 +45,38 @@ Json creationEntry(SkinKind kind, const std::string& name,
 /// "probability": chance, ...}]}`, or null for a design with none.
 Json creationDropEntry(const CreationStats& stats);
 
+/// The skin studio's JSON editor (its Stats view's JSON button): the entry
+/// creationEntry() makes, less the picture (the board), the name (the footer)
+/// and a petal's price (derived), indented.
+std::string creationEditorText(SkinKind kind, const std::string& name,
+                               const std::vector<SkinShape>& shapes, const CreationStats& stats);
+
+/// Reads that editor's text back into `stats`. The keys the studio's own
+/// fields hold (damage, health, size, a petal's cooldown and count, a mob's
+/// speed, xp, groups and passive/neutral/hostile ai_type, the description)
+/// go to those fields; every other key is the design's own (`entry`),
+/// through sanitizeCreationEntry -- less the ones the studio derives, as it
+/// would write them now or as the text showed them when written from
+/// `shownFrom` (the stats creationEditorText was given), so a derived key
+/// nobody touched follows the numbers. `notes` says what was ignored,
+/// dropped or capped. False, with `error`, for text that is not one JSON
+/// object -- `stats` is then untouched.
+bool applyCreationEditorText(SkinKind kind, const std::string& name,
+                             const std::vector<SkinShape>& shapes, const std::string& text,
+                             const CreationStats& shownFrom, CreationStats& stats,
+                             std::vector<std::string>& notes, std::string& error);
+
+/// The Drops view's JSON: `{"drops": [...]}`, each row as mob_drops.json
+/// writes one.
+std::string creationDropsEditorText(const CreationStats& stats);
+
+/// Reads it back into `stats.drops` (a bare array is taken too). A row with
+/// no itemType or probability, or of another type, is skipped; the rest are
+/// held to sanitizeCreationStats' rules. False, with `error`, for text that
+/// is not JSON or holds no rows list.
+bool applyCreationDropsEditorText(const std::string& text, CreationStats& stats,
+                                  std::vector<std::string>& notes, std::string& error);
+
 /// The key the offline page's Add to game carries a mob design's
 /// creationDropEntry under, inside its mobs.json entry: mergeCreations takes
 /// it out again and files it in mob_drops.json.

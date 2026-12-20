@@ -2041,8 +2041,10 @@ private:
     void settleCustomDeath(Session& victim);
     /// Registers (or updates) a Petal design as a runtime petal type, or a
     /// Mob design as a runtime mob type. False for a Skin, or a design that
-    /// would not parse.
-    bool putCreationDesign(const CustomSkin& skin);
+    /// would not parse -- why, in `problemOut` when given; true with what the
+    /// loader warned about there (a key it ignored, an id it could not link),
+    /// or "" for nothing.
+    bool putCreationDesign(const CustomSkin& skin, std::string* problemOut = nullptr);
     /// Every Petal and Mob design in the catalogue, petals first, each oldest
     /// first: run at startup.
     void loadCreationDesigns();

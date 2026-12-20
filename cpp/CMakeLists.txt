@@ -154,6 +154,7 @@ add_library(flix_shared STATIC
   shared/game/rarity.cpp
   shared/game/config.cpp
   shared/game/creation.cpp
+  shared/game/creation_json.cpp
   shared/game/skin_format.cpp
   shared/game/skin_likeness.cpp
   shared/game/map_elements.cpp

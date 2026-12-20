@@ -628,7 +628,7 @@ std::vector<App::PickerTab> App::pickerTabs() const {
     // reorders it -- and the maze last.
     std::vector<PickerTab> tabs;
     PickerTab maze{kMazeSpawnChoice, "Maze", 0x573D80u, {}};
-    PickerTab custom{kCustomSpawnChoice, "Custom", 0xC0399Bu, {}};
+    PickerTab custom{kCustomSpawnChoice, "Custom", 0x00ffffu, {}};
     for (std::size_t i = 0; i < spawnChoices_.size(); ++i) {
         const SpawnChoice& choice = spawnChoices_[i];
         if (choice.id == kAdminArenaSpawnChoice && !net_.isSkinAdmin()) continue;

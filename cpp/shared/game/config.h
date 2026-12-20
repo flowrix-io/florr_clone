@@ -35,6 +35,7 @@
 #include "shared/core/types.h"
 #include "shared/game/components.h"
 #include "shared/game/rarity.h"
+#include "shared/game/skin_format.h"
 
 namespace flix {
 
@@ -709,10 +710,9 @@ struct MobConfig {
     /// The design was deleted: what is already standing stays a valid mob,
     /// but no more of it spawn.
     bool creationRetired = false;
-    /// A design's drop table: petal id, and the chance a common one drops it.
-    /// Resolved by the server's DropTables as a mob_drops.json row of rarity
-    /// "common" with that probability.
-    std::vector<std::pair<std::string, double>> creationDrops;
+    /// A design's drop table, a mob_drops.json row each (CreationDrop),
+    /// resolved by the server's DropTables like the file's rows.
+    std::vector<CreationDrop> creationDrops;
     bool reversed = false;       ///< art is mirrored horizontally
     bool noMobCollision = false;
     /// Exception to noMobCollision (`collides_with_own_kind`): this mob still
@@ -2112,9 +2112,15 @@ public:
     /// since restarted, which numbers them afresh -- the old index then
     /// becomes a retired blank. (A client never clears the designs instead:
     /// on the offline page it shares this registry with the server.)
+    ///
+    /// Every mob the entry names must be a live design (kCustomMobPrefix):
+    /// the file's mobs are not linked. A design named before it was put --
+    /// one published later, a mob a petal names (petals are put first) -- is
+    /// linked when it is: every live design whose entry names the one put is
+    /// parsed again in place (relinkCreations), on both ends alike.
     std::uint16_t putCreationMob(std::uint16_t index, const std::string& skinId,
                                  const Json& entry, bool retired,
-                                 std::vector<std::pair<std::string, double>> drops,
+                                 std::vector<CreationDrop> drops,
                                  std::string& errorOut, bool relocate = false);
     /// Marks the design at `index` retired, or brings it back.
     void retireCreationMob(std::uint16_t index, bool retired);
@@ -2122,6 +2128,9 @@ public:
     std::uint16_t creationMobIndex(const std::string& skinId) const;
     /// How many mobs came from the files; designs are at this index and up.
     std::size_t fileMobCount() const { return fileMobCount_; }
+    /// What the reader warned about in the last design put (a key it
+    /// ignored, a mob id it could not link), for the designer to hear.
+    const std::vector<std::string>& lastCreationWarnings() const { return creationWarnings_; }
     /// Moves every time a design is put or retired, so a cache built per mob
     /// (the AI's drives, the drop tables) knows to rebuild.
     std::uint32_t creationRevision() const { return creationRevision_; }
@@ -2180,6 +2189,14 @@ private:
     /// The designs' own id tables, by skin id: see kCustomMobPrefix.
     std::unordered_map<std::string, std::uint16_t> creationMobIds_;
     std::unordered_map<std::string, std::uint16_t> creationPetalIds_;
+    /// Each design's entry as it was put, by index, and as compact text: what
+    /// relinkCreations parses again, and searches for an id.
+    struct CreationSource {
+        Json entry;
+        std::string text;
+    };
+    std::unordered_map<std::uint16_t, CreationSource> creationMobSources_;
+    std::unordered_map<std::uint16_t, CreationSource> creationPetalSources_;
     std::size_t fileMobCount_ = 0;
     std::size_t filePetalCount_ = 0;
     std::uint32_t creationRevision_ = 0;
@@ -2187,6 +2204,26 @@ private:
     /// Appends retired blank designs until there are `size` mobs: see
     /// putCreationMob.
     void padCreationBlanks(std::size_t size);
+    /// What a design's entry may link to: the live mob designs (never the
+    /// file's mobs), and every petal, the live petal designs included.
+    /// `selfMob` / `selfIndex` add the design being put under its own id.
+    std::unordered_map<std::string, std::uint16_t> creationLinkMobs(const std::string& selfMob,
+                                                                    std::uint16_t selfIndex) const;
+    std::unordered_map<std::string, std::uint16_t> creationLinkPetals(
+        const std::string& selfPetal, std::uint16_t selfIndex) const;
+    /// A design's entry through the file's reader: false, with `errorOut`,
+    /// for one that does not parse.
+    bool parseCreationMob(std::uint16_t index, const std::string& skinId, const Json& entry,
+                          MobConfig& out, std::string& errorOut,
+                          std::vector<std::string>* warnings = nullptr) const;
+    bool parseCreationPetal(std::uint16_t index, const std::string& skinId, const Json& entry,
+                            PetalConfig& out, std::string& errorOut,
+                            std::vector<std::string>* warnings = nullptr) const;
+    std::vector<std::string> creationWarnings_;
+    /// Parses again, in place, every live design other than `except` whose
+    /// entry names `id`: see putCreationMob.
+    void relinkCreations(const std::string& id, std::uint16_t exceptMob,
+                         std::uint16_t exceptPetal);
     /// The same for petals: see putCreationPetal.
     void padCreationPetalBlanks(std::size_t size);
 

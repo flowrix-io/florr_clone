@@ -2057,6 +2057,8 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
     // The files are everything again: no design survives a load.
     creationMobIds_.clear();
     creationPetalIds_.clear();
+    creationMobSources_.clear();
+    creationPetalSources_.clear();
     mobGroups_ = std::move(mobGroups);
     mobGroupIds_ = std::move(mobGroupIds);
     mobIds_ = std::move(mobIds);
@@ -2132,9 +2134,118 @@ std::uint16_t ContentRegistry::mobGroupIndex(const std::string& id) const {
     return found == mobGroupIds_.end() ? kInvalidIndex : found->second;
 }
 
+std::unordered_map<std::string, std::uint16_t> ContentRegistry::creationLinkMobs(
+    const std::string& selfMob, std::uint16_t selfIndex) const {
+    std::unordered_map<std::string, std::uint16_t> ids;
+    for (const auto& [skinId, index] : creationMobIds_) {
+        if (index < mobs_.size() && !mobs_[index].creationRetired) ids[creationMobId(skinId)] = index;
+    }
+    if (!selfMob.empty()) ids[selfMob] = selfIndex;
+    return ids;
+}
+
+std::unordered_map<std::string, std::uint16_t> ContentRegistry::creationLinkPetals(
+    const std::string& selfPetal, std::uint16_t selfIndex) const {
+    std::unordered_map<std::string, std::uint16_t> ids = petalIds_;
+    for (const auto& [skinId, index] : creationPetalIds_) {
+        if (index < petals_.size() && !petals_[index].creationRetired) {
+            ids[creationPetalId(skinId)] = index;
+        }
+    }
+    if (!selfPetal.empty()) ids[selfPetal] = selfIndex;
+    return ids;
+}
+
+bool ContentRegistry::parseCreationMob(std::uint16_t index, const std::string& skinId,
+                                       const Json& entry, MobConfig& out, std::string& errorOut,
+                                       std::vector<std::string>* warningsOut) const {
+    // Parsed by the file's own reader, against a scratch group table so the
+    // design joins none of the file's groups.
+    const std::string id = creationMobId(skinId);
+    Json source = entry;
+    source.erase("groups");
+    source["noEggDrop"] = true;
+    std::vector<std::string> warnings, errors;
+    Ctx ctx{warnings, errors, "design '" + skinId + "'"};
+    std::vector<MobGroup> scratchGroups;
+    std::unordered_map<std::string, std::uint16_t> scratchGroupIds;
+    out = parseMob(ctx, id, source, creationLinkMobs(id, index), creationLinkPetals({}, 0),
+                   scratchGroups, scratchGroupIds);
+    if (warningsOut != nullptr) *warningsOut = std::move(warnings);
+    if (!errors.empty()) {
+        errorOut = errors.front();
+        return false;
+    }
+    out.groups.clear();
+    out.noEggDrop = true;
+    out.creation = true;
+    out.creationSkinId = skinId;
+    return true;
+}
+
+bool ContentRegistry::parseCreationPetal(std::uint16_t index, const std::string& skinId,
+                                         const Json& entry, PetalConfig& out,
+                                         std::string& errorOut,
+                                         std::vector<std::string>* warningsOut) const {
+    std::vector<std::string> warnings, errors;
+    Ctx ctx{warnings, errors, "design '" + skinId + "'"};
+    // The petal's own id is not among what it links to: a design petal
+    // naming itself as its own ammunition would be a loop, not a shot.
+    (void)index;
+    out = parsePetal(ctx, creationPetalId(skinId), entry, creationLinkMobs({}, 0));
+    if (warningsOut != nullptr) *warningsOut = std::move(warnings);
+    if (!errors.empty()) {
+        errorOut = errors.front();
+        return false;
+    }
+    // Nothing a design can name reaches past its own numbers.
+    out.bonusMobGroup.clear();
+    out.creation = true;
+    out.creationSkinId = skinId;
+    return true;
+}
+
+void ContentRegistry::relinkCreations(const std::string& id, std::uint16_t exceptMob,
+                                      std::uint16_t exceptPetal) {
+    const std::string needle = jsonEscape(id);
+    for (auto& [index, source] : creationMobSources_) {
+        if (index == exceptMob || index >= mobs_.size()) continue;
+        MobConfig& held = mobs_[index];
+        if (held.creationRetired || held.creationSkinId.empty()) continue;
+        if (source.text.find(needle) == std::string::npos) continue;
+        MobConfig config;
+        std::string error;
+        if (!parseCreationMob(index, held.creationSkinId, source.entry, config, error)) continue;
+        config.creationRetired = held.creationRetired;
+        config.creationDrops = held.creationDrops;
+        held = std::move(config);
+        for (int t = 0; t < kRarityCount; ++t) {
+            mobStats_[index][static_cast<std::size_t>(t)] =
+                buildMobStats(held, static_cast<Rarity>(t));
+        }
+        ++creationRevision_;
+    }
+    for (auto& [index, source] : creationPetalSources_) {
+        if (index == exceptPetal || index >= petals_.size()) continue;
+        PetalConfig& held = petals_[index];
+        if (held.creationRetired || held.creationSkinId.empty()) continue;
+        if (source.text.find(needle) == std::string::npos) continue;
+        PetalConfig config;
+        std::string error;
+        if (!parseCreationPetal(index, held.creationSkinId, source.entry, config, error)) continue;
+        config.creationRetired = held.creationRetired;
+        held = std::move(config);
+        for (int t = 0; t < kRarityCount; ++t) {
+            petalStats_[index][static_cast<std::size_t>(t)] =
+                buildPetalStats(held, static_cast<Rarity>(t));
+        }
+        ++creationRevision_;
+    }
+}
+
 std::uint16_t ContentRegistry::putCreationMob(std::uint16_t index, const std::string& skinId,
                                               const Json& entry, bool retired,
-                                              std::vector<std::pair<std::string, double>> drops,
+                                              std::vector<CreationDrop> drops,
                                               std::string& errorOut, bool relocate) {
     if (index != kInvalidIndex && index < fileMobCount_) {
         errorOut = "index " + std::to_string(index) + " is one of the file's mobs";
@@ -2159,32 +2270,18 @@ std::uint16_t ContentRegistry::putCreationMob(std::uint16_t index, const std::st
         }
         const std::uint16_t was = held->second;
         creationMobIds_.erase(held);
+        creationMobSources_.erase(was);
         MobConfig& old = mobs_[was];
         old.id = kCustomMobPrefix;
         old.creationSkinId.clear();
         old.creationRetired = true;
     }
 
-    // Parsed by the file's own reader, against a scratch group table so the
-    // design joins none of the file's groups.
-    Json source = entry;
-    source.erase("groups");
-    source["noEggDrop"] = true;
-    std::vector<std::string> warnings, errors;
-    Ctx ctx{warnings, errors, "design '" + skinId + "'"};
-    std::unordered_map<std::string, std::uint16_t> ids = mobIds_;
-    ids[id] = index;
-    std::vector<MobGroup> scratchGroups;
-    std::unordered_map<std::string, std::uint16_t> scratchGroupIds;
-    MobConfig config = parseMob(ctx, id, source, ids, petalIds_, scratchGroups, scratchGroupIds);
-    if (!errors.empty()) {
-        errorOut = errors.front();
+    MobConfig config;
+    creationWarnings_.clear();
+    if (!parseCreationMob(index, skinId, entry, config, errorOut, &creationWarnings_)) {
         return kInvalidIndex;
     }
-    config.groups.clear();
-    config.noEggDrop = true;
-    config.creation = true;
-    config.creationSkinId = skinId;
     config.creationRetired = retired;
     config.creationDrops = std::move(drops);
 
@@ -2207,7 +2304,9 @@ std::uint16_t ContentRegistry::putCreationMob(std::uint16_t index, const std::st
         mobStats_[index] = stats;
     }
     creationMobIds_[skinId] = index;
+    creationMobSources_[index] = CreationSource{entry, entry.dump()};
     ++creationRevision_;
+    relinkCreations(id, index, kInvalidIndex);
     errorOut.clear();
     return index;
 }
@@ -2244,23 +2343,18 @@ std::uint16_t ContentRegistry::putCreationPetal(std::uint16_t index, const std::
         }
         const std::uint16_t was = held->second;
         creationPetalIds_.erase(held);
+        creationPetalSources_.erase(was);
         PetalConfig& old = petals_[was];
         old.id = kCustomPetalPrefix;
         old.creationSkinId.clear();
         old.creationRetired = true;
     }
 
-    std::vector<std::string> warnings, errors;
-    Ctx ctx{warnings, errors, "design '" + skinId + "'"};
-    PetalConfig config = parsePetal(ctx, id, entry, mobIds_);
-    if (!errors.empty()) {
-        errorOut = errors.front();
+    PetalConfig config;
+    creationWarnings_.clear();
+    if (!parseCreationPetal(index, skinId, entry, config, errorOut, &creationWarnings_)) {
         return kInvalidIndex;
     }
-    // Nothing a design can name reaches past its own numbers.
-    config.bonusMobGroup.clear();
-    config.creation = true;
-    config.creationSkinId = skinId;
     config.creationRetired = retired;
 
     padCreationPetalBlanks(index);
@@ -2278,7 +2372,9 @@ std::uint16_t ContentRegistry::putCreationPetal(std::uint16_t index, const std::
         petalStats_[index] = stats;
     }
     creationPetalIds_[skinId] = index;
+    creationPetalSources_[index] = CreationSource{entry, entry.dump()};
     ++creationRevision_;
+    relinkCreations(id, kInvalidIndex, index);
     errorOut.clear();
     return index;
 }

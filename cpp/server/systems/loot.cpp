@@ -205,22 +205,37 @@ void DropTables::resolve(const ContentRegistry& content) {
     }
 
     // The skin-studio designs' own tables (ContentRegistry::putCreationMob):
-    // each row a common-rarity row of the chance its designer set, graded
-    // by the mob's tier like any authored row. Only a petal a mob may drop
-    // at all, or a petal design not deleted, is honoured; a design naming an
-    // admin petal, a magic form or an id this build lacks simply has one row
-    // fewer.
+    // mob_drops.json rows written in the studio, already held to the file's
+    // rules (sanitizeCreationStats), graded by the mob's tier like any
+    // authored row. Only a petal a mob may drop at all, or a petal design not
+    // deleted, is honoured -- or the file's `random` and `elemental_stick`
+    // sentinels; a design naming an admin petal, a magic form or an id this
+    // build lacks simply has one row fewer.
     for (std::size_t i = content.fileMobCount(); i < content.mobCount(); ++i) {
         const MobConfig& mob = content.mob(static_cast<std::uint16_t>(i));
         if (!mob.creation) continue;
-        for (const auto& [petalId, chance] : mob.creationDrops) {
-            const std::uint16_t petal = content.petalIndex(petalId);
-            if (!petalIsDesignDrop(content, petal) || !(chance > 0.0)) continue;
+        for (const CreationDrop& drop : mob.creationDrops) {
+            if (!(drop.chance > 0.0)) continue;
             Entry row;
-            row.petalIndex = petal;
-            row.rarityOffset = rarityIndex(Rarity::Common);
-            row.probability = std::min(1.0, chance);
-            byMob_[i].push_back(row);
+            row.kind = drop.petal == "random"                ? Kind::RandomPetal
+                       : drop.petal == kElementalStickDropId ? Kind::ElementalStick
+                                                             : Kind::Petal;
+            if (row.kind == Kind::Petal) {
+                row.petalIndex = content.petalIndex(drop.petal);
+                if (!petalIsDesignDrop(content, row.petalIndex)) continue;
+            }
+            row.rarityOffset = std::min(rarityIndex(drop.rarity), kLadderRarityCount - 1);
+            row.probability = std::clamp(drop.chance, 0.0, 1.0);
+            row.minCount = std::clamp(drop.minQuantity, 1, kMaxCreationDropQuantity);
+            row.maxCount = std::clamp(drop.maxQuantity, row.minCount, kMaxCreationDropQuantity);
+            row.bonus = drop.bonus;
+            row.minMobRarity = drop.minMobRarity;
+            if (drop.bonus) {
+                row.maxMobRarity = drop.maxMobRarity;
+                row.sameTier = drop.sameTier;
+                row.fixedRarity = drop.fixedRarity && !drop.sameTier;
+            }
+            (row.bonus ? bonusByMob_ : byMob_)[i].push_back(row);
         }
     }
 

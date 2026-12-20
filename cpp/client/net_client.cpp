@@ -3063,12 +3063,8 @@ void NetClient::handleCreationDesigns(ByteReader& reader) {
                 put = mutableContent().putCreationPetal(index, skin.id, entry, retired, error,
                                                         /*relocate=*/true);
             } else {
-                std::vector<std::pair<std::string, double>> drops;
-                for (const CreationDrop& drop : skin.stats.drops) {
-                    drops.emplace_back(drop.petal, drop.chance);
-                }
                 put = mutableContent().putCreationMob(index, skin.id, entry, retired,
-                                                      std::move(drops), error, /*relocate=*/true);
+                                                      skin.stats.drops, error, /*relocate=*/true);
             }
             if (put == kInvalidIndex) {
                 clientLog(LogLevel::Warning, "[custom] %s design %s at %u: %s",

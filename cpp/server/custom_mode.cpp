@@ -54,13 +54,6 @@ constexpr double kCustomDeathScatter = 40.0;
 constexpr std::size_t kCreationFrameBudget = net::kMaxFrameBytes - 64 * 1024;
 
 
-std::vector<std::pair<std::string, double>> dropRows(const CreationStats& stats) {
-    std::vector<std::pair<std::string, double>> rows;
-    rows.reserve(stats.drops.size());
-    for (const CreationDrop& drop : stats.drops) rows.emplace_back(drop.petal, drop.chance);
-    return rows;
-}
-
 std::uint8_t designKind(SkinKind kind) {
     return kind == SkinKind::Petal ? net::kCreationDesignPetal : net::kCreationDesignMob;
 }
@@ -87,7 +80,7 @@ bool isDesign(const CustomSkin& skin) {
 // The designs
 // ---------------------------------------------------------------------------
 
-bool GameServer::putCreationDesign(const CustomSkin& skin) {
+bool GameServer::putCreationDesign(const CustomSkin& skin, std::string* problemOut) {
     if (!isDesign(skin)) return false;
     const Json entry = creationEntry(skin.kind, skin.name, skin.shapes, skin.stats);
     std::string error;
@@ -97,13 +90,25 @@ bool GameServer::putCreationDesign(const CustomSkin& skin) {
                                                   entry, /*retired=*/false, error);
     } else {
         index = mutableContent().putCreationMob(content().creationMobIndex(skin.id), skin.id,
-                                                entry, /*retired=*/false, dropRows(skin.stats),
+                                                entry, /*retired=*/false, skin.stats.drops,
                                                 error);
     }
     if (index == kInvalidIndex) {
         std::printf("[custom] %s design \"%s\" (%s) was not added: %s\n",
                     skinKindName(skin.kind), skin.name.c_str(), skin.id.c_str(), error.c_str());
+        if (problemOut != nullptr) *problemOut = error;
         return false;
+    }
+    // Loaded, but with something of it ignored: the designer hears the first.
+    if (problemOut != nullptr) {
+        const std::vector<std::string>& warnings = content().lastCreationWarnings();
+        problemOut->clear();
+        if (!warnings.empty()) {
+            *problemOut = warnings.front();
+            if (warnings.size() > 1) {
+                *problemOut += " (and " + std::to_string(warnings.size() - 1) + " more)";
+            }
+        }
     }
     CustomSkin sent = skin;
     fillTally(sent);

@@ -585,6 +585,8 @@ enum class Act : std::uint8_t {
     /// A mob design's Drops view: pick row `i`, turn its petal (`dir`), step
     /// its chance (`delta`), remove it, or add one.
     DropSelect, DropPetal, DropChance, DropRemove, DropAdd,
+    /// The Stats or Drops view as its data-file JSON, or back.
+    Json,
     /// The selected shape's gradient: `i` a SkinGradient; and the colour
     /// its gradient runs into (`color`, "" for none).
     Gradient, Fill2,
@@ -723,6 +725,30 @@ struct Studio {
     /// screen), and its caret.
     Rect descRect;
     TextFieldState descField;
+    /// The Stats or Drops view shown as JSON (the view row's JSON chip): the
+    /// entry petals.json / mobs.json would hold for the design, or its
+    /// mob_drops.json table. Read back into `stats` on every edit that
+    /// parses (applyJson).
+    bool jsonView = false;
+    std::string jsonBuffer;
+    TextFieldState jsonField;
+    /// Why the text last typed is not JSON, or "" when it is; and what of the
+    /// last JSON read was ignored, dropped or capped.
+    std::string jsonError;
+    std::vector<std::string> jsonNotes;
+    /// What the buffer was written from or read into last: `stats` moving
+    /// any other way -- Reset, another kind, an edit begun -- writes it
+    /// again (syncJson).
+    CreationStats jsonSynced;
+    /// What the buffer was last WRITTEN from: a derived key still as it
+    /// showed then is not the design's own (applyCreationEditorText).
+    CreationStats jsonShownFrom;
+    SkinKind jsonKind = SkinKind::Skin;
+    bool jsonDrops = false;
+    /// The first line the editor shows, and the editor as last drawn (empty
+    /// when not on screen).
+    int jsonScroll = 0;
+    Rect jsonRect;
     /// Whether this build can add a design to its own game (the offline
     /// page), rebound every frame from the menu context.
     bool installOffered = false;
@@ -877,6 +903,25 @@ struct Studio {
     void stepper(Canvas&, Rect, const char* caption, Field, double value, double step);
     void drawTextEditor(Canvas&, Rect, double timeSeconds);
     void drawCommandHelp(Canvas&, Rect);
+    /// A multi-line code box: `buffer` from line `scroll` on, with the caret
+    /// and selection of `field`.
+    void drawCodeEditor(Canvas&, Rect, const std::string& buffer, const TextFieldState& field,
+                        int scroll, double timeSeconds);
+    /// Whether the JSON editor is the right column: a design's Stats or Drops
+    /// view with the JSON chip on.
+    bool jsonOpen() const {
+        return tab == Tab::Create && !textMode && kind != SkinKind::Skin && jsonView &&
+               (statsView || dropsView);
+    }
+    /// Writes the buffer from `stats` when anything else moved them (or
+    /// `force`), and puts the caret at its start.
+    void syncJson(bool force);
+    /// Reads the buffer back into `stats`.
+    void applyJson();
+    /// The first visible line moved so the caret's line is on screen.
+    void scrollJsonToCaret();
+    void drawJsonEditor(Canvas&, Rect, double timeSeconds);
+    void drawJsonHelp(Canvas&, Rect);
     void drawFooter(Canvas&, double timeSeconds);
     void drawBrowse(Canvas&, const std::string& me, double timeSeconds);
     void drawConfirm(Canvas&, Vec2 mouse);
@@ -1454,6 +1499,14 @@ Rect Studio::drawViewSwitch(Canvas& canvas, Rect r) {
         actionChip(canvas, {r.x + i * (kViewChipW + kTabGap), r.y, kViewChipW, kViewChipH},
                    kLabels[i], pick, active ? kAccentPurple : kRowFill, kBodySize);
     }
+    // The Stats and Drops views have a data-file form too, at the row's end.
+    if (statsView || dropsView) {
+        constexpr double kJsonChipW = 56.0;
+        Action json;
+        json.k = Act::Json;
+        actionChip(canvas, {r.right() - kJsonChipW, r.y, kJsonChipW, kViewChipH}, "JSON", json,
+                   jsonView ? kAccentPurple : kRowFill, kBodySize);
+    }
     return {r.x, r.y + kViewRowH, r.w, std::max(0.0, r.h - kViewRowH)};
 }
 
@@ -1803,6 +1856,11 @@ void Studio::drawPicker(Canvas& canvas, Rect r, const std::string& current,
 }
 
 void Studio::drawTextEditor(Canvas& canvas, Rect r, double timeSeconds) {
+    drawCodeEditor(canvas, r, textBuffer, textField, 0, timeSeconds);
+}
+
+void Studio::drawCodeEditor(Canvas& canvas, Rect r, const std::string& buffer,
+                            const TextFieldState& field, int scroll, double timeSeconds) {
     // The standard input, laid out a line at a time.
     const Rect band = inputFieldPlate(canvas, r);
     canvas.save();
@@ -1812,13 +1870,18 @@ void Studio::drawTextEditor(Canvas& canvas, Rect r, double timeSeconds) {
     body.fill = kInk;
     body.strokeWidth = 0;
 
-    const TextSelection& sel = textField.selection;
+    const TextSelection& sel = field.selection;
     std::size_t lineStart = 0;
     int lineIndex = 0;
-    for (std::size_t i = 0; i <= textBuffer.size(); ++i) {
-        if (i != textBuffer.size() && textBuffer[i] != '\n') continue;
-        const std::string line = textBuffer.substr(lineStart, i - lineStart);
-        const double baseY = editorFirstLine(r) + kEditorLineHeight * lineIndex;
+    for (std::size_t i = 0; i <= buffer.size(); ++i) {
+        if (i != buffer.size() && buffer[i] != '\n') continue;
+        if (lineIndex < scroll) {
+            lineStart = i + 1;
+            ++lineIndex;
+            continue;
+        }
+        const std::string line = buffer.substr(lineStart, i - lineStart);
+        const double baseY = editorFirstLine(r) + kEditorLineHeight * (lineIndex - scroll);
         TextRun run;
         run.text = line;
         run.originX = editorTextX(r);
@@ -1836,7 +1899,7 @@ void Studio::drawTextEditor(Canvas& canvas, Rect r, double timeSeconds) {
         }
         if (baseY < band.bottom()) ui::text(canvas, line, run.originX, baseY, body);
 
-        if (sel.caret >= lineStart && sel.caret <= i && caretVisible(textField, timeSeconds)) {
+        if (sel.caret >= lineStart && sel.caret <= i && caretVisible(field, timeSeconds)) {
             const double caretX = xOfIndex(run, sel.caret - lineStart);
             setFill(canvas, kInk);
             canvas.fillRect(static_cast<float>(caretX),
@@ -1888,6 +1951,122 @@ void Studio::drawCommandHelp(Canvas& canvas, Rect r) {
         rest.erase(0, take);
         while (!rest.empty() && rest.front() == ' ') rest.erase(0, 1);
         hy += 15.0;
+    }
+}
+
+namespace {
+
+/// `text` wrapped by hand at `width` from (x, y), a line every 15px, while
+/// above `bottom`. Returns the y under the last line drawn.
+double wrappedCaption(Canvas& canvas, std::string text, double x, double y, double width,
+                      double bottom, const TextStyle& style) {
+    while (!text.empty() && y <= bottom) {
+        std::size_t take = text.size();
+        while (take > 1 && measure(text.substr(0, take), kCaptionSize) > width) --take;
+        if (take < text.size()) {
+            const std::size_t space = text.rfind(' ', take);
+            if (space != std::string::npos && space > 0) take = space;
+        }
+        ui::text(canvas, text.substr(0, take), x, y, style);
+        text.erase(0, take);
+        while (!text.empty() && text.front() == ' ') text.erase(0, 1);
+        y += 15.0;
+    }
+    return y;
+}
+
+/// The most the JSON editor holds: the entry's own keys are capped far
+/// below this (kMaxCreationEntryBytes), but the box shows the derived ones
+/// too, indented.
+constexpr std::size_t kMaxJsonEditorBytes = 16384;
+
+} // namespace
+
+void Studio::syncJson(bool force) {
+    if (!force && jsonKind == kind && jsonDrops == dropsView && jsonSynced == stats) return;
+    jsonKind = kind;
+    jsonDrops = dropsView;
+    jsonSynced = stats;
+    jsonShownFrom = stats;
+    jsonBuffer = dropsView ? creationDropsEditorText(stats)
+                           : creationEditorText(kind, skinName, shapes, stats);
+    jsonError.clear();
+    jsonNotes.clear();
+    jsonScroll = 0;
+    jsonField.focusAtEnd(jsonBuffer, 0.0);
+    jsonField.selection.caret = jsonField.selection.anchor = 0;
+}
+
+void Studio::applyJson() {
+    CreationStats next = stats;
+    std::vector<std::string> notes;
+    std::string error;
+    const bool read = jsonDrops ? applyCreationDropsEditorText(jsonBuffer, next, notes, error)
+                                : applyCreationEditorText(kind, skinName, shapes, jsonBuffer,
+                                                          jsonShownFrom, next, notes, error);
+    if (!read) {
+        // Half-typed: the design stays as the last JSON that parsed left it.
+        jsonError = error;
+        return;
+    }
+    jsonError.clear();
+    jsonNotes = std::move(notes);
+    stats = next;
+    jsonSynced = stats;
+}
+
+void Studio::scrollJsonToCaret() {
+    if (jsonRect.w <= 0) return;
+    const std::size_t caret = std::min(jsonField.selection.caret, jsonBuffer.size());
+    const int line = static_cast<int>(std::count(jsonBuffer.begin(),
+                                                 jsonBuffer.begin() + static_cast<long>(caret), '\n'));
+    const int lines = static_cast<int>(std::count(jsonBuffer.begin(), jsonBuffer.end(), '\n')) + 1;
+    const int visible = std::max(1, static_cast<int>((jsonRect.h - 12.0) / kEditorLineHeight));
+    if (line < jsonScroll) jsonScroll = line;
+    if (line >= jsonScroll + visible) jsonScroll = line - visible + 1;
+    jsonScroll = std::clamp(jsonScroll, 0, std::max(0, lines - visible));
+}
+
+void Studio::drawJsonEditor(Canvas& canvas, Rect r, double timeSeconds) {
+    syncJson(false);
+    jsonRect = r;
+    drawCodeEditor(canvas, r, jsonBuffer, jsonField, jsonScroll, timeSeconds);
+}
+
+void Studio::drawJsonHelp(Canvas& canvas, Rect r) {
+    double hy = r.y + 8.0;
+    const bool mob = kind == SkinKind::Mob;
+    ui::text(canvas, jsonDrops ? "mob_drops.json rows" : mob ? "mobs.json entry" : "petals.json entry",
+             r.x, hy, label(kSectionSize));
+    hy += 20.0;
+    const TextStyle caption = label(kCaptionSize);
+    if (jsonDrops) {
+        hy = wrappedCaption(canvas,
+                            "Each row needs itemType and probability. rarity, minQuantity, "
+                            "maxQuantity, bonus, minMobRarity, maxMobRarity, sameTier and "
+                            "fixedRarity work as in the game's file.",
+                            r.x, hy, r.w, r.bottom(), caption);
+    } else {
+        hy = wrappedCaption(canvas,
+                            std::string("Any key the game reads for a ") + (mob ? "mob" : "petal") +
+                                (mob ? ": projectile, petal_ring, death_spawn, lightning, light..."
+                                     : ": poison, heal, projectile, petMobType, lightRadius...") +
+                                " The Stats view's numbers are here too.",
+                            r.x, hy, r.w, r.bottom(), caption);
+        hy = wrappedCaption(canvas, "Mobs it names must be designs: custom_mob:<id> (a card's "
+                                    "Copy JSON tells you its id).",
+                            r.x, hy + 4.0, r.w, r.bottom(), caption);
+    }
+    hy += 6.0;
+    if (!jsonError.empty()) {
+        wrappedCaption(canvas, "Not JSON yet: " + jsonError, r.x, hy, r.w, r.bottom(),
+                       label(kCaptionSize, Align::Left, kErrorText));
+        return;
+    }
+    for (const std::string& n : jsonNotes) {
+        if (hy > r.bottom()) break;
+        hy = wrappedCaption(canvas, n, r.x, hy, r.w, r.bottom(),
+                            label(kCaptionSize, Align::Left, kErrorText)) + 3.0;
     }
 }
 
@@ -2145,7 +2324,7 @@ void Studio::draw(MenuContext& ctx) {
     regions.clear();
     // Set again if the picker, or the Stats view's description box, is drawn
     // this frame.
-    pickerSquare = pickerHue = pickerHex = descRect = dropSearchRect = Rect{};
+    pickerSquare = pickerHue = pickerHex = descRect = dropSearchRect = jsonRect = Rect{};
 
     const Rect panel = layout.panel;
     regionClip = panel;
@@ -2167,6 +2346,13 @@ void Studio::draw(MenuContext& ctx) {
                                      layout.left.w, layout.body.bottom() -
                                                         (layout.preview.bottom() + 22.0)});
             drawTextEditor(canvas, layout.right, ctx.timeSeconds);
+        } else if (jsonOpen()) {
+            // The board stays; under it, what the JSON may hold and what of it
+            // was not taken.
+            drawJsonHelp(canvas, {layout.left.x, layout.preview.bottom() + 22.0, layout.left.w,
+                                  layout.body.bottom() - (layout.preview.bottom() + 22.0)});
+            const Rect column = drawViewSwitch(canvas, layout.right);
+            drawJsonEditor(canvas, column, ctx.timeSeconds);
         } else {
             const double listTop = layout.preview.bottom() + 22.0;
             ui::text(canvas, "Add shape", layout.left.x, listTop + 7.0,
@@ -2909,6 +3095,16 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
             closePicker();
             descField.blur();
             dropSearchField.blur();
+            jsonField.blur();
+            if (jsonOpen()) syncJson(true);
+            break;
+        case Act::Json:
+            jsonView = !jsonView;
+            closePicker();
+            descField.blur();
+            dropSearchField.blur();
+            jsonField.blur();
+            if (jsonOpen()) syncJson(true);
             break;
         case Act::DropSelect:
             dropSelected = a.i;
@@ -2990,6 +3186,15 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
                     creationExportText(skin->kind, skin->name, skin->shapes, skin->stats));
                 copiedId = a.id;
                 copiedAt = ctx.timeSeconds;
+                // What another design's JSON names it by in the Custom mode.
+                if (skin->kind != SkinKind::Skin) {
+                    const std::string id = skin->kind == SkinKind::Mob
+                                               ? ContentRegistry::creationMobId(skin->id)
+                                               : ContentRegistry::creationPetalId(skin->id);
+                    ctx.net.addLocalChat("Skins", "Copied \"" + skin->name +
+                                                      "\". In another design's JSON it is \"" +
+                                                      id + "\".");
+                }
             }
             break;
         case Act::AddCard:
@@ -3019,15 +3224,27 @@ bool Studio::handleInput(MenuContext& ctx) {
     // The description box only while the Stats view that holds it is drawn.
     if (descRect.w <= 0 || confirming) descField.blur();
     if (dropSearchRect.w <= 0 || confirming) dropSearchField.blur();
-    const bool naming = tab == Tab::Create && !textMode && nameField.focused;
+    if (!jsonOpen() || jsonRect.w <= 0 || confirming) jsonField.blur();
+    const bool jsonTyping = jsonField.focused;
+    const bool naming = tab == Tab::Create && !textMode && nameField.focused && !jsonTyping;
     const bool editing = tab == Tab::Create && textMode;
     const bool hexing = hexField.focused;
     const bool searching = searchField.focused;
     const bool describing = descField.focused;
     const bool findingDrop = dropSearchField.focused;
-    if (naming || editing || hexing || searching || describing || findingDrop) ctx.wantsText = true;
+    if (naming || editing || hexing || searching || describing || findingDrop || jsonTyping) {
+        ctx.wantsText = true;
+    }
 
-    if (naming) {
+    if (jsonTyping) {
+        TextEditOptions typing;
+        typing.maxBytes = kMaxJsonEditorBytes;
+        typing.multiline = true;
+        const std::size_t caretWas = jsonField.selection.caret;
+        if (editText(ctx.window, jsonBuffer, jsonField, ctx.timeSeconds, typing)) applyJson();
+        if (jsonField.selection.caret != caretWas) scrollJsonToCaret();
+        if (ctx.window.keyPressed(Key::Escape)) jsonField.blur();
+    } else if (naming) {
         TextEditOptions typing;
         typing.maxBytes = kMaxSkinNameLen;
         // The server's own filter is ASCII word characters, spaces and dashes,
@@ -3104,6 +3321,14 @@ bool Studio::handleInput(MenuContext& ctx) {
                        ctx.timeSeconds);
         if (insideInclusive(dropSearchRect, mouse)) ctx.window.setCursorShape(CursorShape::Text);
     }
+    if (jsonOpen() && jsonRect.w > 0 && !confirming) {
+        // Against the lines drawCodeEditor painted, scrolled.
+        trackTextMouseMultiline(ctx.window, jsonField, jsonRect, jsonBuffer, editorTextX(jsonRect),
+                                editorFirstLine(jsonRect) - jsonScroll * kEditorLineHeight,
+                                kEditorLineHeight, kInputTextSize, ctx.timeSeconds);
+        if (ctx.pressed() && !insideInclusive(jsonRect, mouse)) jsonField.blur();
+        if (insideInclusive(jsonRect, mouse)) ctx.window.setCursorShape(CursorShape::Text);
+    }
     if (descRect.w > 0 && !confirming) {
         trackTextMouse(ctx.window, descField, descRect,
                        inputFieldRun(descRect, stats.description, descField), stats.description,
@@ -3134,7 +3359,13 @@ bool Studio::handleInput(MenuContext& ctx) {
     // Only inside the panel, and raw: one notch is the browser's 100px of
     // deltaY, which is what the other list panels consume too.
     const float wheel = ctx.wheel();
-    if (wheel != 0 && insideInclusive(panel, mouse)) {
+    if (wheel != 0 && jsonOpen() && insideInclusive(jsonRect, mouse)) {
+        // Three lines a notch, held to the text.
+        const int lines = static_cast<int>(std::count(jsonBuffer.begin(), jsonBuffer.end(), '\n')) + 1;
+        const int visible = std::max(1, static_cast<int>((jsonRect.h - 12.0) / kEditorLineHeight));
+        jsonScroll = std::clamp(jsonScroll - static_cast<int>(std::lround(wheel * 3.0)), 0,
+                                std::max(0, lines - visible));
+    } else if (wheel != 0 && insideInclusive(panel, mouse)) {
         Scroller& scroller = tab == Tab::Browse ? browseScroll : shapeScroll;
         scroller.offset =
             clamp(scroller.offset - static_cast<double>(wheel) * kWheelStep, 0.0,

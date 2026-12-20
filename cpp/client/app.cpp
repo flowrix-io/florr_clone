@@ -249,7 +249,7 @@ bool App::start(const AppConfig& config, std::string& errorOut) {
         SpawnChoice{kMazeSpawnChoice, "Maze", 0x573D80u, Realm::Maze, -1, {}, {}});
     // The Custom mode: a PVP disc of the skin studio's mob designs.
     spawnChoices_.push_back(
-        SpawnChoice{kCustomSpawnChoice, "Custom", 0xC0399Bu, kCustomRealm, -1, {}, {}});
+        SpawnChoice{kCustomSpawnChoice, "Custom", 0x00ffffu, kCustomRealm, -1, {}, {}});
     spawnChoices_.push_back(
         SpawnChoice{kTrialsSpawnChoice, "Trial Grounds", 0x8A63D2u, kWavesRealm, -1, {}, {}});
     spawnChoices_.push_back(SpawnChoice{kAdminArenaSpawnChoice, "Admin Arena", 0xFFB020u, kAdminArenaRealm, -1, {}, "admin_arena"});

@@ -489,6 +489,11 @@ inline constexpr double kRareGroupWeight = 0.1;
 // SpawnSystem
 // ---------------------------------------------------------------------------
 
+/// The most mobs the Custom realm ever holds, by any path: its crowd
+/// (ModeSpawner, kCustomMaxMobs), the apexes, and every brood, summon and
+/// death spawn its player-written designs bring with them.
+inline constexpr int kCustomRealmMobCeiling = 400;
+
 class SpawnSystem {
 public:
     /// What the last population pass saw. Read by tests and by anything that
@@ -938,6 +943,11 @@ public:
                           double apexReadyMillis, double apexDueMillis = 0);
 
 private:
+    /// Whether the Custom realm holds fewer than kCustomRealmMobCeiling mobs.
+    bool customRoomFor(World& world, double nowMillis);
+    int customAlive_ = 0;
+    double customCountedAt_ = -1.0;
+
     /// One `spawn` shape, its population, and the part of that population that
     /// is not currently a mob.
     struct SpawnZone {

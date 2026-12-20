@@ -446,13 +446,23 @@ void GameServer::handlePublishSkin(Session& session, net::Connection& connection
     skinLooks_[skin.id] = CachedSkinLook{skinShapesHash(skin.shapes), std::move(look)};
 
     broadcastSkin(skin);
-    if (kind != SkinKind::Skin && !gateway_ && !shard_ && putCreationDesign(skin)) {
-        sendSkinChat(connection,
-                     "Published \"" + skin.name + "\". It's now in the Browse tab, and " +
-                         (kind == SkinKind::Mob
-                              ? "it spawns in the Custom mode."
-                              : "a mob design can drop it in the Custom mode (its Drops view)."));
-        return;
+    if (kind != SkinKind::Skin && !gateway_ && !shard_) {
+        std::string problem;
+        if (putCreationDesign(skin, &problem)) {
+            sendSkinChat(connection,
+                         "Published \"" + skin.name + "\". It's now in the Browse tab, and " +
+                             (kind == SkinKind::Mob
+                                  ? "it spawns in the Custom mode."
+                                  : "a mob design can drop it in the Custom mode (its Drops view)."));
+            if (!problem.empty()) sendSkinChat(connection, "Its JSON, though: " + problem);
+            return;
+        }
+        if (!problem.empty()) {
+            sendSkinChat(connection, "Published \"" + skin.name +
+                                         "\" to the Browse tab, but it can't join the Custom "
+                                         "mode: " + problem);
+            return;
+        }
     }
     sendSkinChat(connection, "Published \"" + skin.name + "\". It's now in the Browse tab.");
 }
@@ -533,8 +543,15 @@ void GameServer::handleEditSkin(Session& session, net::Connection& connection,
     broadcastSkin(skin);
     // The Custom mode's petal or mob of it changes in place: same index, new
     // numbers.
-    if (skin.kind != SkinKind::Skin && !gateway_ && !shard_) putCreationDesign(skin);
+    std::string problem;
+    if (skin.kind != SkinKind::Skin && !gateway_ && !shard_ && !putCreationDesign(skin, &problem) &&
+        !problem.empty()) {
+        sendSkinChat(connection, "Saved \"" + skin.name + "\", but it can't join the Custom mode: " +
+                                     problem);
+        return;
+    }
     sendSkinChat(connection, "Saved \"" + skin.name + "\".");
+    if (!problem.empty()) sendSkinChat(connection, "Its JSON, though: " + problem);
 }
 
 void GameServer::fillTally(CustomSkin& skin) {

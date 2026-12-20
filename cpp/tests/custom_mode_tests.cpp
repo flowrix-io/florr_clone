@@ -70,11 +70,7 @@ bool loadRegistry(ContentRegistry& registry) {
     return registry.load(flix::testsupport::dataDir(), error);
 }
 
-std::vector<std::pair<std::string, double>> rows(const CreationStats& stats) {
-    std::vector<std::pair<std::string, double>> out;
-    for (const CreationDrop& drop : stats.drops) out.emplace_back(drop.petal, drop.chance);
-    return out;
-}
+std::vector<CreationDrop> rows(const CreationStats& stats) { return stats.drops; }
 
 /// `artist`, `rival`, `picker` and `elsewhere`, all password hunter2!.
 void seedAccounts(const std::string& path) {

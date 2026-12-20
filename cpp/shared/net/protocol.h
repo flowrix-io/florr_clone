@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 127; // Custom mode: CreationDesigns, SetTitlePick, design drop rows and kCustomRealm (126: universal phase events/snapshots plus dev's notification subjects (125)).
+inline constexpr std::uint16_t kProtocolVersion = 128; // Design stats carry full mob_drops.json drop rows and the JSON editor's entry keys (127: Custom mode: CreationDesigns, SetTitlePick, design drop rows and kCustomRealm; 126: universal phase events/snapshots plus dev's notification subjects (125)).
 
 /// The longest SetTitlePick a server keeps: a spawn choice id.
 inline constexpr std::size_t kMaxTitlePickLength = 64;

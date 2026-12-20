@@ -1307,6 +1307,20 @@ SpawnSystem::TriggeredSpawn SpawnSystem::triggerSpawn(World& world, const Terrai
     return result;
 }
 
+bool SpawnSystem::customRoomFor(World& world, double nowMillis) {
+    // Counted once a tick and kept up by every spawn after it: deaths in the
+    // tick are only found at the next count, which errs toward too few.
+    if (nowMillis != customCountedAt_) {
+        customCountedAt_ = nowMillis;
+        customAlive_ = 0;
+        Query<MobTag, Transform> mobs{world};
+        mobs.each([&](Entity, MobTag&, Transform& t) {
+            if (t.realm == kCustomRealm) ++customAlive_;
+        });
+    }
+    return customAlive_ < kCustomRealmMobCeiling;
+}
+
 Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const ContentRegistry& content,
                                std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
                                double nowMillis, Rng& rng, int depth, std::uint16_t zone,
@@ -1316,6 +1330,14 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     if (mobIndex >= content.mobCount()) return NULL_ENTITY;
 
     const MobConfig& config = content.mob(mobIndex);
+    // A deleted design (or a blank holding its place) never comes back, by
+    // whatever path asks: another design's brood naming it, a summon.
+    if (config.creation && (config.creationRetired || config.creationSkinId.empty())) {
+        return NULL_ENTITY;
+    }
+    // The Custom mode's mobs are written by players, broods and summons
+    // included, so its realm has a ceiling no chain of them can pass.
+    if (realm == kCustomRealm && !customRoomFor(world, nowMillis)) return NULL_ENTITY;
     // A mob does not exist below its min_rarity, whoever asked for it -- nor
     // above apex: universal is a petal tier, and a console `spawn bee
     // universal` or a nest's offset past the top comes out an apex. Enforced
@@ -1554,6 +1576,7 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     // bead of a super centipede rather than one for the animal.
     if (depth == 0) announceIfNotable(world, content, e, mobIndex, rarity, at, realm, zone);
 
+    if (realm == kCustomRealm) ++customAlive_;
     return e;
 }
 
