@@ -1990,7 +1990,11 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
     // -- and an NPC wearing a ring keeps its mob's, at its own tier.
     if (!world.has<PlayerTag>(player)) return aggregate;
     const PlayerProgress* progress = world.tryGet<PlayerProgress>(player);
-    const int level = progress ? progress->level : 1;
+    const Transform* standing = world.tryGet<Transform>(player);
+    // The level the body's stats are figured at: level 1 where levels do
+    // not count (the Custom mode).
+    const int level = statLevel(standing != nullptr ? standing->realm : Realm::Overworld,
+                                progress ? progress->level : 1);
     double sizeScale = aggregate.modifiers.sizeScale;
     if (!(sizeScale > 0.0) || !std::isfinite(sizeScale)) sizeScale = 1.0;
     sizeScale = std::min(sizeScale, kMaxPlayerSizeScale);

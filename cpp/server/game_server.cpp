@@ -308,6 +308,24 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
             contentWarning("[map] %s\n", warning.c_str());
         }
     }
+    // The Custom mode's own titan, in the middle of its square: no map file
+    // draws that ground, so no map can put one there. Its forge is the
+    // mode's, apart from the main game's (GameServer::handleTitanForge).
+    if (worldMaps_.customWorld()) {
+        const std::uint16_t titan = content().mobIndex(kCustomTitanMobId);
+        if (titan != kInvalidIndex && content().mob(titan).npc.present) {
+            NpcSystem::Site site;
+            site.realm = kCustomRealm;
+            site.mobIndex = titan;
+            site.rarity = Rarity::Universal;
+            // Its own stream: placing it moves no roll the world makes.
+            Rng placing(config.worldSeed ^ 0x717A2C057011ull);
+            site.position = terrain_->findOpenSpawn(
+                placing, Vec2{0.0, 0.0},
+                NpcSystem::npcRadius(content(), titan, site.rarity), kCustomRealm);
+            npcs_->addFixedSite(site);
+        }
+    }
 
     // Wire ids are unique across the whole server, so the id space belongs
     // here rather than to any one system. A system left unwired still

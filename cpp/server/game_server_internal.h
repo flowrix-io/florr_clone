@@ -53,6 +53,9 @@ void giveToInventory(PlayerRecord& record, std::uint16_t petalIndex, Rarity rari
 /// or worn in a loadout slot. One of each petal may exist at universal, and
 /// both are where it can be. (crafting.cpp)
 bool holdsUniversal(const PlayerRecord& record, std::uint16_t petalIndex);
+/// Takes every universal of `petalIndex` out of `record`, bag and loadout;
+/// returns how many went.
+std::int64_t stripUniversal(PlayerRecord& record, std::uint16_t petalIndex);
 
 /// A worn or saved slot holding `petalType` at `rarity`, and nothing else.
 StoredItem petalItem(const std::string& petalType, Rarity rarity);
@@ -64,6 +67,9 @@ WornSlot wornSlot(const PlayerRecord& record, std::size_t slot, Realm realm);
 /// (kNewAccountStarterPetals) and an arena run (kArenaStarterPetals) start
 /// from. Returns the basic petal's index, or kInvalidIndex when the content
 /// has none (and then the bar is left empty).
+/// The mob the Custom mode's titan is (GameServer::init places it).
+inline constexpr const char* kCustomTitanMobId = "titan";
+
 /// How many common Basics a brand-new account wears: the whole active bar.
 inline constexpr int kNewAccountStarterPetals = 10;
 /// How many the arena hands a run: the reference's enterPvpArena kit.

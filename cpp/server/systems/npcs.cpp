@@ -59,6 +59,14 @@ void NpcSystem::loadSites(const WorldMaps& maps, const ContentRegistry& content,
             }
         }
     }
+    sites_.insert(sites_.end(), fixedSites_.begin(), fixedSites_.end());
+}
+
+void NpcSystem::addFixedSite(const Site& site) {
+    Site fixed = site;
+    fixed.entity = NULL_ENTITY;
+    fixedSites_.push_back(fixed);
+    sites_.push_back(fixed);
 }
 
 double NpcSystem::npcRadius(const ContentRegistry& content, std::uint16_t mobIndex,

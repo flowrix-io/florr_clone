@@ -1170,6 +1170,8 @@ private:
         bool known = false;
         bool ignoresMobs = false;
         bool mobsDoing = false;
+        /// canDamage() refuses a players'-side NPC's doing a flower's side.
+        bool npcsDoing = false;
         Entity example = NULL_ENTITY;
     };
     std::vector<ShotSide> shotSides_;

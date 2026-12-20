@@ -2056,6 +2056,16 @@ private:
     /// holds there, bag and ring, Basic excepted, fall where it died for
     /// anybody to take.
     void settleCustomDeath(Session& victim);
+    /// The Custom mode's universals, apart from the main game's: one of each
+    /// petal there too, but among the mode's records (every flower in it,
+    /// and customRuns_), never an account's. A forge or a find there takes
+    /// it from every other run, as takeUniversals does from accounts, and an
+    /// admin's is outside the rule as there (tracksUniversals).
+    int takeCustomUniversals(std::uint16_t petalIndex, const std::string& keeperId,
+                             UniversalTaken how);
+    /// Who holds `petalIndex` at universal in the Custom mode, for its titan
+    /// to name; empty when nobody does.
+    std::string customUniversalHolderName(std::uint16_t petalIndex) const;
     /// Every kCustomPetalDropIntervalMillis while a flower is in the Custom
     /// mode: one Petal design, of a tier from common to apex, on open ground
     /// somewhere on the square, for whoever gets there first.

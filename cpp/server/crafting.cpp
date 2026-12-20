@@ -35,6 +35,26 @@ bool holdsUniversal(const PlayerRecord& record, std::uint16_t petalIndex) {
     return false;
 }
 
+std::int64_t stripUniversal(PlayerRecord& record, std::uint16_t petalIndex) {
+    if (petalIndex >= content().petalCount()) return 0;
+    const std::string key = inventoryKey(petalIndex);
+    const std::string& id = content().petal(petalIndex).id;
+    const int bagged = record.itemCount(Rarity::Universal, key);
+    if (bagged > 0) record.addItem(Rarity::Universal, key, -bagged);
+    // Wide: a stack runs to kMaxStackCount, and four apex for each of those
+    // does not fit an int.
+    std::int64_t lost = bagged;
+    // A worn one goes too: the slot empties, as if the player had taken it
+    // off and the forge had then taken it out of the bag.
+    for (std::optional<StoredItem>& slot : record.loadout) {
+        if (slot.has_value() && slot->rarity == Rarity::Universal && slot->petalType == id) {
+            slot.reset();
+            ++lost;
+        }
+    }
+    return lost;
+}
+
 namespace {
 
 /// The batch a craft consumes.
@@ -603,7 +623,11 @@ void GameServer::handleTitanForge(Session& session, net::Connection& connection,
     // player who holds the real one keeps it, the titan still names them,
     // and nobody is told "The Universal" changed hands.
     if (tracked) {
-        if (shard_) {
+        if (session.customRun) {
+            // The Custom mode's titan forges for the mode alone: the other
+            // runs there lose theirs, and no account does.
+            takeCustomUniversals(product, session.userId, UniversalTaken::Forged);
+        } else if (shard_) {
             // Every other account's is the gateway's to take.
             shTitanForged(session, product);
         } else {
@@ -631,6 +655,15 @@ void GameServer::handleTitanHolder(Session& session, net::Connection& connection
         return;
     }
     session.nextTitanQueryMillis = clockMillis_ + kTitanHolderQueryMillis;
+    if (session.customRun) {
+        // The Custom mode's titan names the mode's holder, never an account.
+        ByteWriter w;
+        w.u8(static_cast<std::uint8_t>(net::ServerMessage::TitanHolder));
+        w.u16(petalIndex);
+        w.str(customUniversalHolderName(petalIndex));
+        connection.send(w);
+        return;
+    }
     if (shard_) {
         shAskTitanHolder(session, petalIndex);
         return;
@@ -676,7 +709,6 @@ int GameServer::takeUniversals(std::uint16_t petalIndex, const std::string& keep
                                UniversalTaken how) {
     if (petalIndex >= content().petalCount()) return 0;
     const PetalConfig& petal = content().petal(petalIndex);
-    const std::string key = inventoryKey(petalIndex);
 
     // Found with the read-only lookup and changed through progress() only
     // where there is something to take, so the sweep costs no row its cached
@@ -694,20 +726,7 @@ int GameServer::takeUniversals(std::uint16_t petalIndex, const std::string& keep
     std::int64_t taken = 0;
     for (const std::string& userId : holders) {
         PlayerRecord& record = database_.progress(userId);
-        const int bagged = record.itemCount(Rarity::Universal, key);
-        record.addItem(Rarity::Universal, key, -bagged);
-        // Wide: a stack runs to kMaxStackCount, and four apex for each of
-        // those does not fit an int.
-        std::int64_t lost = bagged;
-        // A worn one goes too: the slot empties, as if the player had taken it
-        // off and the forge had then taken it out of the bag.
-        for (std::optional<StoredItem>& slot : record.loadout) {
-            if (slot.has_value() && slot->rarity == Rarity::Universal &&
-                slot->petalType == petal.id) {
-                slot.reset();
-                ++lost;
-            }
-        }
+        const std::int64_t lost = stripUniversal(record, petalIndex);
         if (lost <= 0) continue;
         // A refund past a full stack is lost, as anything landing on a full
         // stack is (PlayerRecord::addItem). Only a forge refunds: a found
@@ -783,11 +802,17 @@ void GameServer::announceRareCraft(const Session& session, std::uint16_t petalIn
     // no parser to hand a tag to.
     const std::string plain = article + " " + tier + " " + petal + verb + "@" +
                               session.username + " [" + playerName + "]";
-    broadcastChat(net::ChatChannel::System, "",
-                  rarityBoldTag(made) + article + " " + tier +
-                      " " + petal + verb + "<b style=\"color: #00ff00;\">@" +
-                      escapedMarkup(session.username) + "</b> [<b style=\"color: yellow;\">" +
-                      escapedMarkup(playerName) + "</b>]</b>");
+    const std::string line = rarityBoldTag(made) + article + " " + tier + " " + petal + verb +
+                             "<b style=\"color: #00ff00;\">@" + escapedMarkup(session.username) +
+                             "</b> [<b style=\"color: yellow;\">" + escapedMarkup(playerName) +
+                             "</b>]</b>";
+    // The Custom mode is a game of its own: what is made there is its news
+    // alone, and never the main game's feed.
+    if (session.customRun) {
+        announceToCustom(line);
+        return;
+    }
+    broadcastChat(net::ChatChannel::System, "", line);
 
     addNotification(forged                   ? "universal_craft"
                     : made == Rarity::Apex   ? "apex_craft"

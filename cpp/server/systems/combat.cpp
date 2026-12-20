@@ -432,6 +432,20 @@ bool mobsDoing(const World& world, Entity e) {
     return false;
 }
 
+/// Whether `e` is an NPC's doing: its body, a seat on its ring, or a shot or
+/// field it put out.
+bool npcsDoing(const World& world, Entity e) {
+    Entity current = e;
+    for (int hop = 0; hop < kMaxOwnerHops && current != NULL_ENTITY; ++hop) {
+        if (!world.isAlive(current)) return false;
+        if (world.has<NpcTag>(current)) return true;
+        if (world.has<PlayerTag>(current)) return false;
+        const Projectile* shot = world.tryGet<Projectile>(current);
+        current = shot != nullptr ? shot->owner : ownerOf(world, current);
+    }
+    return false;
+}
+
 /// Whether one flower's petals may swing at another's.
 ///
 /// The two ways are not the same shape. BOTH duellists must be in the arena --
@@ -916,6 +930,10 @@ bool CombatSystem::canDamage(const World& world, Entity source, Entity victim) {
     // Faction: a flower corrupted after its ring was strung would otherwise
     // keep swinging harmlessly.
     if (isCorrupted(world, sourcePlayer) || isCorrupted(world, victimPlayer)) return true;
+    // An NPC on the players' side is nobody's duellist: in a PvP region (the
+    // Custom mode's titan) it no more hurts a flower than a flower hurts it
+    // (canHit). Only a flower's side can be flagged for PvP.
+    if (attacker.team == Team::Players && npcsDoing(world, source)) return false;
     // Either side being in a PvP region is enough. Requiring both would leave
     // a duellist's pets -- which carry no flag of their own -- unable to fight.
     return attacker.friendlyFire || defender.friendlyFire;
@@ -1867,17 +1885,20 @@ bool CombatSystem::grantXp(World& world, Entity player, double xp) {
     const double healthScale = modifiers ? modifiers->maxHealthScale : 1.0;
     const Transform* at = world.tryGet<Transform>(player);
     const bool arena = at != nullptr && at->realm == Realm::Arena;
+    // Where levels do not count (the Custom mode) a level-up changes no stat,
+    // and heals as anywhere else.
+    const int stat = at != nullptr ? statLevel(at->realm, level) : level;
     if (Health* health = world.tryGet<Health>(player)) {
         // The ring's pool is flat (PVP_MAX_HEALTH); a level gained in it
         // still heals, as the reference's level-up does.
-        health->max = arena ? kArenaMaxHealth : std::round(maxHealthForLevel(level) * healthScale);
+        health->max = arena ? kArenaMaxHealth : std::round(maxHealthForLevel(stat) * healthScale);
         // Not an Undead flower, which nothing heals: it keeps its 1 HP.
         if (!world.has<Undead>(player)) health->current = health->max;
     }
     if (ContactDamage* contact = world.tryGet<ContactDamage>(player)) {
         // The worn cutter's bonus rides along, or the level-up would strip it
         // until the next petal pass folded it back on.
-        contact->amount = bodyDamageForLevel(level) + (modifiers ? modifiers->bodyDamageBonus : 0.0);
+        contact->amount = bodyDamageForLevel(stat) + (modifiers ? modifiers->bodyDamageBonus : 0.0);
     }
     return true;
 }
@@ -4934,13 +4955,19 @@ void CombatSystem::prepareShotSides(World& world, std::size_t realm) {
     for (std::uint32_t i = begin; i < end; ++i) {
         const FiledShot& shot = filedShots_[shotCells_[i].slot];
         const TeamInfo team = teamOf(world, shot.entity);
-        const ShotSide side{shot.group, team.team, team.friendlyFire, team.known,
-                            ignoresMobs(world, shot.entity), mobsDoing(world, shot.entity),
+        const ShotSide side{shot.group,
+                            team.team,
+                            team.friendlyFire,
+                            team.known,
+                            ignoresMobs(world, shot.entity),
+                            mobsDoing(world, shot.entity),
+                            npcsDoing(world, shot.entity),
                             shot.entity};
         const auto same = [&](const ShotSide& other) {
             return other.group == side.group && other.team == side.team &&
                    other.friendlyFire == side.friendlyFire && other.known == side.known &&
-                   other.ignoresMobs == side.ignoresMobs && other.mobsDoing == side.mobsDoing;
+                   other.ignoresMobs == side.ignoresMobs && other.mobsDoing == side.mobsDoing &&
+                   other.npcsDoing == side.npcsDoing;
         };
         if (last < shotSides_.size() && same(shotSides_[last])) continue;
         last = first;

@@ -161,6 +161,11 @@ void GameServer::bankPickups() {
         const bool tracked = universal && !session->arena && !session->eventKit &&
                              tracksUniversals(session->userId);
         if (tracked) claimFoundUniversal(*session, pickup.petalIndex);
+        // The Custom mode keeps its own: one found there is taken from the
+        // mode's other runs, and from no account.
+        if (universal && session->customRun && tracksUniversals(session->userId)) {
+            takeCustomUniversals(pickup.petalIndex, session->userId, UniversalTaken::Found);
+        }
         if (universal && !tracked) continue;
         announceRarePickup(*session, pickup.petalIndex, pickup.rarity);
     }
@@ -400,6 +405,10 @@ void GameServer::reportBossDamage(Entity mob, const MobType& type) {
     // a prestige twin's or a wave's super, or one from ground that grows them
     // as stock, is not followed by a damage line either.
     if (!diedAsBoss(mob, type)) return;
+    // The Custom mode tells nobody about a kill (see announceBossDefeat).
+    if (const Transform* at = world_.tryGet<Transform>(mob); at && at->realm == kCustomRealm) {
+        return;
+    }
     const Bounty* bounty = world_.tryGet<Bounty>(mob);
     if (bounty == nullptr) return;
 
@@ -433,17 +442,16 @@ void GameServer::reportBossDamage(Entity mob, const MobType& type) {
 void GameServer::announceBossDefeat(Entity mob, const MobType& type,
                                     const std::vector<Bounty::Share>& ranked) {
     if (!diedAsBoss(mob, type)) return;
-    // A boss killed in the admin arena dies as quietly as it spawned there.
+    // A boss killed in the admin arena dies as quietly as it spawned there,
+    // and one in the Custom mode too: its spawn is the mode's news, never its
+    // kill.
     const Transform* at = world_.tryGet<Transform>(mob);
-    if (at != nullptr && at->realm == kAdminArenaRealm) return;
+    if (at != nullptr && (at->realm == kAdminArenaRealm || at->realm == kCustomRealm)) return;
     const std::string& name = content().mob(type.configIndex).name;
     const std::string opening = rarityBoldTag(type.rarity) + "A " + rarityLabel(type.rarity) + " " +
                                 name + " has been defeated";
-    // As its spawn was, so its fall: only to the Custom mode's own.
-    const bool custom = at != nullptr && at->realm == kCustomRealm;
     const auto announce = [&](const std::string& line) {
-        if (custom) announceToCustom(line);
-        else broadcastChat(net::ChatChannel::System, "", line);
+        broadcastChat(net::ChatChannel::System, "", line);
     };
 
     // Credited to the top damage dealer alone, whatever the kill was shared
@@ -465,6 +473,8 @@ void GameServer::announceBossDefeat(Entity mob, const MobType& type,
 void GameServer::announceRarePickup(const Session& session, std::uint16_t petalIndex,
                                     Rarity rarity) {
     if (petalIndex >= content().petalCount()) return;
+    // Whatever a flower picks up in the Custom mode, nobody is told.
+    if (session.customRun) return;
     // The crown has florr's own line (Chat/PetalFoundNamed/champion_crown),
     // and only at universal: that one is "The" crown, of which there is only
     // ever one. Every lower tier is picked up in silence.
@@ -482,11 +492,6 @@ void GameServer::announceRarePickup(const Session& session, std::uint16_t petalI
     const std::string line = rarityBoldTag(rarity) + article + " " + rarityLabel(rarity) + " " +
                              content().petal(petalIndex).name + " has been collected by " +
                              creditedPlayerMarkup(session) + "!</b>";
-    // An apex's loot in the Custom mode is the mode's news, as the apex was.
-    if (session.customRun) {
-        announceToCustom(line);
-        return;
-    }
     broadcastChat(net::ChatChannel::System, "", line);
 }
 

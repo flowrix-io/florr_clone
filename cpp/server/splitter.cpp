@@ -175,18 +175,19 @@ void GameServer::syncSplitProgress(const Session& session) {
     const PlayerSkillTree* tree = world_.tryGet<PlayerSkillTree>(body);
     const Transform* at = world_.tryGet<Transform>(body);
     const bool arena = at != nullptr && at->realm == Realm::Arena;
+    const int stat = at != nullptr ? statLevel(at->realm, level) : level;
     if (Health* health = world_.tryGet<Health>(body)) {
         const double fraction = health->max > 0 ? health->current / health->max : 1.0;
         health->max = arena ? kArenaMaxHealth
-                            : maxHealthForLevel(level) *
+                            : maxHealthForLevel(stat) *
                                   (tree != nullptr ? tree->skills.statScale(SkillId::PlayerHealth)
                                                    : 1.0) *
                                   (modifiers != nullptr ? modifiers->maxHealthScale : 1.0);
         health->current = clamp(health->max * clamp(fraction, 0.0, 1.0), 0.0, health->max);
     }
-    if (Body* shape = world_.tryGet<Body>(body)) shape->radius = playerRadiusForLevel(level);
+    if (Body* shape = world_.tryGet<Body>(body)) shape->radius = playerRadiusForLevel(stat);
     if (ContactDamage* contact = world_.tryGet<ContactDamage>(body)) {
-        contact->amount = bodyDamageForLevel(level) +
+        contact->amount = bodyDamageForLevel(stat) +
                           (modifiers != nullptr ? modifiers->bodyDamageBonus : 0.0);
     }
 }

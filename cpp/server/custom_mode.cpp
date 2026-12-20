@@ -29,6 +29,14 @@
 // Only memory holds it, so a server restart wipes everybody's Custom-mode
 // progress, by design. Death there costs the three highest-rarity petals held
 // -- never a Basic -- which fall for anybody.
+//
+// It plays as florr's Rift does (disable_levels, disable_talents): a flower's
+// level buys no health or body damage there (statLevel) and no talent tree is
+// worn or bought. Its mobs wear no armour (CombatSystem::effectiveArmor). It
+// has a titan of its own in the middle of its square, and its universals are
+// its own: one of each petal among the mode's runs (takeCustomUniversals),
+// apart from the main game's accounts. Nothing there is announced to the main
+// game, and no kill or pickup is announced at all.
 
 #include "server/game_server.h"
 
@@ -381,6 +389,92 @@ void GameServer::runCustomPetalDrops(double nowMillis) {
     if (drop != NULL_ENTITY) {
         if (DropItem* item = world_.tryGet<DropItem>(drop)) item->singleCopy = true;
     }
+}
+
+int GameServer::takeCustomUniversals(std::uint16_t petalIndex, const std::string& keeperId,
+                                     UniversalTaken how) {
+    if (petalIndex >= content().petalCount()) return 0;
+    const std::string& name = content().petal(petalIndex).name;
+    const bool forged = how == UniversalTaken::Forged;
+
+    // Takes it out of one run; how many went, the refund already paid.
+    const auto strip = [&](PlayerRecord& run, int& refund) {
+        refund = 0;
+        const std::int64_t lost = stripUniversal(run, petalIndex);
+        if (lost <= 0) return lost;
+        // A forge refunds, as the main game's does; a find was paid for by
+        // nobody, and simply changes hands.
+        if (forged) {
+            refund = static_cast<int>(std::min<std::int64_t>(lost * kTitanForgeRefund,
+                                                             kMaxStackCount));
+            giveToInventory(run, petalIndex, Rarity::Apex, refund);
+        }
+        return lost;
+    };
+    const auto told = [&](int refund) {
+        return forged ? "Another player forged the Universal " + name +
+                            " in the Custom mode. You received " + std::to_string(refund) +
+                            " Apex " + name + " back there."
+                      : "Another player found the Universal " + name +
+                            " in the Custom mode. It has been taken from your run there.";
+    };
+
+    std::int64_t taken = 0;
+    // The flowers in the mode now: their run rides on the session.
+    for (auto& entry : sessions_) {
+        Session& other = entry.second;
+        if (!other.customRun || !other.arena || other.userId == keeperId) continue;
+        if (!tracksUniversals(other.userId)) continue;
+        int refund = 0;
+        const std::int64_t lost = strip(*other.arena, refund);
+        if (lost <= 0) continue;
+        taken += lost;
+        if (other.playing()) applyAccountToSession(other);
+        if (net::Connection* peer = listener_.find(entry.first)) {
+            sendProfile(other, *peer);
+            sendNotice(*peer, net::NoticeSeverity::Warning, told(refund));
+        }
+    }
+    // And the runs waiting for their next visit; their owners hear of it
+    // wherever they are signed in.
+    for (auto& [userId, run] : customRuns_) {
+        if (!run || userId == keeperId || !tracksUniversals(userId)) continue;
+        int refund = 0;
+        const std::int64_t lost = strip(*run, refund);
+        if (lost <= 0) continue;
+        taken += lost;
+        for (auto& entry : sessions_) {
+            if (!entry.second.authenticated() || entry.second.userId != userId) continue;
+            if (net::Connection* peer = listener_.find(entry.first)) {
+                sendNotice(*peer, net::NoticeSeverity::Warning, told(refund));
+            }
+        }
+    }
+    if (taken > 0) {
+        std::printf("[CUSTOM] took %lld universal %s from other Custom-mode runs\n",
+                    static_cast<long long>(taken), content().petal(petalIndex).id.c_str());
+    }
+    return static_cast<int>(std::min<std::int64_t>(taken, kMaxStackCount));
+}
+
+std::string GameServer::customUniversalHolderName(std::uint16_t petalIndex) const {
+    const auto named = [&](const std::string& userId, const PlayerRecord& run) -> std::string {
+        if (!holdsUniversal(run, petalIndex) || !tracksUniversals(userId)) return {};
+        const Account* account = database_.findUserById(userId);
+        return account != nullptr ? account->username : userId;
+    };
+    for (const auto& entry : sessions_) {
+        const Session& other = entry.second;
+        if (!other.customRun || !other.arena) continue;
+        std::string holder = named(other.userId, *other.arena);
+        if (!holder.empty()) return holder;
+    }
+    for (const auto& [userId, run] : customRuns_) {
+        if (!run) continue;
+        std::string holder = named(userId, *run);
+        if (!holder.empty()) return holder;
+    }
+    return {};
 }
 
 void GameServer::settleCustomDeath(Session& victim) {

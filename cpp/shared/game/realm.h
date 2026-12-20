@@ -73,6 +73,16 @@ inline constexpr const char* kCustomSpawnChoice = "custom";
 /// tiles of 256 units, so the square is 20480 units across -- four times
 /// the PVP arena's ring (kArenaRadius, 5000 across).
 inline constexpr int kCustomReachTiles = 40;
+/// The Custom mode plays as florr's Rift does (its maps' disable_levels and
+/// disable_talents): a flower's level and talent tree count for nothing
+/// there, so everybody fights on the same footing.
+inline constexpr bool levelsCountIn(Realm realm) { return realm != kCustomRealm; }
+inline constexpr bool talentsCountIn(Realm realm) { return realm != kCustomRealm; }
+/// The level a flower's health and body damage are figured at in `realm`:
+/// its own, or level 1 where levels do not count.
+inline constexpr int statLevel(Realm realm, int level) {
+    return levelsCountIn(realm) ? level : 1;
+}
 
 /// A byte off the wire or out of a file, made safe.
 inline constexpr Realm realmFromByte(std::uint8_t value) {

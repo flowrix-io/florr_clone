@@ -21,6 +21,11 @@ void GameServer::handleUpgradeSkill(Session& session, net::Connection& connectio
         sendNotice(connection, net::NoticeSeverity::Warning, "Talents are disabled in the arena.");
         return;
     }
+    if (session.playingIn(kCustomRealm)) {
+        sendNotice(connection, net::NoticeSeverity::Warning,
+                   "Talents are disabled in the Custom mode.");
+        return;
+    }
     // The maze buys from its own tree with its own points.
     const bool maze = session.playingIn(Realm::Maze);
     SkillSet& skills = maze ? record.mazeSkills : record.skills;
@@ -64,6 +69,11 @@ void GameServer::handleResetSkills(Session& session, net::Connection& connection
     PlayerRecord& record = liveRecord(session);
     if (session.playingIn(Realm::Arena)) {
         sendNotice(connection, net::NoticeSeverity::Warning, "Talents are disabled in the arena.");
+        return;
+    }
+    if (session.playingIn(kCustomRealm)) {
+        sendNotice(connection, net::NoticeSeverity::Warning,
+                   "Talents are disabled in the Custom mode.");
         return;
     }
     if (session.playingIn(Realm::Maze)) {

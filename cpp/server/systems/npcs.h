@@ -97,6 +97,11 @@ public:
     void loadSites(const WorldMaps& maps, const ContentRegistry& content,
                    std::vector<std::string>& warnings);
 
+    /// A site no map file asks for -- the Custom mode's titan, on ground the
+    /// generator makes -- kept with the maps' from now on: a reset reloads
+    /// it with them.
+    void addFixedSite(const Site& site);
+
     /// Remove all NPCs (including admin extras), reload map sites and respawn.
     std::size_t reset(World&, const Terrain&, const WorldMaps&, const ContentRegistry&, double);
 
@@ -154,6 +159,8 @@ private:
     Vec2 pickRoamingSpot(const Terrain& terrain, const ContentRegistry& content, const Site& site);
 
     std::vector<Site> sites_;
+    /// addFixedSite's, appended to the maps' by every loadSites.
+    std::vector<Site> fixedSites_;
     /// Glances, and the cruises' re-picked headings: the NPCs' own stream.
     Rng rng_{0x0DAC1E5EED5ull};
     World* boundWorld_ = nullptr;

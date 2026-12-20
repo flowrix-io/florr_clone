@@ -13,6 +13,7 @@
 
 #include "client/net_client.h"
 #include "server/db.h"
+#include "server/game_server_internal.h"
 #include "server/systems/loot.h"
 #include "server/systems/mode_spawning.h"
 #include "server_harness.h"
@@ -701,4 +702,164 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     // The process-wide registry is every later test's: back to the files.
     std::string error;
     loadContent(flix::testsupport::dataDir(), error);
+}
+
+TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_or_talents) {
+    Harness h("custom-titan", seedAccounts, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient artist;
+    NetClient rival;
+    CHECK(loginAs(h, artist, "artist", "hunter2!"));
+    CHECK(loginAs(h, rival, "rival", "hunter2!"));
+    const std::vector<NetClient*> both{&artist, &rival};
+    World& world = h.server.world();
+    const std::uint16_t rose = content().petalIndex("rose");
+    const std::uint16_t titanMob = content().mobIndex("titan");
+    CHECK(rose != kInvalidIndex && titanMob != kInvalidIndex);
+    if (rose == kInvalidIndex || titanMob == kInvalidIndex) return;
+    const std::string roseKey = inventoryKey(rose);
+
+    // A titan of the mode's own, on its square, apart from the jungle's.
+    Entity titan = NULL_ENTITY;
+    int customTitans = 0;
+    int elsewhereTitans = 0;
+    {
+        Query<NpcTag, Npc, Transform> npcs{world};
+        npcs.each([&](Entity e, NpcTag&, Npc& npc, Transform& t) {
+            if (npc.configIndex != titanMob) return;
+            if (t.realm == kCustomRealm) {
+                ++customTitans;
+                titan = e;
+            } else {
+                ++elsewhereTitans;
+            }
+        });
+    }
+    CHECK_EQ(customTitans, 1);
+    CHECK(elsewhereTitans >= 1);
+    if (titan == NULL_ENTITY) return;
+    const Rect bounds = h.server.terrain().realmBounds(kCustomRealm);
+    const Vec2 titanAt = world.get<Transform>(titan).position;
+    CHECK(titanAt.x > bounds.left() && titanAt.x < bounds.right());
+    CHECK(titanAt.y > bounds.top() && titanAt.y < bounds.bottom());
+
+    // The rival holds the Universal Rose twice over: on the account, and in
+    // a Custom-mode run waiting for its next visit.
+    Session* rivalSession = GameServerPeer::sessionOf(h.server, "rival");
+    Session* artistSession = GameServerPeer::sessionOf(h.server, "artist");
+    CHECK(rivalSession != nullptr && artistSession != nullptr);
+    if (rivalSession == nullptr || artistSession == nullptr) return;
+    GameServerPeer::record(h.server, "rival").addItem(Rarity::Universal, roseKey, 1);
+    {
+        auto run = std::make_unique<PlayerRecord>();
+        run->loadout.assign(kLoadoutSlots, std::nullopt);
+        run->addItem(Rarity::Universal, roseKey, 1);
+        GameServerPeer::customRuns(h.server)[rivalSession->userId] = std::move(run);
+    }
+    // The artist's run: far along, with a talent bought, and seven apex Roses.
+    {
+        auto run = std::make_unique<PlayerRecord>();
+        run->loadout.assign(kLoadoutSlots, std::nullopt);
+        run->totalXp = 5.0e7;
+        run->skills.set(SkillId::PlayerHealth, 3);
+        run->addItem(Rarity::Apex, roseKey, 7);
+        GameServerPeer::customRuns(h.server)[artistSession->userId] = std::move(run);
+    }
+
+    artist.joinGame(1000, 800, kCustomSpawnChoice, "Artist");
+    CHECK(h.stepUntil(both, [&] { return artist.status() == NetClient::Status::Playing; }));
+    const Entity body = GameServerPeer::bodyOf(h.server, "artist");
+    CHECK(body != NULL_ENTITY);
+    if (body == NULL_ENTITY) return;
+    h.step(3, both);
+
+    // Rift rules: the level is the run's, but it buys no health and no bite,
+    // and the talent tree is not worn.
+    CHECK(world.get<PlayerProgress>(body).level > 1);
+    CHECK_NEAR(world.get<Health>(body).max, maxHealthForLevel(1), 1e-9);
+    CHECK_NEAR(world.get<ContactDamage>(body).amount, bodyDamageForLevel(1), 1e-9);
+    CHECK_EQ(world.get<PlayerSkillTree>(body).skills.level(SkillId::PlayerHealth),
+             SkillSet{}.level(SkillId::PlayerHealth));
+    // A level gained there changes no stat either.
+    CombatSystem::grantXp(world, body, 1.0e9);
+    CHECK_NEAR(world.get<Health>(body).max, maxHealthForLevel(1), 1e-9);
+    CHECK_NEAR(world.get<ContactDamage>(body).amount, bodyDamageForLevel(1), 1e-9);
+    // Nor can a talent be bought or reset there.
+    artist.requestUpgradeSkill(SkillId::Damage, 1);
+    CHECK(h.stepUntil(both, [&] { return sawText(artist, "Talents are disabled in the Custom mode."); }));
+    CHECK_EQ(artistSession->arena->skills.level(SkillId::Damage), SkillSet{}.level(SkillId::Damage));
+
+    // The mode's titan forges from the run's apexes, into the run.
+    world.get<Transform>(body).position =
+        titanAt + Vec2{world.get<Body>(titan).radius + 60.0, 0.0};
+    h.step(1, both);
+    artist.requestTitanForge(rose);
+    CHECK(h.stepUntil(both, [&] { return artist.titanForgeOutcome().pending; }, 200));
+    CHECK(artist.titanForgeOutcome().success);
+    PlayerRecord& run = *artistSession->arena;
+    CHECK_EQ(run.itemCount(Rarity::Universal, roseKey), 1);
+    CHECK_EQ(run.itemCount(Rarity::Apex, roseKey), 2);
+    // Taken from the rival's run, refunded there -- and not from the rival's
+    // account, which is the main game's, nor given to the artist's.
+    const PlayerRecord& rivalRun = *GameServerPeer::customRuns(h.server)[rivalSession->userId];
+    CHECK_EQ(rivalRun.itemCount(Rarity::Universal, roseKey), 0);
+    CHECK_EQ(rivalRun.itemCount(Rarity::Apex, roseKey), kTitanForgeRefund);
+    CHECK_EQ(GameServerPeer::record(h.server, "rival").itemCount(Rarity::Universal, roseKey), 1);
+    CHECK_EQ(GameServerPeer::record(h.server, "artist").itemCount(Rarity::Universal, roseKey), 0);
+    CHECK(h.stepUntil(both, [&] { return sawText(rival, "in the Custom mode"); }));
+    // Said to the mode, not the main game.
+    const std::string forged = "Universal " + content().petal(rose).name + " has been forged by";
+    CHECK(h.stepUntil(both, [&] { return sawText(artist, forged); }));
+    h.step(5, both);
+    CHECK(!sawText(rival, forged));
+
+    // PVP is on in the mode, but the titan is nobody's duellist: a flower
+    // standing in its ring, body and all, takes nothing from it.
+    {
+        Health& health = world.get<Health>(body);
+        health.invulnerableUntilMillis = 0.0;
+        health.hitCooldownUntilMillis = 0.0;
+        health.current = health.max;
+        const double full = health.max;
+        for (int i = 0; i < static_cast<int>(4 * net::kTicksPerSecond); ++i) {
+            // Held inside the ring's sweep and against the titan's body.
+            world.get<Transform>(body).position =
+                world.get<Transform>(titan).position +
+                Vec2{world.get<Body>(titan).radius + 20.0, 0.0};
+            world.get<Health>(body).invulnerableUntilMillis = 0.0;
+            h.step(1, both);
+        }
+        CHECK_NEAR(world.get<Health>(body).current, full, 1e-9);
+        CHECK(!world.has<Dead>(body));
+    }
+
+    // The mode's titan names the mode's holder.
+    CHECK(h.stepUntil(both, [&] {
+        if (artist.titanHolder(rose) == nullptr) artist.requestTitanHolder(rose);
+        return artist.titanHolder(rose) != nullptr;
+    }, 400));
+    if (const std::string* holder = artist.titanHolder(rose)) CHECK_EQ(*holder, std::string("artist"));
+
+    // No kill lines and no pickup lines in the mode. A super falling there is
+    // not told; one falling anywhere else is.
+    const auto fallen = [&](Realm realm) {
+        const Entity mob = world.create();
+        world.add<MobTag>(mob);
+        world.add<Transform>(mob, Transform{Vec2{0.0, 0.0}, 0.0, realm});
+        world.add<MobType>(mob, MobType{content().mobIndex("ladybug"), Rarity::Super, 1.0});
+        GameServerPeer::announceBossDefeat(h.server, mob);
+        world.destroy(mob);
+    };
+    fallen(kCustomRealm);
+    h.step(5, both);
+    CHECK(!sawText(artist, "has been defeated"));
+    CHECK(!sawText(rival, "has been defeated"));
+    fallen(Realm::Overworld);
+    CHECK(h.stepUntil(both, [&] { return sawText(rival, "has been defeated"); }));
+    GameServerPeer::announceRarePickup(h.server, *artistSession, rose, Rarity::Apex);
+    h.step(5, both);
+    CHECK(!sawText(artist, "has been collected by"));
+    CHECK(!sawText(rival, "has been collected by"));
+    GameServerPeer::announceRarePickup(h.server, *rivalSession, rose, Rarity::Apex);
+    CHECK(h.stepUntil(both, [&] { return sawText(rival, "has been collected by"); }));
 }

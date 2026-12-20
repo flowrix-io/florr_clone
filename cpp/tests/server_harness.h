@@ -1041,6 +1041,13 @@ struct GameServerPeer {
     }
     static LootSystem& loot(GameServer& server) { return *server.loot_; }
     static auto& customRuns(GameServer& server) { return server.customRuns_; }
+    static void announceRarePickup(GameServer& server, const Session& session,
+                                   std::uint16_t petalIndex, Rarity rarity) {
+        server.announceRarePickup(session, petalIndex, rarity);
+    }
+    static void announceBossDefeat(GameServer& server, Entity mob) {
+        server.announceBossDefeat(mob, server.world_.get<MobType>(mob), {});
+    }
     static double& customPetalDropClock(GameServer& server) {
         return server.nextCustomPetalDropMillis_;
     }

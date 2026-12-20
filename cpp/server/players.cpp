@@ -610,7 +610,10 @@ void GameServer::applyAccountToEntity(const PlayerRecord& record, Entity entity)
     const Transform* transform = world_.tryGet<Transform>(entity);
     const Realm realm = transform != nullptr ? transform->realm : Realm::Overworld;
     const bool maze = realm == Realm::Maze;
-    const SkillSet& skills = maze ? record.mazeSkills : record.skills;
+    // No tree at all where talents do not count (the Custom mode).
+    static const SkillSet kNoSkills{};
+    const SkillSet& skills =
+        !talentsCountIn(realm) ? kNoSkills : maze ? record.mazeSkills : record.skills;
 
     // XP is seeded from the account ONCE, when the body is built. After that
     // the body is the authority: kills pay the live component, and the record
@@ -627,8 +630,9 @@ void GameServer::applyAccountToEntity(const PlayerRecord& record, Entity entity)
     }
     state.stars = record.stars;
     // Copied out: the ensure<>() calls below can move this row to another
-    // archetype and leave `state` pointing at whatever took its slot.
-    const int level = state.level;
+    // archetype and leave `state` pointing at whatever took its slot. The
+    // level the stats are figured at, which is not always the flower's own.
+    const int level = statLevel(realm, state.level);
 
     // Cosmetic skin bits are account data, and so is the worn custom skin --
     // the body is rebuilt on every respawn, so without this line a player who
