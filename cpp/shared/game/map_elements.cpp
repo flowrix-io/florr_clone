@@ -1178,7 +1178,7 @@ bool WorldMaps::load(const std::string& dataDir, Terrain* terrain, std::string& 
     if (!generated.empty()) {
         GeneratedMapSpec spec;
         spec.id = kCustomSpawnChoice;
-        spec.seed = generated.front().second.seed + "/custom";
+        spec.seed = "FLOWRIX2";
         customWorld_ = GeneratedWorld::create(spec, dataDir, customError);
         if (customWorld_ && terrain != nullptr) {
             terrain->setEndlessWorld(kCustomRealm, customWorld_, kCustomReachTiles);
