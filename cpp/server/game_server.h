@@ -1169,7 +1169,24 @@ private:
     void stepTrial(TrialRun&, double nowMillis);
     void prepareTrialChamber(TrialRun&, double nowMillis, bool playTransition);
     void spawnTrialChamber(TrialRun&, double nowMillis);
-    void spawnTrialWave(TrialRun&, double nowMillis);
+    /// One mob of a wave the server stopped under, put back where it stood
+    /// with the health it had: an offset from kWavesCentre and a fraction.
+    struct TrialMobSpot {
+        Vec2 offset;
+        double health = 1.0;
+    };
+    /// Spawns the chamber's next wave. `resume`, when given, is the part of
+    /// that wave still standing when a run was parked: those mobs only, at
+    /// their spots, instead of the whole wave on its ring.
+    void spawnTrialWave(TrialRun&, double nowMillis,
+                        const std::vector<TrialMobSpot>* resume = nullptr);
+    /// A restart or an update would otherwise end every trial in progress.
+    /// Called first thing in shutdown(): each run still being played is
+    /// written onto its owner's account (`trialRun`) -- floor, chamber, wave,
+    /// the chamber clock, deaths, the run's stars, the flower's spot and
+    /// health and every mob still standing -- and the next start of that
+    /// floor picks it up from exactly there (startTrial).
+    void parkTrialRuns();
     void saveTrialChamber(Session&, TrialRun&, int stars);
     bool leaveTrial(Session&);
     void finishTrial(TrialRun&, bool success, const std::string& reason);

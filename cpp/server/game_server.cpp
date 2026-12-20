@@ -469,6 +469,9 @@ void GameServer::shutdown() {
     // leave -- XP onto the account, a ring run banked, a split merged -- since
     // a restart is exactly everybody disconnecting at once, and the listener
     // stopping below tells nobody's onDisconnect. Then one save of all of it.
+    // A trial in progress is parked on its account first, while its flower
+    // and its mobs still stand, so the next start picks it up from there.
+    parkTrialRuns();
     for (auto& entry : sessions_) {
         if (entry.second.entity != NULL_ENTITY) dropBody(entry.second);
     }

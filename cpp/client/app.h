@@ -690,6 +690,10 @@ private:
     int selectedTrialFloor_ = 1;
     int trialRewardPreviewFloor_ = 0;
     int trialStartFloor_ = 0;
+    /// The parked trial run (floor * 16 + chamber) the lobby last opened the
+    /// picker for, so a run a restart stopped is offered once, not on every
+    /// frame the lobby is up.
+    int offeredParkedTrial_ = 0;
     bool adminTogglePending_ = false;
     bool adminToggleTarget_ = false;
 

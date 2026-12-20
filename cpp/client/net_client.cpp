@@ -2676,6 +2676,9 @@ void NetClient::handleTrialProgress(ByteReader& reader) {
         progress.bestStars[i] = std::min<int>(reader.u8(), 9);
         progress.claimable[i] = reader.u8() != 0;
     }
+    progress.parkedFloor = reader.u8();
+    progress.parkedChamber = reader.u8();
+    if (progress.parkedFloor > kTrialFloorCount) progress.parkedFloor = 0;
     if (!reader.ok()) return;
     if (trialProgress_.known && trialProgress_.season != progress.season &&
         trialIsRefreshing(trialReward_.floor)) {

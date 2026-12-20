@@ -1,3 +1,6 @@
+#include <fstream>
+#include <iterator>
+
 #include "server/systems/combat.h"
 #include "server/systems/loot.h"
 #include "server/systems/spawning.h"
@@ -890,4 +893,148 @@ TEST(nothing_a_trial_chamber_makes_of_itself_drops_loot_or_fills_the_bag) {
     CHECK_NEAR(world.get<PlayerProgress>(flower).totalXp, xpBefore, 1e-9);
     // The chamber is still on: a summon's death is not a wave cleared.
     CHECK(run->phase == TrialPhase::Active);
+}
+
+TEST(a_trial_in_progress_picks_up_exactly_where_a_server_restart_left_it) {
+    using namespace flix::testsupport;
+    const auto unlockedTo2 = [](const std::string& path) {
+        seedUser(path, "resumer", "password7");
+        Database db;
+        std::string error;
+        if (!db.load(path, error)) return;
+        const Account* account = db.findUser("resumer");
+        if (account == nullptr) return;
+        Json& saved = db.progress(account->id).extra["trialGrounds"];
+        saved["season"] = kTrialSeason;
+        saved["unlocked"] = true;
+        saved["cleared"] = 1; // Floor 1, so Floor 2 is open.
+        db.save();
+    };
+    std::string savedDb;
+    std::string savedJournal;
+    int starsBefore = 0;
+    Vec2 flowerBefore;
+    std::vector<std::pair<Vec2, double>> mobsBefore;
+    {
+        Harness h("trial-resume-before", unlockedTo2, dataDir(), 0);
+        if (!h.ready) { CHECK(false); return; }
+        NetClient client;
+        CHECK(loginAs(h, client, "resumer", "password7"));
+        client.joinGame(1920, 1080, std::string(kTrialsSpawnChoice) + ":2", "resumer", false);
+        const auto waitPhase = [&](TrialPhase phase, int chamber) {
+            return h.stepUntil({&client}, [&] {
+                return client.trial().phase == phase && client.trial().chamber == chamber;
+            }, 200);
+        };
+        Session* session = GameServerPeer::sessionOf(h.server, "resumer");
+        if (!waitPhase(TrialPhase::Preparing, 1) || session == nullptr) { CHECK(false); return; }
+        auto& run = GameServerPeer::trials(h.server)[trialRealmIndex(session->trialRealm)];
+        World& world = h.server.world();
+        const auto living = [&] {
+            std::vector<Entity> heads;
+            Query<TrialMob> mobs{world};
+            mobs.each([&](Entity mob, TrialMob&) {
+                const auto* link = world.tryGet<BodySegment>(mob);
+                if ((link == nullptr || link->head) && !world.has<Dead>(mob)) heads.push_back(mob);
+            });
+            return heads;
+        };
+        for (int chamber = 1; chamber <= 2; ++chamber) {
+            if (!waitPhase(TrialPhase::Preparing, chamber)) { CHECK(false); return; }
+            client.startTrialChamber();
+            CHECK(waitPhase(TrialPhase::Active, chamber));
+            for (int wave = 1; wave <= trialWaveCount(2, chamber); ++wave) {
+                CHECK(h.stepUntil({&client}, [&] { return run.wave == wave && !run.awaitingWave; },
+                                  200));
+                for (Entity mob : living()) world.add<Dead>(mob);
+            }
+        }
+        if (!waitPhase(TrialPhase::Preparing, 3)) { CHECK(false); return; }
+        client.startTrialChamber();
+        CHECK(waitPhase(TrialPhase::Active, 3));
+        CHECK(h.stepUntil({&client}, [&] { return living().size() == 3; }, 200));
+        // Part way into the first wave of the last room: one mob down, one
+        // hurt, a death taken and twenty seconds on the clock.
+        std::vector<Entity> wave = living();
+        world.add<Dead>(wave[0]);
+        Health& hurt = world.get<Health>(wave[1]);
+        hurt.current = hurt.max * 0.5;
+        run.deaths = 1;
+        run.chamberStartedMillis = GameServerPeer::clockMillis(h.server) - 20000.0;
+        Transform& flower = world.get<Transform>(session->entity);
+        flower.position = kWavesCentre + Vec2{300.0, 100.0};
+        Health& life = world.get<Health>(session->entity);
+        life.current = life.max * 0.4;
+        flowerBefore = flower.position - kWavesCentre;
+        starsBefore = run.stars;
+        for (std::size_t i = 1; i < wave.size(); ++i) {
+            const Health& health = world.get<Health>(wave[i]);
+            mobsBefore.push_back({world.get<Transform>(wave[i]).position - kWavesCentre,
+                                  health.current / health.max});
+        }
+        // No tick in between: the stop alone has to carry it.
+        h.server.shutdown();
+        std::ifstream db(h.dbPath, std::ios::binary);
+        savedDb.assign(std::istreambuf_iterator<char>(db), {});
+        std::ifstream journal(h.dbPath + ".journal", std::ios::binary);
+        savedJournal.assign(std::istreambuf_iterator<char>(journal), {});
+    }
+    CHECK(!savedDb.empty());
+
+    Harness h("trial-resume-after",
+              [&](const std::string& path) {
+                  writeText(path, savedDb);
+                  if (!savedJournal.empty()) writeText(path + ".journal", savedJournal);
+              },
+              dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient client;
+    CHECK(loginAs(h, client, "resumer", "password7"));
+    CHECK(h.stepUntil({&client}, [&] { return client.trialProgress().known; }));
+    CHECK_EQ(client.trialProgress().parkedFloor, 2);
+    CHECK_EQ(client.trialProgress().parkedChamber, 3);
+
+    client.joinGame(1920, 1080, std::string(kTrialsSpawnChoice) + ":2", "resumer", false);
+    CHECK(h.stepUntil({&client}, [&] {
+        return client.trial().phase == TrialPhase::Active && client.trial().chamber == 3;
+    }, 200));
+    Session* session = GameServerPeer::sessionOf(h.server, "resumer");
+    if (session == nullptr) { CHECK(false); return; }
+    const auto& run = GameServerPeer::trials(h.server)[trialRealmIndex(session->trialRealm)];
+    CHECK_EQ(run.floor, 2);
+    CHECK_EQ(run.chamber, 3);
+    CHECK_EQ(run.wave, 1);
+    CHECK_EQ(run.deaths, 1);
+    CHECK_EQ(run.stars, starsBefore);
+    CHECK(starsBefore > 0);
+    CHECK(client.trial().elapsed >= 20.0 && client.trial().elapsed < 22.0);
+    CHECK_EQ(client.trial().killed, 1);
+
+    World& world = h.server.world();
+    const Transform& flower = world.get<Transform>(session->entity);
+    // A tick or two has run since: close, not exact.
+    CHECK(distance(flower.position - kWavesCentre, flowerBefore) < 30.0);
+    const Health& life = world.get<Health>(session->entity);
+    CHECK_NEAR(life.current / life.max, 0.4, 0.02);
+
+    std::vector<std::pair<Vec2, double>> mobsAfter;
+    Query<TrialMob> mobs{world};
+    mobs.each([&](Entity mob, TrialMob&) {
+        const auto* link = world.tryGet<BodySegment>(mob);
+        if ((link != nullptr && !link->head) || world.has<Dead>(mob)) return;
+        const Health& health = world.get<Health>(mob);
+        mobsAfter.push_back({world.get<Transform>(mob).position - kWavesCentre,
+                             health.current / health.max});
+    });
+    CHECK_EQ(mobsAfter.size(), mobsBefore.size());
+    for (const auto& before : mobsBefore) {
+        bool matched = false;
+        for (const auto& after : mobsAfter) {
+            matched = matched || (distance(after.first, before.first) < 60.0 &&
+                                  std::abs(after.second - before.second) < 0.02);
+        }
+        CHECK(matched);
+    }
+    // Taken by the start: a second start is a fresh run.
+    CHECK(h.stepUntil({&client}, [&] { return client.trialProgress().parkedFloor == 0; }));
 }

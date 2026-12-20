@@ -200,6 +200,62 @@ int chamberStars(int floor, int chamber, int deaths, double elapsedSeconds) {
     return 0;
 }
 
+// A run the server stopped under -- a restart, an update -- kept on the
+// account beside the scores (not inside "trialGrounds": writeProgress rewrites
+// that whole) until the next start of a trial takes it.
+constexpr const char* kParkedRunKey = "trialRun";
+
+struct ParkedTrialRun {
+    int floor = 0; // 0: nothing parked, or nothing this build can resume
+    int chamber = 1;
+    bool active = false; // false: parked in the chamber's Preparing room
+    int stars = 0;
+    int deaths = 0;
+    int wave = 1;
+    bool awaitingWave = false;
+    double elapsedSeconds = 0.0;
+    double arenaRadius = kTrialArenaRadius;
+    Vec2 flower{};
+    double flowerHealth = 1.0;
+    std::vector<std::pair<Vec2, double>> mobs; // offset from kWavesCentre, health fraction
+};
+
+ParkedTrialRun readParkedRun(const PlayerRecord& record) {
+    ParkedTrialRun out;
+    const Json& saved = record.extra[kParkedRunKey];
+    if (!saved.isObject()) return out;
+    const int floor = saved["floor"].asInt();
+    const int chamber = saved["chamber"].asInt();
+    if (floor < 1 || floor > kTrialFloorCount || chamber < 1 ||
+        chamber > kTrialChambersPerFloor) {
+        return out;
+    }
+    // A trial update reshuffles the refreshing floors' rosters, so a run on
+    // one of them is not the same run under a new season.
+    if (trialIsRefreshing(floor) && saved["season"].asInt(-1) != kTrialSeason) return out;
+    out.chamber = chamber;
+    out.active = saved["active"].asBool(false);
+    out.stars = std::clamp(saved["stars"].asInt(), 0, 3 * (chamber - 1));
+    out.deaths = std::clamp(saved["deaths"].asInt(), 0, 99);
+    out.wave = std::clamp(saved["wave"].asInt(1), 1, trialWaveCount(floor, chamber));
+    out.awaitingWave = saved["awaitingWave"].asBool(false) && out.wave < trialWaveCount(floor, chamber);
+    out.elapsedSeconds = std::max(0.0, saved["elapsed"].asDouble());
+    out.arenaRadius = std::max(kTrialMinArenaRadius, saved["radius"].asDouble(kTrialArenaRadius));
+    out.flower = {saved["x"].asDouble(), saved["y"].asDouble()};
+    out.flowerHealth = std::clamp(saved["health"].asDouble(1.0), 0.05, 1.0);
+    const Json& mobs = saved["mobs"];
+    if (mobs.isArray()) {
+        const auto most = static_cast<std::size_t>(trialMobsInWave(floor, chamber, out.wave));
+        for (std::size_t i = 0; i < std::min(mobs.size(), most); ++i) {
+            const Json& mob = mobs[i];
+            out.mobs.push_back({{mob["x"].asDouble(), mob["y"].asDouble()},
+                                std::clamp(mob["health"].asDouble(1.0), 0.001, 1.0)});
+        }
+    }
+    out.floor = floor;
+    return out;
+}
+
 } // namespace
 
 int GameServer::unlockedTrialFloor(Session& session) {
@@ -278,6 +334,10 @@ void GameServer::sendTrialProgress(Session& session, net::Connection* connection
         w.u8(static_cast<std::uint8_t>(floor.bestStars()));
         w.u8(floor.claimable() ? 1 : 0);
     }
+    // A run a restart parked, so the picker can offer to resume it.
+    const ParkedTrialRun parked = record != nullptr ? readParkedRun(*record) : ParkedTrialRun{};
+    w.u8(static_cast<std::uint8_t>(parked.floor));
+    w.u8(static_cast<std::uint8_t>(parked.floor > 0 ? parked.chamber : 0));
     connection->send(w);
 }
 
@@ -316,7 +376,117 @@ void GameServer::startTrial(Session& session, int floor) {
     }
     world_.add<TrialBuff>(session.entity,
                           TrialBuff{static_cast<std::uint8_t>(trial.buff), clockMillis_});
+
+    // A run a restart parked on the account is taken by whichever trial the
+    // player starts next: picked up if it is the same floor, given up if not.
+    ParkedTrialRun parked;
+    if (const PlayerRecord* held = database_.findProgress(session.userId);
+        held != nullptr && held->extra.contains(kParkedRunKey)) {
+        parked = readParkedRun(*held);
+        database_.progress(session.userId).extra.erase(kParkedRunKey);
+        database_.markDirty();
+        sendTrialProgress(session);
+    }
+    if (parked.floor != floor) {
+        prepareTrialChamber(trial, clockMillis_, false);
+        return;
+    }
+
+    trial.chamber = parked.chamber;
+    trial.stars = parked.stars;
     prepareTrialChamber(trial, clockMillis_, false);
+    if (parked.active) {
+        const double now = clockMillis_;
+        // The chamber clock carries on from where it stopped. Process-relative
+        // millis, so this may well be below zero just after a boot.
+        trial.phase = TrialPhase::Active;
+        trial.deaths = parked.deaths;
+        trial.chamberStartedMillis = now - parked.elapsedSeconds * 1000.0;
+        if (Transform* at = world_.tryGet<Transform>(session.entity)) {
+            at->position = terrain_->clampInside(kWavesCentre + parked.flower, kPlayerBaseRadius,
+                                                 trial.realm);
+        }
+        if (Health* health = world_.tryGet<Health>(session.entity)) {
+            health->current = health->max * parked.flowerHealth;
+        }
+        terrain_->trialRadii[static_cast<std::size_t>(slot)] = parked.arenaRadius;
+        if (parked.awaitingWave) {
+            trial.wave = parked.wave;
+            trial.awaitingWave = true;
+            trial.nextWaveAtMillis = now + 1500.0;
+        } else {
+            std::vector<TrialMobSpot> standing;
+            for (const auto& [offset, health] : parked.mobs) standing.push_back({offset, health});
+            trial.wave = parked.wave - 1;
+            spawnTrialWave(trial, now, &standing);
+        }
+        sendTrialState(session, trial);
+    }
+    if (net::Connection* connection = listener_.find(session.connection)) {
+        sendNotice(*connection, net::NoticeSeverity::Good,
+                   "Trial resumed where the server restart left it: Floor " +
+                       std::to_string(floor) + ", chamber " + std::to_string(trial.chamber) +
+                       (parked.active ? ", wave " + std::to_string(std::max(1, trial.wave)) : "") +
+                       ".");
+    }
+}
+
+void GameServer::parkTrialRuns() {
+    for (TrialRun& trial : trials_) {
+        if (trial.phase != TrialPhase::Preparing && trial.phase != TrialPhase::Active) continue;
+        const auto found = sessions_.find(trial.owner);
+        if (found == sessions_.end()) continue;
+        const Session& session = found->second;
+        if (session.userId.empty() || session.eventKit || !session.playing()) continue;
+        Json saved = Json::object();
+        saved["season"] = kTrialSeason;
+        saved["floor"] = trial.floor;
+        saved["chamber"] = trial.chamber;
+        saved["stars"] = trial.stars;
+        const bool active = trial.phase == TrialPhase::Active;
+        saved["active"] = active;
+        if (active) {
+            saved["deaths"] = trial.deaths;
+            saved["wave"] = std::max(1, trial.wave);
+            saved["awaitingWave"] = trial.awaitingWave;
+            saved["elapsed"] = std::max(0.0, (clockMillis_ - trial.chamberStartedMillis) / 1000.0);
+            const int slot = trialRealmIndex(trial.realm);
+            if (slot >= 0) saved["radius"] = terrain_->trialRadii[static_cast<std::size_t>(slot)];
+            // A flower down when the server stopped comes back up at the
+            // centre, its death already counted, as the revive would have.
+            const Transform* at = world_.tryGet<Transform>(session.entity);
+            const Health* health = world_.tryGet<Health>(session.entity);
+            if (at != nullptr && health != nullptr && health->max > 0.0 &&
+                !world_.has<Dead>(session.entity)) {
+                saved["x"] = at->position.x - kWavesCentre.x;
+                saved["y"] = at->position.y - kWavesCentre.y;
+                saved["health"] = std::clamp(health->current / health->max, 0.0, 1.0);
+            }
+            Json mobs = Json::array();
+            if (!trial.awaitingWave) {
+                Query<TrialMob> standing{world_};
+                standing.each([&](Entity mob, TrialMob&) {
+                    const BodySegment* segment = world_.tryGet<BodySegment>(mob);
+                    if (segment != nullptr && !segment->head) return;
+                    const Transform* where = world_.tryGet<Transform>(mob);
+                    if (where == nullptr || where->realm != trial.realm || world_.has<Dead>(mob)) {
+                        return;
+                    }
+                    const Health* life = world_.tryGet<Health>(mob);
+                    Json spot = Json::object();
+                    spot["x"] = where->position.x - kWavesCentre.x;
+                    spot["y"] = where->position.y - kWavesCentre.y;
+                    spot["health"] = life != nullptr && life->max > 0.0
+                                         ? std::clamp(life->current / life->max, 0.0, 1.0)
+                                         : 1.0;
+                    mobs.push(std::move(spot));
+                });
+            }
+            saved["mobs"] = std::move(mobs);
+        }
+        database_.progress(session.userId).extra[kParkedRunKey] = std::move(saved);
+        database_.markDirty();
+    }
 }
 
 void GameServer::prepareTrialChamber(TrialRun& trial, double nowMillis, bool playTransition) {
@@ -374,13 +544,16 @@ void GameServer::handleStartTrialChamber(Session& session, ByteReader& reader) {
     if (phase == TrialPhase::Preparing) spawnTrialChamber(trial, clockMillis_);
 }
 
-void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis) {
+void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis,
+                                const std::vector<TrialMobSpot>* resume) {
     clearTrialMobs(trial);
     trial.awaitingWave = false;
     trial.nextWaveAtMillis = 0.0;
     ++trial.wave;
     const std::uint16_t mob = trial.roster[trial.chamber - 1][trial.wave - 1];
+    // The arena is sized for the whole wave, whatever is left of it.
     const int count = trialMobsInWave(trial.floor, trial.chamber, trial.wave);
+    const int spawnCount = resume != nullptr ? static_cast<int>(resume->size()) : count;
     const Rarity rarity = trialRarity(trial.floor);
     const double mobRadius = mob == kInvalidIndex
                                  ? 0.0
@@ -415,13 +588,19 @@ void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis) {
                                          (mobRadius + 200.0) / spawnRadius, 0.0, 1.0))
                                    : 0.0;
     const double firstAngle = awayFromPlayer - angularStep * (count - 1) * 0.5;
-    for (int i = 0; i < count && mob != kInvalidIndex; ++i) {
+    for (int i = 0; i < spawnCount && mob != kInvalidIndex; ++i) {
         // Lay the wave out on the half of the arena opposite the flower's
         // current position. Later waves remain safe even if the player left
-        // the centre after the chamber began.
-        const double angle = firstAngle + angularStep * i;
-        const Vec2 at{kWavesCentre.x + std::cos(angle) * spawnRadius,
-                      kWavesCentre.y + std::sin(angle) * spawnRadius};
+        // the centre after the chamber began. A resumed wave stands where it
+        // stood, facing the middle.
+        double angle = firstAngle + angularStep * i;
+        Vec2 at{kWavesCentre.x + std::cos(angle) * spawnRadius,
+                kWavesCentre.y + std::sin(angle) * spawnRadius};
+        if (resume != nullptr) {
+            const Vec2 offset = (*resume)[static_cast<std::size_t>(i)].offset;
+            at = kWavesCentre + offset;
+            angle = std::atan2(offset.y, offset.x);
+        }
         const Entity spawned = spawning_->spawnMob(world_, *terrain_, content(), mob,
                                                     rarity, at,
                                                     trial.realm, nowMillis, rng_, true,
@@ -431,11 +610,16 @@ void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis) {
         // less the apex balance buffs (trialMobHealthScale). The Waves-only
         // boss multiplier is not applied by spawnMob here.
         const double healthScale = trialMobHealthScale(rarity);
+        const double left = resume != nullptr ? (*resume)[static_cast<std::size_t>(i)].health
+                                              : 1.0;
         const auto enlist = [&](Entity body) {
             world_.add<TrialMob>(body);
             if (Health* health = world_.tryGet<Health>(body); health && healthScale != 1.0) {
                 health->max *= healthScale;
                 health->current *= healthScale;
+            }
+            if (Health* health = world_.tryGet<Health>(body); health && resume != nullptr) {
+                health->current = health->max * left;
             }
         };
         enlist(spawned);
@@ -721,7 +905,9 @@ void GameServer::sendTrialState(Session& session, const TrialRun& trial) {
     net::Connection* connection = listener_.find(session.connection);
     if (connection == nullptr) return;
     const double now = clockMillis_;
-    const double elapsed = trial.chamberStartedMillis > 0.0
+    // Not `> 0`: a chamber resumed after a restart started before this
+    // process's clock did, so its start is below zero.
+    const double elapsed = trial.chamberStartedMillis != 0.0
                                ? std::max(0.0, (now - trial.chamberStartedMillis) / 1000.0)
                                : 0.0;
     const double revive = trial.reviveAtMillis > now ? (trial.reviveAtMillis - now) / 1000.0 : 0.0;

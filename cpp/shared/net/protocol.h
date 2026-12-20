@@ -22,7 +22,7 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 128; // Design stats carry full mob_drops.json drop rows and the JSON editor's entry keys (127: Custom mode: CreationDesigns, SetTitlePick, design drop rows and kCustomRealm; 126: universal phase events/snapshots plus dev's notification subjects (125)).
+inline constexpr std::uint16_t kProtocolVersion = 129; // TrialProgress ends with the run a restart parked, u8 floor and u8 chamber (128: Design stats carry full mob_drops.json drop rows and the JSON editor's entry keys (127: Custom mode: CreationDesigns, SetTitlePick, design drop rows and kCustomRealm; 126: universal phase events/snapshots plus dev's notification subjects (125))).
 
 /// The longest SetTitlePick a server keeps: a spawn choice id.
 inline constexpr std::size_t kMaxTitlePickLength = 64;
@@ -627,6 +627,9 @@ enum class ServerMessage : std::uint8_t {
                    ///< then 20 * { u8 cleared, u8 bestStars, u8 claimable }.
                    ///< (Version 91; claimable, version 92; the u32
                    ///< refreshSeconds after season removed, version 106.)
+                   ///< Then u8 parkedFloor, u8 parkedChamber: the run a server
+                   ///< restart stopped, which the next start of that floor
+                   ///< resumes; 0 for none. (Version 129.)
     TrialState,    ///< u8 phase/floor/chamber/challenge/stars/deaths/biome/buff,
                    ///< f32 elapsed/threeStar/failure/reviveRemaining. (Version 91.)
                    ///< f32 radius, u8 killed, u8 total (the chamber's mobs

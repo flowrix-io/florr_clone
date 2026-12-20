@@ -248,6 +248,20 @@ void App::updateLobby() {
         startGame();
     }
 
+    // A trial a server restart stopped: the lobby the reconnect lands on opens
+    // the picker on that floor, whose Start resumes it.
+    const NetClient::TrialProgressView& trials = net_.trialProgress();
+    const int parked = trials.parkedFloor > 0 ? trials.parkedFloor * 16 + trials.parkedChamber : 0;
+    if (parked != offeredParkedTrial_) {
+        offeredParkedTrial_ = parked;
+        if (parked != 0 && !trialPickerOpen_) {
+            trialPickerOpen_ = true;
+            trialRefreshingPicker_ = trialIsRefreshing(trials.parkedFloor);
+            selectedTrialFloor_ = trials.parkedFloor;
+            trialRewardPreviewFloor_ = 0;
+        }
+    }
+
     const Vec2 mouse{window_.mouseX(), window_.mouseY()};
     const LobbyLayout layout = lobbyLayout(window_.width(), window_.height());
 
@@ -346,6 +360,11 @@ void App::updateLobby() {
                 trialRefreshingPicker_ = false;
                 selectedTrialFloor_ = std::clamp(net_.trialProgress().unlockedFloor, 1,
                                                  kTrialPermanentFloorCount);
+                // A run a restart parked is the floor to show first.
+                if (const int parked = net_.trialProgress().parkedFloor; parked > 0) {
+                    trialRefreshingPicker_ = trialIsRefreshing(parked);
+                    selectedTrialFloor_ = parked;
+                }
             }
             if (insideInclusive(layout.prestige, mouse)) {
                 onPicker = true;
@@ -1035,7 +1054,17 @@ void App::drawTrialPicker(Canvas& canvas) {
         std::to_string(trialWaveCount(selectedTrialFloor_, 3)) + " wave" +
         (trialWaveCount(selectedTrialFloor_, 3) == 1 ? "" : "s");
     const NetClient::TrialRewardReceipt& receipt = net_.trialReward();
+    const int parkedFloor = net_.trialProgress().parkedFloor;
+    const bool resumes = parkedFloor > 0 && selectedTrialFloor_ == parkedFloor;
     std::string footer = description;
+    if (resumes) {
+        footer = "A server restart paused this floor in chamber " +
+                 std::to_string(net_.trialProgress().parkedChamber) +
+                 "  |  Resume picks it up exactly there";
+    } else if (parkedFloor > 0) {
+        footer = "Starting this floor gives up the run paused on Floor " +
+                 std::to_string(parkedFloor);
+    }
     if (trialRewardPreviewFloor_ > 0) {
         const int floor = trialRewardPreviewFloor_;
         const auto stars = trialBaseRewardStars(floor) + trialFullRewardStars(floor);
@@ -1066,7 +1095,8 @@ void App::drawTrialPicker(Canvas& canvas) {
     const bool canStart = selectedTrialFloor_ <= net_.trialProgress().unlockedFloor;
     startStyle.fill = canStart ? kContinue : 0x514E58u;
     startStyle.textSize = 16.0;
-    button(canvas, layout.start, canStart ? "Start Floor" : "Floor Locked",
+    button(canvas, layout.start,
+           canStart ? (resumes ? "Resume Floor" : "Start Floor") : "Floor Locked",
            canStart && hit(layout.start, mouse), false, startStyle);
     panelClose(canvas, layout.close, hit(closeButtonHit(panel, window_), mouse));
     canvas.restore();

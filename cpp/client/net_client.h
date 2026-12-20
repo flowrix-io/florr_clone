@@ -1348,6 +1348,10 @@ public:
         std::array<bool, kTrialFloorCount> cleared{};
         std::array<int, kTrialFloorCount> bestStars{};
         std::array<bool, kTrialFloorCount> claimable{};
+        /// The run a server restart stopped, which starting this floor
+        /// resumes; 0 when there is none.
+        int parkedFloor = 0;
+        int parkedChamber = 0;
     };
     const TrialProgressView& trialProgress() const { return trialProgress_; }
 
