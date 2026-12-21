@@ -1292,7 +1292,8 @@ enum DamageEventFlags : std::uint8_t {
     /// On an Explosion event, whose flag byte carried nothing before: the
     /// blast was ANOTHER flower's bomb. Set per viewer by the replicator, so
     /// "Hide Other Players' Petals" can leave other people's blasts undrawn
-    /// as it does their petals. An unowned blast never carries it.
+    /// as it does their petals. An unowned blast never carries it. Set on a
+    /// Lightning event the same way, for another flower's strike.
     ExplosionForeign = 1 << 7,
 };
 

@@ -1559,6 +1559,15 @@ void GameServer::stepFarmingBoost(double nowMillis) {
         if (type.rarity != Rarity::Eternal && type.rarity != Rarity::Apex) return;
         for (const Bounty::Share& share : bounty.contributors) bossDamage[share.player] += share.damage;
     });
+    // Egg wars: every flower wears its squad, so combat can tell squadmates'
+    // egg pets apart from everyone else's (CombatSystem::canDamage).
+    for (auto& entry : sessions_) {
+        Session& session = entry.second;
+        if (session.entity == NULL_ENTITY || !world_.isAlive(session.entity)) continue;
+        const Squad* squad = squads_.forMember(squadIdOf(session));
+        world_.ensure<SquadBadge>(session.entity).squad =
+            squad != nullptr ? static_cast<std::uint64_t>(std::hash<std::string>{}(squad->id)) | 1u : 0u;
+    }
     for (auto& entry : sessions_) {
         Session& session = entry.second;
         if (session.userId.empty() || session.entity == NULL_ENTITY || !world_.isAlive(session.entity)) continue;

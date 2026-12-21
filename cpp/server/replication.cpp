@@ -394,6 +394,20 @@ const Replicator::SpawnFacts& Replicator::spawnFactsOf(World& world, std::uint32
             facts.ownerPlayer = shot->creditTo;
             if (shot->owner != shot->creditTo) facts.ownerFlags |= net::SpawnIsPet;
         }
+    } else if (const GroundEffect* field = world.tryGet<GroundEffect>(e);
+               field != nullptr && field->kind != GroundEffectKind::Sacrifice &&
+               field->kind != GroundEffectKind::OpenTomb) {
+        // A flower's web, gas or the like hides with its petals; a pet's with
+        // the pets. A mob's field belongs to nobody. A sacrifice or a tomb is
+        // never hidden: everyone needs to see those.
+        if (world.isAlive(field->owner) && world.has<PlayerTag>(field->owner)) {
+            facts.owned = true;
+            facts.ownerPlayer = field->owner;
+        } else if (const Pet* pet = world.isAlive(field->owner) ? world.tryGet<Pet>(field->owner) : nullptr) {
+            facts.owned = true;
+            facts.ownerPlayer = pet->owner;
+            facts.ownerFlags |= net::SpawnIsPet;
+        }
     } else if (const MobRingPetal* seed = world.tryGet<MobRingPetal>(e)) {
         // A seed on a PET's ring -- a summoned dandelion's -- is that pet's,
         // so it hides with it under "Hide Other Players' Pets". A wild mob's
@@ -1090,7 +1104,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
         // halves are one person, and the parked half's ring is still theirs.
         // A bot's connection is 0, and so matches nobody.
         const auto dealtByViewer = [&](const WireEvent& event) {
-            if ((event.kind != net::EventKind::Damage && event.kind != net::EventKind::Explosion) ||
+            if ((event.kind != net::EventKind::Damage && event.kind != net::EventKind::Explosion &&
+                 event.kind != net::EventKind::Lightning) ||
                 event.dealtBy == NULL_ENTITY) {
                 return false;
             }
@@ -1134,8 +1149,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
                 if (dealtByViewer(event)) flag |= net::DamageByViewer;
                 if (offView) flag |= net::DamageOffView;
             }
-            if (event.kind == net::EventKind::Explosion && event.dealtBy != NULL_ENTITY &&
-                !dealtByViewer(event)) {
+            if ((event.kind == net::EventKind::Explosion || event.kind == net::EventKind::Lightning) &&
+                event.dealtBy != NULL_ENTITY && !dealtByViewer(event)) {
                 flag |= net::ExplosionForeign;
             }
             out.u8(static_cast<std::uint8_t>(event.kind));

@@ -29,6 +29,8 @@ constexpr int markIndex(Element element) {
 }
 constexpr unsigned markBit(Element element) { return 1u << markIndex(element); }
 constexpr double kElementMarkMillis = 4000.0;
+/// How long a Honey hit lures a mob to its flower.
+constexpr double kHoneyLureMillis = 30000.0;
 constexpr double kReactionMillis = 5000.0;
 constexpr double kReactionTickMillis = 750.0;
 /// Players whose own damage-over-time pulse one mob carries at once
@@ -405,6 +407,15 @@ bool oneConnection(const World& world, Entity a, Entity b) {
     const PlayerAccount* second = world.tryGet<PlayerAccount>(b);
     return first != nullptr && second != nullptr && first->connection != 0 &&
            first->connection == second->connection;
+}
+
+/// Two egg pets of two different flowers: egg wars may put them at each
+/// other's throats (CombatSystem::canDamage has the squad rule).
+bool eggWarPair(const World& world, Entity a, Entity b) {
+    if (a == NULL_ENTITY || b == NULL_ENTITY) return false;
+    const Pet* first = world.tryGet<Pet>(a);
+    const Pet* second = first != nullptr ? world.tryGet<Pet>(b) : nullptr;
+    return second != nullptr && first->fromEgg && second->fromEgg && first->owner != second->owner;
 }
 
 /// Whether `e` is a petal that ignores mobs (PetalConfig::ignoresMobs).
@@ -918,6 +929,20 @@ bool CombatSystem::canDamage(const World& world, Entity source, Entity victim) {
     // Newly corrupted: nothing of this flower's harms another player or
     // anything of theirs, in a PvP region either. Mobs are hit as ever.
     if (victimPlayer != NULL_ENTITY && corruptionHarmless(world, sourcePlayer)) return false;
+
+    // Egg wars: two different flowers' egg pets fight when they touch, unless
+    // the flowers are squadmates. Bodies only: their shots, and everyone's
+    // petals, keep the ordinary rules.
+    if (const Pet* mine = source != NULL_ENTITY ? world.tryGet<Pet>(source) : nullptr) {
+        const Pet* theirs = world.tryGet<Pet>(victim);
+        if (mine->fromEgg && theirs != nullptr && theirs->fromEgg && mine->owner != theirs->owner &&
+            !oneConnection(world, mine->owner, theirs->owner)) {
+            const SquadBadge* a = world.tryGet<SquadBadge>(mine->owner);
+            const SquadBadge* b = world.tryGet<SquadBadge>(theirs->owner);
+            const bool squadmates = a != nullptr && b != nullptr && a->squad != 0 && a->squad == b->squad;
+            if (!squadmates) return true;
+        }
+    }
 
     const TeamInfo attacker = teamOf(world, source);
     const TeamInfo defender = teamOf(world, victim);
@@ -3426,6 +3451,8 @@ void CombatSystem::gatherPetals(World& world, const ContentRegistry& content, do
                                          ? stats.reflectionDamageCap : 0.0;
         source.isLoose = loose;
         source.hitKind = petalHitKind(content, petal.configIndex);
+        source.fromJelly = config.id == "jelly";
+        source.fromHoney = config.id == "honey";
         source.elemental = config.elementalHit();
         // A tomato hits harder the longer it has been out; a reload starts it
         // over, since the reload is a new petal.
@@ -3633,7 +3660,8 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
             // bite a target dummy forever and never be bitten back.
             const bool petPair = (source.isMobBody &&
                                   ((world.has<MobTag>(victim) &&
-                                    source.isPet != world.has<Pet>(victim)) ||
+                                    (source.isPet != world.has<Pet>(victim) ||
+                                     eggWarPair(world, source.attacker, victim))) ||
                                    (source.isPet && world.has<NpcTag>(victim)))) ||
                                  (source.isNpcBody && world.has<Pet>(victim));
 
@@ -3874,7 +3902,11 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                 // and inside its not-invulnerable branch, so a refused hit lands
                 // none of them: it credits the ledger and nothing else.
                 if (landed && !hit.killed) {
-                    if (source.isPetal) {
+                    const MobType* victimType =
+                        source.fromJelly ? world.tryGet<MobType>(victim) : nullptr;
+                    const bool apexIgnoresJelly =
+                        victimType != nullptr && victimType->rarity == Rarity::Apex;
+                    if (source.isPetal && !apexIgnoresJelly) {
                         applyKnockback(world, victim, offset, source.knockback);
                     }
                     applyPoison(world, victim, source.attacker, source.poisonPerSecond,
@@ -3884,8 +3916,18 @@ void CombatSystem::resolveMelee(World& world, const SpatialGrid& grid,
                     // its own poison too.
                     applyExtraPoison(world, victim, source.attacker, source.extraPoisonMillis,
                                      nowMillis);
-                    applySlow(world, victim, source.slowFactor, source.slowDurationMillis,
-                              source.rarity, nowMillis);
+                    if (source.fromHoney) {
+                        // Honey lures instead of slowing: what it hits goes
+                        // after the honey's flower for 30 s.
+                        if (world.has<MobTag>(victim) && world.isAlive(source.owner)) {
+                            Afflictions& lured = world.ensure<Afflictions>(poolOwner(world, victim));
+                            lured.luredBy = source.owner;
+                            lured.luredUntilMillis = nowMillis + kHoneyLureMillis;
+                        }
+                    } else {
+                        applySlow(world, victim, source.slowFactor, source.slowDurationMillis,
+                                  source.rarity, nowMillis);
+                    }
                     applyNoHeal(world, victim, source.noHealDurationMillis, nowMillis);
                     // A rider like the other two, and for the same reason it has to
                     // be: armour can absorb a bur's own damage whole, and a strip
@@ -5086,6 +5128,8 @@ const CombatSystem::PhaseCredit& CombatSystem::phaseSide(const World& world, Ent
 }
 
 bool CombatSystem::phaseSidesRefuse(const World& world, Entity source, Entity victim) {
+    // Egg wars pairs share a side and still fight: canDamage() decides those.
+    if (eggWarPair(world, source, victim)) return false;
     // Copied, not held: the second lookup may grow the memo under the first.
     const PhaseCredit attacker = phaseSide(world, source);
     const PhaseCredit& defender = phaseSide(world, victim);

@@ -339,6 +339,12 @@ struct Afflictions {
     double slowFactor = 1.0;      ///< multiplies speed; 1 = unaffected
     double slowUntilMillis = 0;
 
+    /// Honey's lure: until `luredUntilMillis` the mob goes after `luredBy`
+    /// (the flower whose honey hit it) whatever else is near
+    /// (MobAiSystem::steerAggressive).
+    Entity luredBy = NULL_ENTITY;
+    double luredUntilMillis = 0;
+
     /// A MOB's web holding a flower. gardn's web halves the speed of anything
     /// on the other side that walks into it, flowers included, where the slow
     /// above is a mob affliction only and nothing ever reads it off a flower.
@@ -1260,6 +1266,15 @@ struct Pet {
     /// squad's size and a squad being replaced does not recall it.
     double expiresAtMillis = 0;
     bool corruptedBeetle = false;
+    /// Hatched from an Egg petal. Egg wars: two players' egg pets that touch
+    /// fight each other unless their flowers share a squad (SquadBadge).
+    bool fromEgg = false;
+};
+
+/// Which squad a flower is in, for egg wars: a hash of the squad id, or 0 for
+/// none. Kept up to date by the game server every tick.
+struct SquadBadge {
+    std::uint64_t squad = 0;
 };
 
 /// A summoned mob whose config spawns minions on a clock (`periodic_spawn` --
@@ -1520,6 +1535,10 @@ struct PetalInstance {
     /// Domino/Card's roll for this reload. Applied before ordinary talents.
     double gamblingDamageScale = 1.0;
     bool homing = false;
+    /// The flower a homing heal is flying to when it is not its own: a rose
+    /// whose flower is already full gives its burst to a hurt flower nearby.
+    /// NULL_ENTITY: home, the flower that wears it.
+    Entity homingTo = NULL_ENTITY;
     /// When the dive home began, so a burst that cannot reach the flower is
     /// still delivered. Zero whenever `homing` is false.
     ///
@@ -2041,6 +2060,7 @@ FLIX_COMPONENT(flix::NestQueen);
 FLIX_COMPONENT(flix::QueenLaid);
 FLIX_COMPONENT(flix::DividedMob);
 FLIX_COMPONENT(flix::Pet);
+FLIX_COMPONENT(flix::SquadBadge);
 FLIX_COMPONENT(flix::PetBrood);
 FLIX_COMPONENT(flix::BodySegment);
 FLIX_COMPONENT(flix::Spawner);

@@ -284,8 +284,11 @@ public:
     /// fanned the same way. Only the drawing is trimmed; what the strike
     /// damages is the caller's own list. `flag` rides the event's flag byte:
     /// net::DamageGlitch draws the bolts green.
+    /// `by` is the flower whose strike it was, for "Hide Other Players'
+    /// Petals" (net::ExplosionForeign rides a Lightning event too).
     void lightning(Vec2 at, double radius, Realm realm, std::vector<Vec2> targets,
-                   std::uint8_t flag = 0) {
+                   std::uint8_t flag = 0, Entity by = NULL_ENTITY,
+                   net::ConnectionId byConnection = 0) {
         if (targets.size() > net::kMaxLightningTargets) {
             const auto cap = static_cast<std::ptrdiff_t>(net::kMaxLightningTargets);
             std::partial_sort(targets.begin(), targets.begin() + cap, targets.end(),
@@ -299,6 +302,8 @@ public:
         e.position = at;
         e.radius = radius;
         e.flag = flag;
+        e.dealtBy = by;
+        e.dealtByConnection = byConnection;
         e.realm = realm;
         e.points = std::move(targets);
         e.positional = true;

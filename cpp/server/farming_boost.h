@@ -7,12 +7,11 @@
 // over 3x back down to 3x.
 //
 // Standing still while killing Ultra+ mobs (AFK farming) takes the same amount
-// off instead, down to 0.5x.
+// off instead, down to 1x: the boost never goes below 1x.
 //
 // With no kill for 3 minutes the boost falls to 3x at most, at 4 minutes to 2x,
 // and at 5 minutes it is gone (1x). Damaging an Eternal or Apex counts as
-// activity, so a long boss fight does not cost the boost. A penalty under 1x
-// does not wear off by waiting; it is won back by farming on the move.
+// activity, so a long boss fight does not cost the boost.
 //
 // Moving the exact same way over and over (a macro: the same inputs held for
 // the same times, repeated) counts as standing still.
@@ -47,7 +46,7 @@ using flix::Rarity;
 using flix::kRarityCount;
 
 inline constexpr double kMaxBoost = 3.0;
-inline constexpr double kMinBoost = 0.5;
+inline constexpr double kMinBoost = 1.0;
 inline constexpr double kUltraGain = 0.0015;
 inline constexpr double kSuperGain = 0.015;
 inline constexpr double kApexCap = 3.0;

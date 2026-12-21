@@ -1659,6 +1659,20 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
         ai.target = NULL_ENTITY;
         ai.unseenTarget = NULL_ENTITY;
     }
+    // Honey: a lured mob goes after the flower that lured it, over anything
+    // else, until the lure runs out or that flower is gone.
+    if (Afflictions* lure = world.tryGet<Afflictions>(self);
+        lure != nullptr && lure->luredBy != NULL_ENTITY) {
+        const Transform* at = world.isAlive(lure->luredBy) ? world.tryGet<Transform>(lure->luredBy)
+                                                           : nullptr;
+        if (nowMillis < lure->luredUntilMillis && at != nullptr && at->realm == transform.realm &&
+            isStanding(world, lure->luredBy) && CombatSystem::canDamage(world, self, lure->luredBy)) {
+            ai.target = lure->luredBy;
+            ai.unseenTarget = NULL_ENTITY;
+        } else {
+            lure->luredBy = NULL_ENTITY;
+        }
+    }
     // A neutral mob goes looking for one thing only: a flower whose glow it can
     // see. A bulb draws it in inside the same circle a hostile mob notices that
     // flower from, and a bare or stinking flower walks past it as ever -- its

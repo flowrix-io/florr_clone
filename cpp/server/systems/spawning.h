@@ -243,7 +243,9 @@ inline constexpr double kEscortSpawnScatter = 1.0;
 /// before it may wake (kInViewRespawnMinMillis) and a flower covers 300 units
 /// a second, so the distance the record was placed at says nothing about the
 /// distance it wakes at.
-inline constexpr double kMinSpawnDistance = 250.0;
+// Raised from 250 (2026-12-21): mobs were still waking close enough to land
+// on a flower before it could react.
+inline constexpr double kMinSpawnDistance = 400.0;
 
 /// A flower whose movement input has not changed for this long is AFK, and
 /// gives up its lap: kMinSpawnDistance -- and the arena's and the maze's own
