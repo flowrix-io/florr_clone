@@ -10,11 +10,10 @@ namespace flix {
 struct UniversalDefenseCharges {
     Entity root = NULL_ENTITY;
     bool secondChanceSpent = false;
-    bool bandageSpent = false;
     double graceUntilMillis = 0;
 };
 
-/// One life's saves against each active Universal encounter. Switching
+/// One life's Second Chance save against each active Universal encounter. Switching
 /// targets or equipment cannot replenish an earlier encounter's charges.
 /// The account's living split bodies share the union of these entries.
 struct UniversalDefenses {
@@ -26,7 +25,7 @@ struct UniversalDefenses {
     }
 };
 
-/// A saved lethal hit must not spend the other save in the same volley.
+/// A Second Chance save grants brief protection against the same volley.
 inline constexpr double kUniversalSaveGraceMillis = 500.0;
 
 } // namespace flix

@@ -1846,11 +1846,7 @@ private:
     /// Per authenticated gateway-link generation: interleaved bypasses must
     /// not evict the result of another request that is still in flight.
     std::unordered_map<std::string, bool> universalSpawnResults_;
-    void expireUniversalBosses(double nowMillis);
-    void serviceUniversalBossPhases(double nowMillis);
-    void applyUniversalBossWaves(double nowMillis);
-    void applyUniversalBossLasers(double nowMillis);
-    void positionUniversalHelpers(double nowMillis);
+    void serviceUniversalPetalRings(double nowMillis);
 
     // --- the sacrifice (server/sacrifice.cpp) -------------------------------
     /// Puts one Apex Sacrifice on the ground somewhere in Hel whenever its

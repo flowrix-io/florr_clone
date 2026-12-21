@@ -952,6 +952,7 @@ struct UniversalEvent {
 
 /// Persistent state of the encounter's one root. Time is the server clock.
 struct UniversalBoss {
+    bool petalRingActivated = false;
     std::uint8_t phase = 1;
     double spawnedAtMillis = 0;
     double phaseStartedAtMillis = 0;
@@ -1327,6 +1328,8 @@ struct MobPetalRing {
     bool orbiting = false;
     double phase = 0;
     std::vector<double> reloadAtMillis;
+    // Encounter-only ring: fixed random selection, each petal uses its own stats.
+    std::vector<std::uint16_t> encounterPetals;
 
     /// The bearing of seat `index` -- and, because the ring holds still, the
     /// direction a seed shot from it flies.

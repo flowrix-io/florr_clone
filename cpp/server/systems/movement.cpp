@@ -678,22 +678,13 @@ void MovementSystem::stepTeleporters(World& world, double nowMillis, double dt) 
     }
 }
 
-namespace {
-
-/// Hel's rings and the "+" across its pit are there to keep players moving,
-/// and a Universal encounter would be caught in them the moment it spawned.
-/// Anywhere on Hel a Universal goes through walls; on every other map it
-/// meets them as any mob does.
-constexpr const char* kUniversalPhaseMap = "hel";
-
-} // namespace
-
+// Controlled Universals and their linked segments can cross walls on every
+// biome. Ordinary mobs retain the existing collision and sight rules.
 bool MovementSystem::universalPhasesWalls(const World& world, const Terrain& terrain, Entity e,
                                           const Transform& transform) const {
     (void)terrain;
-    if (worldMaps == nullptr || !world.has<UniversalEvent>(e)) return false;
-    const MapData* map = worldMaps->forRealm(transform.realm);
-    return map != nullptr && map->id() == kUniversalPhaseMap;
+    (void)transform;
+    return world.has<UniversalEvent>(e);
 }
 
 void MovementSystem::moveMobs(World& world, const Terrain& terrain,
@@ -771,7 +762,7 @@ void MovementSystem::moveMobs(World& world, const Terrain& terrain,
         // again here squares the factor (a 0.5 web becomes 0.25 speed).
 
         const Vec2 attempted = velocity * envScale;
-        // A Universal on Hel goes through its walls (universalPhasesWalls).
+        // A controlled Universal goes through walls (universalPhasesWalls).
         const bool walls = !universalPhasesWalls(world, terrain, e, transform);
         if (MobAi* ai = world.tryGet<MobAi>(e)) ai->phasesWalls = !walls;
         const StepOutcome out = stepCollide(terrain, transform.realm, transform.position, attempted,

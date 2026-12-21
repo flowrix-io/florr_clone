@@ -692,7 +692,8 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
                 if (isHole(dying.typeIndex)) drawDying(dying);
             }
             for (const auto& entry : entities) {
-                if (entry.second.isRingPetal() && !sacrificed(entry.second)) drawLive(entry.second);
+                if (entry.second.isRingPetal() && entry.second.rarity != Rarity::Universal &&
+                    !sacrificed(entry.second)) drawLive(entry.second);
             }
         }
         for (const auto& entry : entities) {
@@ -704,6 +705,12 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
             // out before isHole reads it as a mob's.
             if (mobs && (entity.isRingPetal() || isHole(entity.typeIndex))) continue;
             drawLive(entity);
+        }
+        // Giant Universal art can extend beyond its collision hull. Its
+        // encounter petals must remain visible over that art.
+        if (mobs) for (const auto& entry : entities) {
+            if (entry.second.isRingPetal() && entry.second.rarity == Rarity::Universal &&
+                !sacrificed(entry.second)) drawLive(entry.second);
         }
         for (const DyingPetal& dying : dyingPetals_) {
             if (layerOf(dying.entity) == kind) drawDyingPetal(dying);

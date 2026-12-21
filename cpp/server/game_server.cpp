@@ -39,6 +39,7 @@
 
 #include "server/farming_boost.h"
 #include "server/game_server.h"
+#include "server/universal_dash.h"
 #include "shared/game/universal_phase.h"
 #include "shared/game/universal_laser.h"
 
@@ -1021,7 +1022,6 @@ void GameServer::tick(double nowMillis) {
     // The command buffer is still flushed: a disconnect between ticks queues a
     // destroy, and leaving it queued would keep the departed body in the world
     // and in every query until somebody joined.
-    expireUniversalBosses(nowMillis);
     if (playerCount() == 0) {
         events_.clear();
         commands_.flush();
@@ -1185,7 +1185,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
             }
         }
     }
-    serviceUniversalBossPhases(nowMillis);
+    serviceUniversalPetalRings(nowMillis);
     fileBodies(world_, grid_, observerViews_);
     markTickPhase("broadphase");
     streamEndlessTerrain();
@@ -1195,23 +1195,21 @@ void GameServer::runSystems(double nowMillis, double dt) {
     // the player pipeline, before moveEnemies(). Keep that temporal boundary:
     // a mob cannot escape a petal it was already touching by moving first.
     combat_->beginTick(world_, nowMillis, dt, events_);
-    applyUniversalBossWaves(nowMillis);
     petals_->applySelfDamage(world_, *combat_, nowMillis);
     combat_->runContactPhase(world_, grid_, content(), nowMillis);
-    serviceUniversalBossPhases(nowMillis);
-    applyUniversalBossWaves(nowMillis);
+    serviceUniversalPetalRings(nowMillis);
     markTickPhase("contact");
 
     mobAi_->run(world_, *terrain_, grid_, observerViews_, nowMillis, net::kTickSeconds,
                 commands_);
     markTickPhase("mob ai");
+    runUniversalDashes(world_, content(), nowMillis, rng_);
     movement_->runWorldPhase(world_, *terrain_, nowMillis, net::kTickSeconds);
     markTickPhase("mob movement");
     serviceAdminCursorActions();
     serviceAdminCursor();
     // After the bodies have moved, as gardn places its segments: whatever
     // pushed a bead this tick swings the chain rather than being undone.
-    positionUniversalHelpers(nowMillis);
     mobAi_->placeChains(world_, *terrain_, observerViews_);
     // AFTER the mobs have moved, for the reason a flower's ring is placed
     // after its own movement: a seat is a rigid offset from the body, and a
@@ -1224,9 +1222,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     fileBodies(world_, grid_, observerViews_);
     markTickPhase("regrid");
     combat_->runWorldPhase(world_, grid_, content(), nowMillis, dt);
-    applyUniversalBossLasers(nowMillis);
-    serviceUniversalBossPhases(nowMillis);
-    applyUniversalBossWaves(nowMillis);
+    serviceUniversalPetalRings(nowMillis);
     // A summoning shot -- the spaceship's -- is only SEEN landing by combat;
     // the summon is the ring's, made once combat has stopped walking the world.
     petals_->landShots(world_, content(), combat_->shotLandings(), terrain_.get());

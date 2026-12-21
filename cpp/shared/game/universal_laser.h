@@ -6,10 +6,9 @@
 #include "shared/game/config.h"
 
 namespace flix {
-inline bool universalUsesLasers(const MobConfig& mob, std::uint8_t phase) {
-    return (phase == 3 || phase == 4) &&
-           (mob.projectile.present || mob.dropProjectile.present || mob.petalRing.shootOnHit);
-}
+// Reserved visual helpers for old snapshots. New encounters have no lasers.
+inline bool universalUsesLasers(const MobConfig&, std::uint8_t) { return false; }
+
 inline constexpr double kUniversalLaserWarningMillis = 2000.0;
 inline constexpr double universalLaserRate(std::uint8_t phase) {
     return phase == 4 ? kTau / 10.0 : kTau / 20.0;
