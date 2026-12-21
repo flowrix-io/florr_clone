@@ -557,6 +557,15 @@ private:
         /// keys on the victim.
         bool hitIntervalPerVictim = false;
         double knockback = 0;
+        /// A Jelly: its shove does nothing to an Apex (people were bouncing
+        /// apex mobs into other flowers with it).
+        bool fromJelly = false;
+        /// A Honey: lures what it hits to its flower for kHoneyLureMillis
+        /// instead of slowing it.
+        bool fromHoney = false;
+        /// A jelly: against a mob, its shove is a distance set by its own tier
+        /// and gated by rarity (jellyMobShove) instead of `knockback` / mass.
+        bool rarityShove = false;
         double poisonPerSecond = 0;
         double poisonDurationMillis = 0;
         double slowFactor = 1.0;

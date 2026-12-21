@@ -1,4 +1,5 @@
 #include "client/boost_view.h"
+#include "client/afk_view.h"
 #include "client/net_client.h"
 
 #include "client/console_log.h"
@@ -3249,6 +3250,7 @@ void NetClient::handleNotice(ByteReader& reader) {
     // loading screen has to come down to the lobby, where this line is shown.
     if (severity == net::NoticeSeverity::Bad) joinPending_ = false;
     if (boost_view::take(text)) return;   // the boost readout, not a chat line
+    if (afk_view::take(text)) return;     // the AFK check's prompt
     addSystemMessage(text);
 }
 

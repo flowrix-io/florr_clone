@@ -673,6 +673,8 @@ void WorldRenderer::ingestEvents(WorldView& view) {
                 break;
             }
             case net::EventKind::Lightning: {
+                // Another flower's strike, with their petals hidden: no bolts.
+                if ((event.flag & net::ExplosionForeign) != 0 && options.hideOtherPetals) break;
                 // One arm per mob the strike hit. The endpoints are the
                 // server's, not the entity table's: the strike's damage lands a
                 // tick later, so some of these mobs are already dead and gone

@@ -2131,6 +2131,28 @@ private:
     void bankKills();
     /// The farming boost (server/farming_boost.h): movement, boss fights, decay.
     void stepFarmingBoost(double nowMillis);
+    /// The AFK check (shared/game/afk_check.h): who is due one, who ran out
+    /// of time.
+    void stepAfkChecks(double nowMillis);
+    /// "/afkcheck <id> <points>": true when `text` was an answer (handled).
+    bool handleAfkAnswer(Session& session, net::Connection& connection, const std::string& text);
+    /// "/mod afk <username>": a moderator sends that player an AFK check now.
+    /// True when `text` was that command (handled).
+    bool handleModAfk(Session& session, net::Connection& connection, const std::string& text);
+    /// Opens an AFK check for `session` on `peer`.
+    void openAfkCheck(Session& session, net::Connection& peer, double nowMillis);
+    /// One player's AFK check, by connection.
+    struct AfkWatch {
+        double playedMillis = 0;      ///< time in the world since the last check
+        double dueAfterMillis = 0;    ///< played time the next check is due at
+        double lastSeenMillis = 0;
+        std::uint32_t id = 0;         ///< nonzero while a check is open
+        std::vector<int> path;
+        double sentMillis = 0;
+        double deadlineMillis = 0;
+    };
+    std::unordered_map<net::ConnectionId, AfkWatch> afkWatch_;
+    std::uint32_t nextAfkId_ = 1;
     /// Broadcasts the "has been defeated by" line a super, eternal or apex kill
     /// earns, credited to the top damage dealer on the corpse. `ranked` is the
     /// same damage-sorted ledger bankKills() paid the bounty out of; with no
@@ -2654,6 +2676,9 @@ private:
     /// none of them reaches is unseen: it does not think, move, separate or
     /// enter the broadphase (observers.h).
     std::vector<ViewBox> observerViews_;
+    /// Writes every flower's PlayerLocation::viewOffset: where its client's
+    /// camera stands once it has locked at a side of the map.
+    void lockCameras();
     /// The same, restricted to real connections: what ModeSpawner fills the
     /// arena and the maze for, which a bot has no business keeping populated.
     /// The band spawner and the NPCs take activePlayers_, bots

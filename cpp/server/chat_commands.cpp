@@ -327,7 +327,8 @@ constexpr const char* kUnknownCommand =
 /// matches, and to a bare `/mod terms`.
 constexpr const char* kModCommands =
     "Moderator commands: /mod mute <username>, /mod unmute <username>, /mod muted (who is "
-    "muted), /mod terms (the chat filter's terms). Open chat and select Delete beside a "
+    "muted), /mod afk <username> (send them an AFK check), /mod terms (the chat filter's "
+    "terms). Open chat and select Delete beside a "
     "player message, then Confirm to remove it for everyone who received it.";
 constexpr const char* kTermCommands =
     "/mod terms list (every term), /mod terms block <word> [word|start|anywhere], /mod terms "
@@ -1211,6 +1212,7 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
                     ")<br/>";
             help += "/mod unmute &lt;username&gt; - Let a muted player chat again<br/>";
             help += "/mod muted - List muted accounts<br/>";
+            help += "/mod afk &lt;username&gt; - Send a player an AFK check (60s to finish it)<br/>";
             help += "/mod terms - The chat filter: what was changed here, and how to change it<br/>";
             help += "/mod terms list - Every term the filter blocks, and the words it allows<br/>";
             help += "/mod terms block &lt;word&gt; [word|start|anywhere] - Block a term (default: "

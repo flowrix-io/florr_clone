@@ -317,10 +317,10 @@ private:
         double radius = 0;
         double mass = 1;
         Realm realm = Realm::Overworld;
-        /// False for the moon: flowers walk through it (it is the thing their
-        /// ring orbits, and getting shoved by your own moon only got in the
-        /// way). Mobs and other loose petals still meet it.
-        bool playerSolid = true;
+        /// A moon. Flowers walk through it (it is the thing their ring orbits,
+        /// and getting shoved by your own moon only got in the way), and it is
+        /// SOLID to wild mobs rather than soft: see collideLooseBodies.
+        bool ringAnchor = false;
     };
 
     /// A homing candidate, flattened out of the ECS once per tick. Projectiles
@@ -387,6 +387,18 @@ private:
     /// Run at the head of the player phase, where a flower spends ITS pop.
     void coastRingAnchors(World& world, const Terrain& terrain, double dt);
     void movePlayers(World& world, const Terrain& terrain, double nowMillis, double dt);
+    /// Flowers are solid to one another (user's rule, 2026-12-15): two that
+    /// overlap are eased apart by mass, a share of the overlap a tick so the
+    /// push reads as a shove rather than a snap. A dead, burrowed or phasing
+    /// flower takes no part.
+    void separatePlayers(World& world, const Terrain& terrain);
+    struct PlayerDisc {
+        Transform* transform = nullptr;
+        double radius = 0.0;
+        double mass = 1.0;
+        Realm realm{};
+    };
+    std::vector<PlayerDisc> playerDiscs_;
     /// The teleporter pads: the suction well, the dwell and the jump.
     ///
     /// Part of the player pipeline rather than a system of its own because it
@@ -410,8 +422,9 @@ private:
     void shoveLooseBodies(const Terrain& terrain, Transform& transform, const Body& body, bool phase = false);
     /// The loose petals against everything the world phase moved, just as
     /// softly: mobs (by mass, a stationary one never giving way), NPCs (which
-    /// never do), and each other (by mass). Runs after separation, so it sees
-    /// the mobs where they finally stand this tick.
+    /// never do), and each other (by mass). A moon and a wild mob are not
+    /// soft: half the overlap each, whole, every tick, as a pet's is. Runs
+    /// after separation, so it sees the mobs where they finally stand.
     void collideLooseBodies(World& world, const Terrain& terrain);
     void moveMobs(World& world, const Terrain& terrain, double nowMillis, double dt);
     /// Whether this mob goes through walls where it stands: a Universal

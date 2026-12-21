@@ -315,6 +315,9 @@ private:
     /// handed to the renderer, which draws no entity outside them -- florr's
     /// first stage, see client/render/darkness.h. Before the world is drawn.
     void prepareDarkness(Vec2 selfDrawn);
+    /// Points the camera at `target`, held inside the map: at a side of it the
+    /// camera stops and the flower moves across the screen instead.
+    void followCamera(Vec2 target);
     /// The dark itself, multiplied over the world: florr's second stage.
     /// Under the death wash and the vignette.
     void drawDarkness(Canvas&);
@@ -370,6 +373,8 @@ private:
     /// Whether the card is up: an invite is waiting and has not lapsed.
     bool squadInviteShown() const;
     void drawSquadInvite(Canvas&);
+    /// The AFK check card (client/afk_view.h), drawn and stepped together.
+    void drawAfkCheck(Canvas&);
     /// Answers a press on the card's buttons. True when the press landed on
     /// the card at all, so it is not also a swing.
     bool pressSquadInvite();
@@ -1186,6 +1191,8 @@ private:
     /// Negative until the first frame stamps it.
     double bootFadeStartSeconds_ = -1;
     void drawBootFade(Canvas&);
+    /// Whether the page has been told the game drew its first frame.
+    bool firstFrameShown_ = false;
     void beginTeleportIris();
     void drawTeleportIris(Canvas&);
 

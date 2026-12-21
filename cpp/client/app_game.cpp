@@ -13,6 +13,7 @@
 // Close leaves the player dead with the card gone -- its dim and its Enter
 // shortcut with it.
 
+#include "client/afk_view.h"
 #include "client/app.h"
 
 #include <algorithm>
@@ -329,7 +330,9 @@ void App::sendInputFrame(double dt) {
     const bool overInvite = squadInviteShown() && hit(squadInviteLayout().card, pointer);
     // Nor is the Checkpoints dropdown under the minimap.
     const bool overCheckpointsUi = overCheckpoints(pointer);
-    if (!chatOpen_ && !menuOpen && !textDrag && !overInvite && !overCheckpointsUi &&
+    // Nor is the AFK check's card.
+    const bool overAfkCheck = afk_view::capturesMouse(pointer.x, pointer.y);
+    if (!chatOpen_ && !menuOpen && !textDrag && !overInvite && !overCheckpointsUi && !overAfkCheck &&
         !menus_.capturesMouse(pointer) &&
         !tutorial_.capturesMouse(pointer)) {
         // Pointer actions and explicit admin chords are rechecked against
