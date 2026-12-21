@@ -127,8 +127,8 @@ void WorldRenderer::drawWebs(Canvas& canvas, const Camera& camera) const {
     bool started = false;
     for (const QueuedWeb& web : webs_) {
         const double r = web.radius;
-        if (web.screen.x + r < 0.0 || web.screen.x - r > viewW ||
-            web.screen.y + r < 0.0 || web.screen.y - r > viewH) {
+        if (web.screen.x + r < 0.0 || web.screen.x - r > viewW || web.screen.y + r < 0.0 ||
+            web.screen.y - r > viewH) {
             continue;
         }
         const double pixels = r * perUnit;
@@ -169,15 +169,14 @@ void WorldRenderer::drawRadiation(Canvas& canvas, const Camera& camera) const {
     // margin of twice a body's radius, which for a cloud is thousands of
     // units of nothing. With none left the layer is not touched at all: an
     // offscreen surface redrawn costs the browser a flush even unread.
-    radiationClouds_.erase(
-        std::remove_if(radiationClouds_.begin(), radiationClouds_.end(),
-                       [&](const RadiationCloud& cloud) {
-                           return cloud.screen.x + cloud.radius < 0.0 ||
-                                  cloud.screen.x - cloud.radius > viewW ||
-                                  cloud.screen.y + cloud.radius < 0.0 ||
-                                  cloud.screen.y - cloud.radius > viewH;
-                       }),
-        radiationClouds_.end());
+    radiationClouds_.erase(std::remove_if(radiationClouds_.begin(), radiationClouds_.end(),
+                                          [&](const RadiationCloud& cloud) {
+                                              return cloud.screen.x + cloud.radius < 0.0 ||
+                                                     cloud.screen.x - cloud.radius > viewW ||
+                                                     cloud.screen.y + cloud.radius < 0.0 ||
+                                                     cloud.screen.y - cloud.radius > viewH;
+                                          }),
+                           radiationClouds_.end());
     if (radiationClouds_.empty()) return;
     const std::array<float, 6> m = canvas.currentTransform();
     const double perUnitX = std::hypot(m[0], m[1]);
@@ -211,12 +210,13 @@ void WorldRenderer::drawRadiation(Canvas& canvas, const Camera& camera) const {
     // Every cloud goes into one low-resolution layer covering the screen,
     // and the layer goes onto the frame once. Source-over is associative, so
     // the clouds stack in the layer exactly as they would have on the frame.
-    const int layerW = std::clamp(static_cast<int>(std::ceil(viewW * perUnitX / kRadiationLayerDownscale)),
-                                  1, kRadiationLayerMaxSide);
-    const int layerH = std::clamp(static_cast<int>(std::ceil(viewH * perUnitY / kRadiationLayerDownscale)),
-                                  1, kRadiationLayerMaxSide);
-    if (!radiationLayer_ || radiationLayer_->width() != layerW ||
-        radiationLayer_->height() != layerH) {
+    const int layerW =
+        std::clamp(static_cast<int>(std::ceil(viewW * perUnitX / kRadiationLayerDownscale)), 1,
+                   kRadiationLayerMaxSide);
+    const int layerH =
+        std::clamp(static_cast<int>(std::ceil(viewH * perUnitY / kRadiationLayerDownscale)), 1,
+                   kRadiationLayerMaxSide);
+    if (!radiationLayer_ || radiationLayer_->width() != layerW || radiationLayer_->height() != layerH) {
         radiationLayer_ = std::make_unique<Canvas>(Canvas::createVirtual(layerW, layerH));
     }
     Canvas& layer = *radiationLayer_;

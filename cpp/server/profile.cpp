@@ -36,13 +36,16 @@ constexpr double kProfileCheckFloorMillis = net::kProfileCheckMillis * 0.5;
 template <typename Visit>
 void forEachProfileStack(const PlayerRecord& record, Realm realm, Visit&& visit,
                          std::optional<Rarity> only = std::nullopt) {
-    forEachBagStack(record.inventory, [&](Rarity rarity, const std::string& key, int stack) {
-        const auto count = static_cast<std::uint32_t>(stack);
-        if (count == 0) return;
-        const std::uint16_t index = petalIndexFromInventoryKey(key);
-        if (!content().petalAllowedIn(index, realm)) return;
-        visit(index, rarity, count);
-    }, only);
+    forEachBagStack(
+        record.inventory,
+        [&](Rarity rarity, const std::string& key, int stack) {
+            const auto count = static_cast<std::uint32_t>(stack);
+            if (count == 0) return;
+            const std::uint16_t index = petalIndexFromInventoryKey(key);
+            if (!content().petalAllowedIn(index, realm)) return;
+            visit(index, rarity, count);
+        },
+        only);
 }
 
 /// Every cell of the kill ledger exactly as the Profile carries it, as
@@ -110,32 +113,101 @@ void forEachChangedRun(const std::vector<ShadowCell>& prev, const std::vector<Sh
                                   : j == next.size() ? prev[i].key
                                                      : std::min(prev[i].key, next[j].key);
         std::size_t iEnd = i;
-        while (iEnd < prev.size() && prev[iEnd].key == key) ++iEnd;
+        while (iEnd < prev.size() && prev[iEnd].key == key)
+            ++iEnd;
         std::size_t jEnd = j;
-        while (jEnd < next.size() && next[jEnd].key == key) ++jEnd;
-        const bool same = iEnd - i == jEnd - j &&
-                          std::equal(prev.begin() + static_cast<std::ptrdiff_t>(i),
-                                     prev.begin() + static_cast<std::ptrdiff_t>(iEnd),
-                                     next.begin() + static_cast<std::ptrdiff_t>(j),
-                                     [](const ShadowCell& a, const ShadowCell& b) {
-                                         return a.count == b.count;
-                                     });
+        while (jEnd < next.size() && next[jEnd].key == key)
+            ++jEnd;
+        const bool same =
+            iEnd - i == jEnd - j &&
+            std::equal(prev.begin() + static_cast<std::ptrdiff_t>(i),
+                       prev.begin() + static_cast<std::ptrdiff_t>(iEnd),
+                       next.begin() + static_cast<std::ptrdiff_t>(j),
+                       [](const ShadowCell& a, const ShadowCell& b) { return a.count == b.count; });
         if (!same) visit(key, next.data() + j, next.data() + jEnd);
         i = iEnd;
         j = jEnd;
     }
 }
 
-/// Puts `counts` where `key`'s run in `cells` was: what a delta group or kill
-/// cell just told the client.
-void replaceProfileRun(std::vector<ShadowCell>& cells, std::uint32_t key,
-                       const std::vector<std::uint32_t>& counts) {
-    auto first = std::lower_bound(cells.begin(), cells.end(), key,
-                                  [](const ShadowCell& c, std::uint32_t k) { return c.key < k; });
-    auto last = first;
-    while (last != cells.end() && last->key == key) ++last;
-    auto at = cells.erase(first, last);
-    for (const std::uint32_t count : counts) at = cells.insert(at, ShadowCell{key, count}) + 1;
+// Merge in key order. A missing run removes all old stacks for that key.
+// Most updates change just one count and can leave the vector in place.
+void applyChanges(std::vector<ShadowCell>& cells, const Session::ProfileChanges& changes) {
+    if (changes.order.empty()) return;
+    if (changes.order.size() == 1) {
+        const auto& [key, counts] = *changes.runs.begin();
+        auto first =
+            std::lower_bound(cells.begin(), cells.end(), key,
+                             [](const ShadowCell& cell, std::uint32_t k) { return cell.key < k; });
+        auto last = first;
+        while (last != cells.end() && last->key == key)
+            ++last;
+        if (counts.size() == static_cast<std::size_t>(last - first)) {
+            for (const auto count : counts)
+                (first++)->count = count;
+            return;
+        }
+    }
+
+    std::vector<ShadowCell> merged;
+    merged.reserve(cells.size() + changes.order.size());
+    auto old = cells.begin();
+    for (const auto& [key, counts] : changes.runs) {
+        while (old != cells.end() && old->key < key)
+            merged.push_back(*old++);
+        while (old != cells.end() && old->key == key)
+            ++old;
+        for (auto count : counts)
+            merged.push_back({key, count});
+    }
+    merged.insert(merged.end(), old, cells.end());
+    cells.swap(merged);
+}
+
+void writeChangedStacks(ByteWriter& w, const PlayerRecord& record, Realm realm,
+                        Session::ProfileChanges& changes) {
+    w.u16(static_cast<std::uint16_t>(changes.order.size()));
+    if (changes.order.empty()) return;
+
+    // A single pickup only needs its own tier. When a batch spans several
+    // tiers, read the bag once and keep the groups the client needs.
+    const auto firstTier = static_cast<Rarity>(changes.order.front() & 0xff);
+    const bool oneTier = std::all_of(changes.order.begin(), changes.order.end(), [firstTier](auto key) {
+        return static_cast<Rarity>(key & 0xff) == firstTier;
+    });
+    forEachProfileStack(
+        record, realm,
+        [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
+            auto run = changes.runs.find(profileCellKey(index, rarity));
+            if (run != changes.runs.end() && run->second.size() < 0xff) run->second.push_back(count);
+        },
+        oneTier ? std::optional<Rarity>{firstTier} : std::nullopt);
+
+    for (const auto key : changes.order) {
+        const auto& counts = changes.runs.at(key);
+        writeProfileCellKey(w, key);
+        w.u8(static_cast<std::uint8_t>(counts.size()));
+        for (auto count : counts)
+            w.u32(count);
+    }
+}
+
+void writeChangedKills(ByteWriter& w, const PlayerRecord& record, Realm realm,
+                       Session::ProfileChanges& changes) {
+    w.u16(static_cast<std::uint16_t>(changes.order.size()));
+    if (changes.order.empty()) return;
+
+    // Legacy names can resolve to the same cell. The last count wins, just
+    // as it does when the client reads a full profile.
+    forEachProfileKill(record, realm, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
+        auto run = changes.runs.find(profileCellKey(index, rarity));
+        if (run != changes.runs.end()) run->second.assign(1, count);
+    });
+    for (const auto key : changes.order) {
+        const auto& counts = changes.runs.at(key);
+        writeProfileCellKey(w, key);
+        w.u32(counts.empty() ? 0 : counts.front());
+    }
 }
 
 /// u16 count, { u16 index, u8 rarity, u32 count }*: the Profile's bag and its
@@ -148,7 +220,9 @@ void writeProfileCells(ByteWriter& w, const std::vector<ShadowCell>& cells) {
     }
 }
 
-void appendBytes(ByteWriter& w, const ByteWriter& part) { w.raw(part.data(), part.size()); }
+void appendBytes(ByteWriter& w, const ByteWriter& part) {
+    w.raw(part.data(), part.size());
+}
 
 /// The numbers every Profile and ProfileDelta opens with: XP and level on the
 /// track the flower is playing (the maze's, in the maze), stars and kill
@@ -183,10 +257,9 @@ void openProfileMessage(ByteWriter& w, net::ServerMessage kind, Session& session
 
 } // namespace
 
-/// Lists `cell` among `due` once.
-void noteDue(std::vector<Session::ProfileCell>& due, std::uint16_t index, Rarity rarity) {
-    const Session::ProfileCell cell{index, rarity};
-    if (std::find(due.begin(), due.end(), cell) == due.end()) due.push_back(cell);
+void Session::ProfileChanges::note(std::uint16_t index, Rarity rarity) {
+    const auto key = profileCellKey(index, rarity);
+    if (runs.try_emplace(key).second) order.push_back(key);
 }
 
 struct GameServer::ProfileParts {
@@ -320,23 +393,24 @@ void GameServer::sendProfile(Session& session, net::Connection& connection) {
     std::size_t groups = 0;
     forEachChangedRun(shadow.stacks, stacks,
                       [&](std::uint32_t key, const ShadowCell* first, const ShadowCell* last) {
-        writeProfileCellKey(changes, key);
-        // Two names for one petal in one tier is a legacy record's oddity,
-        // and 255 of them is not a record at all.
-        const auto n = std::min<std::ptrdiff_t>(last - first, 0xFF);
-        changes.u8(static_cast<std::uint8_t>(n));
-        for (std::ptrdiff_t i = 0; i < n; ++i) changes.u32(first[i].count);
-        ++groups;
-    });
+                          writeProfileCellKey(changes, key);
+                          // Two names for one petal in one tier is a legacy record's oddity,
+                          // and 255 of them is not a record at all.
+                          const auto n = std::min<std::ptrdiff_t>(last - first, 0xFF);
+                          changes.u8(static_cast<std::uint8_t>(n));
+                          for (std::ptrdiff_t i = 0; i < n; ++i)
+                              changes.u32(first[i].count);
+                          ++groups;
+                      });
     const std::size_t killCountAt = changes.reserveU16();
     std::size_t cells = 0;
     forEachChangedRun(shadow.kills, kills,
                       [&](std::uint32_t key, const ShadowCell* first, const ShadowCell* last) {
-        writeProfileCellKey(changes, key);
-        // Gone from the ledger is a cell the Profile would leave at zero.
-        changes.u32(first != last ? first->count : 0);
-        ++cells;
-    });
+                          writeProfileCellKey(changes, key);
+                          // Gone from the ledger is a cell the Profile would leave at zero.
+                          changes.u32(first != last ? first->count : 0);
+                          ++cells;
+                      });
     // A new arena run's kit, or an admin's edit to half the bag, can change
     // more than the whole Profile would cost to send.
     const std::size_t wholeBytes = 4 + 7 * (parts.stacks.size() + parts.kills.size());
@@ -390,8 +464,7 @@ void GameServer::sendFullProfile(Session& session, net::Connection& connection) 
     writeFullProfile(session, connection, parts);
 }
 
-void GameServer::writeFullProfile(Session& session, net::Connection& connection,
-                                  ProfileParts& parts) {
+void GameServer::writeFullProfile(Session& session, net::Connection& connection, ProfileParts& parts) {
     ByteWriter w(64 + parts.identity.size() + parts.presets.size() +
                  7 * (parts.stacks.size() + parts.kills.size()));
     openProfileMessage(w, net::ServerMessage::Profile, session, parts.standing);
@@ -434,44 +507,13 @@ void GameServer::sendProfileDelta(Session& session, net::Connection& connection)
     // None of the small sections: a kill or a pickup moves none of them.
     w.u8(0);
 
-    // And what the client is told goes into the shadow, cell by cell, so the
-    // next sendProfile diffs against what the client really holds.
-    Session::ProfileShadow& shadow = session.profileShadow;
-    w.u16(static_cast<std::uint16_t>(session.stacksDue.size()));
-    std::vector<std::uint32_t> counts;
-    for (const Session::ProfileCell& group : session.stacksDue) {
-        counts.clear();
-        forEachProfileStack(record, realm, [&](std::uint16_t index, Rarity, std::uint32_t count) {
-            if (index == group.index) counts.push_back(count);
-        }, group.rarity);
-        w.u16(group.index);
-        w.u8(static_cast<std::uint8_t>(group.rarity));
-        // Two names for one petal in one tier is a legacy record's oddity,
-        // and 255 of them is not a record at all.
-        const std::size_t n = std::min<std::size_t>(counts.size(), 0xFF);
-        w.u8(static_cast<std::uint8_t>(n));
-        for (std::size_t i = 0; i < n; ++i) w.u32(counts[i]);
-        counts.resize(n);
-        if (shadow.known) {
-            replaceProfileRun(shadow.stacks, profileCellKey(group.index, group.rarity), counts);
-        }
-    }
+    writeChangedStacks(w, record, realm, session.stacksDue);
+    writeChangedKills(w, record, realm, session.killsDue);
 
-    w.u16(static_cast<std::uint16_t>(session.killsDue.size()));
-    for (const Session::ProfileCell& cell : session.killsDue) {
-        // The last entry on the cell, as the client keeps it from a Profile;
-        // none at all is a cell the Profile leaves at zero.
-        std::uint32_t last = 0;
-        forEachProfileKill(record, realm, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
-            if (index == cell.index && rarity == cell.rarity) last = count;
-        });
-        w.u16(cell.index);
-        w.u8(static_cast<std::uint8_t>(cell.rarity));
-        w.u32(last);
-        if (shadow.known) {
-            counts.assign(last != 0 ? 1 : 0, last);
-            replaceProfileRun(shadow.kills, profileCellKey(cell.index, cell.rarity), counts);
-        }
+    auto& shadow = session.profileShadow;
+    if (shadow.known) {
+        applyChanges(shadow.stacks, session.stacksDue);
+        applyChanges(shadow.kills, session.killsDue);
     }
 
     connection.send(w);
@@ -525,8 +567,7 @@ std::uint32_t GameServer::profileDigest(Session& session) {
     return digest.value();
 }
 
-void GameServer::handleProfileCheck(Session& session, net::Connection& connection,
-                                    ByteReader& reader) {
+void GameServer::handleProfileCheck(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint32_t revision = reader.u32();
     const std::uint32_t claimed = reader.u32();
     if (!reader.ok() || !session.authenticated()) return;

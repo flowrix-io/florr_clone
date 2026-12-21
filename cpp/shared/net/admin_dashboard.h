@@ -89,9 +89,9 @@ enum class AdminDashboardReply : std::uint8_t {
 
 /// A row's state, beside its names.
 enum AdminDashboardPlayerFlags : std::uint8_t {
-    AdminDashboardDead        = 1 << 0,   ///< the flower is a corpse
-    AdminDashboardControlled  = 1 << 1,   ///< an admin is steering it
-    AdminDashboardControlling = 1 << 2,   ///< its player is steering someone else's
+    AdminDashboardDead = 1 << 0,        ///< the flower is a corpse
+    AdminDashboardControlled = 1 << 1,  ///< an admin is steering it
+    AdminDashboardControlling = 1 << 2, ///< its player is steering someone else's
 };
 
 /// Rows per Players page and stacks per Inventory page.
@@ -105,7 +105,7 @@ struct AdminDashboardPlayer {
     /// The nameplate, which is whatever the player typed on the title screen.
     std::string name;
     Realm realm = Realm::Overworld;
-    std::uint8_t flags = 0;   ///< AdminDashboardPlayerFlags
+    std::uint8_t flags = 0; ///< AdminDashboardPlayerFlags
 };
 
 /// One stack of a bag.

@@ -84,9 +84,9 @@ constexpr double kWheelStep = 100.0;
 // --- palette ----------------------------------------------------------------
 
 constexpr std::uint32_t kTabActiveFill = 0x8888BBu;
-constexpr std::uint32_t kNeutralFill = 0xA3A3A3u;   ///< inactive tab, reset buttons
-constexpr std::uint32_t kActionFill = 0x5A9FDBu;    ///< Save Controls, and the slider fill
-constexpr std::uint32_t kDangerFill = 0xCC4444u;    ///< Reset Tutorial, armed
+constexpr std::uint32_t kNeutralFill = 0xA3A3A3u; ///< inactive tab, reset buttons
+constexpr std::uint32_t kActionFill = 0x5A9FDBu;  ///< Save Controls, and the slider fill
+constexpr std::uint32_t kDangerFill = 0xCC4444u;  ///< Reset Tutorial, armed
 /// hsvAdjust('#a3a3a3', 0.8) -- the surround every white inset field sits in.
 constexpr std::uint32_t kSurroundFill = 0x828282u;
 constexpr std::uint32_t kSurfaceIdle = 0xE6E6E6u;
@@ -121,7 +121,9 @@ struct WidgetId {
     Widget kind = Widget::None;
     int index = 0;
 };
-bool operator==(WidgetId a, WidgetId b) { return a.kind == b.kind && a.index == b.index; }
+bool operator==(WidgetId a, WidgetId b) {
+    return a.kind == b.kind && a.index == b.index;
+}
 
 /// Every switch in the panel. All but one are real client settings (see
 /// toggleValue); that one has no consumer yet and is held in the panel so it
@@ -171,38 +173,153 @@ enum Button : int { kSaveControls, kResetControls, kResetTutorial, kGrantAdmin }
 /// panel stores and shows: lower-case letters, "Space", "Shift", "=", "-".
 const char* keyLabel(Key key) {
     switch (key) {
-        case Key::A: return "a"; case Key::B: return "b"; case Key::C: return "c";
-        case Key::D: return "d"; case Key::E: return "e"; case Key::F: return "f";
-        case Key::G: return "g"; case Key::H: return "h"; case Key::I: return "i";
-        case Key::J: return "j"; case Key::K: return "k"; case Key::L: return "l";
-        case Key::M: return "m"; case Key::N: return "n"; case Key::O: return "o";
-        case Key::P: return "p"; case Key::Q: return "q"; case Key::R: return "r";
-        case Key::S: return "s"; case Key::T: return "t"; case Key::U: return "u";
-        case Key::V: return "v"; case Key::W: return "w"; case Key::X: return "x";
-        case Key::Y: return "y"; case Key::Z: return "z";
-        case Key::Num0: return "0"; case Key::Num1: return "1"; case Key::Num2: return "2";
-        case Key::Num3: return "3"; case Key::Num4: return "4"; case Key::Num5: return "5";
-        case Key::Num6: return "6"; case Key::Num7: return "7"; case Key::Num8: return "8";
-        case Key::Num9: return "9";
-        case Key::Space: return "Space"; case Key::Enter: return "Enter";
-        case Key::Tab: return "Tab"; case Key::Backspace: return "Backspace";
-        case Key::Escape: return "Escape";
-        case Key::Minus: return "-"; case Key::Equals: return "=";
-        case Key::Comma: return ","; case Key::Period: return ".";
-        case Key::Slash: return "/"; case Key::Backslash: return "\\";
-        case Key::Semicolon: return ";"; case Key::Apostrophe: return "'";
-        case Key::LeftShift: case Key::RightShift: return "Shift";
-        case Key::LeftCtrl: case Key::RightCtrl: return "Control";
-        case Key::LeftAlt: case Key::RightAlt: return "Alt";
-        case Key::Left: return "ArrowLeft"; case Key::Right: return "ArrowRight";
-        case Key::Up: return "ArrowUp"; case Key::Down: return "ArrowDown";
-        case Key::F1: return "F1"; case Key::F2: return "F2"; case Key::F3: return "F3";
-        case Key::F4: return "F4"; case Key::F5: return "F5"; case Key::F6: return "F6";
-        case Key::F7: return "F7"; case Key::F8: return "F8"; case Key::F9: return "F9";
-        case Key::F10: return "F10"; case Key::F11: return "F11"; case Key::F12: return "F12";
-        case Key::Delete: return "Delete"; case Key::Home: return "Home";
-        case Key::End: return "End";
-        default: return "";
+        case Key::A:
+            return "a";
+        case Key::B:
+            return "b";
+        case Key::C:
+            return "c";
+        case Key::D:
+            return "d";
+        case Key::E:
+            return "e";
+        case Key::F:
+            return "f";
+        case Key::G:
+            return "g";
+        case Key::H:
+            return "h";
+        case Key::I:
+            return "i";
+        case Key::J:
+            return "j";
+        case Key::K:
+            return "k";
+        case Key::L:
+            return "l";
+        case Key::M:
+            return "m";
+        case Key::N:
+            return "n";
+        case Key::O:
+            return "o";
+        case Key::P:
+            return "p";
+        case Key::Q:
+            return "q";
+        case Key::R:
+            return "r";
+        case Key::S:
+            return "s";
+        case Key::T:
+            return "t";
+        case Key::U:
+            return "u";
+        case Key::V:
+            return "v";
+        case Key::W:
+            return "w";
+        case Key::X:
+            return "x";
+        case Key::Y:
+            return "y";
+        case Key::Z:
+            return "z";
+        case Key::Num0:
+            return "0";
+        case Key::Num1:
+            return "1";
+        case Key::Num2:
+            return "2";
+        case Key::Num3:
+            return "3";
+        case Key::Num4:
+            return "4";
+        case Key::Num5:
+            return "5";
+        case Key::Num6:
+            return "6";
+        case Key::Num7:
+            return "7";
+        case Key::Num8:
+            return "8";
+        case Key::Num9:
+            return "9";
+        case Key::Space:
+            return "Space";
+        case Key::Enter:
+            return "Enter";
+        case Key::Tab:
+            return "Tab";
+        case Key::Backspace:
+            return "Backspace";
+        case Key::Escape:
+            return "Escape";
+        case Key::Minus:
+            return "-";
+        case Key::Equals:
+            return "=";
+        case Key::Comma:
+            return ",";
+        case Key::Period:
+            return ".";
+        case Key::Slash:
+            return "/";
+        case Key::Backslash:
+            return "\\";
+        case Key::Semicolon:
+            return ";";
+        case Key::Apostrophe:
+            return "'";
+        case Key::LeftShift:
+        case Key::RightShift:
+            return "Shift";
+        case Key::LeftCtrl:
+        case Key::RightCtrl:
+            return "Control";
+        case Key::LeftAlt:
+        case Key::RightAlt:
+            return "Alt";
+        case Key::Left:
+            return "ArrowLeft";
+        case Key::Right:
+            return "ArrowRight";
+        case Key::Up:
+            return "ArrowUp";
+        case Key::Down:
+            return "ArrowDown";
+        case Key::F1:
+            return "F1";
+        case Key::F2:
+            return "F2";
+        case Key::F3:
+            return "F3";
+        case Key::F4:
+            return "F4";
+        case Key::F5:
+            return "F5";
+        case Key::F6:
+            return "F6";
+        case Key::F7:
+            return "F7";
+        case Key::F8:
+            return "F8";
+        case Key::F9:
+            return "F9";
+        case Key::F10:
+            return "F10";
+        case Key::F11:
+            return "F11";
+        case Key::F12:
+            return "F12";
+        case Key::Delete:
+            return "Delete";
+        case Key::Home:
+            return "Home";
+        case Key::End:
+            return "End";
+        default:
+            return "";
     }
 }
 
@@ -211,7 +328,7 @@ const char* keyLabel(Key key) {
 struct PanelState {
     Tab tab = Tab::Controls;
     WidgetId pressed{};
-    int dragging = -1;              ///< index into Slider, or -1
+    int dragging = -1; ///< index into Slider, or -1
     ui::TextFieldState ipField;
     std::string serverIp = kDefaultServerAddress;
     std::array<bool, kToggleCount> toggles{};
@@ -239,51 +356,80 @@ PanelState& panelState() {
 
 bool* toggleValue(PanelState& st, ClientSettings& settings, int id) {
     switch (id) {
-        case kShowHitboxes: return &settings.render.hitboxes;
-        case kShowStats: return &settings.showStats;
-        case kDebugMenuEnabled: return &settings.showDebugButton;
-        case kClassicLoadoutBar: return &settings.classicLoadoutBar;
-        case kAutoSaveLoadouts: return &settings.autoSaveLoadouts;
-        case kUseMouseControls: return &settings.useMouseControls;
-        case kInvertAttack: return &settings.invertAttack;
-        case kInvertDefend: return &settings.invertDefend;
-        case kRequestMobile: return &settings.requestMobile;
-        case kHideOtherPetals: return &settings.render.hideOtherPetals;
-        case kHideOtherPets: return &settings.render.hideOtherPets;
-        case kHideOtherDamage: return &settings.render.hideOtherDamage;
-        case kShowMobDamageBoard: return &settings.showMobDamageBoard;
-        case kShowMobDamageBoardSuper: return &settings.showMobDamageBoardSuper;
-        case kScreenShake: return &settings.render.screenShake;
-        case kAntennaeZoomAnimation: return &settings.antennaeZoomAnimation;
-        case kShowSuperMessages: return &settings.showSuperMessages;
-        case kShowAdminsOnLeaderboard: return &settings.showAdminsOnLeaderboard;
-        case kDesynchronizedCanvas: return &settings.desynchronizedCanvas;
-        case kGpuAcceleration: return &settings.gpuAcceleration;
-        case kDynamicSkybox: return &settings.render.dynamicSkybox;
-        case kMobDeathAnimation: return &settings.render.mobDeathAnimation;
-        case kAntialiasing: return &settings.render.antialiasing;
-        case kShowConsoleLogs: return &settings.showConsoleLogs;
-        case kDisableUltraParticles: return &settings.render.ultraParticles;
+        case kShowHitboxes:
+            return &settings.render.hitboxes;
+        case kShowStats:
+            return &settings.showStats;
+        case kDebugMenuEnabled:
+            return &settings.showDebugButton;
+        case kClassicLoadoutBar:
+            return &settings.classicLoadoutBar;
+        case kAutoSaveLoadouts:
+            return &settings.autoSaveLoadouts;
+        case kUseMouseControls:
+            return &settings.useMouseControls;
+        case kInvertAttack:
+            return &settings.invertAttack;
+        case kInvertDefend:
+            return &settings.invertDefend;
+        case kRequestMobile:
+            return &settings.requestMobile;
+        case kHideOtherPetals:
+            return &settings.render.hideOtherPetals;
+        case kHideOtherPets:
+            return &settings.render.hideOtherPets;
+        case kHideOtherDamage:
+            return &settings.render.hideOtherDamage;
+        case kShowMobDamageBoard:
+            return &settings.showMobDamageBoard;
+        case kShowMobDamageBoardSuper:
+            return &settings.showMobDamageBoardSuper;
+        case kScreenShake:
+            return &settings.render.screenShake;
+        case kAntennaeZoomAnimation:
+            return &settings.antennaeZoomAnimation;
+        case kShowSuperMessages:
+            return &settings.showSuperMessages;
+        case kShowAdminsOnLeaderboard:
+            return &settings.showAdminsOnLeaderboard;
+        case kDesynchronizedCanvas:
+            return &settings.desynchronizedCanvas;
+        case kGpuAcceleration:
+            return &settings.gpuAcceleration;
+        case kDynamicSkybox:
+            return &settings.render.dynamicSkybox;
+        case kMobDeathAnimation:
+            return &settings.render.mobDeathAnimation;
+        case kAntialiasing:
+            return &settings.render.antialiasing;
+        case kShowConsoleLogs:
+            return &settings.showConsoleLogs;
+        case kDisableUltraParticles:
+            return &settings.render.ultraParticles;
         // Everything else lands in the panel's own copy, because ClientSettings
         // has no field for it: nothing outside this file could read one, and
         // nothing would write it to disk. A row moves up here the moment a
         // field exists.
-        default: return &st.toggles[static_cast<std::size_t>(id)];
+        default:
+            return &st.toggles[static_cast<std::size_t>(id)];
     }
 }
 
 /// The rows worded as the opposite of the setting they hold: ticked when it is
 /// off. "Disable Ultra+ Particles" is the browser's caption; the renderer asks
 /// whether to draw them.
-bool invertedRow(int id) { return id == kDisableUltraParticles; }
+bool invertedRow(int id) {
+    return id == kDisableUltraParticles;
+}
 
 /// The row index the panel lays out in, as the action it binds.
-ControlAction rowAction(int row) { return static_cast<ControlAction>(row); }
+ControlAction rowAction(int row) {
+    return static_cast<ControlAction>(row);
+}
 
 // --- primitives -------------------------------------------------------------
 
-TextStyle bodyStyle(double size, std::uint32_t fill, std::uint32_t stroke,
-                    Align align = Align::Left) {
+TextStyle bodyStyle(double size, std::uint32_t fill, std::uint32_t stroke, Align align = Align::Left) {
     TextStyle style;
     style.size = size;
     style.fill = fill;
@@ -323,11 +469,11 @@ ButtonStyle gardnStyle(std::uint32_t fill, double textSize) {
 struct Painter {
     MenuContext& ctx;
     PanelState& st;
-    double x = 0;           ///< content column, left edge
-    double w = 0;           ///< content column width
-    bool inView = false;    ///< the cursor is inside the clipped viewport
-    double cy = 0;          ///< running layout cursor
-    bool consumed = false;  ///< a widget answered this frame's release
+    double x = 0;          ///< content column, left edge
+    double w = 0;          ///< content column width
+    bool inView = false;   ///< the cursor is inside the clipped viewport
+    double cy = 0;         ///< running layout cursor
+    bool consumed = false; ///< a widget answered this frame's release
 
     Canvas& canvas() const { return ctx.canvas; }
     Vec2 mouse() const { return ctx.mouse(); }
@@ -374,8 +520,7 @@ struct Painter {
         // in this panel.
         setFill(canvas(), hovered ? hsvScale(inner, 1.1) : inner);
         canvas().fillRect(static_cast<float>(x + 3.0), static_cast<float>(cy + 5.0),
-                          static_cast<float>(kCheckSize - 6.0),
-                          static_cast<float>(kCheckSize - 6.0));
+                          static_cast<float>(kCheckSize - 6.0), static_cast<float>(kCheckSize - 6.0));
 
         text(canvas(), caption, x + kCheckSize + 8.0, cy + 2.0 + kCheckSize * 0.5,
              bodyStyle(13.0, kPaper, kInk));
@@ -401,9 +546,9 @@ struct Painter {
     ///
     /// `atMax`, when given, is the caption's value at the top of the range,
     /// for a slider whose last stop means "no limit".
-    void sliderRow(int id, const char* prefix, const char* suffix, double& value, double lo,
-                   double hi, double step, double scale, int decimals,
-                   std::uint32_t captionStroke, double trailing, const char* atMax = nullptr) {
+    void sliderRow(int id, const char* prefix, const char* suffix, double& value, double lo, double hi,
+                   double step, double scale, int decimals, std::uint32_t captionStroke,
+                   double trailing, const char* atMax = nullptr) {
         const double span = hi - lo;
         // The track lands 22px below the cursor, so its hit band -- ten above
         // to twenty below -- is known before the caption is laid out.
@@ -419,8 +564,7 @@ struct Painter {
         if (atMax != nullptr && value >= hi) {
             std::snprintf(caption, sizeof caption, "%s%s", prefix, atMax);
         } else {
-            std::snprintf(caption, sizeof caption, "%s%.*f%s", prefix, decimals, value * scale,
-                          suffix);
+            std::snprintf(caption, sizeof caption, "%s%.*f%s", prefix, decimals, value * scale, suffix);
         }
         label(caption, cy + 8.0, 13.0, kPaper, captionStroke);
         cy += 22.0;
@@ -436,8 +580,7 @@ struct Painter {
         setStroke(canvas(), kTrackGrey);
         canvas().setLineWidth(2.0f);
         canvas().beginPath();
-        canvas().arc(static_cast<float>(x + w * r),
-                     static_cast<float>(cy + kSliderThickness * 0.5),
+        canvas().arc(static_cast<float>(x + w * r), static_cast<float>(cy + kSliderThickness * 0.5),
                      static_cast<float>(kThumbRadius), 0.0f, static_cast<float>(kTau));
         canvas().fill();
         canvas().stroke();
@@ -452,8 +595,8 @@ struct CreditLine {
     double size;
     std::uint32_t fill;
     bool centred;
-    double offset;   ///< baseline, relative to the cursor
-    double advance;  ///< how far the cursor moves afterwards
+    double offset;  ///< baseline, relative to the cursor
+    double advance; ///< how far the cursor moves afterwards
 };
 
 constexpr std::array<CreditLine, 17> kCredits = {{
@@ -470,23 +613,20 @@ constexpr std::array<CreditLine, 17> kCredits = {{
     // CC BY wants the authors and the licence named, not only the site.
     // Every icon in the client and where it came from is listed in
     // menu_icons.h; a new one from a new author adds a name here.
-    {"• Menu icons by Font Awesome Free (fontawesome.com, CC BY 4.0)", 12.0, kPaper, false,
-     8.0, 20.0},
-    {"• game-icons.net (CC BY 3.0): Lorc, Delapouite; svgrepo.com", 12.0, kPaper,
-     false, 8.0, 20.0},
+    {"• Menu icons by Font Awesome Free (fontawesome.com, CC BY 4.0)", 12.0, kPaper, false, 8.0, 20.0},
+    {"• game-icons.net (CC BY 3.0): Lorc, Delapouite; svgrepo.com", 12.0, kPaper, false, 8.0, 20.0},
     {"• Ubuntu font by Canonical", 12.0, kPaper, false, 8.0, 20.0},
-    {"• Assets extracted by Bismuth (github.com/trigonal-bacon/gardn)",
-     12.0, kPaper, false, 8.0, 20.0},
-    {"• UI style by Bismuth (github.com/trigonal-bacon/gardn)",
-     12.0, kPaper, false, 8.0, 20.0},
-    {"• Some SVG images from FreeSVG.org (freesvg.org)",
-     12.0, kPaper, false, 8.0, 28.0},
+    {"• Assets extracted by Bismuth (github.com/trigonal-bacon/gardn)", 12.0, kPaper, false, 8.0, 20.0},
+    {"• UI style by Bismuth (github.com/trigonal-bacon/gardn)", 12.0, kPaper, false, 8.0, 20.0},
+    {"• Some SVG images from FreeSVG.org (freesvg.org)", 12.0, kPaper, false, 8.0, 28.0},
     {"Thanks for playing!", 13.0, kFooterGrey, true, 8.0, 20.0},
 }};
 
 } // namespace
 
-double SettingsPanel::preferredWidth() { return 420.0; }
+double SettingsPanel::preferredWidth() {
+    return 420.0;
+}
 
 void SettingsPanel::reset() {
     // Deliberately not the scroll offset. The browser's toggle() only re-reads
@@ -610,9 +750,13 @@ bool SettingsPanel::render(MenuContext& ctx) {
                 static_cast<float>(panel.w), static_cast<float>(viewHeight));
     canvas.clip();
 
-    Painter p{ctx, st, contentX, contentW,
+    Painter p{ctx,
+              st,
+              contentX,
+              contentW,
               inPanel && mouse.y >= contentTop && mouse.y <= contentBottom,
-              contentTop - scroll_.offset, false};
+              contentTop - scroll_.offset,
+              false};
     const double contentStart = p.cy;
 
     switch (st.tab) {
@@ -625,8 +769,8 @@ bool SettingsPanel::render(MenuContext& ctx) {
             for (int i = 0; i < kControlCount; ++i) {
                 const Rect box{contentX + labelW, p.cy, inputW, kKeyBoxHeight};
                 const bool editing = rebinding_ == i;
-                text(canvas, controlMeta(rowAction(i)).label, contentX,
-                     p.cy + kKeyBoxHeight * 0.5, bodyStyle(12.0, kPaper, kInk));
+                text(canvas, controlMeta(rowAction(i)).label, contentX, p.cy + kKeyBoxHeight * 0.5,
+                     bodyStyle(12.0, kPaper, kInk));
                 insetSurface(canvas, box, surfaceColour(editing, p.over(box)));
                 TextStyle keyText = bodyStyle(12.0, kInk, kInk, Align::Centre);
                 keyText.strokeWidth = 0;
@@ -640,8 +784,7 @@ bool SettingsPanel::render(MenuContext& ctx) {
             p.cy += 4.0;
             p.label("Hold K or L + 1-0: load a saved loadout", p.cy + 8.0, 12.0, kPaper, kInk);
             p.cy += 20.0;
-            p.label("Shift + K or L + 1-0: save your loadout there", p.cy + 8.0, 12.0, kPaper,
-                    kInk);
+            p.label("Shift + K or L + 1-0: save your loadout there", p.cy + 8.0, 12.0, kPaper, kInk);
             p.cy += 20.0;
 
             p.cy += 10.0;
@@ -693,26 +836,22 @@ bool SettingsPanel::render(MenuContext& ctx) {
             p.cy += 5.0;
             // Render resolution snaps to 5%, so the thumb lands on values
             // worth naming rather than on 63%.
-            p.sliderRow(kRenderScale, "Render Resolution: ", "%", settings.renderScale, 0.25,
-                        1.0, 0.05, 100.0, 0, kInk, 25.0);
+            p.sliderRow(kRenderScale, "Render Resolution: ", "%", settings.renderScale, 0.25, 1.0, 0.05,
+                        100.0, 0, kInk, 25.0);
             // The next two captions are outlined in the slider thumb's
             // leftover grey rather than black. The browser build does it too,
             // and the panel does not read the same with them "corrected".
             // The top stop is every frame, which is also the default: a 144 Hz
             // display animates at 144 there, not 60.
-            p.sliderRow(kMobFramerate, "Mob Animation FPS: ", "",
-                        settings.render.mobAnimationFps, 5.0,
-                        WorldRenderer::kMobAnimationUncapped, 1.0, 1.0, 0, kTrackGrey, 25.0,
-                        "Max");
-            p.sliderRow(kInterpolation, "Interpolation: ", "", settings.interpolation,
-                        0.05, 0.5, 0.01, 1.0, 2, kTrackGrey, 30.0);
+            p.sliderRow(kMobFramerate, "Mob Animation FPS: ", "", settings.render.mobAnimationFps, 5.0,
+                        WorldRenderer::kMobAnimationUncapped, 1.0, 1.0, 0, kTrackGrey, 25.0, "Max");
+            p.sliderRow(kInterpolation, "Interpolation: ", "", settings.interpolation, 0.05, 0.5, 0.01,
+                        1.0, 2, kTrackGrey, 30.0);
 
             // Sits below the viewport until the list is scrolled, exactly as
             // it does in the browser.
-            const bool armed =
-                st.tutorialResetArmed && ctx.timeSeconds < st.tutorialResetArmedUntil;
-            if (p.button(Rect{contentX, p.cy, 160.0, 30.0},
-                         armed ? "Are you sure?" : "Reset Tutorial",
+            const bool armed = st.tutorialResetArmed && ctx.timeSeconds < st.tutorialResetArmedUntil;
+            if (p.button(Rect{contentX, p.cy, 160.0, 30.0}, armed ? "Are you sure?" : "Reset Tutorial",
                          armed ? kDangerFill : kNeutralFill, 13.0, kResetTutorial)) {
                 if (armed) {
                     // What the browser's two localStorage.removeItem calls do.

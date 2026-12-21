@@ -48,8 +48,13 @@ struct ArenaMobEntry {
     double weight;
 };
 inline constexpr std::array<ArenaMobEntry, 7> kArenaMobPool = {{
-    {"bee", 3}, {"ladybug", 3}, {"rock", 2}, {"dandelion", 2},
-    {"soldier_ant", 2}, {"hornet", 1}, {"spider", 1},
+    {"bee", 3},
+    {"ladybug", 3},
+    {"rock", 2},
+    {"dandelion", 2},
+    {"soldier_ant", 2},
+    {"hornet", 1},
+    {"spider", 1},
 }};
 inline constexpr std::array<double, 6> kArenaTierWeights = {{0.40, 0.30, 0.18, 0.08, 0.03, 0.01}};
 
@@ -90,7 +95,12 @@ inline constexpr double kMazeTierDownChance = 0.20;
 /// there. Centipede bodies are excluded by structure -- a body only ever
 /// follows a head.
 inline constexpr std::array<const char*, 6> kMazeExcludedMobs = {{
-    "ant_hole", "fire_ant_hole", "termite_mound", "target_dummy", "item_spawner", "garbage",
+    "ant_hole",
+    "fire_ant_hole",
+    "termite_mound",
+    "target_dummy",
+    "item_spawner",
+    "garbage",
 }};
 
 // ---------------------------------------------------------------------------
@@ -129,17 +139,16 @@ inline constexpr double kCustomSpawnFitRadius = 1.5 * 256.0;
 inline constexpr double kModeSpawnIntervalMillis = kPopulationIntervalMillis;
 
 class ModeSpawner {
-public:
+  public:
     /// `players` is every connected flower with a body, in whatever realm; the
     /// pass keeps the ones in the arena and the maze. `laps` is the same list
     /// less the AFK ones (kAfkMillis): those still keep a realm populated, but
     /// nothing keeps its distance from them. `grid` is the tick's broadphase,
     /// for the too-close checks -- at maze density a linear scan per placement
     /// attempt is what made the reference's fill quadratic.
-    void run(World& world, const Terrain& terrain, const ContentRegistry& content,
-             SpawnSystem& spawner, const SpatialGrid& grid,
-             const std::vector<RealmPoint>& players, const std::vector<RealmPoint>& laps,
-             Rng& rng, double nowMillis);
+    void run(World& world, const Terrain& terrain, const ContentRegistry& content, SpawnSystem& spawner,
+             const SpatialGrid& grid, const std::vector<RealmPoint>& players,
+             const std::vector<RealmPoint>& laps, Rng& rng, double nowMillis);
 
     /// When the Custom mode's next apex design is due (0 until somebody has
     /// played it), and a way to move that: the tests' handle on a five-minute
@@ -154,7 +163,7 @@ public:
     /// The maze's live population target for the active layout.
     static int mazePopulationTarget();
 
-private:
+  private:
     /// What the current pass counted; the arena and maze passes top up
     /// against it.
     struct Census {

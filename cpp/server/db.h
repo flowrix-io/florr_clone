@@ -1,23 +1,8 @@
 #pragma once
-// The account database: accounts, login sessions, and per-player progress,
-// persisted as one JSON file.
-//
-// The file is `inventory.json` in the shape the old TypeScript server wrote,
-// because live player data exists in that shape and nothing here is allowed to
-// invalidate it. Two consequences run through the whole implementation:
-//
-//  * Fields this build does not model are NOT dropped. Every record carries an
-//    `extra` object holding the keys we do not understand, and they are
-//    written back out untouched. A rewrite that quietly ate the maze
-//    progression on first save would be worse than no rewrite at all.
-//
-//  * A file that exists but does not parse is fatal for writes, not for
-//    startup reads. Overwriting a corrupt database with our empty default
-//    converts a problem an operator can recover from into total account loss.
-//
-// Key order is preserved on the round trip. `Json` keeps insertion order and
-// the tables below keep theirs, so a save produces a file that diffs cleanly
-// against the one it was loaded from instead of reshuffling every account.
+// Keep inventory.json compatible with existing accounts. Store unknown
+// fields in each record's extra object and write them back in the original
+// order. If an existing file fails to parse, disable writes so the operator
+// can recover it without losing the original data.
 
 #include <cstddef>
 #include <cstdint>
@@ -104,7 +89,7 @@ struct LogoutSpot {
 
 struct PlayerRecord {
     double totalXp = 0;
-    double stars = 0;   ///< see PlayerProgress::stars for why it is not an int
+    double stars = 0; ///< see PlayerProgress::stars for why it is not an int
     double casinoChips = 0;
     /// The shop's second currency (shared/game/shop.h killCoinsForKill), paid
     /// for eternal-and-above kills and spent on rolls. On the record only:
@@ -257,8 +242,11 @@ struct PlayerRecord {
 /// What Database::Table calls on a row handed out mutably: the cached parts of
 /// its text that such a change could make stale. Nothing for most rows.
 template <class T>
-void forgetRenderedParts(T&) {}
-inline void forgetRenderedParts(PlayerRecord& record) { record.rendered.forget(); }
+void forgetRenderedParts(T&) {
+}
+inline void forgetRenderedParts(PlayerRecord& record) {
+    record.rendered.forget();
+}
 
 /// A registered account. `passwordHash` is a bcrypt string; see verifyPassword
 /// for the one legacy case where it is not.
@@ -407,7 +395,7 @@ struct CreateResult {
 };
 
 class Database {
-public:
+  public:
     /// One logged-in client. Nested rather than `flix::Session`, which is the
     /// per-connection state in server/session.h -- a socket and a credential
     /// are different things and both deserve the obvious name in their own
@@ -442,7 +430,7 @@ public:
     /// through std::as_const so it does not invalidate what it looks at.
     template <class T>
     class Table {
-    public:
+      public:
         T* find(const std::string& key) {
             T* value = findKeepingParts(key);
             if (value != nullptr) forgetRenderedParts(*value);
@@ -578,7 +566,10 @@ public:
             auto moved = byKey_.emplace(to, std::move(row)).first;
             touch(moved->first, moved->second);
             for (std::string& key : order_) {
-                if (key == from) { key = to; break; }
+                if (key == from) {
+                    key = to;
+                    break;
+                }
             }
             return true;
         }
@@ -602,7 +593,12 @@ public:
         void watchCursor(std::size_t* cursor) { cursor_ = cursor; }
         const std::vector<std::string>& keys() const { return order_; }
         std::size_t size() const { return byKey_.size(); }
-        void clear() { order_.clear(); byKey_.clear(); touched_.clear(); cursor_ = nullptr; }
+        void clear() {
+            order_.clear();
+            byKey_.clear();
+            touched_.clear();
+            cursor_ = nullptr;
+        }
 
         /// Whether any row was handed out mutably, inserted, renamed or erased
         /// since the last takeTouched(). The journal's question, asked before
@@ -630,8 +626,10 @@ public:
                 first = false;
                 out += jsonEscape(key);
                 out += ':';
-                if (it != byKey_.end()) out += text(key, toText);
-                else out += "null";
+                if (it != byKey_.end())
+                    out += text(key, toText);
+                else
+                    out += "null";
             }
             touched_.clear();
             erasedWritten_.clear();
@@ -646,7 +644,7 @@ public:
             touched_.clear();
         }
 
-    private:
+      private:
         struct Row {
             mutable T value{};
             mutable std::string text;
@@ -834,8 +832,9 @@ public:
     void putTable(const std::string& key, Json value, bool touched);
     /// What changed since the last call, on a replica: every progress row,
     /// then every unmodelled table. Nothing else a replica holds is its own.
-    void drainReplica(const std::function<void(const std::string& userId, const std::string& text)>& row,
-                      const std::function<void(const std::string& key, const std::string& text)>& table);
+    void
+    drainReplica(const std::function<void(const std::string& userId, const std::string& text)>& row,
+                 const std::function<void(const std::string& key, const std::string& text)>& table);
     /// The four places a row can be, as copied to another server.
     enum class Part : std::uint8_t { Players = 0, Users, Sessions, Tables };
     /// Called whenever a journal line is taken, for each row in it.
@@ -907,8 +906,8 @@ public:
     /// refuses, a guest-shaped name, or one another account holds in any case.
     /// `keepGuest` leaves a guest's standing as it was: an admin's rename
     /// (`/admin rename`) is not the guest's own once-only choice.
-    bool renameUser(const std::string& userId, const std::string& username,
-                    std::string& reasonOut, bool keepGuest = false);
+    bool renameUser(const std::string& userId, const std::string& username, std::string& reasonOut,
+                    bool keepGuest = false);
 
     /// A stable, non-reversible label for an address, for the per-address
     /// registration cap.
@@ -972,8 +971,7 @@ public:
     ///
     /// Never an ADMIN's password (kAdminPasswordLocked), whoever asks and
     /// whatever either side's tier: see the body for why.
-    bool setPassword(const std::string& username, const std::string& password,
-                     std::string& reasonOut);
+    bool setPassword(const std::string& username, const std::string& password, std::string& reasonOut);
     /// What every road to an admin's password answers.
     static constexpr const char* kAdminPasswordLocked = "Admin passwords cannot be changed.";
 
@@ -1225,7 +1223,7 @@ public:
     /// Oldest first.
     std::vector<AddressBlock> signupBlocks() const;
 
-private:
+  private:
     // The two address-block tables share these; `table` is the table's name.
     bool addressBlocked(const char* table, const std::string& addressHash) const;
     bool addAddressBlock(const char* table, const std::string& addressHash, const std::string& by);
@@ -1245,8 +1243,12 @@ private:
     void closeJournal();
     /// Appends `text` whole, or leaves the file as it was.
     bool appendJournal(const std::string& text);
-    /// serialise() plus `"journal":id` when `id` is non-empty.
-    std::string serialiseWith(const std::string& journalId) const;
+    enum class SnapshotFormat { Compact, Pretty };
+    std::vector<std::string> snapshotSections() const;
+    // Returns the byte count, or zero if a write failed. An empty callback
+    // warms the row cache and counts bytes without retaining the output.
+    std::size_t writeSnapshot(const std::string& journalId, SnapshotFormat format,
+                              const std::function<bool(const std::string&)>& consume) const;
     /// Records that the unmodelled table `key` changed.
     void touchTop(const std::string& key);
     /// The background save's slice: assembles until the budget is spent or
@@ -1262,18 +1264,18 @@ private:
         std::string journalId;
         std::string tmpPath;
         int fd = -1;
-        std::string staged;          ///< assembled, not yet written
+        std::string staged; ///< assembled, not yet written
         std::uint64_t written = 0;
-        /// The top-level keys in the order serialiseWith writes them, fixed
+        /// The top-level keys in snapshot order, fixed
         /// at the start: a table made since is in the new journal.
         std::vector<std::string> sections;
         std::size_t section = 0;
         bool firstKey = true;
         bool inTable = false;
         char rowSeparator = '{';
-        std::size_t row = 0;         ///< watched by the table being walked
+        std::size_t row = 0; ///< watched by the table being walked
         bool assembled = false;
-        int syncTicket = 0;          ///< the staging file's async sync
+        int syncTicket = 0; ///< the staging file's async sync
     };
     std::unique_ptr<BackgroundSave> save_;
     std::string saveError_;

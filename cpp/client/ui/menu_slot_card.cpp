@@ -239,7 +239,9 @@ Rect drawSlotSwitch(Canvas& canvas, const SlotCardLayout& layout, std::uint32_t 
     return hit;
 }
 
-double slotCardWidth(bool withApex) { return slotCardColumnsWidth(tierColumns(withApex)); }
+double slotCardWidth(bool withApex) {
+    return slotCardColumnsWidth(tierColumns(withApex));
+}
 
 double slotCardColumnsWidth(std::size_t columns) {
     // florr's list is 576 wide in its 610: 17 either side. Our ladder has a
@@ -276,8 +278,8 @@ SlotCardLayout drawSlotCard(Canvas& canvas, Rect panel, const PanelSkin& skin, c
     // The close button.
     const Rect square{panel.right() - kCloseFromRight, rowMiddle - kCloseSide * 0.5, kCloseSide,
                       kCloseSide};
-    layout.close = {square.x - kCloseRimOut, square.y - kCloseRimOut,
-                    kCloseSide + kCloseRimOut * 2.0, kCloseSide + kCloseRimOut * 2.0};
+    layout.close = {square.x - kCloseRimOut, square.y - kCloseRimOut, kCloseSide + kCloseRimOut * 2.0,
+                    kCloseSide + kCloseRimOut * 2.0};
     drawFlorrClose(canvas, square, layout.close.contains(mouse), false);
 
     // The body, centred under the row.
@@ -308,8 +310,8 @@ void drawSlotPlate(Canvas& canvas, const SpriteCache& sprites, Rect rect, const 
     drawItemTile(canvas, sprites, rect, plate);
 }
 
-void drawSlotTile(Canvas& canvas, const SpriteCache& sprites, Vec2 centre, double side,
-                  double rotation, const ItemTile& tile) {
+void drawSlotTile(Canvas& canvas, const SpriteCache& sprites, Vec2 centre, double side, double rotation,
+                  const ItemTile& tile) {
     canvas.save();
     canvas.translate(static_cast<float>(centre.x), static_cast<float>(centre.y));
     if (rotation != 0.0) canvas.rotate(static_cast<float>(rotation));
@@ -317,17 +319,16 @@ void drawSlotTile(Canvas& canvas, const SpriteCache& sprites, Vec2 centre, doubl
     canvas.restore();
 }
 
-void drawSlotButton(Canvas& canvas, Rect rect, const char* label,
-                    std::optional<std::uint32_t> tint, bool hovered, bool pressed) {
+void drawSlotButton(Canvas& canvas, Rect rect, const char* label, std::optional<std::uint32_t> tint,
+                    bool hovered, bool pressed) {
     // `rect` is the rim's box; florr's button is laid out by the rect half a
     // border inside it. Only a usable button answers the cursor.
     const double half = kButtonRim * 0.5;
     drawFlorrButton(canvas, {rect.x + half, rect.y + half, rect.w - kButtonRim, rect.h - kButtonRim},
-                    tint ? *tint : kButtonIdleFace, kButtonRim, kButtonFaceRadius,
-                    tint && hovered, tint && pressed);
+                    tint ? *tint : kButtonIdleFace, kButtonRim, kButtonFaceRadius, tint && hovered,
+                    tint && pressed);
     outlinedText(canvas, label, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5,
-                 panelLabel(kButtonLabelSize, Align::Centre, Baseline::Middle),
-                 kSlotCardLabelStroke);
+                 panelLabel(kButtonLabelSize, Align::Centre, Baseline::Middle), kSlotCardLabelStroke);
 }
 
 void drawSlotChance(Canvas& canvas, const SlotCardLayout& layout, const std::string& text) {
@@ -337,8 +338,7 @@ void drawSlotChance(Canvas& canvas, const SlotCardLayout& layout, const std::str
 
 void drawSlotLine(Canvas& canvas, const SlotCardLayout& layout, const std::string& text,
                   std::optional<std::uint32_t> ink, bool second) {
-    TextStyle style =
-        panelLabel(second ? kLine2Size : kLineSize, Align::Centre, Baseline::Middle);
+    TextStyle style = panelLabel(second ? kLine2Size : kLineSize, Align::Centre, Baseline::Middle);
     if (ink) style.fill = *ink;
     outlinedText(canvas, text, layout.centreX, second ? layout.line2Y : layout.lineY, style,
                  kSlotCardLabelStroke);
@@ -361,14 +361,17 @@ namespace {
 /// in id order -- florr's list is the inventory's petal ids, in order.
 template <typename Held>
 std::vector<std::uint16_t> heldTypes(const Profile& profile, Held held) {
-    std::vector<std::uint16_t> types;
-    for (const Profile::Stack& stack : profile.inventory) {
-        if (stack.count == 0 || !held(stack.rarity)) continue;
-        if (std::find(types.begin(), types.end(), stack.petalIndex) == types.end()) {
-            types.push_back(stack.petalIndex);
-        }
+    std::vector<bool> present;
+    for (const auto& stack : profile.inventory) {
+        if (!stack.count || !held(stack.rarity)) continue;
+        const std::size_t id = stack.petalIndex;
+        if (id >= present.size()) present.resize(id + 1);
+        present[id] = true;
     }
-    std::sort(types.begin(), types.end());
+    std::vector<std::uint16_t> types;
+    for (std::size_t id = 0; id < present.size(); ++id) {
+        if (present[id]) types.push_back(static_cast<std::uint16_t>(id));
+    }
     return types;
 }
 
@@ -416,8 +419,8 @@ std::optional<SlotGrid::Pick> SlotGrid::render(
 
     // A stack only a column the grid does not have would show -- an apex one
     // on a card that stops at eternal -- does not earn its type a row.
-    const std::vector<std::uint16_t> types = heldTypes(
-        profile, [&](Rarity r) { return rarityIndex(r) < static_cast<int>(columns); });
+    const std::vector<std::uint16_t> types =
+        heldTypes(profile, [&](Rarity r) { return rarityIndex(r) < static_cast<int>(columns); });
 
     scrollList(ctx, scroll_, layout, contentHeightFor(types.size(), layout.listInsetY));
     const Rect clip = listClip(layout, columns);
@@ -484,8 +487,7 @@ std::optional<SlotTierGrid::Pick> SlotTierGrid::render(
     const Vec2 mouse = ctx.mouse();
     columns = std::max<std::size_t>(1, columns);
 
-    const std::vector<std::uint16_t> types =
-        heldTypes(profile, [&](Rarity r) { return r == tier; });
+    const std::vector<std::uint16_t> types = heldTypes(profile, [&](Rarity r) { return r == tier; });
     const std::size_t rows = (types.size() + columns - 1) / columns;
 
     SlotCardLayout from = layout;
@@ -572,7 +574,9 @@ constexpr double kGrainGravity = 200.0;
 constexpr double kGrainDrag = 0.95;
 constexpr std::size_t kMaxSlotGrains = 512;
 
-double eased(double dtMs, double rate) { return 1.0 - std::exp(-rate * dtMs); }
+double eased(double dtMs, double rate) {
+    return 1.0 - std::exp(-rate * dtMs);
+}
 
 } // namespace
 
@@ -594,8 +598,8 @@ void SlotMotion::clear() {
     sceneKey_ = 0xFFFFFFFFu;
 }
 
-void SlotMotion::stepRoll(double dtMs, bool rolling, bool showing, double spinTarget,
-                          double upRate, double downRate) {
+void SlotMotion::stepRoll(double dtMs, bool rolling, bool showing, double spinTarget, double upRate,
+                          double downRate) {
     spin_ += ((rolling ? spinTarget : 0.0) - spin_) * eased(dtMs, rolling ? upRate : downRate);
     phase_ = std::fmod(phase_ + spin_ * dtMs / 1000.0, kTau);
     // The shake and the show share florr's menu rate.
@@ -604,9 +608,8 @@ void SlotMotion::stepRoll(double dtMs, bool rolling, bool showing, double spinTa
     show_ += ((showing ? 1.0 : 0.0) - show_) * eased(dtMs, kShowRate);
 }
 
-void SlotMotion::drawGrowing(Canvas& canvas, const SpriteCache& sprites, Vec2 centre,
-                             double side, double alpha, std::uint32_t key, double dtMs,
-                             ItemTile tile) {
+void SlotMotion::drawGrowing(Canvas& canvas, const SpriteCache& sprites, Vec2 centre, double side,
+                             double alpha, std::uint32_t key, double dtMs, ItemTile tile) {
     if (key != growKey_) {
         growKey_ = key;
         grow_ = 0.0;
@@ -614,8 +617,8 @@ void SlotMotion::drawGrowing(Canvas& canvas, const SpriteCache& sprites, Vec2 ce
     grow_ += (1.0 - grow_) * eased(dtMs, kMotionRate);
     const bool growing = grow_ < kGrowDone;
     tile.alpha = alpha * (growing ? clamp(grow_, 0.0, 1.0) : 1.0);
-    drawSlotTile(canvas, sprites, centre, side * (growing ? grow_ : 1.0),
-                 growing ? grow_ * -kTau : 0.0, tile);
+    drawSlotTile(canvas, sprites, centre, side * (growing ? grow_ : 1.0), growing ? grow_ * -kTau : 0.0,
+                 tile);
 }
 
 void SlotMotion::startPop() {
@@ -649,8 +652,7 @@ void SlotMotion::vanish(Vec2 centre, double side, const ItemTile& tile) {
     vanishing_.push_back(v);
 }
 
-void SlotMotion::burst(Vec2 at, Rarity rarity, int count, const SlotBurstShape& shape,
-                       Vec2 carry) {
+void SlotMotion::burst(Vec2 at, Rarity rarity, int count, const SlotBurstShape& shape, Vec2 carry) {
     burst(at, rarityColor(rarity), count, shape, carry);
 }
 
@@ -692,9 +694,9 @@ void SlotMotion::drawGrains(Canvas& canvas, double dtMs) {
         g.alpha -= dtMs / g.lifeMs;
         g.angle += kTau * seconds;
     }
-    grains_.erase(std::remove_if(grains_.begin(), grains_.end(),
-                                 [](const Grain& g) { return g.alpha <= 0.0; }),
-                  grains_.end());
+    grains_.erase(
+        std::remove_if(grains_.begin(), grains_.end(), [](const Grain& g) { return g.alpha <= 0.0; }),
+        grains_.end());
 }
 
 void SlotMotion::drawVanishing(Canvas& canvas, const SpriteCache& sprites, double dtMs) {
@@ -711,10 +713,9 @@ void SlotMotion::drawVanishing(Canvas& canvas, const SpriteCache& sprites, doubl
                      vanishing_.end());
 }
 
-void SlotMotion::drawSlotScene(Canvas& canvas, const SpriteCache& sprites,
-                               const SlotCardLayout& card, const PanelSkin& skin,
-                               double sinceClickMs, double dtMs, const ItemTile* shown,
-                               std::uint32_t shownKey, const ItemTile* result,
+void SlotMotion::drawSlotScene(Canvas& canvas, const SpriteCache& sprites, const SlotCardLayout& card,
+                               const PanelSkin& skin, double sinceClickMs, double dtMs,
+                               const ItemTile* shown, std::uint32_t shownKey, const ItemTile* result,
                                std::uint32_t resultKey, const SlotBurstShape& shape) {
     // Swung out from the centre while the shake is in, and back as the
     // outcome shows; the spin turns the swing about the centre.
@@ -722,28 +723,23 @@ void SlotMotion::drawSlotScene(Canvas& canvas, const SpriteCache& sprites,
     constexpr double kSwingRate = 0.01;
     constexpr double kResultSide = 90.0;
     constexpr int kBurstMultiplier = 5;
-    const double swing =
-        kSwingDepth * shake_ * std::sin(kSwingRate * sinceClickMs) * (1.0 - show_);
+    const double swing = kSwingDepth * shake_ * std::sin(kSwingRate * sinceClickMs) * (1.0 - show_);
     const Vec2 at = card.slot + Vec2::fromAngle(phase_ - kPi * 0.5, swing);
 
     canvas.save();
     canvas.setGlobalAlpha(static_cast<float>(clamp(1.0 - show_, 0.0, 1.0)));
-    drawSlotPlate(canvas, sprites,
-                  {at.x - kSlotCardSlot * 0.5, at.y - kSlotCardSlot * 0.5, kSlotCardSlot,
-                   kSlotCardSlot},
-                  skin);
+    drawSlotPlate(
+        canvas, sprites,
+        {at.x - kSlotCardSlot * 0.5, at.y - kSlotCardSlot * 0.5, kSlotCardSlot, kSlotCardSlot}, skin);
     canvas.restore();
     drawGrains(canvas, dtMs);
 
-    const std::uint32_t key = result != nullptr ? resultKey
-                              : shown != nullptr ? shownKey
-                                                 : 0xFFFFFFFFu;
+    const std::uint32_t key = result != nullptr ? resultKey : shown != nullptr ? shownKey : 0xFFFFFFFFu;
     if (key != sceneKey_) {
         if (sceneKey_ != 0xFFFFFFFFu) vanish(sceneAt_, sceneSide_, sceneTile_);
         if (result != nullptr) {
             startPop();
-            burst(card.slot, result->rarity, kBurstMultiplier * slotBurstGrains(result->rarity),
-                  shape);
+            burst(card.slot, result->rarity, kBurstMultiplier * slotBurstGrains(result->rarity), shape);
         }
         sceneKey_ = key;
     }

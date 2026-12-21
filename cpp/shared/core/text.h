@@ -32,7 +32,8 @@ inline char lowerCase(char c) {
 /// invited as "Bob" answers as "bob" -- so nothing that matches a name may
 /// compare raw bytes.
 inline std::string lowerCase(std::string s) {
-    for (char& c : s) c = lowerCase(c);
+    for (char& c : s)
+        c = lowerCase(c);
     return s;
 }
 

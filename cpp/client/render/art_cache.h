@@ -42,8 +42,7 @@ namespace flix {
 /// animates, the box is degenerate, or the bitmap it would need is out of
 /// range -- in which case NOTHING has been drawn and the caller must render the
 /// document itself. Always false on a non-web build.
-bool drawCachedArt(Canvas& canvas, const SvgDocument& art, double x, double y, double w,
-                   double h);
+bool drawCachedArt(Canvas& canvas, const SvgDocument& art, double x, double y, double w, double h);
 
 /// drawCachedArt for one cell of a tile grid whose cells are not all the same
 /// size: `art` is baked fitted into a `side` x `side` box and only the top-left
@@ -57,8 +56,8 @@ bool drawCachedArt(Canvas& canvas, const SvgDocument& art, double x, double y, d
 /// copy of texels either way, never a resample. `w` and `h` must not exceed
 /// `side`. The same quarter turns and mirrors drawCachedArt accepts are
 /// accepted here, the crop being taken in the box's own (turned) space.
-bool drawCachedArtCell(Canvas& canvas, const SvgDocument& art, double x, double y, double w,
-                       double h, double side);
+bool drawCachedArtCell(Canvas& canvas, const SvgDocument& art, double x, double y, double w, double h,
+                       double side);
 
 /// Draws whatever `paint` draws, through a cached rasterisation of it.
 ///
@@ -78,9 +77,8 @@ bool drawCachedArtCell(Canvas& canvas, const SvgDocument& art, double x, double 
 /// through one of those resamples the bake and softens it, and while the
 /// canvas has a colour tint on (Canvas::setColorTint), which a blit would skip. Nothing has been
 /// drawn in that case and the caller must draw it the long way.
-bool drawCachedPicture(Canvas& canvas, const void* owner, std::uint64_t variant, double x,
-                       double y, double w, double h,
-                       const std::function<void(Canvas&)>& paint);
+bool drawCachedPicture(Canvas& canvas, const void* owner, std::uint64_t variant, double x, double y,
+                       double w, double h, const std::function<void(Canvas&)>& paint);
 
 /// Draws whatever `paint` draws through a cached bitmap, like
 /// drawCachedPicture, but for a sprite that moves: the ambient transform may
@@ -92,8 +90,8 @@ bool drawCachedPicture(Canvas& canvas, const void* owner, std::uint64_t variant,
 /// For drops and for mobs drawn in a crowd, where hundreds of path-heavy
 /// pictures a frame were being rebuilt from scratch. Refused (false, nothing
 /// drawn) while a colour tint is on, and always off the web.
-bool drawCachedSprite(Canvas& canvas, const void* owner, std::uint64_t variant, double x,
-                      double y, double w, double h, const std::function<void(Canvas&)>& paint);
+bool drawCachedSprite(Canvas& canvas, const void* owner, std::uint64_t variant, double x, double y,
+                      double w, double h, const std::function<void(Canvas&)>& paint);
 
 /// Bitmaps held and the bytes they occupy, for the stats readout and the tests.
 ///

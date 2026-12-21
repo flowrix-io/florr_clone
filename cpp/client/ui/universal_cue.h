@@ -14,9 +14,12 @@ namespace flix::ui {
 
 inline const char* universalCueText(std::uint8_t phase) {
     switch (phase) {
-        case 0: return "The Universal got bored...";
-        case 3: return "Domain Expansion";
-        default: return "";
+        case 0:
+            return "The Universal got bored...";
+        case 3:
+            return "Domain Expansion";
+        default:
+            return "";
     }
 }
 
@@ -54,14 +57,12 @@ inline void drawCrossedFingers(Canvas& canvas, double x, double y, double size) 
 }
 
 /// A single gentle pulse and fade, with no full-screen flash or new backdrop.
-inline void drawUniversalCue(Canvas& canvas, std::uint8_t phase, double age,
-                             double clearOf = 0.0) {
+inline void drawUniversalCue(Canvas& canvas, std::uint8_t phase, double age, double clearOf = 0.0) {
     const std::string line = universalCueText(phase);
     constexpr double duration = 4.8;
     if (line.empty() || age < 0 || age >= duration) return;
     const double in = std::clamp(age / 0.45, 0.0, 1.0);
-    const double alpha = in * in * (3.0 - 2.0 * in) *
-                         std::clamp((duration - age) / 0.9, 0.0, 1.0);
+    const double alpha = in * in * (3.0 - 2.0 * in) * std::clamp((duration - age) / 0.9, 0.0, 1.0);
     const double pulse = 1.0 + 0.045 * std::sin(std::min(age / 0.8, 1.0) * 3.141592653589793);
     TextStyle style;
     style.size = 30.0 * pulse;
@@ -75,7 +76,7 @@ inline void drawUniversalCue(Canvas& canvas, std::uint8_t phase, double age,
     style.baseline = Baseline::Middle;
     const double x = canvas.width() * 0.5;
     const double y = std::min(canvas.height() * 0.55,
-        std::max(canvas.height() * 0.24, clearOf + (phase == 3 ? 94.0 : 42.0)));
+                              std::max(canvas.height() * 0.24, clearOf + (phase == 3 ? 94.0 : 42.0)));
     canvas.save();
     canvas.setGlobalAlpha(static_cast<float>(alpha));
     if (phase == 3) drawCrossedFingers(canvas, x, y - 58.0, 58.0 * pulse);

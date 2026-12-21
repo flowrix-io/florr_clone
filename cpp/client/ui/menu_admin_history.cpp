@@ -148,11 +148,11 @@ bool AdminHistoryPanel::render(MenuContext& ctx) {
     const std::string& shownFilter = reply["filter"].asString();
 
     panelCard(canvas, p, skin);
-    std::string subtitle = std::to_string(stored) + (stored == 1 ? " command" : " commands") +
-                           " logged, newest first";
+    std::string subtitle =
+        std::to_string(stored) + (stored == 1 ? " command" : " commands") + " logged, newest first";
     if (!shownFilter.empty()) {
-        subtitle = std::to_string(total) + " of " + std::to_string(stored) + " match \"" +
-                   shownFilter + "\"";
+        subtitle =
+            std::to_string(total) + " of " + std::to_string(stored) + " match \"" + shownFilter + "\"";
     }
     panelTitle(canvas, p, "Admin Log", ellipsize(subtitle, kMenuSubtitleSize, p.w - 120.0));
 
@@ -164,14 +164,13 @@ bool AdminHistoryPanel::render(MenuContext& ctx) {
 
     const double controlsY = p.y + 84.0;
     const Rect clearRect{p.right() - kPad - kButtonWidth, controlsY, kButtonWidth, kControlHeight};
-    const Rect searchRect{clearRect.x - 8.0 - kButtonWidth, controlsY, kButtonWidth,
-                          kControlHeight};
+    const Rect searchRect{clearRect.x - 8.0 - kButtonWidth, controlsY, kButtonWidth, kControlHeight};
     const Rect field{p.x + kPad, controlsY, searchRect.x - 10.0 - (p.x + kPad), kControlHeight};
     inputField(canvas, field, filter_, "Filter by admin or command", filterState_.focused,
                ctx.timeSeconds, &filterState_);
     if (!ctx.pointerBlocked) {
-        trackTextMouse(ctx.window, filterState_, field,
-                       inputFieldRun(field, filter_, filterState_), filter_, ctx.timeSeconds);
+        trackTextMouse(ctx.window, filterState_, field, inputFieldRun(field, filter_, filterState_),
+                       filter_, ctx.timeSeconds);
     }
     bool search = false;
     if (filterState_.focused) {
@@ -193,8 +192,7 @@ bool AdminHistoryPanel::render(MenuContext& ctx) {
     ButtonStyle clearStyle;
     clearStyle.fill = canClear && !pending_ ? skin.border : kControlMid;
     clearStyle.textSize = 14.0;
-    button(canvas, clearRect, "Clear", canClear && !pending_ && ctx.over(clearRect), false,
-           clearStyle);
+    button(canvas, clearRect, "Clear", canClear && !pending_ && ctx.over(clearRect), false, clearStyle);
     if (canClear && !pending_ && ctx.clicked(clearRect)) {
         filter_.clear();
         filterState_ = ui::TextFieldState{};
@@ -239,8 +237,8 @@ bool AdminHistoryPanel::render(MenuContext& ctx) {
 
     canvas.save();
     canvas.beginPath();
-    canvas.rect(static_cast<float>(view.x), static_cast<float>(view.y),
-                static_cast<float>(view.w), static_cast<float>(view.h));
+    canvas.rect(static_cast<float>(view.x), static_cast<float>(view.y), static_cast<float>(view.w),
+                static_cast<float>(view.h));
     canvas.clip();
     const std::uint32_t rule = borderOf(skin.border);
     double y = view.y - scroll_.offset;
@@ -274,11 +272,10 @@ bool AdminHistoryPanel::render(MenuContext& ctx) {
     if (laid.empty()) {
         TextStyle empty = labelStyle(14.0, kPaper);
         empty.align = Align::Centre;
-        const std::string message =
-            pending_ || !reply["revision"].isNumber() ? "Loading..."
-            : !reply["ok"].asBool(true)               ? reply["message"].asString()
-            : !shownFilter.empty()                    ? "No admin command matches that filter."
-                                                      : "No admin commands have been logged yet.";
+        const std::string message = pending_ || !reply["revision"].isNumber() ? "Loading..."
+                                    : !reply["ok"].asBool(true) ? reply["message"].asString()
+                                    : !shownFilter.empty() ? "No admin command matches that filter."
+                                                           : "No admin commands have been logged yet.";
         text(canvas, message, box.x + box.w * 0.5, box.y + box.h * 0.5, empty);
     }
 
@@ -301,8 +298,8 @@ bool AdminHistoryPanel::render(MenuContext& ctx) {
 
     std::string status = total == 0 ? std::string("Nothing to show")
                                     : std::to_string(offset_ + 1) + "-" +
-                                          std::to_string(std::min(total, offset_ + pageSize)) +
-                                          " of " + std::to_string(total);
+                                          std::to_string(std::min(total, offset_ + pageSize)) + " of " +
+                                          std::to_string(total);
     if (reply["revision"].isNumber() && !reply["saved"].asBool(true)) {
         status += "  |  Not saved: the server cannot write its log file";
     }

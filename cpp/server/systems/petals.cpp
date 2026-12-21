@@ -36,7 +36,6 @@ constexpr double kPollenLifetimeSeconds = 5.0;
 /// glide carries it over without the overshoot.
 constexpr double kRingAnchorSwitchGlideMillis = 300.0;
 
-
 /// Live summons one player may hold, counting every slot's squad together --
 /// and every segment of a summoned centipede, which is a body in the world
 /// like any other.
@@ -47,7 +46,6 @@ constexpr double kRingAnchorSwitchGlideMillis = 300.0;
 /// until the proxy answered 502.
 constexpr int kMaxPetEntitiesPerPlayer = 30;
 
-
 // -- scripted behaviours -----------------------------------------------------
 //
 // A handful of petals do something beyond orbiting and hurting what they touch:
@@ -55,7 +53,6 @@ constexpr int kMaxPetEntitiesPerPlayer = 30;
 // reference keeps them in one table rather than in the stat block, because what
 // they do is code and not a number, and because each of them fires at a
 // different moment in a petal's life.
-
 
 /// A flat positional shove, undivided by the victim's mass: the reference
 /// writes it straight onto the mob rather than routing it through the
@@ -72,7 +69,6 @@ constexpr double kBehaviourShieldIntervalMillis = 10000.0;
 constexpr double kBehaviourHealIntervalMillis = 2000.0;
 constexpr double kBehaviourExplodeIntervalMillis = 3000.0;
 
-
 /// A blast is a petal hitting things, so it climbs the same ladder a petal's
 /// damage does and takes the Damage talent on top, as a lightning strike
 /// does. It used to be flat below Admin: a mythic bomb hit for a common's 30.
@@ -81,7 +77,6 @@ double blastDamage(const World& world, Entity player, double scaledDamage) {
     const double talent = modifiers != nullptr ? modifiers->petalDamageScale : 1.0;
     return scaledDamage * talent;
 }
-
 
 /// How close a yggdrasil has to pass to a corpse to raise it.
 constexpr double kYggdrasilRevivalRange = 80.0;
@@ -211,14 +206,15 @@ double lungeReach(const PetalConfig& config, double ageMillis) {
 
 /// Whether this petal leaves the ring while its flower attacks. The pearl, and
 /// nothing else -- asked by id for the reason lungeReach is.
-bool throwsFromOrbit(const PetalConfig& config) { return config.id == "pearl"; }
+bool throwsFromOrbit(const PetalConfig& config) {
+    return config.id == "pearl";
+}
 
 /// The normal combat pass lands each bounce; this only steers the real petal.
 /// The first two targets have no distance leash; subsequent bounces and the
 /// return are bounded. Queries never create entities, so references stay valid.
-bool flyRicochetPetal(World& world, Entity petal, PetalInstance& instance,
-                      Transform& transform, Vec2 orbit, Vec2 flower,
-                      double reloadMillis, double nowMillis, double dt) {
+bool flyRicochetPetal(World& world, Entity petal, PetalInstance& instance, Transform& transform,
+                      Vec2 orbit, Vec2 flower, double reloadMillis, double nowMillis, double dt) {
     auto& flight = instance.ricochet;
     if (!flight.enabled || !flight.active) return false;
     if (!flight.returning) {
@@ -230,11 +226,11 @@ bool flyRicochetPetal(World& world, Entity petal, PetalInstance& instance,
         }
         if (flight.target != NULL_ENTITY && flight.targetDeadlineMillis == 0)
             flight.targetDeadlineMillis = nowMillis + 1000.0;
-        const bool overdueArrival = flight.arrivedAtMillis > 0 &&
-                                    nowMillis - flight.arrivedAtMillis >= 1000.0;
+        const bool overdueArrival =
+            flight.arrivedAtMillis > 0 && nowMillis - flight.arrivedAtMillis >= 1000.0;
         if (flight.target == NULL_ENTITY || overdueArrival ||
             (flight.hits >= 2 && (nowMillis >= flight.deadlineMillis ||
-                distanceSq(transform.position, flower) > 450.0 * 450.0))) {
+                                  distanceSq(transform.position, flower) > 450.0 * 450.0))) {
             flight.returning = true;
             flight.deadlineMillis = nowMillis + 1000.0;
         } else if (flight.hits < 2) {
@@ -245,8 +241,7 @@ bool flyRicochetPetal(World& world, Entity petal, PetalInstance& instance,
         }
     }
     if (flight.returning) flight.protectSecondHit = false;
-    const Vec2 destination = flight.returning
-                                 ? orbit : world.get<Transform>(flight.target).position;
+    const Vec2 destination = flight.returning ? orbit : world.get<Transform>(flight.target).position;
     const Vec2 offset = destination - transform.position;
     const double distance = offset.length();
     const double elapsed = std::max(0.0, dt);
@@ -254,15 +249,18 @@ bool flyRicochetPetal(World& world, Entity petal, PetalInstance& instance,
     if (!flight.returning) {
         const double remaining = (flight.targetDeadlineMillis - nowMillis) * 0.001;
         // Recompute toward moving targets without extending the deadline.
-        if (remaining <= elapsed) step = distance;
-        else step = std::max(step, distance * elapsed / remaining);
+        if (remaining <= elapsed)
+            step = distance;
+        else
+            step = std::max(step, distance * elapsed / remaining);
     }
     // Stop on the target rather than tunnelling past it at low tick rates.
-    transform.position += distance > step && distance > 1e-9
-                              ? offset * (step / distance) : offset;
+    transform.position += distance > step && distance > 1e-9 ? offset * (step / distance) : offset;
     if (!flight.returning) {
-        if (distance <= step && flight.arrivedAtMillis == 0) flight.arrivedAtMillis = nowMillis;
-        else if (distance > step) flight.arrivedAtMillis = 0;
+        if (distance <= step && flight.arrivedAtMillis == 0)
+            flight.arrivedAtMillis = nowMillis;
+        else if (distance > step)
+            flight.arrivedAtMillis = 0;
     }
     if (distance > 1e-9) instance.facingAngle = transform.angle = offset.angle();
     instance.ringVelocity = Vec2{};
@@ -276,8 +274,8 @@ bool flyRicochetPetal(World& world, Entity petal, PetalInstance& instance,
         flight.protectSecondHit = false;
         flight.arrivedAtMillis = 0;
         flight.targetDeadlineMillis = 0;
-        flight.readyAtMillis = nowMillis + std::max(instance.rarity == Rarity::Admin ? 1250.0 : 2500.0,
-                                                   reloadMillis);
+        flight.readyAtMillis =
+            nowMillis + std::max(instance.rarity == Rarity::Admin ? 1250.0 : 2500.0, reloadMillis);
         flight.returnedAtMillis = nowMillis;
     }
     return true;
@@ -285,7 +283,9 @@ bool flyRicochetPetal(World& world, Entity petal, PetalInstance& instance,
 
 /// Whether hits aimed at the flower land on this petal first. Cotton's, by id
 /// for the same reason; combat reads the answer off PetalInstance.
-bool soaksOwnerDamage(const PetalConfig& config) { return config.id == "cotton"; }
+bool soaksOwnerDamage(const PetalConfig& config) {
+    return config.id == "cotton";
+}
 
 /// Below this a sliding pearl has come to rest. Exponential friction never
 /// reaches zero on its own, and a pearl creeping a hundredth of a unit a tick
@@ -405,8 +405,8 @@ bool hasTimedAction(const PetalConfig& config, const PetalStats& stats) {
 }
 
 bool hasNonProjectileAction(const PetalConfig& config, const PetalStats& stats) {
-    return stats.heal > 0.0 || stats.shield > 0.0 || config.radiation.present ||
-           config.hatchesPets() || behaviourOf(config.id).intervalMillis > 0.0;
+    return stats.heal > 0.0 || stats.shield > 0.0 || config.radiation.present || config.hatchesPets() ||
+           behaviourOf(config.id).intervalMillis > 0.0;
 }
 
 /// The gap between two of a petal's actions. A petal may declare more than one
@@ -418,11 +418,14 @@ double actionIntervalMillis(const PetalConfig& config, const PetalStats& stats, 
     if (stats.heal > 0.0 || stats.shield > 0.0) {
         interval = std::max(interval, stats.healChargeMillis);
     }
-    if (config.radiation.present) interval = std::max(interval, config.radiation.intervalMillis * (rarity == Rarity::Admin ? 0.5 : 1.0));
+    if (config.radiation.present)
+        interval =
+            std::max(interval, config.radiation.intervalMillis * (rarity == Rarity::Admin ? 0.5 : 1.0));
     if (config.hatchesPets()) {
         interval = std::max(interval, stats.reloadMillis * config.petSummonIntervalScale);
     }
-    interval = std::max(interval, behaviourOf(config.id).intervalMillis * (rarity == Rarity::Admin ? 0.5 : 1.0));
+    interval = std::max(interval,
+                        behaviourOf(config.id).intervalMillis * (rarity == Rarity::Admin ? 0.5 : 1.0));
     return std::max(interval, kContactPaceMillis);
 }
 
@@ -441,9 +444,8 @@ double instanceHealth(World& world, Entity petal) {
 /// clump is `count` separate ones, and a grain that is off the field counts as
 /// zero rather than as absent -- three grains of four is a tile three quarters
 /// full, which is also what makes a partly broken clump legible at a glance.
-double slotHealthFraction(World& world, const PetalSlotState::Slot& state,
-                          const PetalStats& stats, int count,
-                          const std::vector<Entity>& live) {
+double slotHealthFraction(World& world, const PetalSlotState::Slot& state, const PetalStats& stats,
+                          int count, const std::vector<Entity>& live) {
     if (!stats.breakable || count <= 0) return 1.0;
     if (!state.independent) {
         if (state.poolMax <= 0.0) return 1.0;
@@ -451,7 +453,8 @@ double slotHealthFraction(World& world, const PetalSlotState::Slot& state,
     }
     if (stats.health <= 0.0) return 1.0;
     double standing = 0;
-    for (const Entity petal : live) standing += std::max(0.0, instanceHealth(world, petal));
+    for (const Entity petal : live)
+        standing += std::max(0.0, instanceHealth(world, petal));
     return clamp(standing / (stats.health * count), 0.0, 1.0);
 }
 
@@ -465,7 +468,10 @@ bool spendMana(World& world, Entity player, double cost) {
     if (!(cost > 0.0)) return true;
     ManaPool* pool = world.tryGet<ManaPool>(player);
     if (pool == nullptr || !pool->canAfford(cost)) return false;
-    if (pool->infinite) { pool->current = pool->max; return true; }
+    if (pool->infinite) {
+        pool->current = pool->max;
+        return true;
+    }
     pool->current -= cost;
     return true;
 }
@@ -548,7 +554,9 @@ double popImpulse(double distance, double dt) {
 /// A flower that is no longer standing (isStanding). Every caller has
 /// already asked isAlive, so for them this is exactly "marked Dead, or out of
 /// health".
-bool playerIsDown(World& world, Entity player) { return !isStanding(world, player); }
+bool playerIsDown(World& world, Entity player) {
+    return !isStanding(world, player);
+}
 
 /// Two bodies of one person: a splitter's halves share a connection. Combat's
 /// oneConnection, for the one question this system asks of it -- whether a
@@ -564,10 +572,10 @@ bool oneConnection(World& world, Entity a, Entity b) {
 /// A live petal's stats, with the reload a mimic's copy pays in place of its
 /// own tier's.
 PetalStats instanceStats(const ContentRegistry& registry, const PetalInstance& instance) {
-    return equippedPetalStats(
-        registry, EquippedPetal{instance.configIndex, instance.rarity,
-                                instance.mimicked ? instance.reloadRarity : instance.rarity,
-                                instance.scaling});
+    return equippedPetalStats(registry,
+                              EquippedPetal{instance.configIndex, instance.rarity,
+                                            instance.mimicked ? instance.reloadRarity : instance.rarity,
+                                            instance.scaling});
 }
 
 } // namespace
@@ -755,8 +763,7 @@ void PetalSystem::rebuildAttractionGrid(World& world) {
     });
 }
 
-Entity PetalSystem::attractor(World& world, Vec2 orbit, Realm realm, double radius,
-                              Entity holding) {
+Entity PetalSystem::attractor(World& world, Vec2 orbit, Realm realm, double radius, Entity holding) {
     if (!(radius > 0.0)) return NULL_ENTITY;
     attractionGrid_.query(realm, orbit, radius, attractionCandidates_);
 
@@ -786,8 +793,7 @@ Entity PetalSystem::attractor(World& world, Vec2 orbit, Realm realm, double radi
 // Slots: spawning, breaking, reloading
 // ---------------------------------------------------------------------------
 
-std::vector<cluster::RingSlot> PetalSystem::captureRing(World& world,
-                                                        const ContentRegistry& registry,
+std::vector<cluster::RingSlot> PetalSystem::captureRing(World& world, const ContentRegistry& registry,
                                                         Entity player, double nowMillis) {
     std::vector<cluster::RingSlot> ring;
     const Loadout* worn = world.tryGet<Loadout>(player);
@@ -812,13 +818,11 @@ std::vector<cluster::RingSlot> PetalSystem::captureRing(World& world,
                 taken += std::max(0.0, held.syncedHealth - instanceHealth(world, petal));
             }
         }
-        carried.health = held.poolMax > 0.0
-                             ? clamp((held.poolHealth - taken) / held.poolMax, 0.0, 1.0)
-                             : 1.0;
+        carried.health =
+            held.poolMax > 0.0 ? clamp((held.poolHealth - taken) / held.poolMax, 0.0, 1.0) : 1.0;
         if (held.independent) {
             for (const double ready : held.instanceReadyAtMillis) {
-                carried.grainsLeft.push_back(
-                    static_cast<float>(std::max(0.0, ready - nowMillis)));
+                carried.grainsLeft.push_back(static_cast<float>(std::max(0.0, ready - nowMillis)));
             }
         }
         ring.push_back(std::move(carried));
@@ -880,7 +884,8 @@ void PetalSystem::clearRing(World& world, Entity player) {
     // reload. A respawn pays those reloads regardless, because it arrives on a
     // brand new entity whose slot state has never seen a petal.
     if (Loadout* loadout = world.tryGet<Loadout>(player)) {
-        for (const Entity petal : loadout->spawned) removePetal(world, petal);
+        for (const Entity petal : loadout->spawned)
+            removePetal(world, petal);
         loadout->spawned.clear();
     }
     if (PetalSlotState* state = world.tryGet<PetalSlotState>(player)) {
@@ -947,8 +952,7 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
     }
     const PlayerSkillTree* tree = world.tryGet<PlayerSkillTree>(player);
     const bool undead = world.has<Undead>(player);
-    const double petalHealthScale =
-        tree ? tree->skills.healthScale(SkillId::PetalHealth) : 1.0;
+    const double petalHealthScale = tree ? tree->skills.healthScale(SkillId::PetalHealth) : 1.0;
     const ReloadScale reloadScale = reloadScaleOf(world, registry, player);
     const SkillSet* skills = tree ? &tree->skills : nullptr;
 
@@ -985,7 +989,8 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
     // Bucket the live petals by slot, dropping the handles the world has
     // already reaped and the ones combat killed this tick. Both count as
     // instances lost, which the health fold below charges to the pool.
-    for (auto& bucket : bySlot_) bucket.clear();
+    for (auto& bucket : bySlot_)
+        bucket.clear();
     std::size_t kept = 0;
     for (const Entity petal : loadout.spawned) {
         const PetalInstance* instance = world.tryGet<PetalInstance>(petal);
@@ -1090,8 +1095,8 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
             // swaps to reload (2026-10-04), so this deliberately departs from
             // it. The slot-level flag stays down: for a clump it is derived
             // from the grains further on.
-            slotState.instanceReadyAtMillis.assign(
-                static_cast<std::size_t>(count), slotState.independent ? nowMillis + reload : 0.0);
+            slotState.instanceReadyAtMillis.assign(static_cast<std::size_t>(count),
+                                                   slotState.independent ? nowMillis + reload : 0.0);
             slot.broken = !slotState.independent;
             slot.reloadReadyAtMillis = slot.broken ? nowMillis + reload : 0.0;
         }
@@ -1108,9 +1113,8 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
         if (!stats.breakable && config.projectileReflection.present && count > 0 &&
             !slotState.independent && !slot.broken && slotState.populated &&
             (static_cast<int>(live.size()) < count ||
-             std::any_of(live.begin(), live.end(), [&](Entity petal) {
-                 return world.has<Dead>(petal);
-             }))) {
+             std::any_of(live.begin(), live.end(),
+                         [&](Entity petal) { return world.has<Dead>(petal); }))) {
             for (const Entity petal : live) {
                 if (world.has<Dead>(petal)) removePetal(world, petal);
             }
@@ -1180,8 +1184,10 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
         if (slot.broken && !slotState.independent && nowMillis >= slot.reloadReadyAtMillis &&
             spendMana(world, player, stats.requiredMana)) {
             if (petalRollsOnReload(config.id)) {
-                slotState.gamblingRoll = static_cast<std::uint8_t>(rng_.below(config.id == "domino" ? 49 : 4));
-                slotState.poolMax = std::round(stats.health * gamblingHealthScale(config.id, slotState.gamblingRoll));
+                slotState.gamblingRoll =
+                    static_cast<std::uint8_t>(rng_.below(config.id == "domino" ? 49 : 4));
+                slotState.poolMax =
+                    std::round(stats.health * gamblingHealthScale(config.id, slotState.gamblingRoll));
             }
             slot.broken = false;
             slot.reloadReadyAtMillis = 0;
@@ -1217,9 +1223,8 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
             }
         }
 
-        const double spawnHealth = stats.breakable
-                                       ? (slotState.independent ? stats.health : slotState.poolHealth)
-                                       : 0.0;
+        const double spawnHealth =
+            stats.breakable ? (slotState.independent ? stats.health : slotState.poolHealth) : 0.0;
         for (int k = 0; k < count && k < 64; ++k) {
             if ((present & (1ull << k)) != 0) continue;
             // Gated on the cooldown, not on whether the petal can break: an
@@ -1237,10 +1242,9 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
             } else if (slot.broken) {
                 continue;
             }
-            const Entity petal = spawnPetal(world, player, loadout, slotId,
-                                            static_cast<std::uint8_t>(k),
-                                            static_cast<std::uint8_t>(count), config, stats,
-                                            equipped, spawnHealth, nowMillis);
+            const Entity petal = spawnPetal(
+                world, player, loadout, slotId, static_cast<std::uint8_t>(k),
+                static_cast<std::uint8_t>(count), config, stats, equipped, spawnHealth, nowMillis);
             if (petal == NULL_ENTITY) continue;
             // Paid once the grain exists, never before it.
             if (slotState.independent) spendMana(world, player, stats.requiredMana);
@@ -1300,13 +1304,18 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
         // banks on the flower's timer rather than on its petal being out. A
         // number that vanished at the moment it mattered most would read as
         // the effect having been cancelled.
-        if (stats.spongeDamageDurationMillis > 0.0) slotState.counter = storedSpongeDamage;
-        else if (stats.armorPerStack > 0.0) slotState.counter = bankedArmorStacks;
-        else if (stats.killHealPerSecond > 0.0) slotState.counter = activeKillHeals;
-        else if (petalLendsBasic(config)) slotState.counter = crownLoansOutOf(player);
+        if (stats.spongeDamageDurationMillis > 0.0)
+            slotState.counter = storedSpongeDamage;
+        else if (stats.armorPerStack > 0.0)
+            slotState.counter = bankedArmorStacks;
+        else if (stats.killHealPerSecond > 0.0)
+            slotState.counter = activeKillHeals;
+        else if (petalLendsBasic(config))
+            slotState.counter = crownLoansOutOf(player);
         else if (validGamblingRoll(config.id, slotState.gamblingRoll) && !slot.broken)
             slotState.counter = gamblingDamageScale(config.id, slotState.gamblingRoll);
-        else slotState.counter = -1.0;
+        else
+            slotState.counter = -1.0;
     }
 
     // Instances destroyed above are still named by the loadout's list. Dropping
@@ -1458,8 +1467,8 @@ void PetalSystem::serveLentPetal(World& world, const ContentRegistry& registry, 
     // takes its golden leaf too.
     const Rarity rarity = lent.lenderRarity;
     const Loadout* bar = world.tryGet<Loadout>(player);
-    PetalStats stats = registry.petalStats(lentIndex, rarity,
-                                           bar != nullptr ? bar->scaling : StatScaling::Normal);
+    PetalStats stats =
+        registry.petalStats(lentIndex, rarity, bar != nullptr ? bar->scaling : StatScaling::Normal);
     if (const PlayerSkillTree* tree = world.tryGet<PlayerSkillTree>(player)) {
         stats.health = std::round(stats.health * tree->skills.healthScale(SkillId::PetalHealth));
     }
@@ -1480,8 +1489,7 @@ void PetalSystem::serveLentPetal(World& world, const ContentRegistry& registry, 
     // already dropped that from the ring's list; one whose health ran out
     // some other way is taken off here.
     if (lent.petal != NULL_ENTITY &&
-        (!world.isAlive(lent.petal) ||
-         (stats.breakable && instanceHealth(world, lent.petal) <= 0.0))) {
+        (!world.isAlive(lent.petal) || (stats.breakable && instanceHealth(world, lent.petal) <= 0.0))) {
         if (world.isAlive(lent.petal) && !world.has<Dead>(lent.petal)) {
             destroySlotPetals(world, *loadout, kLentPetalSlot);
         }
@@ -1490,9 +1498,9 @@ void PetalSystem::serveLentPetal(World& world, const ContentRegistry& registry, 
     }
     if (lent.petal == NULL_ENTITY && nowMillis >= lent.readyAtMillis) {
         const EquippedPetal equipped{lentIndex, rarity, rarity};
-        lent.petal = spawnPetal(world, player, *loadout, kLentPetalSlot, 0, 1,
-                                registry.petal(lentIndex), stats, equipped,
-                                stats.breakable ? stats.health : 0.0, nowMillis);
+        lent.petal =
+            spawnPetal(world, player, *loadout, kLentPetalSlot, 0, 1, registry.petal(lentIndex), stats,
+                       equipped, stats.breakable ? stats.health : 0.0, nowMillis);
         if (lent.petal != NULL_ENTITY) lent.readyAtMillis = 0;
     }
     // Every tick rather than once at the spawn: the nearest crown can change
@@ -1505,9 +1513,8 @@ void PetalSystem::serveLentPetal(World& world, const ContentRegistry& registry, 
 }
 
 Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, std::uint8_t slot,
-                               std::uint8_t subIndex, std::uint8_t subCount,
-                               const PetalConfig& config, const PetalStats& stats,
-                               const EquippedPetal& equipped, double health,
+                               std::uint8_t subIndex, std::uint8_t subCount, const PetalConfig& config,
+                               const PetalStats& stats, const EquippedPetal& equipped, double health,
                                double nowMillis) {
     const std::uint16_t configIndex = equipped.configIndex;
     const Rarity rarity = equipped.rarity;
@@ -1517,9 +1524,8 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
     // tick steps from the previous committed centre, and starting the petal
     // anywhere else would give it a tick of velocity it never earned.
     const PetalSlotState* ringState = world.tryGet<PetalSlotState>(player);
-    const Vec2 origin = ringState != nullptr && ringState->ringCentreValid
-                            ? ringState->ringCentre
-                            : ownerTransform->position;
+    const Vec2 origin = ringState != nullptr && ringState->ringCentreValid ? ringState->ringCentre
+                                                                           : ownerTransform->position;
     const Faction* ownerFaction = world.tryGet<Faction>(player);
     const Faction faction = ownerFaction ? *ownerFaction : Faction{Team::Players, false};
 
@@ -1549,9 +1555,8 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
     // movement pass resolves that as a displacement (see LoosePetal).
     if (!config.noPhysics) {
         world.add<Body>(petal, Body{stats.radius, loose ? kLoosePetalMass : 1.0});
-        world.add<ContactDamage>(petal,
-                                 ContactDamage{stats.damage,
-                                               std::max(0.0, stats.damageIntervalMillis)});
+        world.add<ContactDamage>(
+            petal, ContactDamage{stats.damage, std::max(0.0, stats.damageIntervalMillis)});
         world.add<HitCooldowns>(petal);
     }
     if (health > 0.0) world.add<Health>(petal, Health{health, stats.health, 0.0, 0.0});
@@ -1579,7 +1584,8 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
         config.projectile.present ? nowMillis + config.projectile.armMillis : 0.0;
     instance.spawnedAtMillis = nowMillis;
     if (ringState != nullptr && slot < kLoadoutSlots) {
-        instance.gamblingDamageScale = gamblingDamageScale(config.id, ringState->slots[slot].gamblingRoll);
+        instance.gamblingDamageScale =
+            gamblingDamageScale(config.id, ringState->slots[slot].gamblingRoll);
     }
     // What the client is sent to draw it at (replicatedAngle), and for a loose
     // petal nothing ever rewrites it: placePetals skips one.
@@ -1596,8 +1602,8 @@ Entity PetalSystem::spawnPetal(World& world, Entity player, Loadout& loadout, st
     // the instance is new. Ready at once, unlike the action gate above -- the
     // petal has just served its whole cooldown to get here, and a slam it is
     // already standing in should discharge.
-    instance.charges = static_cast<std::uint8_t>(chargesFor(config) *
-        (rarity == Rarity::Admin ? 3 : 1));
+    instance.charges =
+        static_cast<std::uint8_t>(chargesFor(config) * (rarity == Rarity::Admin ? 3 : 1));
     instance.soaksOwnerDamage = soaksOwnerDamage(config);
     instance.soaksOwnerLightning = petalSoaksLightning(config);
     instance.wardsOwnerHits = petalWardsHits(config);
@@ -1674,9 +1680,9 @@ bool PetalSystem::spendSlot(World& world, const ContentRegistry& registry, Entit
     // An independent slot has no single `broken` flag to read, so "already
     // spent" is asked of its grains: one still out means the slot can act.
     if (slotState.independent) {
-        const bool anyOut = std::any_of(slotState.instanceReadyAtMillis.begin(),
-                                        slotState.instanceReadyAtMillis.end(),
-                                        [](double ready) { return ready <= 0.0; });
+        const bool anyOut =
+            std::any_of(slotState.instanceReadyAtMillis.begin(), slotState.instanceReadyAtMillis.end(),
+                        [](double ready) { return ready <= 0.0; });
         if (!anyOut) return false;
     }
 
@@ -1688,7 +1694,8 @@ bool PetalSystem::spendSlot(World& world, const ContentRegistry& registry, Entit
     // the next tick charges every missing instance to the shared pool and
     // breaks a slot that is already serving this reload.
     slotState.populated = false;
-    for (double& ready : slotState.instanceReadyAtMillis) ready = nowMillis + reload;
+    for (double& ready : slotState.instanceReadyAtMillis)
+        ready = nowMillis + reload;
     entry.broken = true;
     entry.reloadReadyAtMillis = nowMillis + reload;
     return true;
@@ -1719,8 +1726,7 @@ void PetalSystem::assignNetId(World& world, Entity e) {
 // Modifiers and ring geometry
 // ---------------------------------------------------------------------------
 
-PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
-                                                       const ContentRegistry& registry,
+PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world, const ContentRegistry& registry,
                                                        Entity player) {
     Aggregate aggregate;
     aggregate.modifiers.magnetism = kBaseMagnetism;
@@ -1740,8 +1746,7 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
     // than runActions': with both keys held the ring LUNGES, so a flower doing
     // that is not blocking. This is rysteria's `kDefending && !kAttacking`.
     const PlayerInput* input = world.tryGet<PlayerInput>(player);
-    const bool blocking =
-        input != nullptr && input->current.defending() && !input->current.attacking();
+    const bool blocking = input != nullptr && input->current.defending() && !input->current.attacking();
     // The strongest worn poo and the strongest worn bulb; see the aggro pair
     // in the loop below.
     bool adminSpin = false;
@@ -1782,7 +1787,7 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
             aggregate.modifiers.maxHealthScale += mods.maxHealth - 1.0;
             aggregate.modifiers.speedScale *= mods.speed;
             aggregate.modifiers.adminSpeed = aggregate.modifiers.adminSpeed ||
-                (equipped.rarity == Rarity::Admin && mods.speed > 1.0);
+                                             (equipped.rarity == Rarity::Admin && mods.speed > 1.0);
             aggregate.modifiers.damageScale *= mods.damage;
             aggregate.modifiers.sizeScale *= mods.playerRadius;
             // Not summed: gardn sets its third eye's reach rather than
@@ -1828,8 +1833,8 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
             // A starfish pays only while the flower is under its line (75% of
             // max): a steady regen that stops once the bar is back over it.
             const PetalConfig& healer = registry.petal(equipped.configIndex);
-            const bool underLine = !(healer.passiveHealBelow > 0.0) ||
-                                   healthFraction < healer.passiveHealBelow;
+            const bool underLine =
+                !(healer.passiveHealBelow > 0.0) || healthFraction < healer.passiveHealBelow;
             if ((!healer.passiveHealDefendOnly || blocking) && underLine) {
                 aggregate.modifiers.passiveHealPerSecond += stats.passiveHealPerSecond;
             }
@@ -1837,15 +1842,16 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
             // totem is a second share of every stack's heal. A kill still
             // earns one stack, for the longest Duration on the bar.
             aggregate.modifiers.killHealPerSecond += stats.killHealPerSecond;
-            aggregate.modifiers.killHealDurationMillis = std::max(
-                aggregate.modifiers.killHealDurationMillis, stats.killHealDurationMillis);
+            aggregate.modifiers.killHealDurationMillis =
+                std::max(aggregate.modifiers.killHealDurationMillis, stats.killHealDurationMillis);
             // Summed, not maximised: an orb and a magic flower are two
             // grants of pool, and two orbs are two of them. Mana is the one
             // thing a magic build spends, so stacking the supply is the
             // decision the bar is there to make -- unlike lotus's poison
             // armour just below, which is a threshold a second copy cannot
             // raise.
-            if (equipped.rarity == Rarity::Admin && registry.petal(equipped.configIndex).id == "magic_orb")
+            if (equipped.rarity == Rarity::Admin &&
+                registry.petal(equipped.configIndex).id == "magic_orb")
                 aggregate.modifiers.infiniteMana = true;
             aggregate.modifiers.maxMana += stats.maxMana;
             aggregate.modifiers.passiveManaPerSecond += stats.passiveManaPerSecond;
@@ -1889,8 +1895,7 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
             // not stack (user's rule), so a second disc is a spare and the
             // best one alone sets the cut.
             aggregate.modifiers.collisionDamageTakenScale =
-                std::min(aggregate.modifiers.collisionDamageTakenScale,
-                         1.0 - stats.collisionResist);
+                std::min(aggregate.modifiers.collisionDamageTakenScale, 1.0 - stats.collisionResist);
             // Bandage, worn and maximised like the disc: the longest Undead
             // alone counts, and a second bandage is a spare.
             if (stats.undeadMillis > aggregate.modifiers.undeadMillis) {
@@ -1919,9 +1924,8 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
                 aggregate.modifiers.hasSponge = true;
             }
             if (!slot.broken) {
-                aggregate.modifiers.spongeDamageDurationMillis =
-                    std::max(aggregate.modifiers.spongeDamageDurationMillis,
-                             stats.spongeDamageDurationMillis);
+                aggregate.modifiers.spongeDamageDurationMillis = std::max(
+                    aggregate.modifiers.spongeDamageDurationMillis, stats.spongeDamageDurationMillis);
                 // Salt, held to the sponge's test: gardn only reflects for a
                 // salt that is out on the ring (`already_spawned`). The best
                 // one alone, because gardn's "does not stack with itself" -- a
@@ -1932,8 +1936,8 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
                 // every mob there is, whatever mob that turns out to be.
                 PlayerModifiers& out = aggregate.modifiers;
                 if (mods.damageReflection * reflectionScale(slot.rarity, Rarity::Common) >
-                    out.damageReflection * reflectionScale(out.damageReflectionRarity,
-                                                           Rarity::Common)) {
+                    out.damageReflection *
+                        reflectionScale(out.damageReflectionRarity, Rarity::Common)) {
                     out.damageReflection = mods.damageReflection;
                     out.damageReflectionRarity = slot.rarity;
                 }
@@ -1943,9 +1947,12 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
     // gardn's yin yang (Server/Process/Flower.cc): the count worn, mod 3,
     // turns the ring with its spin, against it, or not at all, at any tier --
     // and a bar of nothing else spins it five times over.
-    if (yinYangs == kLoadoutActiveSlots) aggregate.spinScale *= 5.0;
-    else if (yinYangs % 3 == 1) aggregate.spinScale = -aggregate.spinScale;
-    else if (yinYangs % 3 == 2) aggregate.spinScale = 0.0;
+    if (yinYangs == kLoadoutActiveSlots)
+        aggregate.spinScale *= 5.0;
+    else if (yinYangs % 3 == 1)
+        aggregate.spinScale = -aggregate.spinScale;
+    else if (yinYangs % 3 == 2)
+        aggregate.spinScale = 0.0;
     // High angular frequencies collapse the spring-followed petals toward
     // the hub. Bound the finished Admin ring, including stacked Faster petals.
     if (adminSpin) aggregate.spinScale = std::clamp(aggregate.spinScale, -6.0, 6.0);
@@ -2041,8 +2048,7 @@ PetalSystem::Aggregate PetalSystem::recomputeModifiers(World& world,
     return aggregate;
 }
 
-void PetalSystem::tickArmorStacks(World& world, Entity player, const Aggregate& aggregate,
-                                  double dt) {
+void PetalSystem::tickArmorStacks(World& world, Entity player, const Aggregate& aggregate, double dt) {
     const double perStack = aggregate.modifiers.armorPerStack;
     if (perStack <= 0.0) {
         // Zeroed rather than left alone: taking the root off spends nothing,
@@ -2094,8 +2100,7 @@ void PetalSystem::applyPassiveHeal(World& world, Entity player, const Aggregate&
     healPlayer(world, player, perSecond * dt, nowMillis);
 }
 
-void PetalSystem::updateManaPool(World& world, Entity player, const Aggregate& aggregate,
-                                 double dt) {
+void PetalSystem::updateManaPool(World& world, Entity player, const Aggregate& aggregate, double dt) {
     const bool infinite = aggregate.modifiers.infiniteMana;
     const double max = std::max(infinite ? 1.0 : 0.0, aggregate.modifiers.maxMana);
     ManaPool* pool = world.tryGet<ManaPool>(player);
@@ -2120,7 +2125,10 @@ void PetalSystem::updateManaPool(World& world, Entity player, const Aggregate& a
 
     pool->max = max;
     pool->infinite = infinite;
-    if (infinite) { pool->current = max; return; }
+    if (infinite) {
+        pool->current = max;
+        return;
+    }
     pool->current += aggregate.modifiers.passiveManaPerSecond * dt;
     // Clamped DOWN as well as up: taking a magic flower off shrinks the pool,
     // and mana it can no longer hold is spilled rather than banked against the
@@ -2144,8 +2152,10 @@ void PetalSystem::updateRing(World& world, Entity player, const Aggregate& aggre
     // lunges rather than blocks.
     double gap = kPetalOrbitRestGap;
     if (input) {
-        if (input->current.attacking()) gap = kPetalOrbitAttackGap;
-        else if (input->current.defending()) gap = kPetalOrbitDefendGap;
+        if (input->current.attacking())
+            gap = kPetalOrbitAttackGap;
+        else if (input->current.defending())
+            gap = kPetalOrbitDefendGap;
     }
 
     // At once, as gardn sets its range: nothing eases the ring itself, and the
@@ -2261,8 +2271,8 @@ void PetalSystem::placePetals(World& world, const ContentRegistry& registry, Ent
         // reference's `stats.count || 1` does. A loose petal is not on the
         // ring at all, so it leaves no gap in it either.
         if (config.noPhysics || petalIsLooseBody(config)) continue;
-        const int count = std::max(
-            1, petalCopies(registry.petalStats(slot.configIndex, slot.rarity).count, skills));
+        const int count =
+            std::max(1, petalCopies(registry.petalStats(slot.configIndex, slot.rarity).count, skills));
         occupied += config.clumped ? 1 : count;
     }
     // A crown's loan takes the place after the bar's last, and keeps it open
@@ -2373,19 +2383,16 @@ void PetalSystem::placePetals(World& world, const ContentRegistry& registry, Ent
         // With a radius of zero it is drawn to nothing.
         // Nor a Heaviest, which holds its place and moves the mob instead.
         const double petalAttraction =
-            config.defendOnly || config.ignoresMobs || petalShovesMobs(config) ? 0.0
-                                                                                : attractionRadius;
+            config.defendOnly || config.ignoresMobs || petalShovesMobs(config) ? 0.0 : attractionRadius;
         if (instance->ricochet.active &&
             flyRicochetPetal(world, petal, *instance, *transform, orbit, committedFlower,
                              instanceStats(registry, *instance).reloadMillis, nowMillis, dt)) {
             // Flight placement is complete; the usual wall resolution below still applies.
         } else if (config.noPhysics || config.hasFixedDirection) {
             transform->position = orbit;
-        } else if (!(throwsFromOrbit(config) &&
-                     flyThrownPetal(*instance, *transform, committed, angle, pearlLeash,
-                                    extended, nowMillis, dt))) {
-            stepPetalPhysics(world, registry, *instance, *transform, wornCentre, orbit,
-                             petalAttraction,
+        } else if (!(throwsFromOrbit(config) && flyThrownPetal(*instance, *transform, committed, angle,
+                                                               pearlLeash, extended, nowMillis, dt))) {
+            stepPetalPhysics(world, registry, *instance, *transform, wornCentre, orbit, petalAttraction,
                              kPetalSpinRate * aggregate.spinScale * ring->radius, nowMillis, dt);
         }
 
@@ -2396,10 +2403,8 @@ void PetalSystem::placePetals(World& world, const ContentRegistry& registry, Ent
         // into the wall goes with it, or the step drives the petal straight
         // back inside on the next tick.
         if (config.wallCollide && terrain != nullptr) {
-            const double radius =
-                registry.petalStats(instance->configIndex, instance->rarity).radius;
-            const Vec2 resolved =
-                terrain->resolveCircle(transform->position, radius, transform->realm);
+            const double radius = registry.petalStats(instance->configIndex, instance->rarity).radius;
+            const Vec2 resolved = terrain->resolveCircle(transform->position, radius, transform->realm);
             if (!(resolved == transform->position)) {
                 transform->position = resolved;
                 instance->ringVelocity = Vec2{};
@@ -2423,7 +2428,7 @@ void PetalSystem::shoveMobsOffPetal(World& world, const Terrain& terrain,
     attractionGrid_.query(transform.realm, transform.position, radius, attractionCandidates_);
     for (const Entity mob : attractionCandidates_) {
         if (!world.isAlive(mob) || world.has<Dead>(mob) || !world.has<MobTag>(mob)) continue;
-        if (!world.has<Motion>(mob)) continue;   // a nest, a cactus: rooted
+        if (!world.has<Motion>(mob)) continue; // a nest, a cactus: rooted
         Transform* at = world.tryGet<Transform>(mob);
         const Body* body = world.tryGet<Body>(mob);
         if (at == nullptr || body == nullptr || at->realm != transform.realm) continue;
@@ -2444,9 +2449,9 @@ void PetalSystem::shoveMobsOffPetal(World& world, const Terrain& terrain,
 }
 
 void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry,
-                                   PetalInstance& instance, Transform& transform, Vec2 home,
-                                   Vec2 orbit, double attractionRadius, double spinSpeed,
-                                   double nowMillis, double dt) {
+                                   PetalInstance& instance, Transform& transform, Vec2 home, Vec2 orbit,
+                                   double attractionRadius, double spinSpeed, double nowMillis,
+                                   double dt) {
     Vec2 target = orbit;
 
     if (instance.homing) {
@@ -2479,10 +2484,9 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
     // until its place is out of reach or the mob dies. A new mob's point
     // starts at the petal's own bearing from it, so the petal is drawn
     // straight in, not across.
-    const Entity mob = instance.homing
-                           ? NULL_ENTITY
-                           : attractor(world, orbit, transform.realm, attractionRadius,
-                                       instance.attractedTo);
+    const Entity mob = instance.homing ? NULL_ENTITY
+                                       : attractor(world, orbit, transform.realm, attractionRadius,
+                                                   instance.attractedTo);
     if (mob != NULL_ENTITY) {
         const Vec2 centre = world.get<Transform>(mob).position;
         const double radius = world.get<Body>(mob).radius;
@@ -2491,8 +2495,8 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
             const Vec2 from = transform.position - centre;
             instance.attractedBearing = std::atan2(from.y, from.x);
         } else {
-            instance.attractedBearing = wrapAngle(
-                instance.attractedBearing - spinSpeed / edge * std::max(0.0, dt));
+            instance.attractedBearing =
+                wrapAngle(instance.attractedBearing - spinSpeed / edge * std::max(0.0, dt));
         }
         target = centre + Vec2::fromAngle(instance.attractedBearing, edge);
     }
@@ -2505,8 +2509,7 @@ void PetalSystem::stepPetalPhysics(World& world, const ContentRegistry& registry
     // stable: a 0.1 s catch-up tick scaled up in one go flings the petal off.
     // The ordinary tick is one step.
     const double elapsedTicks = std::max(0.0, dt) / net::kTickSeconds;
-    const int steps =
-        dt > 0.0 ? std::clamp(static_cast<int>(std::lround(elapsedTicks)), 1, 4) : 0;
+    const int steps = dt > 0.0 ? std::clamp(static_cast<int>(std::lround(elapsedTicks)), 1, 4) : 0;
     Vec2 perTick = instance.ringVelocity * net::kTickSeconds;
     for (int step = 0; step < steps; ++step) {
         const Vec2 gap = target - transform.position;
@@ -2589,9 +2592,8 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             // Armed BEFORE firing: the effect is allowed to destroy this very
             // petal, which moves the instance out from under the pointer.
             instance->collisionFired = true;
-            runBehaviour(world, registry, player, petal, instance->configIndex, stats,
-                         instance->rarity, transform->position, PetalTrigger::Collision,
-                         nowMillis);
+            runBehaviour(world, registry, player, petal, instance->configIndex, stats, instance->rarity,
+                         transform->position, PetalTrigger::Collision, nowMillis);
             continue;
         }
 
@@ -2614,7 +2616,8 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
         // Not gated on PvP, on extension or on any action window: the reference
         // runs this for every live instance, every tick.
         if (config.id == "yggdrasil" &&
-            revivePlayerNear(world, player, transform->realm, transform->position, nowMillis, instance->rarity)) {
+            revivePlayerNear(world, player, transform->realm, transform->position, nowMillis,
+                             instance->rarity)) {
             // Zeroed rather than destroyed, as the reference does it, so the
             // slot's ordinary break path pays the reload: a revive costs the
             // petal exactly what a mob killing it would.
@@ -2637,9 +2640,8 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             if (healOwnPetsTouching(world, player, transform->realm, transform->position, reach,
                                     -stats.damage, nowMillis)) {
                 instance->nextActionMillis =
-                    nowMillis + (healPaced ? std::max(stats.damageIntervalMillis,
-                                                      kContactPaceMillis)
-                                           : 0.0);
+                    nowMillis +
+                    (healPaced ? std::max(stats.damageIntervalMillis, kContactPaceMillis) : 0.0);
             }
         }
 
@@ -2649,10 +2651,13 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
         if (attacking || defending) {
             if (stats.webRadius > 0.0) {
                 Vec2 at = transform->position;
-                if (attacking) at += Vec2::fromAngle(transform->angle, kWebThrowDistance * adminReachScale(instance->rarity));
-                emitGroundEffect(world, player, at, GroundEffectKind::Web,
-                                 stats.webRadius, 0.0, instance->rarity == Rarity::Admin ? kAdminWebSlowFactor : kWebSlowFactor, instance->rarity,
-                                 kWebLifetimeSeconds * adminReachScale(instance->rarity));
+                if (attacking)
+                    at += Vec2::fromAngle(transform->angle,
+                                          kWebThrowDistance * adminReachScale(instance->rarity));
+                emitGroundEffect(
+                    world, player, at, GroundEffectKind::Web, stats.webRadius, 0.0,
+                    instance->rarity == Rarity::Admin ? kAdminWebSlowFactor : kWebSlowFactor,
+                    instance->rarity, kWebLifetimeSeconds * adminReachScale(instance->rarity));
                 world.add<Dead>(petal, Dead{player});
                 continue;
             }
@@ -2666,7 +2671,8 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 // grain hit up to ten times, and with a fresh puff every
                 // reload stacked under the flower, a mob on it took ~7x the
                 // listed damage per grain.
-                const double lifetimeSeconds = kPollenLifetimeSeconds * adminReachScale(instance->rarity);
+                const double lifetimeSeconds =
+                    kPollenLifetimeSeconds * adminReachScale(instance->rarity);
                 // It lands with the health the grain had in orbit -- its tier's
                 // and the Petal Health talent's, less anything already taken
                 // -- and the mobs it bites wear that down (CombatSystem's
@@ -2675,8 +2681,8 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 const double health = grain != nullptr ? grain->current : stats.health;
                 const Entity puff = emitGroundEffect(
                     world, player, transform->position, GroundEffectKind::Poison,
-                    stats.size * kPollenRadiusPerSize * adminReachScale(instance->rarity), 0.0,
-                    1.0, instance->rarity, lifetimeSeconds, damage, lifetimeSeconds * 1000.0);
+                    stats.size * kPollenRadiusPerSize * adminReachScale(instance->rarity), 0.0, 1.0,
+                    instance->rarity, lifetimeSeconds, damage, lifetimeSeconds * 1000.0);
                 if (puff != NULL_ENTITY) {
                     GroundEffect& field = world.get<GroundEffect>(puff);
                     field.elemental = config.elementalHit();
@@ -2716,8 +2722,8 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             // below the flower's max health, and ADDS its figure on delivery,
             // capped at that max (gardn Process/Petal.cc).
             const double shieldCap = ownerHealth ? ownerHealth->max : 0.0;
-            const bool wantsShield = stats.shield > 0.0 && ownerHealth && ownerHealth->alive() &&
-                                     shield.amount < shieldCap;
+            const bool wantsShield =
+                stats.shield > 0.0 && ownerHealth && ownerHealth->alive() && shield.amount < shieldCap;
             // Mana is delivered on the same path for the same reason healing
             // is: an orb that flew home on a full pool would spend itself and
             // reload for nothing. A flower with no pool at all never wants it,
@@ -2726,8 +2732,8 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
             const ManaPool* pool = world.tryGet<ManaPool>(player);
             const bool wantsMana =
                 stats.mana > 0.0 && pool != nullptr && pool->max > 0.0 && pool->current < pool->max;
-            const double charge = std::max(
-                0.0, stats.mana > 0.0 ? stats.manaChargeMillis : stats.healChargeMillis);
+            const double charge =
+                std::max(0.0, stats.mana > 0.0 ? stats.manaChargeMillis : stats.healChargeMillis);
             const bool wasHoming = instance->homing;
             instance->homing = nowMillis - instance->spawnedAtMillis >= charge &&
                                (wantsHeal || wantsShield || wantsMana);
@@ -2803,8 +2809,7 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 // runs from the moment the flower surfaces.
                 for (int i = 0; i < kLoadoutActiveSlots; ++i) {
                     if (i == popped) continue;
-                    spendSlot(world, registry, player, static_cast<std::uint8_t>(i), nowMillis,
-                              false);
+                    spendSlot(world, registry, player, static_cast<std::uint8_t>(i), nowMillis, false);
                 }
                 // The rest of the ring goes underground with the flower: it
                 // is cleared next tick (run), so nothing else acts now.
@@ -2864,8 +2869,7 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 // chain above reads the flower's heading off what the previous
                 // ones bought.
                 if (dt > 0.0) {
-                    motion->velocity =
-                        motion->velocity.clampedLength(kMaxPopTickTravel / dt);
+                    motion->velocity = motion->velocity.clampedLength(kMaxPopTickTravel / dt);
                 }
                 popDisplacement += bearing * reach;
             }
@@ -2881,8 +2885,7 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
         // swinging out with the ring -- gardn's `defend_only` -- not what
         // decides when they shoot. Every other shooter fires on attack only.
         const bool shooting = attacking || (config.defendOnly && defending);
-        if (config.projectile.present && shooting &&
-            nowMillis >= instance->nextProjectileMillis) {
+        if (config.projectile.present && shooting && nowMillis >= instance->nextProjectileMillis) {
             // No mana is asked here: a magic missile paid for itself when it
             // spawned, and the shot it is spent on is free.
             //
@@ -2940,8 +2943,8 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 pulse *= modifiers->petalDamageScale;
             }
             const Entity cloud = emitGroundEffect(world, player, at, GroundEffectKind::Radiation,
-                                                  config.radiation.radius * adminReachScale(rarity), 0.0, 1.0, rarity,
-                                                  interval / 1000.0, pulse, interval);
+                                                  config.radiation.radius * adminReachScale(rarity),
+                                                  0.0, 1.0, rarity, interval / 1000.0, pulse, interval);
             if (GroundEffect* field = world.tryGet<GroundEffect>(cloud)) {
                 field->elemental = config.elementalHit();
                 // The same boosted pulse is what the wearer is poisoned
@@ -2951,11 +2954,12 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 // orbits the moon rather than the flower, and a uranium on a
                 // moon puts no bite on its wearer. A worn petal still rides
                 // the flower, so it is not on the moon.
-                const bool onMoon = thrownBody != player && !config.noPhysics &&
-                                    !config.hasFixedDirection;
-                field->poisonDurationMillis = config.radiation.poisonDurationMillis * adminEffectScale(rarity);
-                field->ownerPoisonPerSecond = rarity == Rarity::Admin || onMoon ? 0.0
-                    : pulse * config.radiation.selfPoisonScale;
+                const bool onMoon =
+                    thrownBody != player && !config.noPhysics && !config.hasFixedDirection;
+                field->poisonDurationMillis =
+                    config.radiation.poisonDurationMillis * adminEffectScale(rarity);
+                field->ownerPoisonPerSecond =
+                    rarity == Rarity::Admin || onMoon ? 0.0 : pulse * config.radiation.selfPoisonScale;
             }
         }
         if (config.hatchesPets()) {
@@ -2968,11 +2972,9 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
                 // plain petal on the ring. Without this, a bar of sticks would
                 // pour out a storm per stick per action.
                 const Loadout* worn = world.tryGet<Loadout>(player);
-                const bool summons =
-                    worn != nullptr &&
-                    bestCopySlot(configIndex, [&](int i) {
-                        return equippedPetal(registry, *worn, i);
-                    }) == static_cast<int>(slot);
+                const bool summons = worn != nullptr && bestCopySlot(configIndex, [&](int i) {
+                                                            return equippedPetal(registry, *worn, i);
+                                                        }) == static_cast<int>(slot);
                 if (summons) {
                     summonTimedPets(world, registry, player, slot, config, stats, rarity,
                                     world.get<PetalSlotState>(player), nowMillis);
@@ -2989,9 +2991,9 @@ void PetalSystem::runActions(World& world, const ContentRegistry& registry, Enti
     }
 }
 
-void PetalSystem::spendPetal(World& world, const ContentRegistry& registry, Entity player,
-                             Entity petal, std::uint8_t slotId, std::uint8_t subIndex,
-                             const PetalStats& stats, double nowMillis) {
+void PetalSystem::spendPetal(World& world, const ContentRegistry& registry, Entity player, Entity petal,
+                             std::uint8_t slotId, std::uint8_t subIndex, const PetalStats& stats,
+                             double nowMillis) {
     if (Health* health = world.tryGet<Health>(petal)) {
         // Zeroed rather than destroyed, exactly as yggdrasil's revive spends
         // its petal: the slot's ordinary break path is then what takes the
@@ -3028,9 +3030,8 @@ void PetalSystem::spendPetal(World& world, const ContentRegistry& registry, Enti
     slot.reloadReadyAtMillis = nowMillis + reload;
 }
 
-bool PetalSystem::fireProjectiles(World& world, Entity player, Entity petal,
-                                  const PetalConfig& config, const PetalStats& stats,
-                                  std::uint16_t configIndex, Rarity rarity) {
+bool PetalSystem::fireProjectiles(World& world, Entity player, Entity petal, const PetalConfig& config,
+                                  const PetalStats& stats, std::uint16_t configIndex, Rarity rarity) {
     const ProjectileSpec& spec = config.projectile;
     // A shot with no speed or no reach is not a volley, it is an entity that
     // expires where it was born.
@@ -3063,10 +3064,9 @@ bool PetalSystem::fireProjectiles(World& world, Entity player, Entity petal,
     // radius, which is what the reference does and what keeps a volley where
     // it was when the petal's body changed scale.
     const Body* ownerBody = world.tryGet<Body>(player);
-    const double ownerScale =
-        ownerBody != nullptr && kPlayerBaseRadius > 0.0
-            ? std::max(0.05, ownerBody->radius / kPlayerBaseRadius)
-            : 1.0;
+    const double ownerScale = ownerBody != nullptr && kPlayerBaseRadius > 0.0
+                                  ? std::max(0.05, ownerBody->radius / kPlayerBaseRadius)
+                                  : 1.0;
     const double shotRadius = std::max(1.0, stats.size * kProjectileRadiusPerSize * ownerScale);
     // The same calibre at a stock flower. The weave is stated against it, so a
     // grown shot draws the stock shot's curve at a larger size.
@@ -3097,8 +3097,8 @@ bool PetalSystem::fireProjectiles(World& world, Entity player, Entity petal,
     const double shotHealth =
         stats.breakable && stats.health > 0.0 ? stats.health : kProjectileDefaultHealth;
 
-    const int count = rarity == Rarity::Admin ? std::min(32, std::max(1, spec.count) * 3)
-                                             : std::max(1, spec.count);
+    const int count =
+        rarity == Rarity::Admin ? std::min(32, std::max(1, spec.count) * 3) : std::max(1, spec.count);
     const double spacing = spec.shotSpacing(count);
     const double first = heading - spacing * (count - 1) * 0.5;
 
@@ -3161,17 +3161,16 @@ bool PetalSystem::fireProjectiles(World& world, Entity player, Entity petal,
 
 Entity PetalSystem::emitGroundEffect(World& world, Entity player, Vec2 at, GroundEffectKind kind,
                                      double radius, double damagePerSecond, double slowFactor,
-                                     Rarity rarity, double lifetimeSeconds,
-                                     double damagePerHit, double damageIntervalMillis) {
+                                     Rarity rarity, double lifetimeSeconds, double damagePerHit,
+                                     double damageIntervalMillis) {
     if (radius <= 0.0 || lifetimeSeconds <= 0.0) return NULL_ENTITY;
     const Transform* ownerAt = world.tryGet<Transform>(player);
     const Entity effect = world.create();
     world.add<GroundEffectTag>(effect);
     world.add<Transform>(effect,
                          Transform{at, 0.0, ownerAt != nullptr ? ownerAt->realm : Realm::Overworld});
-    world.add<GroundEffect>(effect, GroundEffect{kind, player, radius, damagePerSecond,
-                                                 slowFactor, rarity, damagePerHit,
-                                                 damageIntervalMillis});
+    world.add<GroundEffect>(effect, GroundEffect{kind, player, radius, damagePerSecond, slowFactor,
+                                                 rarity, damagePerHit, damageIntervalMillis});
     world.add<Lifetime>(effect, Lifetime{lifetimeSeconds});
 
     Replicated replicated;
@@ -3190,16 +3189,15 @@ Entity PetalSystem::emitGroundEffect(World& world, Entity player, Vec2 at, Groun
 // Scripted behaviours
 // ---------------------------------------------------------------------------
 
-void PetalSystem::drainBehaviourQueues(World& world, const ContentRegistry& registry,
-                                       Entity player, double nowMillis) {
+void PetalSystem::drainBehaviourQueues(World& world, const ContentRegistry& registry, Entity player,
+                                       double nowMillis) {
     // A break effect runs before a spawn effect for the same reason the
     // reference's does: the petal that broke is already gone, and the one that
     // replaces it has not been armed yet.
     for (const PendingBreak& broken : pendingBreaks_) {
-        const PetalStats stats =
-            registry.petalStats(broken.configIndex, broken.rarity, broken.scaling);
-        runBehaviour(world, registry, player, NULL_ENTITY, broken.configIndex, stats,
-                     broken.rarity, broken.at, PetalTrigger::Break, nowMillis);
+        const PetalStats stats = registry.petalStats(broken.configIndex, broken.rarity, broken.scaling);
+        runBehaviour(world, registry, player, NULL_ENTITY, broken.configIndex, stats, broken.rarity,
+                     broken.at, PetalTrigger::Break, nowMillis);
     }
     pendingBreaks_.clear();
 
@@ -3220,8 +3218,7 @@ void PetalSystem::drainBehaviourQueues(World& world, const ContentRegistry& regi
     pendingSpawns_.clear();
 }
 
-void PetalSystem::queueBreakBehaviour(World& world, const ContentRegistry& registry,
-                                      Entity petal) {
+void PetalSystem::queueBreakBehaviour(World& world, const ContentRegistry& registry, Entity petal) {
     const PetalInstance* instance = world.tryGet<PetalInstance>(petal);
     const Transform* transform = world.tryGet<Transform>(petal);
     if (instance == nullptr || transform == nullptr) return;
@@ -3241,9 +3238,9 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
     const PetalConfig& config = registry.petal(configIndex);
     const PetalBehaviour behaviour = behaviourOf(config.id);
     const auto blast = [&](double defaultDamage) {
-        return blastDamage(world, player, config.elementalDamage
-                                             ? stats.damage
-                                             : defaultDamage * petalStrengthScale(rarity));
+        return blastDamage(world, player,
+                           config.elementalDamage ? stats.damage
+                                                  : defaultDamage * petalStrengthScale(rarity));
     };
     // A break fires every effect the petal has, unconditionally: the reference
     // ran the same script in an "immediate mode" that skipped every guard, so
@@ -3285,8 +3282,8 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
                 // `memory:player:extended`: the leaf only opens while the ring
                 // is held out.
                 const PlayerInput* input = world.tryGet<PlayerInput>(player);
-                const bool extended = input != nullptr && input->current.attacking() &&
-                                      !input->current.defending();
+                const bool extended =
+                    input != nullptr && input->current.attacking() && !input->current.defending();
                 if (!extended) return;
             }
             // On the strength ladder like a bomb's blast. It used to be a flat
@@ -3309,7 +3306,8 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
             for (const PendingSelfDamage& pending : pendingSelfDamage_) {
                 if (pending.player == player) return;
             }
-            pendingSelfDamage_.push_back({player, kBloodStingerSelfDamage * petalStrengthScale(rarity)});
+            pendingSelfDamage_.push_back(
+                {player, kBloodStingerSelfDamage * petalStrengthScale(rarity)});
             return;
         }
 
@@ -3331,7 +3329,7 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
             // lowers a bigger shield that is still up.
             ShieldState& shield = world.ensure<ShieldState>(player);
             const double grant = kBehaviourShieldAmount * adminEffectScale(rarity) *
-                (rarity == Rarity::Admin ? petalHealScale(rarity) : 1.0);
+                                 (rarity == Rarity::Admin ? petalHealScale(rarity) : 1.0);
             shield.amount = std::max(shield.amount, grant);
             return;
         }
@@ -3349,9 +3347,9 @@ void PetalSystem::runBehaviour(World& world, const ContentRegistry& registry, En
     }
 }
 
-void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double radius,
-                                  double damage, bool lightning, bool glitch,
-                                  std::vector<Entity> targets, ElementalHit elemental) {
+void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double radius, double damage,
+                                  bool lightning, bool glitch, std::vector<Entity> targets,
+                                  ElementalHit elemental) {
     if (radius <= 0.0 || damage <= 0.0) return;
     // An instantaneous area hit, expressed as a damage field that lives for a
     // single tick.
@@ -3378,8 +3376,8 @@ void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double r
     world.add<GroundEffectTag>(burst);
     world.add<Transform>(burst,
                          Transform{at, 0.0, ownerAt != nullptr ? ownerAt->realm : Realm::Overworld});
-    GroundEffect effect{GroundEffectKind::Poison, player, radius, 0.0,
-                        1.0, Rarity::Common, damage, 0.0};
+    GroundEffect effect{GroundEffectKind::Poison, player, radius, 0.0, 1.0,
+                        Rarity::Common,           damage, 0.0};
     effect.elemental = elemental;
     effect.oneShot = true;
     world.add<GroundEffect>(burst, effect);
@@ -3391,9 +3389,8 @@ void PetalSystem::emitDamageBurst(World& world, Entity player, Vec2 at, double r
     if (lightning) world.add<LightningBurst>(burst, LightningBurst{glitch, std::move(targets)});
 }
 
-void PetalSystem::strikeLightning(World& world, Entity player, Vec2 at, double damage,
-                                  Rarity rarity, bool glitch, int maxTargets,
-                                  ElementalHit elemental) {
+void PetalSystem::strikeLightning(World& world, Entity player, Vec2 at, double damage, Rarity rarity,
+                                  bool glitch, int maxTargets, ElementalHit elemental) {
     // A strike is a petal hitting something, so it is paid at the PETAL rate --
     // the steep effect table getDamageMultiplier() puts a puff, a pulse and a
     // shot on, not the gentle stat table a body slam takes. The reference hands
@@ -3409,8 +3406,7 @@ void PetalSystem::strikeLightning(World& world, Entity player, Vec2 at, double d
     // petalStats multiplied it. The fallback has not been anywhere, so it is
     // put on the SAME ladder here rather than landing a common's number on an
     // apex petal.
-    const double base =
-        damage > 0.0 ? damage : kLightningFallbackDamage * petalStrengthScale(rarity);
+    const double base = damage > 0.0 ? damage : kLightningFallbackDamage * petalStrengthScale(rarity);
     const double radius = kLightningRadius * adminReachScale(rarity);
     if (maxTargets <= 0) {
         emitDamageBurst(world, player, at, radius, base * scale, true, glitch, {}, elemental);
@@ -3431,8 +3427,8 @@ void PetalSystem::strikeLightning(World& world, Entity player, Vec2 at, double d
                     elemental);
 }
 
-void PetalSystem::collectStrikeTargets(World& world, Realm realm, Vec2 at, double radius,
-                                       int count, std::vector<Entity>& out) {
+void PetalSystem::collectStrikeTargets(World& world, Realm realm, Vec2 at, double radius, int count,
+                                       std::vector<Entity>& out) {
     bindTo(world);
     out.clear();
     strikeRanking_.clear();
@@ -3459,14 +3455,14 @@ void PetalSystem::collectStrikeTargets(World& world, Realm realm, Vec2 at, doubl
     // Ties broken on the entity, so two mobs at one distance always resolve
     // the same way rather than in whatever order the archetypes hold.
     std::partial_sort(strikeRanking_.begin(),
-                      strikeRanking_.begin() + static_cast<std::ptrdiff_t>(keep),
-                      strikeRanking_.end());
+                      strikeRanking_.begin() + static_cast<std::ptrdiff_t>(keep), strikeRanking_.end());
     out.reserve(keep);
-    for (std::size_t i = 0; i < keep; ++i) out.push_back(strikeRanking_[i].second);
+    for (std::size_t i = 0; i < keep; ++i)
+        out.push_back(strikeRanking_[i].second);
 }
 
-void PetalSystem::reportLightning(World& world, Entity player, Vec2 at, double radius,
-                                  bool glitch, const std::vector<Entity>* chosen) {
+void PetalSystem::reportLightning(World& world, Entity player, Vec2 at, double radius, bool glitch,
+                                  const std::vector<Entity>* chosen) {
     if (events_ == nullptr) return;
     const Transform* ownerAt = world.tryGet<Transform>(player);
     const Realm realm = ownerAt != nullptr ? ownerAt->realm : Realm::Overworld;
@@ -3503,8 +3499,8 @@ void PetalSystem::reportLightning(World& world, Entity player, Vec2 at, double r
                        glitch ? std::uint8_t{net::DamageGlitch} : std::uint8_t{0});
 }
 
-void PetalSystem::explodePetal(World& world, Entity player, Vec2 at, double petalSize,
-                               double damage, double nowMillis, ElementalHit elemental) {
+void PetalSystem::explodePetal(World& world, Entity player, Vec2 at, double petalSize, double damage,
+                               double nowMillis, ElementalHit elemental) {
     // Every blast lands its damage. It used to be one explosion per tick for
     // the whole server, so a bomb that went off beside another was spent on
     // nothing -- a ring of bombs lost most of its blasts. What stays throttled
@@ -3542,7 +3538,7 @@ void PetalSystem::explodePetal(World& world, Entity player, Vec2 at, double peta
         const Transform* transform = world.tryGet<Transform>(mob);
         if (transform == nullptr) continue;
         const Vec2 away = transform->position - at;
-        if (away.lengthSq() <= 0.0) continue;   // exactly co-located: no direction to push along
+        if (away.lengthSq() <= 0.0) continue; // exactly co-located: no direction to push along
         world.ensure<Knockback>(mob).impulse = away.normalized() * kExplosionKnockback;
     }
 }
@@ -3558,11 +3554,12 @@ void PetalSystem::healFromBehaviour(World& world, Entity player, double amount, 
     if (amount > 0.0 && CombatSystem::healingBlocked(world, player, nowMillis)) return;
     const PlayerSkillTree* tree = world.tryGet<PlayerSkillTree>(player);
     const double talent = tree ? tree->skills.effectScale(SkillId::Healing) : 1.0;
-    const double scaled = amount * std::pow(std::sqrt(3.0), ladderIndex(rarity)) * talent *
-                          kBehaviourHealScale;
+    const double scaled =
+        amount * std::pow(std::sqrt(3.0), ladderIndex(rarity)) * talent * kBehaviourHealScale;
     if (scaled > 0.0) {
         CombatSystem::landHeal(world, player, *health,
-                               rarity == Rarity::Admin ? std::max(scaled, health->max - health->current) : scaled);
+                               rarity == Rarity::Admin ? std::max(scaled, health->max - health->current)
+                                                       : scaled);
     } else {
         health->current = std::min(health->max, health->current + scaled);
     }
@@ -3591,8 +3588,7 @@ void PetalSystem::applySelfDamage(World& world, CombatSystem& combat, double now
         // From nobody, as a landed hit: the same dodge, armour, root stack,
         // shield, sponge, cotton, flash and number a mob's contact gets. A
         // source of its own flower would be refused as the same side.
-        combat.applyDamage(world, pending.player, NULL_ENTITY, amount, nowMillis,
-                           DamageKind::Direct);
+        combat.applyDamage(world, pending.player, NULL_ENTITY, amount, nowMillis, DamageKind::Direct);
         // Re-fetched: a hit can add components to the flower, moving its row.
         if (Health* after = world.tryGet<Health>(pending.player)) {
             after->hitCooldownUntilMillis = window;
@@ -3642,8 +3638,8 @@ void PetalSystem::collectMobsNear(World& world, Realm realm, Vec2 at, double rad
     });
 }
 
-bool PetalSystem::revivePlayerNear(World& world, Entity reviver, Realm realm, Vec2 at,
-                                   double nowMillis, Rarity rarity) {
+bool PetalSystem::revivePlayerNear(World& world, Entity reviver, Realm realm, Vec2 at, double nowMillis,
+                                   Rarity rarity) {
     for (const Entity other : playerList_) {
         if (other == reviver || !world.isAlive(other)) continue;
         if (!playerIsDown(world, other)) continue;
@@ -3656,16 +3652,15 @@ bool PetalSystem::revivePlayerNear(World& world, Entity reviver, Realm realm, Ve
         // A corpse at the same numbers on another map is not within reach of
         // anything.
         if (transform->realm != realm) continue;
-        if (distanceSq(transform->position, at) >
-            kYggdrasilRevivalRange * kYggdrasilRevivalRange *
-                adminReachScale(rarity) * adminReachScale(rarity)) {
+        if (distanceSq(transform->position, at) > kYggdrasilRevivalRange * kYggdrasilRevivalRange *
+                                                      adminReachScale(rarity) *
+                                                      adminReachScale(rarity)) {
             continue;
         }
         Health* health = world.tryGet<Health>(other);
         if (health == nullptr) continue;
         health->current = health->max;
-        health->invulnerableUntilMillis =
-            nowMillis + kRespawnInvulnerabilitySeconds * 1000.0;
+        health->invulnerableUntilMillis = nowMillis + kRespawnInvulnerabilitySeconds * 1000.0;
         // Written before the tag comes off: removing a component moves the
         // flower to another archetype and `health` goes with it.
         if (rarity == Rarity::Admin && world.has<Unrevivable>(other)) world.remove<Unrevivable>(other);
@@ -3704,11 +3699,10 @@ void PetalSystem::applyRaindropAura(World& world, const ContentRegistry& registr
         // Maximised INDEPENDENTLY: a wide common raindrop next to a narrow
         // mythic one projects the common's reach at the mythic's damage.
         bestDamage = std::max(bestDamage,
-                              registry.petalStats(slot.configIndex, slot.rarity, slot.scaling)
-                                  .damage);
-        bestRadius = std::max(bestRadius,
-                              (kRaindropAuraBaseRadius +
-                                  ladderIndex(slot.rarity) * kRaindropAuraRadiusPerRarity) * adminReachScale(slot.rarity));
+                              registry.petalStats(slot.configIndex, slot.rarity, slot.scaling).damage);
+        bestRadius = std::max(bestRadius, (kRaindropAuraBaseRadius +
+                                           ladderIndex(slot.rarity) * kRaindropAuraRadiusPerRarity) *
+                                              adminReachScale(slot.rarity));
     }
     if (bestDamage <= 0.0 || bestRadius <= 0.0) return;
 
@@ -3716,28 +3710,32 @@ void PetalSystem::applyRaindropAura(World& world, const ContentRegistry& registr
     // this line may depend on the flower's columns staying put.
     state.raindropReadyAtMillis = nowMillis + kRaindropAuraDamageIntervalMillis;
     emitDamageBurst(world, player, transform->position, bestRadius,
-                    bestDamage * aggregate.modifiers.petalDamageScale, false, false, {},
-                    elemental);
+                    bestDamage * aggregate.modifiers.petalDamageScale, false, false, {}, elemental);
 }
 
-void PetalSystem::strikeMagicEye(World& world, const ContentRegistry& registry,
-                                  Entity player, double nowMillis) {
+void PetalSystem::strikeMagicEye(World& world, const ContentRegistry& registry, Entity player,
+                                 double nowMillis) {
     const auto eyeIndex = registry.petalIndex(kMagicEyePetalId);
     const auto* input = world.tryGet<PlayerInput>(player);
     const auto* loadout = world.tryGet<Loadout>(player);
     const auto* at = world.tryGet<Transform>(player);
     auto* pool = world.tryGet<ManaPool>(player);
     auto* state = world.tryGet<PetalSlotState>(player);
-    if (eyeIndex == kInvalidIndex || !input || !input->current.attacking() ||
-        !loadout || !at || !pool || !state || !(pool->current > 0.0) ||
-        !std::isfinite(pool->current) || nowMillis < state->nextMagicEyeMillis) return;
+    if (eyeIndex == kInvalidIndex || !input || !input->current.attacking() || !loadout || !at ||
+        !pool || !state || !(pool->current > 0.0) || !std::isfinite(pool->current) ||
+        nowMillis < state->nextMagicEyeMillis)
+        return;
 
     int best = -1;
     Rarity tier = Rarity::Common;
     for (int i = 0; i < kLoadoutActiveSlots; ++i) {
         const EquippedPetal slot = equippedPetal(registry, *loadout, i);
-        if (slot.configIndex != eyeIndex || !petalComesAt(registry.petal(eyeIndex), slot.rarity)) continue;
-        if (best < 0 || rarityIndex(slot.rarity) > rarityIndex(tier)) { best = i; tier = slot.rarity; }
+        if (slot.configIndex != eyeIndex || !petalComesAt(registry.petal(eyeIndex), slot.rarity))
+            continue;
+        if (best < 0 || rarityIndex(slot.rarity) > rarityIndex(tier)) {
+            best = i;
+            tier = slot.rarity;
+        }
     }
     if (best < 0 || loadout->slots[best].broken) return;
     Entity eye = NULL_ENTITY;
@@ -3745,7 +3743,11 @@ void PetalSystem::strikeMagicEye(World& world, const ContentRegistry& registry,
     for (Entity petal : loadout->spawned) {
         const auto* instance = world.tryGet<PetalInstance>(petal);
         if (instance && instance->slot == best && instance->configIndex == eyeIndex &&
-            !world.has<Dead>(petal)) { eye = petal; subIndex = instance->subIndex; break; }
+            !world.has<Dead>(petal)) {
+            eye = petal;
+            subIndex = instance->subIndex;
+            break;
+        }
     }
     // The best copy must finish its normal equip/reload; weaker copies never
     // fill the gap while it is spent, so extra eyes cannot multiply output.
@@ -3760,16 +3762,18 @@ void PetalSystem::strikeMagicEye(World& world, const ContentRegistry& registry,
     const double damage = spent * magicEyeDamagePerMana(tier) * (mods ? mods->petalDamageScale : 1.0);
     pool->current -= spent;
     const auto stats = registry.petalStats(eyeIndex, tier);
-    state->nextMagicEyeMillis = nowMillis + reloadMillisFor(stats, reloadScaleOf(world, registry, player));
+    state->nextMagicEyeMillis =
+        nowMillis + reloadMillisFor(stats, reloadScaleOf(world, registry, player));
     // Everything referenced above is copied before creating the burst or
     // moving the petal to a different archetype.
-    spendPetal(world, registry, player, eye, static_cast<std::uint8_t>(best), subIndex, stats, nowMillis);
+    spendPetal(world, registry, player, eye, static_cast<std::uint8_t>(best), subIndex, stats,
+               nowMillis);
     reportLightning(world, player, origin, radius, false, &targets);
     emitDamageBurst(world, player, origin, radius, damage, true, false, std::move(targets));
 }
 
-void PetalSystem::strikeWornLightning(World& world, const ContentRegistry& registry,
-                                      Entity player, double nowMillis) {
+void PetalSystem::strikeWornLightning(World& world, const ContentRegistry& registry, Entity player,
+                                      double nowMillis) {
     PetalSlotState* state = world.tryGet<PetalSlotState>(player);
     if (state == nullptr || nowMillis < state->nextLightningMillis) return;
     const Loadout* loadout = world.tryGet<Loadout>(player);
@@ -3857,10 +3861,12 @@ void PetalSystem::strikeBatteries(World& world, const ContentRegistry& registry,
         const bool flat = --instance->charges == 0;
         const PetalConfig& config = registry.petal(instance->configIndex);
 
-        const double strike = config.elementalDamage ? stats.damage :
-            (stats.damage > 0.0 ? stats.damage
-                                : kLightningFallbackDamage * petalStrengthScale(batteryRarity)) *
-            kBatteryStrikeScale;
+        const double strike =
+            config.elementalDamage
+                ? stats.damage
+                : (stats.damage > 0.0 ? stats.damage
+                                      : kLightningFallbackDamage * petalStrengthScale(batteryRarity)) *
+                      kBatteryStrikeScale;
         if (strike > 0.0) {
             strikeLightning(world, player, at, strike, batteryRarity, false, 0, config.elementalHit());
         }
@@ -3896,8 +3902,8 @@ void PetalSystem::retireSpentNazars(World& world, const ContentRegistry& registr
     }
 }
 
-void PetalSystem::dischargeCapacitors(World& world, const ContentRegistry& registry,
-                                      Entity player, double dt) {
+void PetalSystem::dischargeCapacitors(World& world, const ContentRegistry& registry, Entity player,
+                                      double dt) {
     const Loadout* loadout = world.tryGet<Loadout>(player);
     if (loadout == nullptr) return;
 
@@ -3917,8 +3923,7 @@ void PetalSystem::dischargeCapacitors(World& world, const ContentRegistry& regis
         const Transform* transform = world.tryGet<Transform>(petal);
         if (instance == nullptr || transform == nullptr) continue;
         const Rarity rarity = instance->rarity;
-        const PetalStats stats = registry.petalStats(instance->configIndex, rarity,
-                                                     instance->scaling);
+        const PetalStats stats = registry.petalStats(instance->configIndex, rarity, instance->scaling);
         const Vec2 at = transform->position;
         const PetalConfig& config = registry.petal(instance->configIndex);
 
@@ -3964,8 +3969,7 @@ bool PetalSystem::touchesGridMob(World& world, Realm realm, Vec2 at, double radi
 }
 
 double PetalSystem::compassBearing(World& world, const ContentRegistry& registry,
-                                   PetalInstance& compass, Vec2 at, Realm realm,
-                                   double nowMillis) {
+                                   PetalInstance& compass, Vec2 at, Realm realm, double nowMillis) {
     // florr's needle is never still: it swings 0.1 rad either side, once
     // every 2*pi/0.01 ms (the ultra branch of its render).
     const double wobble =
@@ -4075,15 +4079,14 @@ void PetalSystem::retireDistantPets(World& world, const ContentRegistry& registr
             // ordinary schedule rather than this one. A sandstorm is leashed
             // to its owner by MobAiSystem::steerPet instead, and is never
             // retired for distance.
-            const bool candidate = ai != nullptr && transform != nullptr &&
-                                   !world.has<Dead>(pet) && ai->kind != AiKind::Sandstorm;
+            const bool candidate = ai != nullptr && transform != nullptr && !world.has<Dead>(pet) &&
+                                   ai->kind != AiKind::Sandstorm;
             // Way too far -- a wall between them or not -- or trapped in sight
             // of the owner (MobAi::petRecall, which the AI sets).
             const bool lost =
-                candidate &&
-                (ai->petRecall || transform->realm != ownerTransform->realm ||
-                 distanceSq(transform->position, ownerTransform->position) >
-                     kPetRecallDistance * kPetRecallDistance);
+                candidate && (ai->petRecall || transform->realm != ownerTransform->realm ||
+                              distanceSq(transform->position, ownerTransform->position) >
+                                  kPetRecallDistance * kPetRecallDistance);
             if (!lost) {
                 slotState.pets[kept++] = pet;
                 continue;
@@ -4168,10 +4171,9 @@ void PetalSystem::reloadHatcher(World& world, const ContentRegistry& registry, E
                     reloadScaleOf(world, registry, tag->owner), nowMillis);
 }
 
-void PetalSystem::reloadEggForPet(World& world, const ContentRegistry& registry,
-                                  PetalSlotState& state, Loadout& loadout, std::uint8_t hatchedBy,
-                                  std::uint16_t mobIndex, const ReloadScale& reloadScale,
-                                  double nowMillis) {
+void PetalSystem::reloadEggForPet(World& world, const ContentRegistry& registry, PetalSlotState& state,
+                                  Loadout& loadout, std::uint8_t hatchedBy, std::uint16_t mobIndex,
+                                  const ReloadScale& reloadScale, double nowMillis) {
     if (mobIndex == kInvalidIndex || hatchedBy >= kLoadoutActiveSlots) return;
     // The egg the pet was filed under, and only that one: eggs of one type
     // stack, so a second stick's pair is no business of the first stick's.
@@ -4195,15 +4197,16 @@ void PetalSystem::reloadEggForPet(World& world, const ContentRegistry& registry,
     // pool and break a slot that is already serving its reload.
     slotState.populated = false;
     if (slotState.independent) {
-        for (double& ready : slotState.instanceReadyAtMillis) ready = nowMillis + reload;
+        for (double& ready : slotState.instanceReadyAtMillis)
+            ready = nowMillis + reload;
     }
     slot.broken = true;
     slot.reloadReadyAtMillis = nowMillis + reload;
 }
 
 void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, Entity player,
-                               std::uint8_t slot, const PetalConfig& config,
-                               const PetalStats& stats, Rarity rarity, PetalSlotState& state) {
+                               std::uint8_t slot, const PetalConfig& config, const PetalStats& stats,
+                               Rarity rarity, PetalSlotState& state) {
     PetalSlotState::Slot& slotState = state.slots[static_cast<std::size_t>(slot)];
     std::size_t kept = 0;
     for (const Entity pet : slotState.pets) {
@@ -4217,7 +4220,8 @@ void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
     // an egg above common was worth nothing.
     const bool apex = ladderRarity(rarity) == Rarity::Apex;
     const Rarity petRarity = apex ? Rarity::Eternal : rarity;
-    const int multiple = (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1);
+    const int multiple =
+        (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1);
 
     if (config.petMobRandom) {
         // Held until the last of it is gone. A squad of one mob can be topped
@@ -4235,17 +4239,16 @@ void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
         // stick's, for each one -- and the same roll is kept until it can be
         // paid. The apex trio and the admin triple ride on the one payment,
         // as a timed summon's do.
-        const int roll = slotState.pendingPetRoll > 0 ? slotState.pendingPetRoll
-                                                      : config.rollPetCount(rng_);
+        const int roll =
+            slotState.pendingPetRoll > 0 ? slotState.pendingPetRoll : config.rollPetCount(rng_);
         if (roll <= 0) return;
         if (!spendMana(world, player, stats.petManaCost * roll)) {
             slotState.pendingPetRoll = roll;
             return;
         }
         slotState.pendingPetRoll = 0;
-        summonRandomPets(world, registry, player, slot, petRarity,
-                         roll * multiple + stats.extraPets, owner->position, state,
-                         strengthBoost(rarity));
+        summonRandomPets(world, registry, player, slot, petRarity, roll * multiple + stats.extraPets,
+                         owner->position, state, strengthBoost(rarity));
         return;
     }
 
@@ -4323,8 +4326,8 @@ void PetalSystem::recallPetsOfType(World& world, PetalSlotState& state, std::uin
     // the replacement is not held back by a body still counted to the cap.
     const auto bodyOfRecalled = [&](Entity pet) {
         const BodySegment* segment = world.tryGet<BodySegment>(pet);
-        return segment != nullptr && segment->chainHead != pet &&
-               world.isAlive(segment->chainHead) && recalled(segment->chainHead);
+        return segment != nullptr && segment->chainHead != pet && world.isAlive(segment->chainHead) &&
+               recalled(segment->chainHead);
     };
     std::vector<Entity> doomed;
     std::size_t kept = 0;
@@ -4344,23 +4347,23 @@ void PetalSystem::recallPetsOfType(World& world, PetalSlotState& state, std::uin
     // Destroyed after the walk, heads last, so every body could still find
     // its head above. Destroyed, not marked Dead: a recalled summon has not
     // been killed, so it must not raise a death event or drop anything.
-    std::stable_partition(doomed.begin(), doomed.end(),
-                          [&](Entity pet) { return !recalled(pet); });
-    for (const Entity pet : doomed) world.destroy(pet);
+    std::stable_partition(doomed.begin(), doomed.end(), [&](Entity pet) { return !recalled(pet); });
+    for (const Entity pet : doomed)
+        world.destroy(pet);
 }
 
 void PetalSystem::summonTimedPets(World& world, const ContentRegistry& registry, Entity player,
-                                  std::uint8_t slot, const PetalConfig& config,
-                                  const PetalStats& stats, Rarity rarity, PetalSlotState& state,
-                                  double nowMillis) {
+                                  std::uint8_t slot, const PetalConfig& config, const PetalStats& stats,
+                                  Rarity rarity, PetalSlotState& state, double nowMillis) {
     const Transform* ownerTransform = world.tryGet<Transform>(player);
     if (ownerTransform == nullptr) return;
     // The same apex rule as a squad: the eternal trio, for the one payment.
     const bool apex = ladderRarity(rarity) == Rarity::Apex;
     const Rarity petRarity = apex ? Rarity::Eternal : rarity;
     const int rolled = config.petMobRandom ? config.rollPetCount(rng_) : std::max(0, config.petCount);
-    const int count = rolled * (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1) +
-                      stats.extraPets;
+    const int count =
+        rolled * (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1) +
+        stats.extraPets;
     // At the cap the summon would land nothing, so it is not paid for either.
     if (count <= 0 || countOwnedPets(world, state) >= kMaxPetEntitiesPerPlayer) return;
     if (!spendMana(world, player, stats.petManaCost)) return;
@@ -4396,7 +4399,7 @@ void PetalSystem::expireTimedPets(World& world, Entity player, double nowMillis)
 }
 
 void PetalSystem::updateCorruptionBeetles(World& world, const ContentRegistry& registry,
-                                        Entity player) {
+                                          Entity player) {
     const auto* visuals = world.tryGet<PlayerVisuals>(player);
     const auto* state = world.tryGet<PetalSlotState>(player);
     if (!visuals || !state) return;
@@ -4409,9 +4412,9 @@ void PetalSystem::updateCorruptionBeetles(World& world, const ContentRegistry& r
         for (const Entity entity : slot.pets) {
             auto* pet = world.tryGet<Pet>(entity);
             auto* type = world.tryGet<MobType>(entity);
-            if (!pet || !type || world.has<Dead>(entity) ||
-                pet->corruptedBeetle == corrupting ||
-                type->configIndex != (corrupting ? beetle : helBeetle)) continue;
+            if (!pet || !type || world.has<Dead>(entity) || pet->corruptedBeetle == corrupting ||
+                type->configIndex != (corrupting ? beetle : helBeetle))
+                continue;
 
             const std::uint16_t next = corrupting ? helBeetle : beetle;
             const MobConfig& before = registry.mob(type->configIndex);
@@ -4420,14 +4423,14 @@ void PetalSystem::updateCorruptionBeetles(World& world, const ContentRegistry& r
             // Update the existing pet, preserving its health fraction,
             // summoned strength, owner, and expiry.
             if (auto* health = world.tryGet<Health>(entity)) {
-                const double ratio = after.health * after.petHealthScale /
-                                     (before.health * before.petHealthScale);
+                const double ratio =
+                    after.health * after.petHealthScale / (before.health * before.petHealthScale);
                 health->current *= ratio;
                 health->max *= ratio;
             }
             if (auto* damage = world.tryGet<ContactDamage>(entity)) {
-                damage->amount *= after.damage * after.petDamageScale /
-                                  (before.damage * before.petDamageScale);
+                damage->amount *=
+                    after.damage * after.petDamageScale / (before.damage * before.petDamageScale);
             }
             if (auto* armor = world.tryGet<Armor>(entity)) armor->amount = stats.armor;
             if (auto* body = world.tryGet<Body>(entity)) {
@@ -4446,9 +4449,9 @@ void PetalSystem::updateCorruptionBeetles(World& world, const ContentRegistry& r
 }
 
 Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, Entity player,
-                                 std::uint8_t slot, std::uint16_t mobIndex, Rarity rarity,
-                                 Vec2 at, double angle, Realm realm, double radius,
-                                 double sizeJitter, double strength, double expiresAtMillis) {
+                                 std::uint8_t slot, std::uint16_t mobIndex, Rarity rarity, Vec2 at,
+                                 double angle, Realm realm, double radius, double sizeJitter,
+                                 double strength, double expiresAtMillis) {
     const Faction* ownerFaction = world.tryGet<Faction>(player);
     const Faction faction = ownerFaction ? *ownerFaction : Faction{Team::Players, false};
     const MobConfig& config = registry.mob(mobIndex);
@@ -4553,8 +4556,7 @@ Entity PetalSystem::hatchPetBody(World& world, const ContentRegistry& registry, 
 
 void PetalSystem::summonPets(World& world, const ContentRegistry& registry, Entity player,
                              std::uint8_t slot, std::uint16_t mobIndex, Rarity rarity, int count,
-                             Vec2 at, PetalSlotState& state, double strength,
-                             double expiresAtMillis) {
+                             Vec2 at, PetalSlotState& state, double strength, double expiresAtMillis) {
     if (mobIndex == kInvalidIndex || count <= 0) return;
     PetalSlotState::Slot& slotState = state.slots[static_cast<std::size_t>(slot)];
 
@@ -4582,9 +4584,8 @@ void PetalSystem::summonPets(World& world, const ContentRegistry& registry, Enti
         const double radius = mob.radius * sizeJitter;
         const Vec2 spawnAt = at + rng_.insideCircle(radius * 2.0 + kPlayerBaseRadius);
         const double angle = rng_.angle();
-        const Entity pet = hatchPetBody(world, registry, player, slot, mobIndex, rarity, spawnAt,
-                                        angle, realm, radius, sizeJitter, strength,
-                                        expiresAtMillis);
+        const Entity pet = hatchPetBody(world, registry, player, slot, mobIndex, rarity, spawnAt, angle,
+                                        realm, radius, sizeJitter, strength, expiresAtMillis);
         slotState.pets.push_back(pet);
         ++owned;
 
@@ -4635,14 +4636,13 @@ void PetalSystem::summonPets(World& world, const ContentRegistry& registry, Enti
 
 void PetalSystem::summonRandomPets(World& world, const ContentRegistry& registry, Entity player,
                                    std::uint8_t slot, Rarity rarity, int count, Vec2 at,
-                                   PetalSlotState& state, double strength,
-                                   double expiresAtMillis) {
+                                   PetalSlotState& state, double strength, double expiresAtMillis) {
     const std::vector<std::uint16_t> fighters = registry.randomPetFighters(rarity);
     if (fighters.empty()) return;
     const auto choices = static_cast<std::uint32_t>(fighters.size());
     for (int i = 0; i < count; ++i) {
-        summonPets(world, registry, player, slot, fighters[rng_.below(choices)], rarity, 1, at,
-                   state, strength, expiresAtMillis);
+        summonPets(world, registry, player, slot, fighters[rng_.below(choices)], rarity, 1, at, state,
+                   strength, expiresAtMillis);
     }
 }
 
@@ -4688,8 +4688,8 @@ void PetalSystem::runPetBroods(World& world, const ContentRegistry& registry, En
         PetalSlotState* current = world.tryGet<PetalSlotState>(player);
         if (current == nullptr) return;
         const std::size_t before = current->slots[slot].pets.size();
-        summonPets(world, registry, player, slot, spec.mobIndex, childRarity, 1, from,
-                   *current, 1.0, expires);
+        summonPets(world, registry, player, slot, spec.mobIndex, childRarity, 1, from, *current, 1.0,
+                   expires);
         if (current->slots[slot].pets.size() > before) {
             const Entity child = current->slots[slot].pets[before];
             if (PetBrood* again = world.tryGet<PetBrood>(queen)) again->children.push_back(child);
@@ -4769,9 +4769,9 @@ void PetalSystem::landShots(World& world, const ContentRegistry& registry,
         Transform* transform = world.tryGet<Transform>(pet);
         if (transform == nullptr) return;
         const Body* body = world.tryGet<Body>(pet);
-        transform->position =
-            terrain != nullptr && body != nullptr ? terrain->resolveCircle(at, body->radius, realm)
-                                                  : at;
+        transform->position = terrain != nullptr && body != nullptr
+                                  ? terrain->resolveCircle(at, body->radius, realm)
+                                  : at;
     };
 
     for (const ShotLanding& landing : landings) {
@@ -4795,11 +4795,10 @@ void PetalSystem::landShots(World& world, const ContentRegistry& registry,
 
         // A recalled, killed or retired summon leaves its handle behind.
         std::vector<Entity>& summons = state->shotSummons;
-        summons.erase(std::remove_if(summons.begin(), summons.end(),
-                                     [&](Entity pet) {
-                                         return !world.isAlive(pet) || world.has<Dead>(pet);
-                                     }),
-                      summons.end());
+        summons.erase(
+            std::remove_if(summons.begin(), summons.end(),
+                           [&](Entity pet) { return !world.isAlive(pet) || world.has<Dead>(pet); }),
+            summons.end());
         const auto ofType = [&](Entity pet) {
             const MobType* type = world.tryGet<MobType>(pet);
             return type != nullptr && type->configIndex == mobIndex;
@@ -4812,8 +4811,8 @@ void PetalSystem::landShots(World& world, const ContentRegistry& registry,
             const Rarity petRarity =
                 ladderRarity(landing.rarity) == Rarity::Apex ? Rarity::Eternal : landing.rarity;
             const std::size_t before = slotState.pets.size();
-            summonPets(world, registry, landing.owner, landing.slot, mobIndex, petRarity, 1,
-                       landing.at, *state, strengthBoost(landing.rarity));
+            summonPets(world, registry, landing.owner, landing.slot, mobIndex, petRarity, 1, landing.at,
+                       *state, strengthBoost(landing.rarity));
             if (slotState.pets.size() > before) {
                 const Entity pet = slotState.pets[before];
                 putDown(pet, world.get<Transform>(pet).position, landing.realm);

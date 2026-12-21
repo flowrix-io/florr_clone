@@ -1,55 +1,17 @@
 #pragma once
-// Keeping the world populated: what exists, where, and what is simulated.
+// Map authors draw spawn bands. Each band's area and difficulty determine
+// what lives there. Ground outside the bands stays empty.
 //
-// THE AUTHOR DRAWS WHERE THE MOBS ARE. A map carries SPAWN BANDS -- shapes on
-// an object layer, each with a `difficulty` -- and a band owns a population of
-// its own, sized by the area of its outline. That is the only source of
-// ambient mobs there is. Ground with no band over it grows nothing, ever, so a
-// map its author has drawn no band on has no mobs at all: that is a fact about
-// the data, not a fault in this file, and the map's load line says so out loud
-// when it happens.
+// Keep distant mobs as LatentMob records. promoteLatent wakes them as a
+// player approaches, and takeCensus puts them back to sleep where they
+// stand. Bosses and target dummies stay awake. Only live mobs count
+// toward the simulation cap.
 //
-// THE WHOLE MAP IS ALWAYS STOCKED. Every band holds its full population at all
-// times, whether or not anybody is looking at it, so walking into a corner
-// nobody has been to for an hour is walking into a full band rather than into
-// an empty one that starts filling as you arrive.
+// A kill reserves a replacement near the spot where the mob died. Moving
+// that slot elsewhere would gradually empty busy corners of the map.
+// Removed mobs get their slots back immediately. Kills have a delay.
 //
-// What makes that affordable is that a stocked mob is NOT AN ENTITY. A band's
-// population is held as LatentMob records -- a position, a type and a tier,
-// and nothing else -- and a record becomes a real entity only when somebody's
-// viewport reaches it (promoteLatent), and goes back to being a record when
-// nobody has been near it for the grace period (takeCensus). So the number of
-// mobs the tick SIMULATES follows the number of players, exactly as it did
-// when the far side of the map was simply empty, while the number of mobs the
-// world CONTAINS follows its area. A latent mob costs one small struct and one
-// distance test per population pass; it is in no query, no archetype, no
-// broadphase and no snapshot.
-//
-// Two rules keep that population EVEN rather than merely correct in total. A
-// mob nobody has been near goes back to being a record where it stands, not
-// where the band would next have sampled; and a mob that was KILLED has its
-// slot handed back within kRespawnScatter of where it died, after a short
-// wait. Without the second one a player farming one corner of a band strips it
-// while the far side of the same band quietly goes over density -- and the map
-// reports itself full the whole time, which is the hardest kind of wrong to
-// see. A mob REMOVED without dying -- an operator's killall -- gets the same
-// treatment with no wait, so a cleared screen is full again within a pass.
-//
-// The exceptions are BOSSES -- super and above -- and the target dummies.
-// Both are placed live and stay live wherever they stand, however long nobody
-// looks at them. A boss is an EVENT: chat is told the moment one appears, the
-// bot controller is told with it, and it waits where it spawned until
-// something kills it.
-//
-// One ceiling sits above all of it -- a global cap on LIVE mobs, so a crowd of
-// players spread over many bands cannot multiply the simulated population
-// without bound. The latent population needs no such cap: it is the map's own
-// area times a density.
-//
-// The ARENA and the MAZE are not map ground: they are generated, they carry no
-// object layer and no band covers them, and ModeSpawner (mode_spawning.h)
-// populates each one whole, with live entities. Nothing in this file stocks
-// them, and nothing in them is ever latent.
+// ModeSpawner handles the arena and maze separately.
 
 #include <array>
 #include <cstdint>
@@ -61,6 +23,7 @@
 #include <vector>
 
 #include "server/replication.h"
+#include "server/systems/spawn_census.h"
 #include "shared/core/types.h"
 #include "shared/core/world.h"
 #include "shared/game/components.h"
@@ -111,7 +74,7 @@ struct AmbientMob {
 /// component rather than widened into Spawner because two mobs in the whole
 /// data set have waves, and every other nest would carry the empty vector.
 struct NestWaves {
-    std::uint16_t mobIndex = 0;      ///< the nest's own config, where the list lives
+    std::uint16_t mobIndex = 0; ///< the nest's own config, where the list lives
     /// The health the nest had when its bands were last weighed.
     ///
     /// A wave is released by DAMAGE, never by a clock: the band is a pure
@@ -258,7 +221,9 @@ inline constexpr double kMinSpawnDistance = 250.0;
 /// One touch of the movement controls restores it (PlayerInput::stillMillis).
 inline constexpr double kAfkMillis = 5.0 * 60.0 * 1000.0;
 
-inline bool afkForSpawns(const PlayerInput& input) { return input.stillMillis >= kAfkMillis; }
+inline bool afkForSpawns(const PlayerInput& input) {
+    return input.stillMillis >= kAfkMillis;
+}
 
 inline constexpr double kMinMobSpawnSpacing = 80.0;
 inline constexpr double kPreliminarySpawnRadius = 20.0;
@@ -474,8 +439,7 @@ inline constexpr double kApexOverdueMaxMillis = 6.0 * 60.0 * 60.0 * 1000.0;
 inline constexpr Rarity kSacrificeGroundRarity = Rarity::Epic;
 
 inline bool groundTakesSacrifice(double difficulty) {
-    return rarityIndex(dominantTierForDifficulty(difficulty)) >=
-           rarityIndex(kSacrificeGroundRarity);
+    return rarityIndex(dominantTierForDifficulty(difficulty)) >= rarityIndex(kSacrificeGroundRarity);
 }
 
 /// A mob group member weighted under this in its own group is one of the
@@ -495,17 +459,17 @@ inline constexpr double kRareGroupWeight = 0.1;
 inline constexpr int kCustomRealmMobCeiling = 400;
 
 class SpawnSystem {
-public:
+  public:
     /// What the last population pass saw. Read by tests and by anything that
     /// wants to report server load; the controller itself keeps no other state
     /// about the world, because the world is the state.
     struct Census {
-        int mobs = 0;                                  ///< ambient mobs alive
-        int latent = 0;                                ///< stocked but not simulated
-        int spawnedTotal = 0;                          ///< cumulative, since construction
+        int mobs = 0;         ///< ambient mobs alive
+        int latent = 0;       ///< stocked but not simulated
+        int spawnedTotal = 0; ///< cumulative, since construction
         int despawnedTotal = 0;
-        int promotedTotal = 0;                         ///< records brought to life
-        int demotedTotal = 0;                          ///< live mobs put back to records
+        int promotedTotal = 0; ///< records brought to life
+        int demotedTotal = 0;  ///< live mobs put back to records
     };
 
     /// One player's neighbourhood, as this system has to see it.
@@ -642,9 +606,8 @@ public:
     /// `clockGated` false lets an eternal or apex past a cooling biome clock: a
     /// dungeon's queen (DungeonSystem::populate) is her nest's, not the biome's.
     Entity spawnMob(World& world, const Terrain& terrain, const ContentRegistry& content,
-                    std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm,
-                    double nowMillis, Rng& rng, bool clockGated = true,
-                    std::optional<double> facing = std::nullopt,
+                    std::uint16_t mobIndex, Rarity rarity, Vec2 position, Realm realm, double nowMillis,
+                    Rng& rng, bool clockGated = true, std::optional<double> facing = std::nullopt,
                     MobSpawnOptions options = {});
 
     struct UniversalCandidate {
@@ -659,14 +622,12 @@ public:
     /// in the native biome's Ultra zone (the dominant difficulty tier, as on
     /// the minimap), or fails without falling back to another band. The
     /// controller owns permission and cooldown.
-    Entity spawnUniversalMob(World& world, const Terrain& terrain,
-                             const ContentRegistry& content, std::uint16_t mobIndex,
-                             Realm realm, double nowMillis, Rng& rng);
+    Entity spawnUniversalMob(World& world, const Terrain& terrain, const ContentRegistry& content,
+                             std::uint16_t mobIndex, Realm realm, double nowMillis, Rng& rng);
     /// One designated Eternal helper of the root's own species. Unlike a
     /// natural nest escort it is not held to Ultra and never owns rewards.
-    Entity spawnUniversalHelper(World& world, const Terrain& terrain,
-                                const ContentRegistry& content, Entity root, Vec2 position,
-                                double nowMillis, Rng& rng);
+    Entity spawnUniversalHelper(World& world, const Terrain& terrain, const ContentRegistry& content,
+                                Entity root, Vec2 position, double nowMillis, Rng& rng);
 
     /// Turns `mob` into an `into` where it stands: a C++ a yin yang landed on
     /// becomes a C-- (CombatSystem::conversions). The old body is destroyed,
@@ -679,8 +640,8 @@ public:
     /// NULL_ENTITY, with `mob` left as it was, when it is dead or gone, or is
     /// more than one body: a chain, a ring of seeds or a nest's brood would be
     /// left with nothing to answer to.
-    Entity convertMob(World& world, const Terrain& terrain, const ContentRegistry& content,
-                      Entity mob, std::uint16_t into, double nowMillis, Rng& rng);
+    Entity convertMob(World& world, const Terrain& terrain, const ContentRegistry& content, Entity mob,
+                      std::uint16_t into, double nowMillis, Rng& rng);
 
     /// Splits `mob` into `pieces` mobs where it stands: what a divider does
     /// (CombatSystem::divisions). Every piece is the same mob at the same tier,
@@ -701,11 +662,11 @@ public:
     /// spent nothing: the petal stays on its flower's bar.
     enum class SacrificeOutcome : std::uint8_t {
         Summoned,
-        NoBand,      ///< no band covers the spot: nothing lives here to answer
-        LowGround,   ///< the band cannot roll kSacrificeGroundRarity (a Universal: not Ultra)
-        Taken,       ///< an eternal/apex of that tier already stands in the biome
-        NoMob,       ///< the band names nothing that can be summoned
-        Prestige,    ///< an eternal/apex asked for in a prestige biome
+        NoBand,    ///< no band covers the spot: nothing lives here to answer
+        LowGround, ///< the band cannot roll kSacrificeGroundRarity (a Universal: not Ultra)
+        Taken,     ///< an eternal/apex of that tier already stands in the biome
+        NoMob,     ///< the band names nothing that can be summoned
+        Prestige,  ///< an eternal/apex asked for in a prestige biome
     };
     struct Sacrifice {
         SacrificeOutcome outcome = SacrificeOutcome::NoBand;
@@ -809,8 +770,8 @@ public:
     /// fallback, because a fallback here would put one map's mobs on another.
     ///
     /// `noRare` leaves out the members weighted under kRareGroupWeight.
-    std::uint16_t chooseGroupMob(const ContentRegistry& content, std::uint16_t group,
-                                 Rarity rarity, Rng& rng, bool noRare = false) const;
+    std::uint16_t chooseGroupMob(const ContentRegistry& content, std::uint16_t group, Rarity rarity,
+                                 Rng& rng, bool noRare = false) const;
 
     /// The rarity one mob spawns at on difficulty-`difficulty` ground: the
     /// difficulty curve's own roll (shared/game/difficulty.h), then raised to
@@ -939,10 +900,10 @@ public:
     /// wait. Held until the biome's slot is made if no zone has asked for it
     /// yet, so a biome no staged map names never gains a slot from here. A zero
     /// `apexDueMillis` is no window: one opens on the first pass that wants it.
-    void restoreBossClock(const std::string& biome, double eternalReadyMillis,
-                          double apexReadyMillis, double apexDueMillis = 0);
+    void restoreBossClock(const std::string& biome, double eternalReadyMillis, double apexReadyMillis,
+                          double apexDueMillis = 0);
 
-private:
+  private:
     /// Whether the Custom realm holds fewer than kCustomRealmMobCeiling mobs.
     bool customRoomFor(World& world, double nowMillis);
     int customAlive_ = 0;
@@ -1047,9 +1008,8 @@ private:
 
     void bind(World& world);
 
-    std::vector<std::uint16_t> universalMobTypes(const ContentRegistry& content,
-                                               const SpawnZone& zone,
-                                               const Vec2* position = nullptr);
+    std::vector<std::uint16_t> universalMobTypes(const ContentRegistry& content, const SpawnZone& zone,
+                                                 const Vec2* position = nullptr);
 
     /// Pairs each position the caller handed over with the flower standing on
     /// it. The list stays the caller's -- it decides WHO the population is
@@ -1066,15 +1026,14 @@ private:
     /// stocking pass spaces itself against, which is why it runs before one,
     /// and notes the band mobs that have VANISHED since the last census (see
     /// returnVanished).
-    void takeCensus(World& world, const ContentRegistry& content,
-                    const std::vector<Viewer>& viewers, double nowMillis,
-                    CommandBuffer& commands);
-    void runNests(World& world, const Terrain& terrain, const ContentRegistry& content,
-                  Rng& rng, double nowMillis);
+    void takeCensus(World& world, const ContentRegistry& content, const std::vector<Viewer>& viewers,
+                    double nowMillis, CommandBuffer& commands);
+    void runNests(World& world, const Terrain& terrain, const ContentRegistry& content, Rng& rng,
+                  double nowMillis);
     /// What a mob's wands do (MobWandRing): each squad rolled afresh once the
     /// last of it is gone, and whatever a caster leaves behind sent after it.
-    void runWandRings(World& world, const Terrain& terrain, const ContentRegistry& content,
-                      Rng& rng, double nowMillis, CommandBuffer& commands);
+    void runWandRings(World& world, const Terrain& terrain, const ContentRegistry& content, Rng& rng,
+                      double nowMillis, CommandBuffer& commands);
     void expireEscorts(double dt, CommandBuffer& commands);
 
     /// Tops every spawn band up to the population its own area buys, wherever
@@ -1140,8 +1099,8 @@ private:
     /// `seers` is every viewer on the population pass and, between passes,
     /// only those that have outrun what was woken for them (wakeAhead).
     void promoteLatent(World& world, const Terrain& terrain, const ContentRegistry& content,
-                       const std::vector<Viewer>& seers, const std::vector<Viewer>& viewers,
-                       Rng& rng, double nowMillis);
+                       const std::vector<Viewer>& seers, const std::vector<Viewer>& viewers, Rng& rng,
+                       double nowMillis);
     /// Between passes: wakes round every viewer that has moved further than
     /// half of kLatentWakeMargin from everywhere a wake was last done from.
     void wakeAhead(World& world, const Terrain& terrain, const ContentRegistry& content, Rng& rng,
@@ -1178,8 +1137,8 @@ private:
     void rebuildZones(const ContentRegistry& content);
     /// Fills a band's resolved rows from its `mobs` rows, warning once about
     /// a name the content does not define.
-    void resolveZoneRows(SpawnZone& zone, const std::vector<ZoneMobEntry>& rows, const std::string& mapId,
-                         const ContentRegistry& content);
+    void resolveZoneRows(SpawnZone& zone, const std::vector<ZoneMobEntry>& rows,
+                         const std::string& mapId, const ContentRegistry& content);
     /// The endless realms' bands: a band for every section near a viewer, and
     /// the slots of the ones nobody is near any more (and that hold no live
     /// mob) retired for reuse. After the census, which is what says a slot
@@ -1236,8 +1195,7 @@ private:
     /// The mob a band should place: the band's own distribution when it
     /// declares one, and otherwise whatever `at` would grow anyway -- the
     /// region under it, then the map's default.
-    std::uint16_t chooseZoneMobType(const ContentRegistry&, const SpawnZone&, Vec2 at, Rarity,
-                                    Rng&);
+    std::uint16_t chooseZoneMobType(const ContentRegistry&, const SpawnZone&, Vec2 at, Rarity, Rng&);
 
     /// What a band STOCKS: chooseZoneMobType, then steered back toward the
     /// band's own table by what the band already holds.
@@ -1253,8 +1211,8 @@ private:
     ///
     /// Only for a band with its own `mobs` table: a band that defers to the
     /// region under each point has no single table to count against.
-    std::uint16_t chooseBandMobType(const ContentRegistry&, const SpawnZone&,
-                                    std::uint16_t zoneIndex, Vec2 at, Rarity, Rng&);
+    std::uint16_t chooseBandMobType(const ContentRegistry&, const SpawnZone&, std::uint16_t zoneIndex,
+                                    Vec2 at, Rarity, Rng&);
 
     /// The distribution `at` grows, ignoring difficulty bands: the mob region
     /// covering it, or the map's `defaultMobGroup`. kInvalidIndex when neither
@@ -1269,37 +1227,28 @@ private:
     /// One weighted roll over already-resolved rows, shared by bands and
     /// regions: both hold the same table and mean the same thing by it.
     std::uint16_t rollResolvedRows(const ContentRegistry&,
-                                   const std::vector<SpawnZone::ResolvedRow>& rows, Rarity,
-                                   Rng&, bool noRare = false) const;
+                                   const std::vector<SpawnZone::ResolvedRow>& rows, Rarity, Rng&,
+                                   bool noRare = false) const;
 
     /// Each mob a table can roll at `rarity` and its share of a roll, groups
     /// opened into their members, into `bandShares_`. Shares need not sum to
     /// one: a group row that admits nothing at this tier is left out.
-    void flattenResolvedRows(const ContentRegistry&,
-                             const std::vector<SpawnZone::ResolvedRow>& rows, Rarity,
-                             bool noRare = false);
+    void flattenResolvedRows(const ContentRegistry&, const std::vector<SpawnZone::ResolvedRow>& rows,
+                             Rarity, bool noRare = false);
     struct BandShare {
         std::uint16_t mob = kInvalidIndex;
         double share = 0.0;
         int count = 0;
     };
     std::vector<BandShare> bandShares_;
+    std::vector<int> shareByMob_;
 
-    /// True when a body of `halfSize` at `position` would touch a mob the last
-    /// census saw, or a record this band already holds, with `extraGap` of
-    /// clearance on top. The one scan behind every spacing test there is.
-    ///
-    /// The live half is world-wide and the latent half is the band's own,
-    /// which is the one seam in it: two records either side of a band boundary
-    /// can stand closer than the gap. That is a pixel of overlap between two
-    /// mobs nobody is looking at yet, and it buys a stocking pass that costs
-    /// the band's own population rather than the map's.
+    // Check nearby live mobs across bands and sleeping mobs in this band.
     bool crowdedAt(Realm realm, Vec2 position, double halfSize, double extraGap,
                    const SpawnZone& zone) const;
 
     /// True when `position` is inside somebody's viewport, grown by `margin`.
-    bool seenBy(const std::vector<Viewer>& viewers, Realm realm, Vec2 position,
-                double margin) const;
+    bool seenBy(const std::vector<Viewer>& viewers, Realm realm, Vec2 position, double margin) const;
 
     /// `facing` is the way the mob faces when it appears, and so the way a
     /// chain head's body trails away behind it; unset, it is rolled. The roll
@@ -1342,9 +1291,8 @@ private:
     /// it on a bearing of their own, while a queen's soldiers come out
     /// directly behind her.
     Entity spawnEscort(World& world, const Terrain& terrain, const ContentRegistry& content,
-                       std::uint16_t childIndex, Rarity nestRarity, Vec2 at, Realm realm,
-                       Entity parent, double nowMillis, Rng& rng, int depth,
-                       Entity universalRoot = NULL_ENTITY);
+                       std::uint16_t childIndex, Rarity nestRarity, Vec2 at, Realm realm, Entity parent,
+                       double nowMillis, Rng& rng, int depth, Entity universalRoot = NULL_ENTITY);
 
     World* boundWorld_ = nullptr;
     std::optional<Query<MobTag, Transform, Body, MobType, AmbientMob>> ambient_;
@@ -1432,27 +1380,18 @@ private:
     /// arena or maze mob alive: those realms are populated whole, so "near a
     /// player" there means "someone is in here".
     std::array<bool, kMaxRealms> realmOccupied_{};
-    struct MobPlacement { Vec2 position; double radius = 0; Realm realm = Realm::Overworld; };
-    std::vector<MobPlacement> mobPlacements_;
+    SpawnSpacing spacing_;
     /// Where each of this pass's dead fell, and which band is owed it.
     /// Collected before any of it is spent, because spending it creates
     /// entities and that moves the very rows the walk is holding.
-    struct Casualty { Entity entity = NULL_ENTITY; Vec2 position; std::uint16_t zone = kInvalidIndex; };
-    std::vector<Casualty> casualtyList_;
-    /// Every live band mob as of the last census, plus those that have come
-    /// to life since, with the band holding its slot and where it was last
-    /// counted. A KILLED one is taken off as it is banked, so whatever the
-    /// next census cannot find any more went away without dying, and
-    /// `vanished_` is that pass's list of them.
-    /// `mobIndex` is the type it is standing as, which is what a band's
-    /// composition is counted by (chooseBandMobType).
-    struct CensusMob {
+    struct Casualty {
         Entity entity = NULL_ENTITY;
         Vec2 position;
         std::uint16_t zone = kInvalidIndex;
-        std::uint16_t mobIndex = kInvalidIndex;
     };
-    std::vector<CensusMob> censusMobs_;
+    std::vector<Casualty> casualtyList_;
+    using CensusMob = BandCensus::Entry;
+    BandCensus censusMobs_;
     std::vector<CensusMob> vanished_;
     /// Band mobs this census put back to sleep, for their bodies and escorts
     /// to follow (takeCensus).
@@ -1478,9 +1417,8 @@ private:
 /// `contactDamage` is what a seed hits for -- the mob's own -- and `nextNetId`
 /// hands out network ids (0 or an empty function: none).
 void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
-                       const PetalRingSpec& spec, double contactDamage, double mass,
-                       Rarity rarity, const std::function<std::uint32_t()>& nextNetId,
-                       double nowMillis = 0);
+                       const PetalRingSpec& spec, double contactDamage, double mass, Rarity rarity,
+                       const std::function<std::uint32_t()>& nextNetId, double nowMillis = 0);
 
 } // namespace flix
 

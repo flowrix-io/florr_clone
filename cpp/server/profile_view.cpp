@@ -129,8 +129,7 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
                            ? std::max(0, record.dailyStreak)
                            : 0;
 
-    const int mazeLevel =
-        record.mazeTotalXp > 0 ? levelFromTotalXp(record.mazeTotalXp).level : 0;
+    const int mazeLevel = record.mazeTotalXp > 0 ? levelFromTotalXp(record.mazeTotalXp).level : 0;
 
     // The bag, one stack to a (petal, tier): a legacy row can file one petal
     // under two names, which the card shows as the one stack it is. Rarest
@@ -141,8 +140,8 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
         if (stack <= 0) return;
         const std::uint16_t index = petalIndexFromInventoryKey(key);
         if (index >= content().filePetalCount()) return;
-        merged[static_cast<std::uint32_t>(index) << 8 |
-               static_cast<std::uint8_t>(rarity)] += static_cast<std::uint64_t>(stack);
+        merged[static_cast<std::uint32_t>(index) << 8 | static_cast<std::uint8_t>(rarity)] +=
+            static_cast<std::uint64_t>(stack);
     });
     struct Stack {
         std::uint16_t index;
@@ -152,8 +151,7 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
     std::vector<Stack> bag;
     bag.reserve(merged.size());
     for (const auto& [key, count] : merged) {
-        bag.push_back({static_cast<std::uint16_t>(key >> 8),
-                       clampRarity(static_cast<int>(key & 0xFF)),
+        bag.push_back({static_cast<std::uint16_t>(key >> 8), clampRarity(static_cast<int>(key & 0xFF)),
                        static_cast<std::uint32_t>(std::min<std::uint64_t>(count, 0xFFFFFFFFu))});
     }
     std::stable_sort(bag.begin(), bag.end(), [](const Stack& a, const Stack& b) {

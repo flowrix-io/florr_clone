@@ -227,7 +227,7 @@ bool anchoredAgainstKnockback(World& world, const ContentRegistry& registry, Ent
 // ---------------------------------------------------------------------------
 
 class MovementSystem {
-public:
+  public:
     /// Every staged map's annotation layer, or null when the server has none.
     ///
     /// Set once rather than passed per tick: a teleporter pad is a fixture of
@@ -271,7 +271,7 @@ public:
     /// Only tests read it: how they check that sizing reached this grid.
     const SpatialGrid& separationGrid() const { return separationGrid_; }
 
-private:
+  private:
     /// Queries are cached because rebuilding one per tick throws away the
     /// matched-archetype list that makes iteration free. They cannot be built
     /// in the constructor: the system is created before any World exists and
@@ -396,7 +396,8 @@ private:
     /// Puts a flower back outside every NPC body it has walked into. NPCs are
     /// solid to flowers, and they do not give way: the flower is moved, the
     /// NPC stays on its mark.
-    void pushOutOfNpcs(const Terrain& terrain, Transform& transform, double radius, bool phase = false) const;
+    void pushOutOfNpcs(const Terrain& terrain, Transform& transform, double radius,
+                       bool phase = false) const;
     /// Rebuilds npcDiscs_. NPCs do not move between the two movement phases
     /// of one tick, but either phase may be the first to run in a test.
     void collectNpcDiscs();
@@ -407,7 +408,8 @@ private:
     /// this tick (softLooseContact in movement.cpp), the petal giving way by
     /// the flower's mass over both and no further than the walls let it, and
     /// the flower by the rest. Soft like a mob, not flush like an NPC.
-    void shoveLooseBodies(const Terrain& terrain, Transform& transform, const Body& body, bool phase = false);
+    void shoveLooseBodies(const Terrain& terrain, Transform& transform, const Body& body,
+                          bool phase = false);
     /// The loose petals against everything the world phase moved, just as
     /// softly: mobs (by mass, a stationary one never giving way), NPCs (which
     /// never do), and each other (by mass). Runs after separation, so it sees
@@ -432,12 +434,12 @@ private:
 
     /// Collected lazily: a tick with no seeking projectile pays nothing.
     void collectSeekTargets();
-    Entity findSeekTarget(Entity self, const Projectile& projectile, Team team,
-                          Vec2 position, double heading) const;
+    Entity findSeekTarget(Entity self, const Projectile& projectile, Team team, Vec2 position,
+                          double heading) const;
     /// The one-shot launch correction. Returns the velocity the shot leaves
     /// with, which is `velocity` itself when nothing was in the cone.
-    Vec2 aimAtLaunch(World& world, Entity self, Vec2 position,
-                     const Projectile& projectile, Vec2 velocity);
+    Vec2 aimAtLaunch(World& world, Entity self, Vec2 position, const Projectile& projectile,
+                     Vec2 velocity);
 
     /// Flowers to run the pads against, collected before any of them is
     /// touched: a flower that has never stood on a pad acquires its
@@ -477,7 +479,7 @@ private:
     std::vector<SeparationEntry> separationSet_;
     std::vector<std::uint32_t> separationSlot_;
     std::vector<Entity> separationCandidates_;
-    SpatialGrid separationGrid_{kMobCollisionCellSize};
+    SpatialGrid separationGrid_{kMobCollisionCellSize, SpatialGrid::Storage::CandidatesOnly};
 };
 
 } // namespace flix

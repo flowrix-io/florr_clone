@@ -185,24 +185,42 @@ struct GridPoint {
 /// shape's left edge and rows up: the zig-zag its Petal Health climbs in, and
 /// the spiral its Reload winds in.
 constexpr std::array<GridPoint, 9> kZigZag = {{
-    {2, 0}, {1, 1}, {0, 0}, {0, 2}, {2, 2}, {2, 4}, {1, 3}, {0, 4}, {1, 5},
+    {2, 0},
+    {1, 1},
+    {0, 0},
+    {0, 2},
+    {2, 2},
+    {2, 4},
+    {1, 3},
+    {0, 4},
+    {1, 5},
 }};
 constexpr std::array<GridPoint, 9> kSpiral = {{
-    {1, 0}, {0, 2}, {0, 3.5}, {1, 4}, {2, 4}, {3, 3}, {3, 1}, {1, 1.5}, {2, 2},
+    {1, 0},
+    {0, 2},
+    {0, 3.5},
+    {1, 4},
+    {2, 4},
+    {3, 3},
+    {3, 1},
+    {1, 1.5},
+    {2, 2},
 }};
 
 /// The zig-zag from column `left`, mirrored when asked, with our apex tier
 /// added on top at `apex` (a column of the shape and a row).
 std::vector<GridPoint> zigZag(double left, bool mirrored, GridPoint apex) {
     std::vector<GridPoint> points;
-    for (const GridPoint& p : kZigZag) points.push_back({left + (mirrored ? 2.0 - p.x : p.x), p.y});
+    for (const GridPoint& p : kZigZag)
+        points.push_back({left + (mirrored ? 2.0 - p.x : p.x), p.y});
     points.push_back({left + apex.x, apex.y});
     return points;
 }
 
 std::vector<GridPoint> spiral(double left) {
     std::vector<GridPoint> points;
-    for (const GridPoint& p : kSpiral) points.push_back({left + p.x, p.y});
+    for (const GridPoint& p : kSpiral)
+        points.push_back({left + p.x, p.y});
     return points;
 }
 
@@ -261,7 +279,9 @@ Vec2 project(Vec2 grid, double scroll, double topRow) {
             kStep * (topRow - grid.y) + across * std::tanh(kBend * across)};
 }
 
-double ease(double dtMs, double rate) { return 1.0 - std::exp(-rate * dtMs); }
+double ease(double dtMs, double rate) {
+    return 1.0 - std::exp(-rate * dtMs);
+}
 
 /// A colour's channels scaled by `k` and pulled toward `toward` by the rest.
 std::uint32_t mixChannels(std::uint32_t c, double k, double toward) {
@@ -309,7 +329,8 @@ struct TipRow {
 
 double rowWidth(const TipRow& row) {
     double width = 0.0;
-    for (const Run& run : row.runs) width += measure(run.text, row.size);
+    for (const Run& run : row.runs)
+        width += measure(run.text, row.size);
     return width;
 }
 
@@ -349,7 +370,8 @@ void paintTip(Canvas& canvas, Vec2 at, const std::vector<TipRow>& rows, double a
 /// Where a box of `size` stands centred on `x`, kept inside the view.
 double tipLeft(double x, double width, double viewWidth) {
     const double left = x - width * 0.5;
-    return std::clamp(left, kTipViewMargin, std::max(kTipViewMargin, viewWidth - kTipViewMargin - width));
+    return std::clamp(left, kTipViewMargin,
+                      std::max(kTipViewMargin, viewWidth - kTipViewMargin - width));
 }
 
 std::string percent(double fraction) {
@@ -373,26 +395,31 @@ std::vector<TipRow> description(SkillId skill, int tier) {
     char buffer[96];
     switch (skill) {
         case SkillId::PlayerHealth:
-            row({{"Increases base "}, {"Flower Health", kStatHealth},
+            row({{"Increases base "},
+                 {"Flower Health", kStatHealth},
                  {" " + fromTo(kStatSkillScale, tier)}});
             break;
         case SkillId::Damage:
             // One talent, two curves: a body slam on the stat table, every
             // petal hit on the effect table (see recomputeModifiers).
             row({{"Increases "}, {"Body Damage", kStatDamage}, {" " + fromTo(kStatSkillScale, tier)}});
-            row({{"Increases petal "}, {"Damage", kStatDamage},
+            row({{"Increases petal "},
+                 {"Damage", kStatDamage},
                  {" " + fromTo(kEffectSkillScale, tier)}});
             break;
         case SkillId::PetalHealth:
-            row({{"Increases "}, {"Petal Health", kStatHealth},
+            row({{"Increases "},
+                 {"Petal Health", kStatHealth},
                  {" " + fromTo(kHealthSkillScale, tier)}});
             break;
         case SkillId::PetHealth:
-            row({{"Increases "}, {"Health", kStatHealth},
+            row({{"Increases "},
+                 {"Health", kStatHealth},
                  {" of summoned mobs " + fromTo(kHealthSkillScale, tier)}});
             break;
         case SkillId::Healing:
-            row({{"Increases "}, {"Healing", kStatHeal},
+            row({{"Increases "},
+                 {"Healing", kStatHeal},
                  {" from your petals " + fromTo(kEffectSkillScale, tier)}});
             break;
         case SkillId::Absorbing:
@@ -436,7 +463,8 @@ std::vector<TipRow> description(SkillId skill, int tier) {
             // What the Dice rolls at this tier, on its own 5% and the 4% each
             // luck point adds -- the figure the server rolls.
             const double before = tier > 0 ? kLuckSkillBonus[static_cast<std::size_t>(tier - 1)] : 0.0;
-            const double after = kLuckSkillBonus[static_cast<std::size_t>(std::clamp(tier, 0, kLadderRarityCount - 1))];
+            const double after =
+                kLuckSkillBonus[static_cast<std::size_t>(std::clamp(tier, 0, kLadderRarityCount - 1))];
             std::snprintf(buffer, sizeof buffer, "Increases luck for the Dice petal from +%g to +%g.",
                           before, after);
             row({{buffer}});
@@ -447,7 +475,8 @@ std::vector<TipRow> description(SkillId skill, int tier) {
         }
         case SkillId::Poison:
             // The rate only: a poison still lasts as long as its petal says.
-            row({{"Increases petal "}, {"Poison", kStatPoison},
+            row({{"Increases petal "},
+                 {"Poison", kStatPoison},
                  {" damage per second " + fromTo(kPoisonSkillScale, tier)}});
             row({{"Does not change how long poison lasts."}});
             break;
@@ -456,7 +485,8 @@ std::vector<TipRow> description(SkillId skill, int tier) {
             row({{"Every mob there is +1 rarity."}});
             row({{"No Eternal or Apex mobs spawn there."}});
             break;
-        default: break;
+        default:
+            break;
     }
     return rows;
 }
@@ -513,11 +543,11 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
     canvas.setLineJoin("round");
 
     switch (id) {
-        case SkillId::PlayerHealth: {   // a medical cross
+        case SkillId::PlayerHealth: { // a medical cross
             roundedCross(canvas, at, size, size * 0.37);
             break;
         }
-        case SkillId::Damage: {         // a five-petal flower
+        case SkillId::Damage: { // a five-petal flower
             for (int i = 0; i < 5; ++i) {
                 const double a = (i / 5.0) * kTau - kPi * 0.5;
                 const Vec2 petal = at + Vec2::fromAngle(a, half * 0.58);
@@ -534,7 +564,7 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
                               static_cast<float>(half * 0.30));
             break;
         }
-        case SkillId::PetalHealth: {    // a plus inside a ring
+        case SkillId::PetalHealth: { // a plus inside a ring
             // The same mark Flower Health wears, boxed in: the two branches do
             // the same thing to two different pools, and reading as a pair is
             // the point. The ring is what says WHOSE health -- the petal is the
@@ -543,8 +573,8 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             const double ring = half - weight * 0.5;
             canvas.setLineWidth(static_cast<float>(weight));
             canvas.beginPath();
-            canvas.arc(static_cast<float>(at.x), static_cast<float>(at.y),
-                       static_cast<float>(ring), 0.0f, static_cast<float>(kTau));
+            canvas.arc(static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(ring),
+                       0.0f, static_cast<float>(kTau));
             canvas.stroke();
             // Sized so the cross's corners clear the ring's inner edge with a
             // little air: the arms reach 0.54 of the glyph and the bar is 0.20
@@ -553,7 +583,7 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             roundedCross(canvas, at, size * 0.54, size * 0.20);
             break;
         }
-        case SkillId::PetHealth: {      // an egg
+        case SkillId::PetHealth: { // an egg
             // The third of the health family: the outline that says whose
             // health, with no cross inside. A pet is hatched from an egg, so
             // the outline is one -- a narrow crown and a wide base, widest a
@@ -575,8 +605,8 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             canvas.moveTo(x(0.0), y(-tall));
             canvas.bezierCurveTo(x(wide * kKappa), y(-tall), x(wide), y(belly - crown * kKappa),
                                  x(wide), y(belly));
-            canvas.bezierCurveTo(x(wide), y(belly + base * kKappa), x(wide * kKappa), y(tall),
-                                 x(0.0), y(tall));
+            canvas.bezierCurveTo(x(wide), y(belly + base * kKappa), x(wide * kKappa), y(tall), x(0.0),
+                                 y(tall));
             canvas.bezierCurveTo(x(-wide * kKappa), y(tall), x(-wide), y(belly + base * kKappa),
                                  x(-wide), y(belly));
             canvas.bezierCurveTo(x(-wide), y(belly - crown * kKappa), x(-wide * kKappa), y(-tall),
@@ -585,34 +615,37 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             canvas.stroke();
             break;
         }
-        case SkillId::Healing: {        // a heart, drawn as an outline
+        case SkillId::Healing: { // a heart, drawn as an outline
             const double s = half * 0.92;
             canvas.setLineWidth(static_cast<float>(size * 0.11));
             canvas.beginPath();
             canvas.moveTo(static_cast<float>(at.x), static_cast<float>(at.y + s * 0.86));
-            canvas.bezierCurveTo(static_cast<float>(at.x + s * 1.35), static_cast<float>(at.y - s * 0.10),
-                                 static_cast<float>(at.x + s * 0.62), static_cast<float>(at.y - s * 1.05),
-                                 static_cast<float>(at.x), static_cast<float>(at.y - s * 0.24));
-            canvas.bezierCurveTo(static_cast<float>(at.x - s * 0.62), static_cast<float>(at.y - s * 1.05),
-                                 static_cast<float>(at.x - s * 1.35), static_cast<float>(at.y - s * 0.10),
-                                 static_cast<float>(at.x), static_cast<float>(at.y + s * 0.86));
+            canvas.bezierCurveTo(
+                static_cast<float>(at.x + s * 1.35), static_cast<float>(at.y - s * 0.10),
+                static_cast<float>(at.x + s * 0.62), static_cast<float>(at.y - s * 1.05),
+                static_cast<float>(at.x), static_cast<float>(at.y - s * 0.24));
+            canvas.bezierCurveTo(
+                static_cast<float>(at.x - s * 0.62), static_cast<float>(at.y - s * 1.05),
+                static_cast<float>(at.x - s * 1.35), static_cast<float>(at.y - s * 0.10),
+                static_cast<float>(at.x), static_cast<float>(at.y + s * 0.86));
             canvas.stroke();
             break;
         }
-        case SkillId::SecondChance: {   // a shield
+        case SkillId::SecondChance: { // a shield
             const double s = half * 0.92;
             canvas.beginPath();
             canvas.moveTo(static_cast<float>(at.x), static_cast<float>(at.y + s));
             canvas.lineTo(static_cast<float>(at.x - s * 0.78), static_cast<float>(at.y + s * 0.09));
             canvas.lineTo(static_cast<float>(at.x - s * 0.78), static_cast<float>(at.y - s * 0.45));
             canvas.quadraticCurveTo(static_cast<float>(at.x), static_cast<float>(at.y - s * 1.0),
-                                    static_cast<float>(at.x + s * 0.78), static_cast<float>(at.y - s * 0.45));
+                                    static_cast<float>(at.x + s * 0.78),
+                                    static_cast<float>(at.y - s * 0.45));
             canvas.lineTo(static_cast<float>(at.x + s * 0.78), static_cast<float>(at.y + s * 0.09));
             canvas.closePath();
             canvas.fill();
             break;
         }
-        case SkillId::Reload: {         // a stopwatch
+        case SkillId::Reload: { // a stopwatch
             const double face = half * 0.80;
             const double weight = size * 0.11;
             canvas.setLineWidth(static_cast<float>(weight));
@@ -650,7 +683,7 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             canvas.stroke();
             break;
         }
-        case SkillId::Absorbing: {      // a fork and a knife
+        case SkillId::Absorbing: { // a fork and a knife
             // Absorbing a petal is EATING it, and the place setting is the one
             // mark for that a player does not have to be taught. Both pieces
             // are built the same way -- a filled handle with a head on top --
@@ -671,15 +704,13 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             // traced fork would have to re-describe every one of them.
             canvas.beginPath();
             canvas.roundRect(static_cast<float>(fork - half * 0.37),
-                             static_cast<float>(at.y - half * 0.44),
-                             static_cast<float>(half * 0.74), static_cast<float>(half * 0.32),
-                             static_cast<float>(half * 0.12));
+                             static_cast<float>(at.y - half * 0.44), static_cast<float>(half * 0.74),
+                             static_cast<float>(half * 0.32), static_cast<float>(half * 0.12));
             canvas.fill();
             canvas.beginPath();
             canvas.roundRect(static_cast<float>(fork - half * 0.13),
-                             static_cast<float>(at.y - half * 0.25),
-                             static_cast<float>(half * 0.26), static_cast<float>(half * 1.10),
-                             static_cast<float>(half * 0.13));
+                             static_cast<float>(at.y - half * 0.25), static_cast<float>(half * 0.26),
+                             static_cast<float>(half * 1.10), static_cast<float>(half * 0.13));
             canvas.fill();
 
             // The blade: a straight spine down the left, the cutting edge
@@ -699,14 +730,13 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             canvas.fill();
             canvas.beginPath();
             canvas.roundRect(static_cast<float>(blade - half * 0.13),
-                             static_cast<float>(at.y - half * 0.16),
-                             static_cast<float>(half * 0.26), static_cast<float>(half * 1.02),
-                             static_cast<float>(half * 0.13));
+                             static_cast<float>(at.y - half * 0.16), static_cast<float>(half * 0.26),
+                             static_cast<float>(half * 1.02), static_cast<float>(half * 0.13));
             canvas.fill();
             break;
         }
         case SkillId::Duplicator: {
-            if (tier == 0) {        // two circles splitting apart
+            if (tier == 0) { // two circles splitting apart
                 // Overlapping by a sliver, so the pair still shares a pinched
                 // neck: a cell caught mid-division, not two coins side by side.
                 // The arcs outside each half say which way they are going.
@@ -716,8 +746,8 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
                 const double r = half * 0.48;
                 const double apart = half * 0.44;
                 for (const double side : {-1.0, 1.0}) {
-                    canvas.fillCircle(static_cast<float>(at.x + side * apart),
-                                      static_cast<float>(at.y), static_cast<float>(r));
+                    canvas.fillCircle(static_cast<float>(at.x + side * apart), static_cast<float>(at.y),
+                                      static_cast<float>(r));
                 }
                 canvas.setLineWidth(static_cast<float>(size * 0.08));
                 for (const double side : {-1.0, 1.0}) {
@@ -728,22 +758,22 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
                                static_cast<float>(facing + 0.6), false);
                     canvas.stroke();
                 }
-            } else {                // three circles
+            } else { // three circles
                 // Point-up triangle, lowered by half the difference between
                 // its top and bottom reach so the three sit centred in the node.
                 const double r = half * 0.46;
                 const double spoke = half * 0.64;
                 const double lift = (spoke - spoke * 0.5) * 0.5;
                 for (int i = 0; i < 3; ++i) {
-                    const Vec2 c = at + Vec2::fromAngle(-kPi * 0.5 + kTau * i / 3.0, spoke) +
-                                   Vec2{0.0, lift};
+                    const Vec2 c =
+                        at + Vec2::fromAngle(-kPi * 0.5 + kTau * i / 3.0, spoke) + Vec2{0.0, lift};
                     canvas.fillCircle(static_cast<float>(c.x), static_cast<float>(c.y),
                                       static_cast<float>(r));
                 }
             }
             break;
         }
-        case SkillId::Magnetism: {      // a horseshoe magnet
+        case SkillId::Magnetism: { // a horseshoe magnet
             // A thick U opening upward, its two poles cut off by a gap across
             // each arm -- the cut is what makes a U a magnet. Filled shapes
             // rather than one stroke, so the poles are solid blocks and not
@@ -761,22 +791,25 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             canvas.beginPath();
             canvas.moveTo(x(-outer), y(cut));
             canvas.lineTo(x(-outer), y(bendY));
-            canvas.arc(x(0.0), y(bendY), static_cast<float>(outer), static_cast<float>(kPi), 0.0f, true);
+            canvas.arc(x(0.0), y(bendY), static_cast<float>(outer), static_cast<float>(kPi), 0.0f,
+                       true);
             canvas.lineTo(x(outer), y(cut));
             canvas.lineTo(x(inner), y(cut));
             canvas.lineTo(x(inner), y(bendY));
-            canvas.arc(x(0.0), y(bendY), static_cast<float>(inner), 0.0f, static_cast<float>(kPi), false);
+            canvas.arc(x(0.0), y(bendY), static_cast<float>(inner), 0.0f, static_cast<float>(kPi),
+                       false);
             canvas.lineTo(x(-inner), y(cut));
             canvas.fill();
             for (const double side : {-1.0, 1.0}) {
                 const double left = side < 0.0 ? -outer : inner;
                 canvas.beginPath();
-                canvas.rect(x(left), y(top), static_cast<float>(weight), static_cast<float>(cut - gap - top));
+                canvas.rect(x(left), y(top), static_cast<float>(weight),
+                            static_cast<float>(cut - gap - top));
                 canvas.fill();
             }
             break;
         }
-        case SkillId::Prestige: {      // two chevrons climbing
+        case SkillId::Prestige: { // two chevrons climbing
             // Stroked rather than filled: a chevron is a bent line, and round
             // caps and joins give it the same soft ends every other mark has.
             canvas.setLineWidth(static_cast<float>(size * 0.16));
@@ -792,7 +825,7 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             }
             break;
         }
-        case SkillId::Luck: {          // a die showing five
+        case SkillId::Luck: { // a die showing five
             // The Dice petal's face: a rounded square outline, tilted the way
             // the petal draws itself, with five pips. Stroked rather than
             // filled, so the pips read without knowing the node's colour.
@@ -815,7 +848,7 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             }
             break;
         }
-        case SkillId::Poison: {        // a drop of venom and a bubble
+        case SkillId::Poison: { // a drop of venom and a bubble
             // A teardrop: a round base, and two straight sides running from
             // its tangents up to the tip, so the outline has no kink. The
             // bubble at its shoulder is what says venom rather than water.
@@ -835,11 +868,11 @@ void drawIcon(Canvas& canvas, SkillId id, int tier, Vec2 at, double size) {
             canvas.closePath();
             canvas.fill();
             canvas.fillCircle(static_cast<float>(at.x + size * 0.30),
-                              static_cast<float>(at.y - size * 0.22),
-                              static_cast<float>(size * 0.10));
+                              static_cast<float>(at.y - size * 0.22), static_cast<float>(size * 0.10));
             break;
         }
-        default: break;
+        default:
+            break;
     }
     canvas.restore();
 }
@@ -902,7 +935,9 @@ void drawAvatar(Canvas& canvas, Vec2 at, double radius, Vec2 eye) {
 }
 
 /// Share the same magnitude suffixes as inventory and combat readouts.
-std::string abbreviateStat(double value) { return abbreviate(value); }
+std::string abbreviateStat(double value) {
+    return abbreviate(value);
+}
 
 /// A connector from `from` to `to`, 10 clear of each end; dashed from `from`.
 void drawLink(Canvas& canvas, Vec2 from, Vec2 to, bool dashed) {
@@ -995,14 +1030,15 @@ bool TalentsPanel::render(MenuContext& ctx) {
     const Rect inner{panel.x + kInset, panel.y + kInset, panel.w - kInset * 2.0,
                      panel.h - kInset * 2.0};
     double topRow = 0;
-    for (const Node& node : nodes_) topRow = std::max(topRow, node.grid.y);
+    for (const Node& node : nodes_)
+        topRow = std::max(topRow, node.grid.y);
     const Vec2 origin{inner.x + inner.w * 0.5, inner.bottom() - kStep * topRow - kTreeBottom};
     const Vec2 flower = origin + Vec2{0.0, kStep * topRow + kFlowerDrop};
 
     // -- the chrome's rects ---------------------------------------------------
     const double rowMiddle = panel.y + kPad + kTitleSize * kLine * 0.5;
-    const Rect closeSquare{panel.right() - kCloseFromRight, rowMiddle - kCloseSide * 0.5,
-                           kCloseSide, kCloseSide};
+    const Rect closeSquare{panel.right() - kCloseFromRight, rowMiddle - kCloseSide * 0.5, kCloseSide,
+                           kCloseSide};
     const Rect closeHit{closeSquare.x - kCloseRimGap, closeSquare.y - kCloseRimGap,
                         kCloseSide + kCloseRimGap * 2.0, kCloseSide + kCloseRimGap * 2.0};
     const double resetWidth =
@@ -1017,7 +1053,8 @@ bool TalentsPanel::render(MenuContext& ctx) {
                             kBadgeHitExtra,
                         kBadgeHitHeight};
     bool anyOwned = false;
-    for (int s = 0; s < kSkillCount; ++s) anyOwned |= skills.level(static_cast<SkillId>(s)) >= 0;
+    for (int s = 0; s < kSkillCount; ++s)
+        anyOwned |= skills.level(static_cast<SkillId>(s)) >= 0;
 
     const bool overClose = live && closeHit.contains(mouse);
     const bool overReset = live && anyOwned && resetHit.contains(mouse);
@@ -1032,7 +1069,8 @@ bool TalentsPanel::render(MenuContext& ctx) {
     scrollTarget_ = std::clamp(scrollTarget_, 0.0, maxColumn_);
     scroll_ += (scrollTarget_ - scroll_) * ease(dtMs, kScrollRate);
 
-    for (Node& node : nodes_) node.at = origin + project(node.grid, scroll_, topRow);
+    for (Node& node : nodes_)
+        node.at = origin + project(node.grid, scroll_, topRow);
 
     // -- what each node is ----------------------------------------------------
     const auto owned = [&](const Node& node) {
@@ -1041,9 +1079,7 @@ bool TalentsPanel::render(MenuContext& ctx) {
     const auto costOf = [&](const Node& node) {
         return skillPurchaseCost(skills, node.skill, node.tier);
     };
-    const auto affordable = [&](const Node& node) {
-        return !owned(node) && costOf(node) <= points;
-    };
+    const auto affordable = [&](const Node& node) { return !owned(node) && costOf(node) <= points; };
 
     // Exactly one node answers the cursor: the last drawn, which is the one
     // on top, and never through the chrome drawn over the tree.
@@ -1244,9 +1280,10 @@ bool TalentsPanel::render(MenuContext& ctx) {
     // the tree already multiplies; outside the world -- or steering somebody
     // else's flower -- the level curve stands in.
     const SelfState& self = ctx.net.view().self();
-    const double health = self.maxHealth > 0.0 && !ctx.net.controllingFlower()
-                              ? self.maxHealth
-                              : maxHealthForLevel(profile.level) * skills.statScale(SkillId::PlayerHealth);
+    const double health =
+        self.maxHealth > 0.0 && !ctx.net.controllingFlower()
+            ? self.maxHealth
+            : maxHealthForLevel(profile.level) * skills.statScale(SkillId::PlayerHealth);
     const double bodyDamage = kDisplayBodyDamage * skills.statScale(SkillId::Damage);
     const double statX = flower.x + kStatX;
     const auto statLine = [&](const char* name, std::uint32_t color, double value, double middle) {
@@ -1257,7 +1294,7 @@ bool TalentsPanel::render(MenuContext& ctx) {
     statLine("Flower Health:", kStatHealth, health, flower.y - kStatSize * kLine * 0.5);
     statLine("Body Damage:", kStatDamage, bodyDamage, flower.y + kStatSize * kLine * 0.5);
 
-    canvas.restore();  // the tree's clip
+    canvas.restore(); // the tree's clip
 
     // Reset, the title and the close button, over the tree.
     drawFlorrButton(canvas, resetRect, anyOwned ? kResetFace : kResetIdleFace, kButtonBorder,
@@ -1282,8 +1319,7 @@ bool TalentsPanel::render(MenuContext& ctx) {
         if (node.tooltip > 1e-3) {
             const std::vector<TipRow> rows = tooltipRows(node.skill, node.tier);
             const Vec2 size = tipSize(rows);
-            paintTip(canvas,
-                     {tipLeft(node.at.x, size.x, viewWidth), node.at.y - kTipAbove - size.y},
+            paintTip(canvas, {tipLeft(node.at.x, size.x, viewWidth), node.at.y - kTipAbove - size.y},
                      rows, node.tooltip);
         }
         if (node.hint > 1e-3) {
@@ -1293,7 +1329,7 @@ bool TalentsPanel::render(MenuContext& ctx) {
                      node.hint);
         }
     }
-    canvas.restore();  // the window's fade
+    canvas.restore(); // the window's fade
     return keepOpen;
 }
 

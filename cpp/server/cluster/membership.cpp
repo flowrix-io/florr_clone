@@ -19,7 +19,7 @@ namespace {
 constexpr const char* kDatabaseFiles[] = {"", ".journal", ".journal.next"};
 
 bool exists(const std::string& path) {
-    struct stat info {};
+    struct stat info{};
     return ::stat(path.c_str(), &info) == 0;
 }
 
@@ -29,21 +29,26 @@ bool move(const std::string& from, const std::string& to) {
 
 } // namespace
 
-std::string membershipPathFor(const std::string& databasePath) { return databasePath + ".cluster"; }
-std::string copyPathFor(const std::string& databasePath) { return databasePath + ".replica"; }
+std::string membershipPathFor(const std::string& databasePath) {
+    return databasePath + ".cluster";
+}
+std::string copyPathFor(const std::string& databasePath) {
+    return databasePath + ".replica";
+}
 
 std::string serverName(const std::string& name) {
     std::string out;
     for (const char c : name) {
         if (out.size() >= kMaxServerName) break;
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
-            c == '-') {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' ||
+            c == '_' || c == '-') {
             out += c;
         } else if (c == ' ' && !out.empty() && out.back() != '-') {
             out += '-';
         }
     }
-    while (!out.empty() && out.back() == '-') out.pop_back();
+    while (!out.empty() && out.back() == '-')
+        out.pop_back();
     return out.empty() ? std::string("server") : out;
 }
 
@@ -71,7 +76,8 @@ Membership Membership::load(const std::string& path, std::string& note) {
     }
     std::string text;
     char chunk[512];
-    while (const std::size_t got = std::fread(chunk, 1, sizeof chunk, file)) text.append(chunk, got);
+    while (const std::size_t got = std::fread(chunk, 1, sizeof chunk, file))
+        text.append(chunk, got);
     std::fclose(file);
     Json root;
     std::string error;
@@ -94,7 +100,9 @@ Membership Membership::load(const std::string& path, std::string& note) {
 
 bool Membership::save(const std::string& path, std::string& errorOut) const {
     Json root = Json::object();
-    root["role"] = Json(std::string(role == Role::Gateway ? "gateway" : role == Role::Shard ? "shard" : "alone"));
+    root["role"] = Json(std::string(role == Role::Gateway ? "gateway"
+                                    : role == Role::Shard ? "shard"
+                                                          : "alone"));
     root["key"] = Json(key);
     root["name"] = Json(name);
     root["id"] = Json(id);
@@ -134,7 +142,8 @@ bool promote(const std::string& databasePath, std::string& note) {
     // Any of its three files is a database to lose: a first run killed before
     // its first save has only a journal.
     bool had = false;
-    for (const char* suffix : kDatabaseFiles) had = had || exists(databasePath + suffix);
+    for (const char* suffix : kDatabaseFiles)
+        had = had || exists(databasePath + suffix);
     const std::string aside = had ? setAside(databasePath) : std::string();
     if (had && aside.empty()) {
         note = databasePath + ": could not be moved aside";
@@ -179,13 +188,14 @@ bool unlink(const std::string& databasePath, std::string& note) {
 
 std::string setAside(const std::string& path) {
     const std::size_t slash = path.rfind('/');
-    const std::string base =
-        (slash == std::string::npos ? std::string() : path.substr(0, slash + 1)) + "database_independent";
+    const std::string base = (slash == std::string::npos ? std::string() : path.substr(0, slash + 1)) +
+                             "database_independent";
     std::string target;
     for (int n = 1; target.empty(); ++n) {
         const std::string name = base + (n == 1 ? std::string() : "-" + std::to_string(n)) + ".json";
         bool taken = false;
-        for (const char* suffix : kDatabaseFiles) taken = taken || exists(name + suffix);
+        for (const char* suffix : kDatabaseFiles)
+            taken = taken || exists(name + suffix);
         if (!taken) target = name;
     }
     // The file itself last: a stop halfway leaves it where it was, and its

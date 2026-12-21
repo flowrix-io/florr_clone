@@ -66,7 +66,7 @@ struct Frame {
 enum class Decoded { Frame, NeedMore, Error };
 /// Takes the frame at the front of `data`, if all of it is there. A server
 /// end takes only masked frames (`fromClient`), a client end only unmasked.
-Decoded decode(const std::byte* data, std::size_t size, bool fromClient, Frame& out, std::size_t& consumed,
-               std::string& error);
+Decoded decode(const std::byte* data, std::size_t size, bool fromClient, Frame& out,
+               std::size_t& consumed, std::string& error);
 
 } // namespace flix::net::ws

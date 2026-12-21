@@ -67,8 +67,8 @@ void drawPortalCracks(Canvas& canvas, double radius, std::uint32_t seed, double 
             double width = std::pow(static_cast<double>(count - i - 1) / count, taper) * widest;
             if (i == 0) width = 0.0;
             if (i == 1) width *= 0.5;
-            points[static_cast<std::size_t>(i)] = {reach * std::cos(heading),
-                                                   reach * std::sin(heading), width};
+            points[static_cast<std::size_t>(i)] = {reach * std::cos(heading), reach * std::sin(heading),
+                                                   width};
             reach += unit() * 0.2 + 0.2;
             heading += (unit() * kPi * 0.5 - kPi * 0.25) * (count - i) / count;
         }
@@ -87,8 +87,10 @@ void drawPortalCracks(Canvas& canvas, double radius, std::uint32_t seed, double 
         canvas.beginPath();
         for (int i = 0; i < count; ++i) {
             const auto [x, y] = vertex(i, 1.0);
-            if (i == 0) canvas.moveTo(x, y);
-            else canvas.lineTo(x, y);
+            if (i == 0)
+                canvas.moveTo(x, y);
+            else
+                canvas.lineTo(x, y);
         }
         for (int i = count - 1; i >= 0; --i) {
             const auto [x, y] = vertex(i, -1.0);
@@ -127,16 +129,15 @@ void WorldRenderer::drawRift(Canvas& canvas, const Camera& camera, double timeSe
     if (riftOpenedAtSeconds_ < 0.0) riftOpenedAtSeconds_ = timeSeconds;
     if (rift_.realm != realm_) return;
     // The opening's ease: 1 - e^(-0.003078 t), t in milliseconds.
-    const double opening =
-        1.0 - std::exp(-0.003078 * (timeSeconds - riftOpenedAtSeconds_) * 1000.0);
-    const auto seed = static_cast<std::uint32_t>(
-        static_cast<std::int64_t>(rift_.position.x) * 31 + static_cast<std::int64_t>(rift_.position.y));
+    const double opening = 1.0 - std::exp(-0.003078 * (timeSeconds - riftOpenedAtSeconds_) * 1000.0);
+    const auto seed = static_cast<std::uint32_t>(static_cast<std::int64_t>(rift_.position.x) * 31 +
+                                                 static_cast<std::int64_t>(rift_.position.y));
     drawPortal(canvas, camera, rift_.position, rift_.radius, 0x000000u, seed, timeSeconds, opening);
 }
 
-void WorldRenderer::drawPortal(Canvas& canvas, const Camera& camera, Vec2 centre,
-                               double worldRadius, std::uint32_t color, std::uint32_t pad,
-                               double timeSeconds, double opening) const {
+void WorldRenderer::drawPortal(Canvas& canvas, const Camera& camera, Vec2 centre, double worldRadius,
+                               std::uint32_t color, std::uint32_t pad, double timeSeconds,
+                               double opening) const {
     // Cracks reach four radii, where nothing else on a warp passes 1.6.
     const double cull = (color & 0xFFFFFFu) == 0u ? kRiftCullRadii : kTeleporterCullRadii;
     if (!camera.visibleWorld(worldRadius * cull).contains(centre)) return;
@@ -209,8 +210,10 @@ void WorldRenderer::drawPortal(Canvas& canvas, const Camera& camera, Vec2 centre
             const double angle = turn + corner * kTau / 6.0;
             const auto x = static_cast<float>(std::cos(angle) * size);
             const auto y = static_cast<float>(std::sin(angle) * size);
-            if (corner == 0) canvas.moveTo(x, y);
-            else canvas.lineTo(x, y);
+            if (corner == 0)
+                canvas.moveTo(x, y);
+            else
+                canvas.lineTo(x, y);
         }
         canvas.closePath();
         canvas.setLineWidth(static_cast<float>((0.2 + 0.1 * k) * size));

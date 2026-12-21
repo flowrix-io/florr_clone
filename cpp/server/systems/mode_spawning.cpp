@@ -40,8 +40,8 @@ void ModeSpawner::resolvePools(const ContentRegistry& content) {
         // The maze borrows the mob GROUP its biome is drawn from: a garden
         // maze is full of garden mobs, and it says so by name rather than by
         // an index into a 3x3 grid the maze has nothing to do with.
-        const std::uint16_t group = content.mobGroupIndex(
-            kMazeBiomeGroups[static_cast<std::size_t>(biome)]);
+        const std::uint16_t group =
+            content.mobGroupIndex(kMazeBiomeGroups[static_cast<std::size_t>(biome)]);
         for (const MobGroupMember& member : content.mobGroup(group).members) {
             const MobConfig& config = content.mob(member.mob);
             bool excluded = false;
@@ -64,7 +64,8 @@ void ModeSpawner::resolvePools(const ContentRegistry& content) {
 
 std::uint16_t ModeSpawner::pickWeighted(const std::vector<PoolEntry>& pool, Rng& rng) const {
     double total = 0.0;
-    for (const PoolEntry& entry : pool) total += entry.weight;
+    for (const PoolEntry& entry : pool)
+        total += entry.weight;
     if (!(total > 0.0)) return kInvalidIndex;
     double roll = rng.unit() * total;
     for (const PoolEntry& entry : pool) {
@@ -76,7 +77,8 @@ std::uint16_t ModeSpawner::pickWeighted(const std::vector<PoolEntry>& pool, Rng&
 
 Rarity ModeSpawner::rollArenaTier(Rng& rng) const {
     double total = 0.0;
-    for (const double w : kArenaTierWeights) total += w;
+    for (const double w : kArenaTierWeights)
+        total += w;
     double roll = rng.unit() * total;
     for (std::size_t i = 0; i < kArenaTierWeights.size(); ++i) {
         roll -= kArenaTierWeights[i];
@@ -93,8 +95,8 @@ bool ModeSpawner::nearPlayer(Realm realm, Vec2 at, double gap) const {
     return false;
 }
 
-bool ModeSpawner::nearMob(World& world, const SpatialGrid& grid, Realm realm, Vec2 at,
-                          double radius, double gap) {
+bool ModeSpawner::nearMob(World& world, const SpatialGrid& grid, Realm realm, Vec2 at, double radius,
+                          double gap) {
     // Own radius plus clearance; the grid has already accounted for every
     // other body's size by filing it fat.
     grid.query(realm, at, radius + gap, candidates_);
@@ -133,8 +135,10 @@ void ModeSpawner::count(World& world, const std::vector<RealmPoint>& players,
         if (transform.realm == Realm::Arena) ++census_.arenaMobs;
         if (transform.realm == kCustomRealm) {
             // An apex is the clock's, not the crowd's: it is counted apart.
-            if (type.rarity == Rarity::Apex) ++census_.customApex;
-            else ++census_.customMobs;
+            if (type.rarity == Rarity::Apex)
+                ++census_.customApex;
+            else
+                ++census_.customMobs;
         }
         if (transform.realm != Realm::Maze) return;
         ++census_.mazeMobs;
@@ -148,8 +152,8 @@ void ModeSpawner::count(World& world, const std::vector<RealmPoint>& players,
 
 void ModeSpawner::run(World& world, const Terrain& terrain, const ContentRegistry& content,
                       SpawnSystem& spawner, const SpatialGrid& grid,
-                      const std::vector<RealmPoint>& players,
-                      const std::vector<RealmPoint>& laps, Rng& rng, double nowMillis) {
+                      const std::vector<RealmPoint>& players, const std::vector<RealmPoint>& laps,
+                      Rng& rng, double nowMillis) {
     if (nowMillis < nextPassMillis_) return;
     nextPassMillis_ = nowMillis + kModeSpawnIntervalMillis;
 
@@ -165,8 +169,7 @@ void ModeSpawner::run(World& world, const Terrain& terrain, const ContentRegistr
 }
 
 void ModeSpawner::runArena(World& world, const Terrain& terrain, const ContentRegistry& content,
-                           SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng,
-                           double nowMillis) {
+                           SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis) {
     if (arenaPool_.empty()) return;
     const int target = std::min(kArenaMaxMobs, census_.arenaPlayers * kArenaMobsPerPlayer);
     const int needed = std::min(kArenaSpawnsPerPass, target - census_.arenaMobs);
@@ -185,8 +188,8 @@ void ModeSpawner::runArena(World& world, const Terrain& terrain, const ContentRe
             // hitbox keeps its edge as far off a flower as an ant's does.
             if (nearPlayer(Realm::Arena, at, kArenaSpawnPlayerGap + radius)) continue;
             if (nearMob(world, grid, Realm::Arena, at, radius, kArenaSpawnMobGap)) continue;
-            if (spawner.spawnMob(world, terrain, content, mobIndex, tier, at, Realm::Arena,
-                                 nowMillis, rng) != NULL_ENTITY) {
+            if (spawner.spawnMob(world, terrain, content, mobIndex, tier, at, Realm::Arena, nowMillis,
+                                 rng) != NULL_ENTITY) {
                 ++census_.arenaMobs;
                 placed = true;
             }
@@ -196,7 +199,8 @@ void ModeSpawner::runArena(World& world, const Terrain& terrain, const ContentRe
 
 Rarity ModeSpawner::rollCustomTier(Rng& rng) const {
     double total = 0.0;
-    for (const double w : kCustomTierWeights) total += w;
+    for (const double w : kCustomTierWeights)
+        total += w;
     double roll = rng.unit() * total;
     for (std::size_t i = 0; i < kCustomTierWeights.size(); ++i) {
         roll -= kCustomTierWeights[i];
@@ -205,8 +209,8 @@ Rarity ModeSpawner::rollCustomTier(Rng& rng) const {
     return Rarity::Ultra;
 }
 
-bool ModeSpawner::customSpot(World& world, const Terrain& terrain, const SpatialGrid& grid,
-                             Rng& rng, double radius, Vec2& out) {
+bool ModeSpawner::customSpot(World& world, const Terrain& terrain, const SpatialGrid& grid, Rng& rng,
+                             double radius, Vec2& out) {
     const Rect bounds = terrain.realmBounds(kCustomRealm);
     const double inset = radius + kCustomSpawnEdgeMargin;
     if (bounds.w <= 2.0 * inset || bounds.h <= 2.0 * inset) return false;
@@ -228,8 +232,7 @@ bool ModeSpawner::customSpot(World& world, const Terrain& terrain, const Spatial
 }
 
 void ModeSpawner::runCustom(World& world, const Terrain& terrain, const ContentRegistry& content,
-                            SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng,
-                            double nowMillis) {
+                            SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis) {
     if (customPool_.empty()) return;
     const int target = std::min(kCustomMaxMobs, census_.customPlayers * kCustomMobsPerPlayer);
     const int needed = std::min(kCustomSpawnsPerPass, target - census_.customMobs);
@@ -263,16 +266,15 @@ void ModeSpawner::runCustom(World& world, const Terrain& terrain, const ContentR
     if (!customSpot(world, terrain, grid, rng, content.mobStats(apex, Rarity::Apex).radius, at)) {
         return;
     }
-    if (spawner.spawnMob(world, terrain, content, apex, Rarity::Apex, at, kCustomRealm, nowMillis,
-                         rng, /*clockGated=*/false) != NULL_ENTITY) {
+    if (spawner.spawnMob(world, terrain, content, apex, Rarity::Apex, at, kCustomRealm, nowMillis, rng,
+                         /*clockGated=*/false) != NULL_ENTITY) {
         ++census_.customApex;
         nextCustomApexMillis_ = nowMillis + kCustomApexIntervalMillis;
     }
 }
 
 void ModeSpawner::runMaze(World& world, const Terrain& terrain, const ContentRegistry& content,
-                          SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng,
-                          double nowMillis) {
+                          SpawnSystem& spawner, const SpatialGrid& grid, Rng& rng, double nowMillis) {
     if (mazePool_.empty()) return;
     const Maze& maze = activeMaze();
     const int dim = maze.gridDim();
@@ -289,7 +291,7 @@ void ModeSpawner::runMaze(World& world, const Terrain& terrain, const ContentReg
         for (int attempt = 0; attempt < kMazeSpawnAttempts; ++attempt) {
             const int gx = static_cast<int>(rng.below(static_cast<std::uint32_t>(dim)));
             const int gy = static_cast<int>(rng.below(static_cast<std::uint32_t>(dim)));
-            if (maze.cellValue(gx, gy) != 1) continue;   // plain floor cells only
+            if (maze.cellValue(gx, gy) != 1) continue; // plain floor cells only
             const Vec2 at{kMazeOriginX + (gx + 0.2 + rng.unit() * 0.6) * kMazeCellSize,
                           kMazeOriginY + (gy + 0.2 + rng.unit() * 0.6) * kMazeCellSize};
             if (!mazeBodyFits(maze, at, commonRadius)) continue;
@@ -303,15 +305,17 @@ void ModeSpawner::runMaze(World& world, const Terrain& terrain, const ContentReg
             if (zone < 0) continue;
             int tierIndex = zone;
             const double roll = rng.unit();
-            if (roll < kMazeTierUpChance) tierIndex = std::min(kMazeZoneCount - 1, tierIndex + 1);
-            else if (roll < kMazeTierUpChance + kMazeTierDownChance) tierIndex = std::max(0, tierIndex - 1);
+            if (roll < kMazeTierUpChance)
+                tierIndex = std::min(kMazeZoneCount - 1, tierIndex + 1);
+            else if (roll < kMazeTierUpChance + kMazeTierDownChance)
+                tierIndex = std::max(0, tierIndex - 1);
             const Rarity tier = clampRarity(tierIndex);
 
             const double tierRadius = content.mobStats(mobIndex, tier).radius;
             if (tierRadius > commonRadius && !mazeBodyFits(maze, at, tierRadius)) continue;
 
-            if (spawner.spawnMob(world, terrain, content, mobIndex, tier, at, Realm::Maze,
-                                 nowMillis, rng) != NULL_ENTITY) {
+            if (spawner.spawnMob(world, terrain, content, mobIndex, tier, at, Realm::Maze, nowMillis,
+                                 rng) != NULL_ENTITY) {
                 ++census_.mazeMobs;
             }
             break;
@@ -319,9 +323,8 @@ void ModeSpawner::runMaze(World& world, const Terrain& terrain, const ContentReg
     }
 }
 
-void ModeSpawner::runMazeBosses(World& world, const Terrain& terrain,
-                                const ContentRegistry& content, SpawnSystem& spawner, Rng& rng,
-                                double nowMillis) {
+void ModeSpawner::runMazeBosses(World& world, const Terrain& terrain, const ContentRegistry& content,
+                                SpawnSystem& spawner, Rng& rng, double nowMillis) {
     if (mazePool_.empty()) return;
     const Maze& maze = activeMaze();
     int toSpawn = kMazeBossCount - census_.mazeBosses;
@@ -364,7 +367,8 @@ void ModeSpawner::clearMaze(World& world, CommandBuffer& commands) {
     });
     // Destroyed, not killed: a mob removed by the rotation was not fought, so
     // it pays out nothing.
-    for (const Entity e : doomed_) commands.destroy(e);
+    for (const Entity e : doomed_)
+        commands.destroy(e);
     mazePoolReady_ = false;
 }
 

@@ -62,7 +62,7 @@ struct WaveBiomeInfo {
     /// The gauge's bar, drawn over a black track. Garden, desert and ocean
     /// are flooooio's BIOME_GAUGE_COLORS; it has no other biomes.
     std::uint32_t gaugeColor;
-    const char* tile;           ///< maps/tiles art the disc is paved with
+    const char* tile; ///< maps/tiles art the disc is paved with
 };
 inline constexpr std::array<WaveBiomeInfo, kWaveBiomeCount> kWaveBiomes{{
     {"garden", "Garden", 0x1EA761u, "grass_c_0.svg"},
@@ -121,9 +121,9 @@ inline constexpr double kWaveApexChance = 0.001;
 inline constexpr double kWaveEternalHealthScale = 10.0;
 inline constexpr double kWaveApexHealthScale = 50.0;
 inline constexpr double waveHealthScale(Rarity rarity) {
-    return rarity == Rarity::Apex     ? kWaveApexHealthScale
+    return rarity == Rarity::Apex      ? kWaveApexHealthScale
            : rarity == Rarity::Eternal ? kWaveEternalHealthScale
-                                      : 1.0;
+                                       : 1.0;
 }
 /// How full the disc may get before the spawner waits and the rest of the wave
 /// comes as room is made; neither is flooooio's. A count, against special
@@ -166,7 +166,7 @@ struct WaveMob {
 
 /// flooooio's MobSpawner: one wave's budget, turned into mobs a few at a time.
 class WaveSpawner {
-public:
+  public:
     /// Starts `wave`: a fresh budget and, from wave 15, a 15% chance of a
     /// special wave (one mob family in a swarm, on a 1000 point bonus).
     /// `forcedGroup` picks the special wave, for a test; kOrdinaryWave rules
@@ -196,7 +196,7 @@ public:
     /// would not be spent within kWaveSpawnWindow of the wave.
     double pace() const { return pace_; }
 
-private:
+  private:
     int totalTime_ = -1;
     int group_ = -1;
     int points_ = 0;

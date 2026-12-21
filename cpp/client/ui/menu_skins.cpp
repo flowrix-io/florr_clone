@@ -186,7 +186,9 @@ constexpr double kPublishRepeatSeconds = 1.5;
 /// The page going away writes it as well; this is for a tab that is killed.
 constexpr double kDraftSaveSeconds = 1.0;
 
-double round1(double v) { return std::round(v * 10.0) / 10.0; }
+double round1(double v) {
+    return std::round(v * 10.0) / 10.0;
+}
 
 /// `String(round1(v))`: an integral value prints without a decimal point, and
 /// a negative zero prints as "0", both of which JS does and printf does not.
@@ -236,12 +238,30 @@ std::uint32_t hsvToRgb(double h, double s, double v) {
     const double m = v - c;
     double r = 0, g = 0, b = 0;
     switch (static_cast<int>(h / 60.0)) {
-        case 0: r = c; g = x; break;
-        case 1: r = x; g = c; break;
-        case 2: g = c; b = x; break;
-        case 3: g = x; b = c; break;
-        case 4: r = x; b = c; break;
-        default: r = c; b = x; break;
+        case 0:
+            r = c;
+            g = x;
+            break;
+        case 1:
+            r = x;
+            g = c;
+            break;
+        case 2:
+            g = c;
+            b = x;
+            break;
+        case 3:
+            g = x;
+            b = c;
+            break;
+        case 4:
+            r = x;
+            b = c;
+            break;
+        default:
+            r = c;
+            b = x;
+            break;
     }
     const auto byte = [m](double channel) {
         return static_cast<std::uint32_t>(std::lround(clamp(channel + m, 0.0, 1.0) * 255.0));
@@ -263,9 +283,12 @@ void rgbToHsv(std::uint32_t rgb, double& h, double& s, double& v) {
     s = span / peak;
     if (span <= 0) return;
     double hue = 0;
-    if (peak == r) hue = std::fmod((g - b) / span, 6.0);
-    else if (peak == g) hue = (b - r) / span + 2.0;
-    else hue = (r - g) / span + 4.0;
+    if (peak == r)
+        hue = std::fmod((g - b) / span, 6.0);
+    else if (peak == g)
+        hue = (b - r) / span + 2.0;
+    else
+        hue = (r - g) / span + 4.0;
     hue *= 60.0;
     h = hue < 0 ? hue + 360.0 : hue;
 }
@@ -287,9 +310,9 @@ constexpr std::uint32_t kValueKey = 0x7C5C0002u;
 constexpr std::uint32_t kHueKey = 0x7C5C0003u;
 
 struct PickerRamps {
-    std::vector<std::uint8_t> saturation;   ///< kRampTexels x 1, white -> clear
-    std::vector<std::uint8_t> value;        ///< 1 x kRampTexels, clear -> black
-    std::vector<std::uint8_t> hue;          ///< 1 x kHueTexels, 0 -> 360 degrees
+    std::vector<std::uint8_t> saturation; ///< kRampTexels x 1, white -> clear
+    std::vector<std::uint8_t> value;      ///< 1 x kRampTexels, clear -> black
+    std::vector<std::uint8_t> hue;        ///< 1 x kHueTexels, 0 -> 360 degrees
 };
 
 const PickerRamps& pickerRamps() {
@@ -334,7 +357,8 @@ std::size_t utf8Length(const std::string& s) {
 std::string clipChars(const std::string& s, std::size_t n) {
     if (utf8Length(s) <= n) return s;
     std::size_t at = 0;
-    for (std::size_t i = 0; i + 1 < n && at < s.size(); ++i) at = utf8Next(s, at);
+    for (std::size_t i = 0; i + 1 < n && at < s.size(); ++i)
+        at = utf8Next(s, at);
     return s.substr(0, at) + "\xe2\x80\xa6";
 }
 
@@ -354,7 +378,9 @@ void clipRound(Canvas& canvas, Rect r, double radius) {
 /// standard input's band, the field padding in, the first line's middle a
 /// half-line below a 6px top margin.
 constexpr double kEditorLineHeight = kInputTextSize * 1.5;
-double editorTextX(Rect editor) { return inputFieldBand(editor).x + kInputPadding; }
+double editorTextX(Rect editor) {
+    return inputFieldBand(editor).x + kInputPadding;
+}
 double editorFirstLine(Rect editor) {
     return inputFieldBand(editor).y + 6.0 + kEditorLineHeight * 0.5;
 }
@@ -362,8 +388,7 @@ double editorFirstLine(Rect editor) {
 /// Panel text: white, outlined so it reads over the card and over the board,
 /// and vertically centred on the y it is given -- which is what lets a row's
 /// contents be laid out against the row's own middle.
-TextStyle label(double size, Align align = Align::Left,
-                std::uint32_t fill = kPaper) {
+TextStyle label(double size, Align align = Align::Left, std::uint32_t fill = kPaper) {
     TextStyle style;
     style.size = size;
     style.align = align;
@@ -428,9 +453,12 @@ constexpr double kViewRowH = kViewChipH + 10.0;
 
 const char* kindLabel(SkinKind kind) {
     switch (kind) {
-        case SkinKind::Petal: return "Petal";
-        case SkinKind::Mob: return "Mob";
-        case SkinKind::Skin: break;
+        case SkinKind::Petal:
+            return "Petal";
+        case SkinKind::Mob:
+            return "Mob";
+        case SkinKind::Skin:
+            break;
     }
     return "Skin";
 }
@@ -486,12 +514,18 @@ using Shape = SkinShape;
 
 const char* shortType(ShapeType t) {
     switch (t) {
-        case ShapeType::Circle: return "Circle";
-        case ShapeType::Ellipse: return "Ellipse";
-        case ShapeType::Rect: return "Rect";
-        case ShapeType::Polygon: return "Polygon";
-        case ShapeType::Curve: return "Curve";
-        default: return "Line";
+        case ShapeType::Circle:
+            return "Circle";
+        case ShapeType::Ellipse:
+            return "Ellipse";
+        case ShapeType::Rect:
+            return "Rect";
+        case ShapeType::Polygon:
+            return "Polygon";
+        case ShapeType::Curve:
+            return "Curve";
+        default:
+            return "Line";
     }
 }
 
@@ -500,19 +534,41 @@ Shape defaultShape(ShapeType t) {
     s.t = t;
     switch (t) {
         case ShapeType::Circle:
-            s.r = 10; s.fill = "#3a86ff"; break;
+            s.r = 10;
+            s.fill = "#3a86ff";
+            break;
         case ShapeType::Ellipse:
-            s.rx = 10; s.ry = 6; s.fill = "#3a86ff"; break;
+            s.rx = 10;
+            s.ry = 6;
+            s.fill = "#3a86ff";
+            break;
         case ShapeType::Rect:
-            s.rx = 8; s.ry = 8; s.fill = "#3a86ff"; break;
+            s.rx = 8;
+            s.ry = 8;
+            s.fill = "#3a86ff";
+            break;
         case ShapeType::Line:
-            s.x = -10; s.x2 = 10; s.stroke = "#111111"; s.sw = 2; break;
+            s.x = -10;
+            s.x2 = 10;
+            s.stroke = "#111111";
+            s.sw = 2;
+            break;
         case ShapeType::Curve:
-            s.x = -12; s.y = 4; s.x2 = 12; s.y2 = 4;
-            s.cx1 = -8; s.cy1 = -14; s.cx2 = 8; s.cy2 = -14;
-            s.stroke = "#111111"; s.sw = 2; break;
+            s.x = -12;
+            s.y = 4;
+            s.x2 = 12;
+            s.y2 = 4;
+            s.cx1 = -8;
+            s.cy1 = -14;
+            s.cx2 = 8;
+            s.cy2 = -14;
+            s.stroke = "#111111";
+            s.sw = 2;
+            break;
         case ShapeType::Polygon:
-            s.points = {0, -12, 11, 8, -11, 8}; s.fill = "#3a86ff"; break;
+            s.points = {0, -12, 11, 8, -11, 8};
+            s.fill = "#3a86ff";
+            break;
     }
     return s;
 }
@@ -573,34 +629,85 @@ std::string skinCode(const std::vector<Shape>& shapes) {
 // --- actions ---------------------------------------------------------------
 
 enum class Act : std::uint8_t {
-    None, Close, Tab, AddShape, SelectShape, MoveShape, DelShape, Step, Fill, Stroke,
-    Picker, PickSquare, PickHue, AddVertex, DelVertex, TextMode, Publish, Reset, Equip,
-    Unequip, Delete, ConfirmDelete, CancelDelete, Sort, Like, Dislike, Favorite, CopyCode,
-    Edit, StopEdit,
+    None,
+    Close,
+    Tab,
+    AddShape,
+    SelectShape,
+    MoveShape,
+    DelShape,
+    Step,
+    Fill,
+    Stroke,
+    Picker,
+    PickSquare,
+    PickHue,
+    AddVertex,
+    DelVertex,
+    TextMode,
+    Publish,
+    Reset,
+    Equip,
+    Unequip,
+    Delete,
+    ConfirmDelete,
+    CancelDelete,
+    Sort,
+    Like,
+    Dislike,
+    Favorite,
+    CopyCode,
+    Edit,
+    StopEdit,
     /// The petal and mob half: the kind chips (`i` a SkinKind), the Shape /
     /// Stats switch (`i` 1 for Stats), a mob's behaviour (`i` a CreationAi)
     /// and its spawn group (`dir` -1 or +1), the footer's Export and Add to
     /// game, and a Browse card's Copy JSON and Add to game (`id`).
-    Kind, View, Ai, Group, Export, AddToGame, CopyJson, AddCard,
+    Kind,
+    View,
+    Ai,
+    Group,
+    Export,
+    AddToGame,
+    CopyJson,
+    AddCard,
     /// A mob design's Drops view: pick row `i`, turn its petal (`dir`), step
     /// its chance (`delta`), remove it, or add one.
-    DropSelect, DropPetal, DropChance, DropRemove, DropAdd,
+    DropSelect,
+    DropPetal,
+    DropChance,
+    DropRemove,
+    DropAdd,
     /// The Stats or Drops view as its data-file JSON, or back.
     Json,
     /// The selected shape's gradient: `i` a SkinGradient; and the colour
     /// its gradient runs into (`color`, "" for none).
-    Gradient, Fill2,
+    Gradient,
+    Fill2,
 };
 
 /// A shape's numbers, then a design's (CreationStats).
 enum class Field : std::uint8_t {
-    X, Y, R, Rx, Ry, Rot, Sw, GAngle,
-    Damage, Health, Reload, Count, Size, Speed, Xp,
+    X,
+    Y,
+    R,
+    Rx,
+    Ry,
+    Rot,
+    Sw,
+    GAngle,
+    Damage,
+    Health,
+    Reload,
+    Count,
+    Size,
+    Speed,
+    Xp,
 };
 
 struct Action {
     Act k = Act::None;
-    int i = 0;              ///< shape index, tab, or shape type
+    int i = 0; ///< shape index, tab, or shape type
     int dir = 0;
     Field field = Field::X;
     double delta = 0;
@@ -636,12 +743,12 @@ struct Handle {
 /// fourteen pixels apart.
 struct Layout {
     Rect panel;
-    Rect tabs;      ///< the tab row, full content width
-    Rect body;      ///< everything between the tabs and the footer
-    Rect footer;    ///< name field and the two actions
-    Rect preview;   ///< the drawing board, top of the left column
-    Rect left;      ///< board, shape palette and shape list
-    Rect right;     ///< the selected shape's properties, or the text editor
+    Rect tabs;    ///< the tab row, full content width
+    Rect body;    ///< everything between the tabs and the footer
+    Rect footer;  ///< name field and the two actions
+    Rect preview; ///< the drawing board, top of the left column
+    Rect left;    ///< board, shape palette and shape list
+    Rect right;   ///< the selected shape's properties, or the text editor
 };
 
 Layout layoutOf(Rect panel) {
@@ -927,14 +1034,13 @@ struct Studio {
     void drawConfirm(Canvas&, Vec2 mouse);
     /// A button that registers its own hit region, so the input pass that runs
     /// before the next paint knows what was under the cursor.
-    void actionButton(Canvas&, Rect, const std::string& label, const Action&,
-                      std::uint32_t fill, double textSize = kBodySize);
+    void actionButton(Canvas&, Rect, const std::string& label, const Action&, std::uint32_t fill,
+                      double textSize = kBodySize);
     void actionChip(Canvas&, Rect, const std::string& label, const Action&,
                     std::uint32_t fill = kRowFill, double textSize = kCaptionSize);
     void iconBtn(Canvas&, Rect, int kind, const Action&);
     /// A pill on a card's vote row: `glyph` 0 like, 1 dislike, 2 star.
-    void votePill(Canvas&, Rect, int glyph, const std::string& count, bool active,
-                  const Action&);
+    void votePill(Canvas&, Rect, int glyph, const std::string& count, bool active, const Action&);
 
     // input
     bool handleInput(MenuContext&);
@@ -965,8 +1071,8 @@ struct Studio {
     /// false, with the reason in the chat, when it has no name or no shapes.
     bool designReady(MenuContext&, SkinCheck& out);
     /// Asks the app to add a design to this build's own game.
-    void requestAddToGame(MenuContext&, SkinKind, const std::string& name,
-                          const std::vector<Shape>&, const CreationStats&);
+    void requestAddToGame(MenuContext&, SkinKind, const std::string& name, const std::vector<Shape>&,
+                          const CreationStats&);
     /// The part of all this that outlives the page, and putting it back.
     SkinDraft draft() const;
     void restore(const SkinDraft&);
@@ -1015,8 +1121,8 @@ void Studio::addRegion(Rect r, const Action& action) {
     regions.push_back({{x0, y0, x1 - x0, y1 - y0}, action});
 }
 
-void Studio::actionButton(Canvas& canvas, Rect r, const std::string& caption,
-                          const Action& action, std::uint32_t fill, double textSize) {
+void Studio::actionButton(Canvas& canvas, Rect r, const std::string& caption, const Action& action,
+                          std::uint32_t fill, double textSize) {
     ui::button(canvas, r, caption, hovering && hover == action, false, buttonStyle(fill, textSize));
     addRegion(r, action);
 }
@@ -1083,8 +1189,10 @@ void Studio::votePill(Canvas& canvas, Rect r, int glyph, const std::string& coun
             const double radius = i % 2 == 0 ? 6.5 : 2.7;
             const auto px = static_cast<float>(gx + std::cos(a) * radius);
             const auto py = static_cast<float>(cy + 0.5 + std::sin(a) * radius);
-            if (i == 0) canvas.moveTo(px, py);
-            else canvas.lineTo(px, py);
+            if (i == 0)
+                canvas.moveTo(px, py);
+            else
+                canvas.lineTo(px, py);
         }
     } else {
         // A like points up and a dislike down: drawn, as the shape rows'
@@ -1139,8 +1247,8 @@ void Studio::stepper(Canvas& canvas, Rect r, const char* caption, Field field, d
 }
 
 /// The swatch grid. Returns the y the next block may start at.
-double Studio::drawPalette(Canvas& canvas, Rect r, const char* caption,
-                           const std::string& current, PickerTarget target) {
+double Studio::drawPalette(Canvas& canvas, Rect r, const char* caption, const std::string& current,
+                           PickerTarget target) {
     const bool isFill = target == PickerTarget::Fill;
     ui::text(canvas, caption, r.x, r.y + 7.0, label(kCaptionSize));
     // The first cell is "none": no fill / no outline, which is a real choice.
@@ -1170,7 +1278,10 @@ double Studio::drawPalette(Canvas& canvas, Rect r, const char* caption,
             }
             canvas.restore();
             strokeRound(canvas, {cell.x + 1, cell.y + 1, cell.w - 2, cell.h - 2}, 3.0,
-                        custom ? kAccentPurple : open ? kPaper : kInk, custom || open ? 2.5 : 1.0);
+                        custom ? kAccentPurple
+                        : open ? kPaper
+                               : kInk,
+                        custom || open ? 2.5 : 1.0);
             Action pick;
             pick.k = Act::Picker;
             pick.i = target == PickerTarget::Fill ? 0 : target == PickerTarget::Stroke ? 1 : 2;
@@ -1323,8 +1434,9 @@ void Studio::drawPreview(Canvas& canvas) {
         for (const Handle& h : handles()) {
             const Vec2 p = toPx(h.lx, h.ly);
             const bool control = h.kind == HandleKind::Control1 || h.kind == HandleKind::Control2;
-            setFill(canvas, control ? kHandleControl
-                                    : h.kind == HandleKind::Anchor ? kAccentPurple : kPaper);
+            setFill(canvas, control                        ? kHandleControl
+                            : h.kind == HandleKind::Anchor ? kAccentPurple
+                                                           : kPaper);
             setStroke(canvas, kInk);
             canvas.setLineWidth(1.0f);
             canvas.beginPath();
@@ -1341,8 +1453,8 @@ void Studio::drawPreview(Canvas& canvas) {
     }
     canvas.restore();
 
-    ui::text(canvas, textMode ? "Live preview" : "Drag the handles to shape it",
-             pr.x + pr.w / 2, pr.bottom() + 12.0, label(kCaptionSize, Align::Centre));
+    ui::text(canvas, textMode ? "Live preview" : "Drag the handles to shape it", pr.x + pr.w / 2,
+             pr.bottom() + 12.0, label(kCaptionSize, Align::Centre));
 }
 
 void Studio::drawShapeList(Canvas& canvas, Rect view) {
@@ -1380,8 +1492,8 @@ void Studio::drawShapeList(Canvas& canvas, Rect view) {
             // its name belongs to the button rather than to the page.
             {
                 TextCaptureScope off(false);
-                ui::text(canvas, std::to_string(i + 1) + ". " + shortType(s.t),
-                         swatch.right() + 8.0, row.y + kRowCard * 0.5, label(kBodySize));
+                ui::text(canvas, std::to_string(i + 1) + ". " + shortType(s.t), swatch.right() + 8.0,
+                         row.y + kRowCard * 0.5, label(kBodySize));
             }
 
             const double bx = row.right() - 3.0 * 22.0 - 2.0 * 3.0 - 4.0;
@@ -1409,8 +1521,8 @@ void Studio::drawShapeList(Canvas& canvas, Rect view) {
     canvas.restore();
     regionClip = outerClip;
 
-    scrollbar(canvas, {view.x + 2, view.y + 5, view.w - 7, view.h - 10},
-              shapeScroll.contentHeight, shapeScroll.offset, kAccentPurple, kScrollbarWidth);
+    scrollbar(canvas, {view.x + 2, view.y + 5, view.w - 7, view.h - 10}, shapeScroll.contentHeight,
+              shapeScroll.offset, kAccentPurple, kScrollbarWidth);
 }
 
 void Studio::drawProps(Canvas& canvas, Rect r, double timeSeconds) {
@@ -1462,16 +1574,13 @@ void Studio::drawProps(Canvas& canvas, Rect r, double timeSeconds) {
         actionChip(canvas, {r.x, cy, 96.0, 24.0}, "Add point", add, kRowFill, kBodySize);
         Action del;
         del.k = Act::DelVertex;
-        actionChip(canvas, {r.x + 104.0, cy, 96.0, 24.0}, "Remove point", del, kRowFill,
-                   kBodySize);
+        actionChip(canvas, {r.x + 104.0, cy, 96.0, 24.0}, "Remove point", del, kRowFill, kBodySize);
         cy += 32.0;
     }
 
     if (s->t == ShapeType::Curve) {
-        ui::text(canvas, "Drag the two round handles to bend it;", r.x, cy + 8.0,
-                 label(kCaptionSize));
-        ui::text(canvas, "a fill closes the curve into a blob.", r.x, cy + 22.0,
-                 label(kCaptionSize));
+        ui::text(canvas, "Drag the two round handles to bend it;", r.x, cy + 8.0, label(kCaptionSize));
+        ui::text(canvas, "a fill closes the curve into a blob.", r.x, cy + 22.0, label(kCaptionSize));
         cy += 34.0;
     }
 
@@ -1496,8 +1605,8 @@ Rect Studio::drawViewSwitch(Canvas& canvas, Rect r) {
         pick.k = Act::View;
         pick.i = i;
         const bool active = i == 2 ? dropsView : i == 1 ? statsView : !statsView && !dropsView;
-        actionChip(canvas, {r.x + i * (kViewChipW + kTabGap), r.y, kViewChipW, kViewChipH},
-                   kLabels[i], pick, active ? kAccentPurple : kRowFill, kBodySize);
+        actionChip(canvas, {r.x + i * (kViewChipW + kTabGap), r.y, kViewChipW, kViewChipH}, kLabels[i],
+                   pick, active ? kAccentPurple : kRowFill, kBodySize);
     }
     // The Stats and Drops views have a data-file form too, at the row's end.
     if (statsView || dropsView) {
@@ -1570,8 +1679,7 @@ void Studio::drawStats(Canvas& canvas, Rect r, double timeSeconds) {
         actionChip(canvas, {r.x, cy + 16.0, kArrowW, 22.0}, "<", back, kRowFill, kBodySize);
         const Rect well{r.x + kArrowW + 4.0, cy + 16.0, r.w - 2 * (kArrowW + 4.0), 22.0};
         fillRound(canvas, well, 3.0, kWell);
-        ui::text(canvas, stats.group.empty() ? std::string("Nothing (spawn it by hand)")
-                                             : stats.group,
+        ui::text(canvas, stats.group.empty() ? std::string("Nothing (spawn it by hand)") : stats.group,
                  well.x + well.w / 2, well.y + well.h / 2, label(kBodySize, Align::Centre));
         Action next = back;
         next.dir = 1;
@@ -1582,8 +1690,8 @@ void Studio::drawStats(Canvas& canvas, Rect r, double timeSeconds) {
 
     ui::text(canvas, "Description", r.x, cy + 7.0, label(kCaptionSize));
     descRect = {r.x, cy + 16.0, r.w, 30.0};
-    inputField(canvas, descRect, stats.description, "What it does", descField.focused,
-               timeSeconds, &descField);
+    inputField(canvas, descRect, stats.description, "What it does", descField.focused, timeSeconds,
+               &descField);
     cy = descRect.bottom() + 14.0;
 
     const std::string id = creationId(skinName);
@@ -1608,8 +1716,10 @@ namespace {
 /// name or id holds it, case-blind.
 std::vector<std::uint16_t> dropCandidates(const std::string& search) {
     std::string needle = lowerCase(search);
-    while (!needle.empty() && needle.front() == ' ') needle.erase(0, 1);
-    while (!needle.empty() && needle.back() == ' ') needle.pop_back();
+    while (!needle.empty() && needle.front() == ' ')
+        needle.erase(0, 1);
+    while (!needle.empty() && needle.back() == ' ')
+        needle.pop_back();
     const ContentRegistry& registry = content();
     std::vector<std::uint16_t> out;
     const auto consider = [&](std::uint16_t index) {
@@ -1624,7 +1734,8 @@ std::vector<std::uint16_t> dropCandidates(const std::string& search) {
     for (std::size_t i = registry.filePetalCount(); i < registry.petalCount(); ++i) {
         consider(static_cast<std::uint16_t>(i));
     }
-    for (const std::uint16_t index : registry.petalDisplayOrder()) consider(index);
+    for (const std::uint16_t index : registry.petalDisplayOrder())
+        consider(index);
     return out;
 }
 
@@ -1654,8 +1765,8 @@ void Studio::turnDropPetal(int row, int steps) {
 void Studio::drawDrops(Canvas& canvas, Rect r, double timeSeconds) {
     ui::text(canvas, "Drops", r.x, r.y + 7.0, label(kSectionSize));
     double cy = r.y + 22.0;
-    ui::text(canvas, "Each row is a petal and the chance a common one drops it;",
-             r.x, cy, label(kCaptionSize));
+    ui::text(canvas, "Each row is a petal and the chance a common one drops it;", r.x, cy,
+             label(kCaptionSize));
     cy += 15.0;
     ui::text(canvas, "rarer copies drop rarer petals. Used in the Custom mode.", r.x, cy,
              label(kCaptionSize));
@@ -1694,8 +1805,7 @@ void Studio::drawDrops(Canvas& canvas, Rect r, double timeSeconds) {
         const std::uint16_t petal = content().petalIndex(drop.petal);
         const bool usable = petalIsDesignDrop(content(), petal);
         const bool design = petal < content().petalCount() && content().petal(petal).creation;
-        std::string name = petal < content().petalCount() ? content().petal(petal).name
-                                                          : drop.petal;
+        std::string name = petal < content().petalCount() ? content().petal(petal).name : drop.petal;
         // A studio petal is marked, so it is not taken for the game's own of
         // the same name.
         if (design && usable) name += " *";
@@ -1708,8 +1818,8 @@ void Studio::drawDrops(Canvas& canvas, Rect r, double timeSeconds) {
         // deleted petal design) is kept, as typed, but the server skips it:
         // said here in its colour.
         const TextStyle nameStyle = label(kBodySize, Align::Centre, usable ? kPaper : 0xFF8080u);
-        ui::text(canvas, usable ? name : name + " (no drop)", well.x + well.w / 2,
-                 well.y + well.h / 2, nameStyle);
+        ui::text(canvas, usable ? name : name + " (no drop)", well.x + well.w / 2, well.y + well.h / 2,
+                 nameStyle);
         canvas.restore();
         Action select;
         select.k = Act::DropSelect;
@@ -1731,8 +1841,7 @@ void Studio::drawDrops(Canvas& canvas, Rect r, double timeSeconds) {
         const Rect chance{x, cy, kChanceW, kRowH};
         fillRound(canvas, chance, 3.0, kWell);
         ui::text(canvas, numberText(std::round(drop.chance * 1000.0) / 10.0) + "%",
-                 chance.x + chance.w / 2, chance.y + chance.h / 2,
-                 label(kBodySize, Align::Centre));
+                 chance.x + chance.w / 2, chance.y + chance.h / 2, label(kBodySize, Align::Centre));
         x += kChanceW + kGap;
         Action more = less;
         more.delta = 0.01;
@@ -1747,8 +1856,7 @@ void Studio::drawDrops(Canvas& canvas, Rect r, double timeSeconds) {
     }
 
     if (stats.drops.empty()) {
-        ui::text(canvas, "No drops yet: it leaves nothing behind.", r.x, cy + 6.0,
-                 label(kCaptionSize));
+        ui::text(canvas, "No drops yet: it leaves nothing behind.", r.x, cy + 6.0, label(kCaptionSize));
         cy += 18.0;
     }
     if (static_cast<int>(stats.drops.size()) < kMaxCreationDrops) {
@@ -1761,21 +1869,20 @@ void Studio::drawDrops(Canvas& canvas, Rect r, double timeSeconds) {
                  label(kCaptionSize));
         cy += 18.0;
     }
-    ui::text(canvas, "Shift-click < > or - + for ten steps.", r.x, cy + 4.0,
+    ui::text(canvas, "Shift-click < > or - + for ten steps.", r.x, cy + 4.0, label(kCaptionSize));
+    ui::text(canvas, "* your studio's petals: publish a Petal design to drop it.", r.x, cy + 19.0,
              label(kCaptionSize));
-    ui::text(canvas, "* your studio's petals: publish a Petal design to drop it.", r.x,
-             cy + 19.0, label(kCaptionSize));
 }
 
-void Studio::drawPicker(Canvas& canvas, Rect r, const std::string& current,
-                        double timeSeconds) {
+void Studio::drawPicker(Canvas& canvas, Rect r, const std::string& current, double timeSeconds) {
     const double squareH = std::min(kPickerSquareMaxH, r.h - kPickerCaption - 4.0);
     if (squareH < kPickerSquareMinH) return;
 
-    ui::text(canvas, picker == PickerTarget::Fill    ? "Custom fill"
-                     : picker == PickerTarget::Fill2 ? "Custom gradient end"
-                                                     : "Custom outline", r.x,
-             r.y + 7.0, label(kCaptionSize));
+    ui::text(canvas,
+             picker == PickerTarget::Fill    ? "Custom fill"
+             : picker == PickerTarget::Fill2 ? "Custom gradient end"
+                                             : "Custom outline",
+             r.x, r.y + 7.0, label(kCaptionSize));
     Action close;
     close.k = Act::Picker;
     close.dir = 1;
@@ -1811,8 +1918,7 @@ void Studio::drawPicker(Canvas& canvas, Rect r, const std::string& current,
     const double mx = square.x + pickS * square.w;
     const double my = square.y + (1.0 - pickV) * square.h;
     canvas.beginPath();
-    canvas.arc(static_cast<float>(mx), static_cast<float>(my), 5.0f, 0.0f,
-               static_cast<float>(kPi * 2));
+    canvas.arc(static_cast<float>(mx), static_cast<float>(my), 5.0f, 0.0f, static_cast<float>(kPi * 2));
     canvas.setLineWidth(3.0f);
     canvas.stroke();
     setStroke(canvas, kPaper);
@@ -1837,8 +1943,8 @@ void Studio::drawPicker(Canvas& canvas, Rect r, const std::string& current,
     const Rect chip{cx, top, r.right() - cx, 26.0};
     if (current.empty()) {
         fillRound(canvas, chip, 3.0, kSwatchNone);
-        ui::text(canvas, picker == PickerTarget::Stroke ? "No outline" : "No fill",
-                 chip.x + chip.w / 2, chip.y + chip.h / 2, label(kCaptionSize, Align::Centre));
+        ui::text(canvas, picker == PickerTarget::Stroke ? "No outline" : "No fill", chip.x + chip.w / 2,
+                 chip.y + chip.h / 2, label(kCaptionSize, Align::Centre));
     } else {
         fillRound(canvas, chip, 3.0, hexColor(current));
     }
@@ -1893,9 +1999,9 @@ void Studio::drawCodeEditor(Canvas& canvas, Rect r, const std::string& buffer,
             TextSelection onLine;
             onLine.anchor = sel.begin() > lineStart ? sel.begin() - lineStart : 0;
             onLine.caret = std::min(sel.end(), i) - lineStart;
-            selectionHighlight(canvas, run, onLine,
-                               Rect{band.x, baseY - kEditorLineHeight * 0.5, band.w,
-                                    kEditorLineHeight});
+            selectionHighlight(
+                canvas, run, onLine,
+                Rect{band.x, baseY - kEditorLineHeight * 0.5, band.w, kEditorLineHeight});
         }
         if (baseY < band.bottom()) ui::text(canvas, line, run.originX, baseY, body);
 
@@ -1941,15 +2047,16 @@ void Studio::drawCommandHelp(Canvas& canvas, Rect r) {
     std::string rest = textError;
     while (!rest.empty() && hy <= r.bottom()) {
         std::size_t take = rest.size();
-        while (take > 1 && measure(rest.substr(0, take), kCaptionSize) > r.w) --take;
+        while (take > 1 && measure(rest.substr(0, take), kCaptionSize) > r.w)
+            --take;
         if (take < rest.size()) {
             const std::size_t space = rest.rfind(' ', take);
             if (space != std::string::npos && space > 0) take = space;
         }
-        ui::text(canvas, rest.substr(0, take), r.x, hy, label(kCaptionSize, Align::Left,
-                                                              kErrorText));
+        ui::text(canvas, rest.substr(0, take), r.x, hy, label(kCaptionSize, Align::Left, kErrorText));
         rest.erase(0, take);
-        while (!rest.empty() && rest.front() == ' ') rest.erase(0, 1);
+        while (!rest.empty() && rest.front() == ' ')
+            rest.erase(0, 1);
         hy += 15.0;
     }
 }
@@ -1958,18 +2065,20 @@ namespace {
 
 /// `text` wrapped by hand at `width` from (x, y), a line every 15px, while
 /// above `bottom`. Returns the y under the last line drawn.
-double wrappedCaption(Canvas& canvas, std::string text, double x, double y, double width,
-                      double bottom, const TextStyle& style) {
+double wrappedCaption(Canvas& canvas, std::string text, double x, double y, double width, double bottom,
+                      const TextStyle& style) {
     while (!text.empty() && y <= bottom) {
         std::size_t take = text.size();
-        while (take > 1 && measure(text.substr(0, take), kCaptionSize) > width) --take;
+        while (take > 1 && measure(text.substr(0, take), kCaptionSize) > width)
+            --take;
         if (take < text.size()) {
             const std::size_t space = text.rfind(' ', take);
             if (space != std::string::npos && space > 0) take = space;
         }
         ui::text(canvas, text.substr(0, take), x, y, style);
         text.erase(0, take);
-        while (!text.empty() && text.front() == ' ') text.erase(0, 1);
+        while (!text.empty() && text.front() == ' ')
+            text.erase(0, 1);
         y += 15.0;
     }
     return y;
@@ -1988,8 +2097,8 @@ void Studio::syncJson(bool force) {
     jsonDrops = dropsView;
     jsonSynced = stats;
     jsonShownFrom = stats;
-    jsonBuffer = dropsView ? creationDropsEditorText(stats)
-                           : creationEditorText(kind, skinName, shapes, stats);
+    jsonBuffer =
+        dropsView ? creationDropsEditorText(stats) : creationEditorText(kind, skinName, shapes, stats);
     jsonError.clear();
     jsonNotes.clear();
     jsonScroll = 0;
@@ -2018,8 +2127,8 @@ void Studio::applyJson() {
 void Studio::scrollJsonToCaret() {
     if (jsonRect.w <= 0) return;
     const std::size_t caret = std::min(jsonField.selection.caret, jsonBuffer.size());
-    const int line = static_cast<int>(std::count(jsonBuffer.begin(),
-                                                 jsonBuffer.begin() + static_cast<long>(caret), '\n'));
+    const int line = static_cast<int>(
+        std::count(jsonBuffer.begin(), jsonBuffer.begin() + static_cast<long>(caret), '\n'));
     const int lines = static_cast<int>(std::count(jsonBuffer.begin(), jsonBuffer.end(), '\n')) + 1;
     const int visible = std::max(1, static_cast<int>((jsonRect.h - 12.0) / kEditorLineHeight));
     if (line < jsonScroll) jsonScroll = line;
@@ -2036,7 +2145,10 @@ void Studio::drawJsonEditor(Canvas& canvas, Rect r, double timeSeconds) {
 void Studio::drawJsonHelp(Canvas& canvas, Rect r) {
     double hy = r.y + 8.0;
     const bool mob = kind == SkinKind::Mob;
-    ui::text(canvas, jsonDrops ? "mob_drops.json rows" : mob ? "mobs.json entry" : "petals.json entry",
+    ui::text(canvas,
+             jsonDrops ? "mob_drops.json rows"
+             : mob     ? "mobs.json entry"
+                       : "petals.json entry",
              r.x, hy, label(kSectionSize));
     hy += 20.0;
     const TextStyle caption = label(kCaptionSize);
@@ -2053,8 +2165,9 @@ void Studio::drawJsonHelp(Canvas& canvas, Rect r) {
                                      : ": poison, heal, projectile, petMobType, lightRadius...") +
                                 " The Stats view's numbers are here too.",
                             r.x, hy, r.w, r.bottom(), caption);
-        hy = wrappedCaption(canvas, "Mobs it names must be designs: custom_mob:<id> (a card's "
-                                    "Copy JSON tells you its id).",
+        hy = wrappedCaption(canvas,
+                            "Mobs it names must be designs: custom_mob:<id> (a card's "
+                            "Copy JSON tells you its id).",
                             r.x, hy + 4.0, r.w, r.bottom(), caption);
     }
     hy += 6.0;
@@ -2066,7 +2179,8 @@ void Studio::drawJsonHelp(Canvas& canvas, Rect r) {
     for (const std::string& n : jsonNotes) {
         if (hy > r.bottom()) break;
         hy = wrappedCaption(canvas, n, r.x, hy, r.w, r.bottom(),
-                            label(kCaptionSize, Align::Left, kErrorText)) + 3.0;
+                            label(kCaptionSize, Align::Left, kErrorText)) +
+             3.0;
     }
 }
 
@@ -2122,8 +2236,7 @@ void Studio::drawVoteRow(Canvas& canvas, Rect r, const CustomSkin& skin) {
     Action like;
     like.k = Act::Like;
     like.id = skin.id;
-    votePill(canvas, {r.x, r.y, pillW, r.h}, 0, abbreviate(skin.likes), mine == SkinVote::Like,
-             like);
+    votePill(canvas, {r.x, r.y, pillW, r.h}, 0, abbreviate(skin.likes), mine == SkinVote::Like, like);
     Action dislike = like;
     dislike.k = Act::Dislike;
     votePill(canvas, {r.x + pillW + 4.0, r.y, pillW, r.h}, 1, abbreviate(skin.dislikes),
@@ -2211,8 +2324,7 @@ void Studio::drawBrowse(Canvas& canvas, const std::string& me, double timeSecond
                  board.bottom() + 30.0, label(kCaptionSize, Align::Centre));
         const double actionsY = card.bottom() - 32.0;
         const double toolsY = actionsY - 6.0 - kToolRowH;
-        drawVoteRow(canvas, {card.x + 8.0, toolsY - 6.0 - kVoteRowH, cardW - 16.0, kVoteRowH},
-                    skin);
+        drawVoteRow(canvas, {card.x + 8.0, toolsY - 6.0 - kVoteRowH, cardW - 16.0, kVoteRowH}, skin);
 
         const bool mine = lowerCase(skin.author) == me;
         const bool canDelete = isAdmin() || mine;
@@ -2227,15 +2339,17 @@ void Studio::drawBrowse(Canvas& canvas, const std::string& me, double timeSecond
         copy.id = skin.id;
         const bool copied = copiedId == skin.id && timeSeconds - copiedAt < kCopiedSeconds;
         actionChip(canvas, {card.x + 8.0, toolsY, copyW, kToolRowH},
-                   copied ? "Copied!" : design ? "Copy JSON" : "Copy code", copy,
-                   copied ? kAccent : kRowFill);
+                   copied   ? "Copied!"
+                   : design ? "Copy JSON"
+                            : "Copy code",
+                   copy, copied ? kAccent : kRowFill);
         if (mine) {
             Action edit;
             edit.k = Act::Edit;
             edit.id = skin.id;
             const bool editingThis = editingId == skin.id;
-            actionChip(canvas, {card.x + 8.0 + copyW + 4.0, toolsY, kEditW, kToolRowH}, "Edit",
-                       edit, editingThis ? kAccentPurple : kRowFill);
+            actionChip(canvas, {card.x + 8.0 + copyW + 4.0, toolsY, kEditW, kToolRowH}, "Edit", edit,
+                       editingThis ? kAccentPurple : kRowFill);
         }
 
         // A takedown is a glyph beside the Equip button, not a second labelled
@@ -2261,8 +2375,7 @@ void Studio::drawBrowse(Canvas& canvas, const std::string& me, double timeSecond
             // button a skin has, so the card still says what it would do.
             const std::string line =
                 skin.kind == SkinKind::Mob
-                    ? numberText(skin.stats.damage) + " dmg, " + numberText(skin.stats.health) +
-                          " hp"
+                    ? numberText(skin.stats.damage) + " dmg, " + numberText(skin.stats.health) + " hp"
                     : numberText(skin.stats.damage) + " dmg, " + numberText(skin.stats.health) +
                           " hp, " + numberText(skin.stats.reloadSeconds) + "s";
             fillRound(canvas, action, 3.0, kRowFill);
@@ -2307,14 +2420,12 @@ void Studio::drawConfirm(Canvas& canvas, Vec2 mouse) {
 
     Action no;
     no.k = Act::CancelDelete;
-    ui::button(canvas, cancel, "Cancel", cancel.contains(mouse), false,
-               buttonStyle(kNeutralFill));
+    ui::button(canvas, cancel, "Cancel", cancel.contains(mouse), false, buttonStyle(kNeutralFill));
     addRegion(cancel, no);
 
     Action yes;
     yes.k = Act::ConfirmDelete;
-    ui::button(canvas, accept, "Delete", accept.contains(mouse), false,
-               buttonStyle(kDangerFill));
+    ui::button(canvas, accept, "Delete", accept.contains(mouse), false, buttonStyle(kDangerFill));
     addRegion(accept, yes);
 }
 
@@ -2342,9 +2453,8 @@ void Studio::draw(MenuContext& ctx) {
     if (tab == Tab::Create) {
         drawPreview(canvas);
         if (textMode) {
-            drawCommandHelp(canvas, {layout.left.x, layout.preview.bottom() + 22.0,
-                                     layout.left.w, layout.body.bottom() -
-                                                        (layout.preview.bottom() + 22.0)});
+            drawCommandHelp(canvas, {layout.left.x, layout.preview.bottom() + 22.0, layout.left.w,
+                                     layout.body.bottom() - (layout.preview.bottom() + 22.0)});
             drawTextEditor(canvas, layout.right, ctx.timeSeconds);
         } else if (jsonOpen()) {
             // The board stays; under it, what the JSON may hold and what of it
@@ -2355,13 +2465,12 @@ void Studio::draw(MenuContext& ctx) {
             drawJsonEditor(canvas, column, ctx.timeSeconds);
         } else {
             const double listTop = layout.preview.bottom() + 22.0;
-            ui::text(canvas, "Add shape", layout.left.x, listTop + 7.0,
-                     label(kSectionSize));
+            ui::text(canvas, "Add shape", layout.left.x, listTop + 7.0, label(kSectionSize));
 
             // Two rows of three; six types do not fit legibly on one.
-            static const ShapeType kTypes[] = {ShapeType::Circle,  ShapeType::Ellipse,
-                                               ShapeType::Rect,    ShapeType::Polygon,
-                                               ShapeType::Line,    ShapeType::Curve};
+            static const ShapeType kTypes[] = {ShapeType::Circle, ShapeType::Ellipse,
+                                               ShapeType::Rect,   ShapeType::Polygon,
+                                               ShapeType::Line,   ShapeType::Curve};
             constexpr int perRow = 3;
             constexpr double gap = 4.0;
             const double bw = (layout.left.w - (perRow - 1) * gap) / perRow;
@@ -2371,21 +2480,23 @@ void Studio::draw(MenuContext& ctx) {
                 Action add;
                 add.k = Act::AddShape;
                 add.i = static_cast<int>(kTypes[i]);
-                actionChip(canvas,
-                           {layout.left.x + col * (bw + gap), by + row * 26.0, bw, 22.0},
+                actionChip(canvas, {layout.left.x + col * (bw + gap), by + row * 26.0, bw, 22.0},
                            shortType(kTypes[i]), add);
             }
             const double afterChips = by + 2 * 26.0 + 6.0;
-            drawShapeList(canvas, {layout.left.x, afterChips, layout.left.w,
-                                   layout.body.bottom() - afterChips});
+            drawShapeList(
+                canvas, {layout.left.x, afterChips, layout.left.w, layout.body.bottom() - afterChips});
             if (kind == SkinKind::Skin) {
                 drawProps(canvas, layout.right, ctx.timeSeconds);
             } else {
                 if (kind != SkinKind::Mob) dropsView = false;
                 const Rect column = drawViewSwitch(canvas, layout.right);
-                if (dropsView) drawDrops(canvas, column, ctx.timeSeconds);
-                else if (statsView) drawStats(canvas, column, ctx.timeSeconds);
-                else drawProps(canvas, column, ctx.timeSeconds);
+                if (dropsView)
+                    drawDrops(canvas, column, ctx.timeSeconds);
+                else if (statsView)
+                    drawStats(canvas, column, ctx.timeSeconds);
+                else
+                    drawProps(canvas, column, ctx.timeSeconds);
             }
         }
         drawFooter(canvas, ctx.timeSeconds);
@@ -2418,14 +2529,29 @@ void Studio::step(Field field, double delta) {
         // 0.30000000000000004.
         const auto stepped = [delta](double v) { return std::round((v + delta) * 100.0) / 100.0; };
         switch (field) {
-            case Field::Damage: stats.damage = stepped(stats.damage); break;
-            case Field::Health: stats.health = stepped(stats.health); break;
-            case Field::Reload: stats.reloadSeconds = stepped(stats.reloadSeconds); break;
-            case Field::Count: stats.count += delta > 0 ? 1 : -1; break;
-            case Field::Size: stats.size = stepped(stats.size); break;
-            case Field::Speed: stats.speed = stepped(stats.speed); break;
-            case Field::Xp: stats.xp = stepped(stats.xp); break;
-            default: break;
+            case Field::Damage:
+                stats.damage = stepped(stats.damage);
+                break;
+            case Field::Health:
+                stats.health = stepped(stats.health);
+                break;
+            case Field::Reload:
+                stats.reloadSeconds = stepped(stats.reloadSeconds);
+                break;
+            case Field::Count:
+                stats.count += delta > 0 ? 1 : -1;
+                break;
+            case Field::Size:
+                stats.size = stepped(stats.size);
+                break;
+            case Field::Speed:
+                stats.speed = stepped(stats.speed);
+                break;
+            case Field::Xp:
+                stats.xp = stepped(stats.xp);
+                break;
+            default:
+                break;
         }
         stats = sanitizeCreationStats(kind, stats);
         return;
@@ -2436,22 +2562,39 @@ void Studio::step(Field field, double delta) {
         return round1(clamp(v + delta, lo, hi));
     };
     switch (field) {
-        case Field::X: s->x = set(s->x, -kSkinCoordLimit, kSkinCoordLimit); break;
-        case Field::Y: s->y = set(s->y, -kSkinCoordLimit, kSkinCoordLimit); break;
-        case Field::R: s->r = set(s->r, 0.5, kSkinRadiusLimit); break;
-        case Field::Rx: s->rx = set(s->rx, 0.5, kSkinRadiusLimit); break;
-        case Field::Ry: s->ry = set(s->ry, 0.5, kSkinRadiusLimit); break;
-        case Field::Rot: s->rot = set(s->rot, -180.0, 180.0); break;
-        case Field::Sw: s->sw = set(s->sw, 0.0, kMaxSkinStrokeWidth); break;
+        case Field::X:
+            s->x = set(s->x, -kSkinCoordLimit, kSkinCoordLimit);
+            break;
+        case Field::Y:
+            s->y = set(s->y, -kSkinCoordLimit, kSkinCoordLimit);
+            break;
+        case Field::R:
+            s->r = set(s->r, 0.5, kSkinRadiusLimit);
+            break;
+        case Field::Rx:
+            s->rx = set(s->rx, 0.5, kSkinRadiusLimit);
+            break;
+        case Field::Ry:
+            s->ry = set(s->ry, 0.5, kSkinRadiusLimit);
+            break;
+        case Field::Rot:
+            s->rot = set(s->rot, -180.0, 180.0);
+            break;
+        case Field::Sw:
+            s->sw = set(s->sw, 0.0, kMaxSkinStrokeWidth);
+            break;
         case Field::GAngle: {
             // Wraps, as a direction does: 180 and -180 are the same way.
             double a = round1(s->gangle + delta);
-            while (a > 180.0) a -= 360.0;
-            while (a <= -180.0) a += 360.0;
+            while (a > 180.0)
+                a -= 360.0;
+            while (a <= -180.0)
+                a += 360.0;
             s->gangle = a;
             break;
         }
-        default: break;   // a design's numbers, handled above
+        default:
+            break; // a design's numbers, handled above
     }
 }
 
@@ -2462,10 +2605,22 @@ void Studio::applyDrag(Vec2 mouse) {
     const double cx = clamp(l.x, -kSkinCoordLimit, kSkinCoordLimit);
     const double cy = clamp(l.y, -kSkinCoordLimit, kSkinCoordLimit);
     switch (dragHandle) {
-        case HandleKind::Anchor: s->x = round1(cx); s->y = round1(cy); break;
-        case HandleKind::End: s->x2 = round1(cx); s->y2 = round1(cy); break;
-        case HandleKind::Control1: s->cx1 = round1(cx); s->cy1 = round1(cy); break;
-        case HandleKind::Control2: s->cx2 = round1(cx); s->cy2 = round1(cy); break;
+        case HandleKind::Anchor:
+            s->x = round1(cx);
+            s->y = round1(cy);
+            break;
+        case HandleKind::End:
+            s->x2 = round1(cx);
+            s->y2 = round1(cy);
+            break;
+        case HandleKind::Control1:
+            s->cx1 = round1(cx);
+            s->cy1 = round1(cy);
+            break;
+        case HandleKind::Control2:
+            s->cx2 = round1(cx);
+            s->cy2 = round1(cy);
+            break;
         case HandleKind::Vertex: {
             const std::size_t i = static_cast<std::size_t>(dragVertex) * 2;
             if (i + 1 < s->points.size()) {
@@ -2481,11 +2636,14 @@ std::string* Studio::pickerColour() {
     Shape* s = selectedShape();
     if (s == nullptr) return nullptr;
     switch (picker) {
-        case PickerTarget::Fill: return s->t == ShapeType::Line ? nullptr : &s->fill;
-        case PickerTarget::Stroke: return &s->stroke;
+        case PickerTarget::Fill:
+            return s->t == ShapeType::Line ? nullptr : &s->fill;
+        case PickerTarget::Stroke:
+            return &s->stroke;
         case PickerTarget::Fill2:
             return s->t == ShapeType::Line || s->grad == SkinGradient::None ? nullptr : &s->fill2;
-        case PickerTarget::None: break;
+        case PickerTarget::None:
+            break;
     }
     return nullptr;
 }
@@ -2769,8 +2927,8 @@ std::string Studio::parseShapes(const std::string& source, std::vector<Shape>& o
             return stop != v.c_str() && std::isfinite(value);
         };
 
-        static const char* const kNumKeys[] = {"x",  "y",  "rot", "sw",  "r",   "rx", "ry",
-                                              "x2", "y2", "cx1", "cy1", "cx2", "cy2", "gangle"};
+        static const char* const kNumKeys[] = {"x",  "y",  "rot", "sw",  "r",   "rx",  "ry",
+                                               "x2", "y2", "cx1", "cy1", "cx2", "cy2", "gangle"};
         for (const char* key : kNumKeys) {
             const std::string* v = find(key);
             double parsedValue = 0;
@@ -2808,7 +2966,8 @@ std::string Studio::parseShapes(const std::string& source, std::vector<Shape>& o
         if (const std::string* fill2 = find("fill2")) s.fill2 = *fill2;
         s.gangle = num("gangle", 0);
         // A gradient needs its end colour; fill2 alone turns one on.
-        if (s.grad == SkinGradient::None && !s.fill2.empty() && !find("grad")) s.grad = SkinGradient::Linear;
+        if (s.grad == SkinGradient::None && !s.fill2.empty() && !find("grad"))
+            s.grad = SkinGradient::Linear;
         if (s.fill2.empty()) s.grad = SkinGradient::None;
         // Mirror sanitizeSkinShape's outline defaults for the open shapes, so the
         // live preview matches what publishing would produce.
@@ -2853,11 +3012,11 @@ std::string Studio::parseShapes(const std::string& source, std::vector<Shape>& o
                 return where + "\"points\" has an odd count of numbers (needs x,y pairs)";
             }
             if (pts.size() < 6) {
-                return where + "polygon needs points=x,y,x,y,x,y (\xe2\x89\xa5" "3 points)";
+                return where + "polygon needs points=x,y,x,y,x,y (\xe2\x89\xa5"
+                               "3 points)";
             }
             if (pts.size() > static_cast<std::size_t>(kMaxPolyPoints) * 2) {
-                return where + "polygon allows at most " + std::to_string(kMaxPolyPoints) +
-                       " points";
+                return where + "polygon allows at most " + std::to_string(kMaxPolyPoints) + " points";
             }
             s.points = pts;
         }
@@ -2899,8 +3058,10 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
             const int j = a.i + a.dir;
             if (j < 0 || j >= static_cast<int>(shapes.size())) break;
             std::swap(shapes[static_cast<std::size_t>(a.i)], shapes[static_cast<std::size_t>(j)]);
-            if (selected == a.i) selected = j;
-            else if (selected == j) selected = a.i;
+            if (selected == a.i)
+                selected = j;
+            else if (selected == j)
+                selected = a.i;
             break;
         }
         case Act::DelShape:
@@ -2913,8 +3074,8 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
         case Act::Step: {
             // Shift takes ten steps at once on a design's numbers, whose
             // ranges run to the thousands.
-            const bool shift = ctx.window.keyDown(Key::LeftShift) ||
-                               ctx.window.keyDown(Key::RightShift);
+            const bool shift =
+                ctx.window.keyDown(Key::LeftShift) || ctx.window.keyDown(Key::RightShift);
             step(a.field, shift && a.field >= Field::Damage ? a.delta * 10.0 : a.delta);
             break;
         }
@@ -2940,7 +3101,8 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
                     // A first gradient runs from the fill towards white -- or
                     // towards black, for a fill that is already pale.
                     const std::uint32_t c = hexColor(s->fill);
-                    const int lum = static_cast<int>(((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255)) / 10;
+                    const int lum =
+                        static_cast<int>(((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255)) / 10;
                     s->fill2 = lum > 180 ? "#222222" : "#ffffff";
                 }
             }
@@ -2957,8 +3119,8 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
             // The custom cell toggles its own picker and switches from the
             // other one; the picker's Close button only closes.
             const PickerTarget want = a.i == 0   ? PickerTarget::Fill
-                                    : a.i == 2 ? PickerTarget::Fill2
-                                               : PickerTarget::Stroke;
+                                      : a.i == 2 ? PickerTarget::Fill2
+                                                 : PickerTarget::Stroke;
             if (a.dir == 1 || picker == want) {
                 closePicker();
             } else {
@@ -3006,8 +3168,8 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
             SkinCheck check;
             if (!designReady(ctx, check)) break;
             const std::uint64_t board = skinShapesHash(check.shapes);
-            if (board == sentShapes && skinName == sentName && kind == sentKind &&
-                stats == sentStats && ctx.timeSeconds - sentAt < kPublishRepeatSeconds) {
+            if (board == sentShapes && skinName == sentName && kind == sentKind && stats == sentStats &&
+                ctx.timeSeconds - sentAt < kPublishRepeatSeconds) {
                 break;
             }
             sentShapes = board;
@@ -3018,8 +3180,10 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
             // The edit stays open after a save, as the board does after a
             // publish: the server answers in the chat, and the next change
             // saves over the same skin again.
-            if (!editingId.empty()) ctx.net.editSkin(editingId, skinName, shapes, stats);
-            else ctx.net.publishSkin(skinName, shapes, kind, stats);
+            if (!editingId.empty())
+                ctx.net.editSkin(editingId, skinName, shapes, stats);
+            else
+                ctx.net.publishSkin(skinName, shapes, kind, stats);
             break;
         }
         case Act::Reset:
@@ -3110,19 +3274,19 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
             dropSelected = a.i;
             break;
         case Act::DropPetal: {
-            const bool shift = ctx.window.keyDown(Key::LeftShift) ||
-                               ctx.window.keyDown(Key::RightShift);
+            const bool shift =
+                ctx.window.keyDown(Key::LeftShift) || ctx.window.keyDown(Key::RightShift);
             dropSelected = a.i;
             turnDropPetal(a.i, shift ? a.dir * 10 : a.dir);
             break;
         }
         case Act::DropChance: {
             if (a.i < 0 || a.i >= static_cast<int>(stats.drops.size())) break;
-            const bool shift = ctx.window.keyDown(Key::LeftShift) ||
-                               ctx.window.keyDown(Key::RightShift);
+            const bool shift =
+                ctx.window.keyDown(Key::LeftShift) || ctx.window.keyDown(Key::RightShift);
             CreationDrop& drop = stats.drops[static_cast<std::size_t>(a.i)];
-            drop.chance = std::round((drop.chance + (shift ? a.delta * 10.0 : a.delta)) * 1000.0) /
-                          1000.0;
+            drop.chance =
+                std::round((drop.chance + (shift ? a.delta * 10.0 : a.delta)) * 1000.0) / 1000.0;
             dropSelected = a.i;
             stats = sanitizeCreationStats(kind, stats);
             break;
@@ -3130,7 +3294,8 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
         case Act::DropRemove:
             if (a.i < 0 || a.i >= static_cast<int>(stats.drops.size())) break;
             stats.drops.erase(stats.drops.begin() + a.i);
-            dropSelected = std::max(0, std::min(dropSelected, static_cast<int>(stats.drops.size()) - 1));
+            dropSelected =
+                std::max(0, std::min(dropSelected, static_cast<int>(stats.drops.size()) - 1));
             break;
         case Act::DropAdd: {
             if (static_cast<int>(stats.drops.size()) >= kMaxCreationDrops) break;
@@ -3192,8 +3357,8 @@ bool Studio::dispatch(MenuContext& ctx, const Action& a) {
                                                ? ContentRegistry::creationMobId(skin->id)
                                                : ContentRegistry::creationPetalId(skin->id);
                     ctx.net.addLocalChat("Skins", "Copied \"" + skin->name +
-                                                      "\". In another design's JSON it is \"" +
-                                                      id + "\".");
+                                                      "\". In another design's JSON it is \"" + id +
+                                                      "\".");
                 }
             }
             break;
@@ -3342,17 +3507,16 @@ bool Studio::handleInput(MenuContext& ctx) {
         if (insideInclusive(field, mouse)) ctx.window.setCursorShape(CursorShape::Text);
     }
     if (pickerHex.w > 0) {
-        trackTextMouse(ctx.window, hexField, pickerHex,
-                       inputFieldRun(pickerHex, hexDraft, hexField), hexDraft, ctx.timeSeconds);
+        trackTextMouse(ctx.window, hexField, pickerHex, inputFieldRun(pickerHex, hexDraft, hexField),
+                       hexDraft, ctx.timeSeconds);
         if (insideInclusive(pickerHex, mouse)) ctx.window.setCursorShape(CursorShape::Text);
     }
     if (tab == Tab::Create && !textMode) {
         // The name box takes its own press; the region list below would only
         // ever put the caret at one end of it.
-        const Rect field =
-            footerLayout(layout.footer, kind != SkinKind::Skin, installOffered).name;
-        trackTextMouse(ctx.window, nameField, field,
-                       inputFieldRun(field, skinName, nameField), skinName, ctx.timeSeconds);
+        const Rect field = footerLayout(layout.footer, kind != SkinKind::Skin, installOffered).name;
+        trackTextMouse(ctx.window, nameField, field, inputFieldRun(field, skinName, nameField),
+                       skinName, ctx.timeSeconds);
         if (insideInclusive(field, mouse)) ctx.window.setCursorShape(CursorShape::Text);
     }
 
@@ -3368,17 +3532,20 @@ bool Studio::handleInput(MenuContext& ctx) {
     } else if (wheel != 0 && insideInclusive(panel, mouse)) {
         Scroller& scroller = tab == Tab::Browse ? browseScroll : shapeScroll;
         scroller.offset =
-            clamp(scroller.offset - static_cast<double>(wheel) * kWheelStep, 0.0,
-                  scroller.maxOffset());
+            clamp(scroller.offset - static_cast<double>(wheel) * kWheelStep, 0.0, scroller.maxOffset());
     }
 
     if (dragging) {
-        if (ctx.window.mouseDown(MouseButton::Left)) applyDrag(mouse);
-        else dragging = false;
+        if (ctx.window.mouseDown(MouseButton::Left))
+            applyDrag(mouse);
+        else
+            dragging = false;
     }
     if (pickerDrag != PickerDrag::None) {
-        if (ctx.window.mouseDown(MouseButton::Left)) dragPicker(mouse);
-        else pickerDrag = PickerDrag::None;
+        if (ctx.window.mouseDown(MouseButton::Left))
+            dragPicker(mouse);
+        else
+            pickerDrag = PickerDrag::None;
     }
 
     // Hover tracks the last completed render's regions, which is where the
@@ -3427,8 +3594,12 @@ bool Studio::handleInput(MenuContext& ctx) {
 
 } // namespace
 
-double SkinsPanel::preferredWidth() { return 600.0; }
-double SkinsPanel::preferredHeight() { return 580.0; }
+double SkinsPanel::preferredWidth() {
+    return 600.0;
+}
+double SkinsPanel::preferredHeight() {
+    return 580.0;
+}
 
 void SkinsPanel::reset() {
     // Deliberately NOT a fresh studio: hiding the panel drops the two overlays

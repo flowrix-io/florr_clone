@@ -62,7 +62,10 @@ void bigFills(Canvas& canvas, Rng& rng) {
             const float angle = 6.2831853f * p / points + rng.unit();
             const float r = radius * (p % 2 ? 0.45f : 1.0f);
             const float x = cx + std::cos(angle) * r, y = cy + std::sin(angle) * r;
-            if (p == 0) path.moveTo(x, y); else path.lineTo(x, y);
+            if (p == 0)
+                path.moveTo(x, y);
+            else
+                path.lineTo(x, y);
         }
         path.closePath();
         canvas.setFillStyle(rgba(rng));
@@ -106,9 +109,8 @@ void strokes(Canvas& canvas, Rng& rng) {
         const float x0 = rng.range(0, kWidth), y0 = rng.range(0, kHeight);
         path.moveTo(x0, y0);
         for (int p = 0; p < 6; ++p) {
-            path.bezierCurveTo(rng.range(0, kWidth), rng.range(0, kHeight),
-                               rng.range(0, kWidth), rng.range(0, kHeight),
-                               rng.range(0, kWidth), rng.range(0, kHeight));
+            path.bezierCurveTo(rng.range(0, kWidth), rng.range(0, kHeight), rng.range(0, kWidth),
+                               rng.range(0, kHeight), rng.range(0, kWidth), rng.range(0, kHeight));
         }
         canvas.save();
         canvas.setLineJoin(joins[i % 3]);
@@ -132,13 +134,12 @@ void clipped(Canvas& canvas, Rng& rng) {
     for (int i = 0; i < 10; ++i) {
         canvas.save();
         Path2D outer;
-        outer.roundRect(rng.range(0, kWidth - 400), rng.range(0, kHeight - 300),
-                        rng.range(200, 400), rng.range(150, 300), 24.0f);
+        outer.roundRect(rng.range(0, kWidth - 400), rng.range(0, kHeight - 300), rng.range(200, 400),
+                        rng.range(150, 300), 24.0f);
         canvas.clip(outer);
         if (i % 2) {
             Path2D inner;
-            inner.arc(rng.range(0, kWidth), rng.range(0, kHeight), rng.range(60, 220), 0,
-                      6.2831853f);
+            inner.arc(rng.range(0, kWidth), rng.range(0, kHeight), rng.range(60, 220), 0, 6.2831853f);
             canvas.clip(inner);
         }
         canvas.setFillStyle(rgba(rng));
@@ -154,8 +155,8 @@ void clipped(Canvas& canvas, Rng& rng) {
 // coverage does not, and the ramp is applied inside the emit callback, so it
 // has to survive being called from a band.
 void text(Canvas& canvas, Rng& rng) {
-    const char* words[6] = {"Rasterizer", "parity", "AVWjgq", "0123456789", "Hamburgefonstiv",
-                            "the quick brown fox"};
+    const char* words[6] = {"Rasterizer", "parity",          "AVWjgq",
+                            "0123456789", "Hamburgefonstiv", "the quick brown fox"};
     for (int i = 0; i < 60; ++i) {
         const float size = rng.range(8, 54);
         canvas.setFont(std::to_string(static_cast<int>(size)) + "px sans-serif");
@@ -170,7 +171,7 @@ void text(Canvas& canvas, Rng& rng) {
     }
 }
 
-}   // namespace
+} // namespace
 
 static void scene(Canvas& canvas) {
     canvas.clear(Color{12, 14, 18});
@@ -209,13 +210,13 @@ int main(int argc, char** argv) {
 
     Canvas canvas(kWidth, kHeight);
 
-    scene(canvas);   // warm: first call loads the font and grows every scratch buffer
+    scene(canvas); // warm: first call loads the font and grows every scratch buffer
     if (repeats > 1) {
         const auto start = std::chrono::steady_clock::now();
-        for (int i = 0; i < repeats; ++i) scene(canvas);
-        const double millis = std::chrono::duration<double, std::milli>(
-                                  std::chrono::steady_clock::now() - start)
-                                  .count();
+        for (int i = 0; i < repeats; ++i)
+            scene(canvas);
+        const double millis =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         std::fprintf(stderr, "%d scenes in %.1fms -> %.2fms/scene\n", repeats, millis,
                      millis / repeats);
     }

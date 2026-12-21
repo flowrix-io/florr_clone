@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <unordered_set>
+#include <unordered_map>
 #include <utility>
 
 #include "server/systems/combat.h"
@@ -61,9 +62,10 @@ void GameServer::expireUniversalBosses(double nowMillis) {
     for (const Entity root : roots) {
         const auto* boss = world_.tryGet<UniversalBoss>(root);
         const auto* health = world_.tryGet<Health>(root);
-        if (boss == nullptr || health == nullptr || world_.has<Dead>(root) ||
-            boss->phase >= 4 || universalPhaseForHealth(health->fraction()) >= 4 ||
-            nowMillis - boss->spawnedAtMillis < kUniversalBossTimeoutMillis) continue;
+        if (boss == nullptr || health == nullptr || world_.has<Dead>(root) || boss->phase >= 4 ||
+            universalPhaseForHealth(health->fraction()) >= 4 ||
+            nowMillis - boss->spawnedAtMillis < kUniversalBossTimeoutMillis)
+            continue;
         if (const Transform* at = world_.tryGet<Transform>(root)) {
             const auto* net = world_.tryGet<NetId>(root);
             events_.universalPhase(net != nullptr ? net->value : 0, at->position, at->realm, 0, 0);
@@ -89,8 +91,10 @@ void GameServer::expireUniversalBosses(double nowMillis) {
         seeds.each([&](Entity entity, MobRingPetal& seed) {
             if (members.count(seed.mob) != 0) extra.push_back(entity);
         });
-        for (const Entity entity : extra) world_.destroy(entity);
-        for (const Entity entity : members) world_.destroy(entity);
+        for (const Entity entity : extra)
+            world_.destroy(entity);
+        for (const Entity entity : members)
+            world_.destroy(entity);
     }
 }
 
@@ -101,8 +105,8 @@ void GameServer::serviceUniversalBossPhases(double nowMillis) {
     for (const Entity root : roots) {
         auto* boss = world_.tryGet<UniversalBoss>(root);
         const auto* health = world_.tryGet<Health>(root);
-        if (boss == nullptr || health == nullptr || world_.has<Dead>(root) ||
-            !(health->current > 0.0)) continue;
+        if (boss == nullptr || health == nullptr || world_.has<Dead>(root) || !(health->current > 0.0))
+            continue;
         const std::uint8_t target = std::max(boss->phase, universalPhaseForHealth(health->fraction()));
         const bool initial = !boss->announced;
         const std::uint8_t first = initial ? boss->phase : static_cast<std::uint8_t>(boss->phase + 1);
@@ -118,7 +122,8 @@ void GameServer::serviceUniversalBossPhases(double nowMillis) {
             encounter.each([&](Entity entity, UniversalEvent& event) {
                 if (event.root == root) bodies.push_back(entity);
             });
-            for (const Entity entity : bodies) scaleUniversalBody(world_, entity, phase);
+            for (const Entity entity : bodies)
+                scaleUniversalBody(world_, entity, phase);
             const Transform* at = world_.tryGet<Transform>(root);
             const Body* body = world_.tryGet<Body>(root);
             if (at == nullptr || body == nullptr) continue;
@@ -129,17 +134,20 @@ void GameServer::serviceUniversalBossPhases(double nowMillis) {
                 std::vector<Entity> oldShots;
                 Query<Projectile, UniversalAttack> shots{world_};
                 shots.each([&](Entity shot, Projectile&, UniversalAttack& attack) {
-                    if (attack.root == root && CombatSystem::creditedPlayer(world_, shot) == NULL_ENTITY)
+                    if (attack.root == root &&
+                        CombatSystem::creditedPlayer(world_, shot) == NULL_ENTITY)
                         oldShots.push_back(shot);
                 });
-                for (Entity shot : oldShots) commands_.destroy(shot);
+                for (Entity shot : oldShots)
+                    commands_.destroy(shot);
                 boss = world_.tryGet<UniversalBoss>(root);
                 boss->domainWavePending = true;
                 boss->domainWavePosition = at->position;
                 boss->domainWaveRadius = radius;
             }
             const auto* net = world_.tryGet<NetId>(root);
-            events_.universalPhase(net != nullptr ? net->value : 0, at->position, at->realm, phase, radius);
+            events_.universalPhase(net != nullptr ? net->value : 0, at->position, at->realm, phase,
+                                   radius);
         }
         boss = world_.tryGet<UniversalBoss>(root);
         if (boss == nullptr) continue;
@@ -171,7 +179,8 @@ void GameServer::serviceUniversalBossPhases(double nowMillis) {
         boss->helperRetryAtMillis = nowMillis + kUniversalHelperRetryMillis;
         // Do not deliberately create a partial ring. Body chains and initial
         // escorts can consume additional slots, checked by the spawn path.
-        if (static_cast<double>(spawning_->census().mobs) + missing.size() > spawning_->mobCap) continue;
+        if (static_cast<double>(spawning_->census().mobs) + missing.size() > spawning_->mobCap)
+            continue;
         std::unordered_set<Entity> existing;
         Query<UniversalEvent> encounters{world_};
         encounters.each([&](Entity entity, UniversalEvent& event) {
@@ -180,26 +189,32 @@ void GameServer::serviceUniversalBossPhases(double nowMillis) {
         std::vector<Entity> helpers;
         helpers.reserve(missing.size());
         for (std::size_t slot : missing) {
-            const Vec2 position = centre + Vec2::fromAngle(angle + slot * kTau / slots.size(), ring.radius);
-            const Entity helper = spawning_->spawnUniversalHelper(world_, *terrain_, content(),
-                                                                   root, position, nowMillis, rng_);
+            const Vec2 position =
+                centre + Vec2::fromAngle(angle + slot * kTau / slots.size(), ring.radius);
+            const Entity helper = spawning_->spawnUniversalHelper(world_, *terrain_, content(), root,
+                                                                  position, nowMillis, rng_);
             if (helper == NULL_ENTITY) break;
             helpers.push_back(helper);
         }
         std::vector<Entity> cohort = helpers;
         std::vector<int> segmentCounts(helpers.size(), 0);
+        std::unordered_map<Entity, std::size_t> helperIndex;
+        for (std::size_t i = 0; i < helpers.size(); ++i)
+            helperIndex.emplace(helpers[i], i);
         Query<BodySegment, MobType, UniversalEvent> segments{world_};
-        segments.each([&](Entity entity, BodySegment& segment, MobType& segmentType, UniversalEvent& event) {
-            if (segment.head || event.root != root || segmentType.rarity != Rarity::Apex) return;
-            const auto owner = std::find(helpers.begin(), helpers.end(), segment.chainHead);
-            if (owner == helpers.end()) return;
-            cohort.push_back(entity);
-            ++segmentCounts[static_cast<std::size_t>(owner - helpers.begin())];
-        });
+        segments.each(
+            [&](Entity entity, BodySegment& segment, MobType& segmentType, UniversalEvent& event) {
+                if (segment.head || event.root != root || segmentType.rarity != Rarity::Apex) return;
+                const auto owner = helperIndex.find(segment.chainHead);
+                if (owner == helperIndex.end()) return;
+                cohort.push_back(entity);
+                ++segmentCounts[owner->second];
+            });
         // A chain spawn can return its head after the cap cut off its tail,
         // including inside the final helper when every head did fit.
-        const bool completeChains = std::all_of(segmentCounts.begin(), segmentCounts.end(),
-            [&](int count) { return count == config.segmentCount; });
+        const bool completeChains =
+            std::all_of(segmentCounts.begin(), segmentCounts.end(),
+                        [&](int count) { return count == config.segmentCount; });
         if (helpers.size() != missing.size() || !completeChains) {
             // A nest/chain exhausted capacity mid-cohort. Retire only what
             // this attempt created, without deaths, rewards or death spawns.
@@ -212,8 +227,10 @@ void GameServer::serviceUniversalBossPhases(double nowMillis) {
             ringSeats.each([&](Entity entity, MobRingPetal& seat) {
                 if (created.count(seat.mob) != 0) seeds.push_back(entity);
             });
-            for (const Entity seed : seeds) world_.destroy(seed);
-            for (const Entity entity : created) world_.destroy(entity);
+            for (const Entity seed : seeds)
+                world_.destroy(seed);
+            for (const Entity entity : created)
+                world_.destroy(entity);
             continue;
         }
         // Retire old chain segments belonging to replaced heads, without a
@@ -232,11 +249,14 @@ void GameServer::serviceUniversalBossPhases(double nowMillis) {
         oldSeats.each([&](Entity seed, MobRingPetal& seat) {
             if (retired.count(seat.mob)) retiredSeeds.push_back(seed);
         });
-        for (Entity seed : retiredSeeds) world_.destroy(seed);
-        for (Entity part : retired) world_.destroy(part);
+        for (Entity seed : retiredSeeds)
+            world_.destroy(seed);
+        for (Entity part : retired)
+            world_.destroy(part);
         for (Entity part : previousCohort)
             if (stillLiving(part)) cohort.push_back(part);
-        for (std::size_t i = 0; i < missing.size(); ++i) slots[missing[i]] = helpers[i];
+        for (std::size_t i = 0; i < missing.size(); ++i)
+            slots[missing[i]] = helpers[i];
         // Every spawn can relocate the root's component storage.
         if (auto* current = world_.tryGet<UniversalBoss>(root)) {
             current->helpers = std::move(slots);
@@ -257,8 +277,10 @@ void GameServer::positionUniversalHelpers(double nowMillis) {
         if (!(largest > 0)) return;
         const double radius = universalHelperRing(body.radius, largest).radius;
         if (boss.helperOrbitAtMillis > 0)
-            boss.helperOrbitAngle = std::fmod(boss.helperOrbitAngle +
-                std::max(0.0, nowMillis - boss.helperOrbitAtMillis) * .001 * universalOrbitRate(boss.phase), kTau);
+            boss.helperOrbitAngle =
+                std::fmod(boss.helperOrbitAngle + std::max(0.0, nowMillis - boss.helperOrbitAtMillis) *
+                                                      .001 * universalOrbitRate(boss.phase),
+                          kTau);
         boss.helperOrbitAtMillis = nowMillis;
         const double turn = boss.helperOrbitAngle;
         for (std::size_t i = 0; i < boss.helpers.size(); ++i) {
@@ -289,7 +311,8 @@ void GameServer::applyUniversalBossWaves(double nowMillis) {
     for (const Entity root : roots) {
         auto* boss = world_.tryGet<UniversalBoss>(root);
         const auto* at = world_.tryGet<Transform>(root);
-        if (boss == nullptr || !boss->domainWavePending || at == nullptr || world_.has<Dead>(root)) continue;
+        if (boss == nullptr || !boss->domainWavePending || at == nullptr || world_.has<Dead>(root))
+            continue;
         const Vec2 position = boss->domainWavePosition;
         const double radius = boss->domainWaveRadius;
         const Realm realm = at->realm;

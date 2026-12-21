@@ -25,6 +25,7 @@ namespace {
 // Node's view of the interfaces, private first, as the native walk below
 // orders them. The offline page has no `process` and no `os`: it answers
 // empty rather than throwing on the first `require` it reaches.
+// clang-format off
 EM_JS(void, flix_admin_db_address, (char* out, int capacity), {
   let found = '';
   if (typeof process !== 'undefined' && process.versions && process.versions.node) {
@@ -53,6 +54,7 @@ EM_JS(void, flix_admin_db_address, (char* out, int capacity), {
   }
   stringToUTF8(found, out, capacity);
 });
+// clang-format on
 #endif
 
 } // namespace
@@ -94,8 +96,7 @@ bool readKeyFile(const std::string& path, std::string& keyOut, std::string& erro
     const std::size_t last = text.find_last_not_of(whitespace);
     std::string key = text.substr(first, last - first + 1);
     if (key.size() > kMaxKeyLength) {
-        errorOut = path + ": the key is longer than " + std::to_string(kMaxKeyLength) +
-                   " characters";
+        errorOut = path + ": the key is longer than " + std::to_string(kMaxKeyLength) + " characters";
         return false;
     }
     // The console splits its line on whitespace, and the chat line drops
@@ -112,7 +113,7 @@ bool readKeyFile(const std::string& path, std::string& keyOut, std::string& erro
 }
 
 bool keyFileExists(const std::string& path) {
-    struct stat info {};
+    struct stat info{};
     return ::stat(path.c_str(), &info) == 0;
 }
 

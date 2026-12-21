@@ -1,14 +1,7 @@
 #pragma once
-// The petal ring: spawning it, placing it, breaking it and reloading it.
-//
-// The two components below carry this system's state and both live on the
-// PLAYER, never on a petal. A broken slot has no petal entity left, so state
-// kept there would be destroyed by the very event that has to be remembered --
-// the break -- and the reload timer would go with it.
-//
-// Every number the ring uses comes out of the content registry as PetalStats.
-// Nothing here re-derives a stat from a rarity: that ladder is rarity.h's job,
-// and a second copy of it is how the two drift apart.
+// Keep the ring and reload timers on the player. Breaking a petal destroys
+// its entity, but its slot still needs to remember when it can respawn.
+// Read rarity-adjusted values from the content registry's PetalStats.
 
 #include <array>
 #include <cstdint>
@@ -227,7 +220,7 @@ enum class PetalTrigger : std::uint8_t { Spawn, Collision, Interval, Break };
 /// Owns a player's ring: which petals exist, where they are, when they break
 /// and when they come back.
 class PetalSystem {
-public:
+  public:
     /// One tick. Phase 4: after movement, so the ring orbits where the flower
     /// ended up; before combat, so a petal hits from its final position.
     ///
@@ -237,8 +230,7 @@ public:
     /// ring still works and simply reports nothing, which is what a headless
     /// test wants.
     void run(World& world, const ContentRegistry& registry, double nowMillis, double dt,
-             CommandBuffer& commands, const Terrain* terrain = nullptr,
-             EventQueue* events = nullptr);
+             CommandBuffer& commands, const Terrain* terrain = nullptr, EventQueue* events = nullptr);
 
     /// Fits the attraction grid to the maps, as GameServer fits its own (see
     /// SpatialGrid::sizeToRealms). Until then every map realm but the
@@ -286,22 +278,21 @@ public:
     /// `recallSummons` false leaves the slot's pets where they are: the
     /// sacrifice's star reloads an egg it touches without reaching for pets
     /// standing outside it.
-    bool spendSlot(World& world, const ContentRegistry& registry, Entity player,
-                   std::uint8_t slot, double nowMillis, bool recallSummons = true);
+    bool spendSlot(World& world, const ContentRegistry& registry, Entity player, std::uint8_t slot,
+                   double nowMillis, bool recallSummons = true);
 
     /// Breaks the petal in `slot` from outside run(), as being worn down would:
     /// it plays its death on the way out, on `events` since run()'s queue is
     /// gone by then, its summons stay, and the slot reloads. For a petal that
     /// breaks by what it did, however much health it has: a divider.
-    bool breakSlot(World& world, const ContentRegistry& registry, Entity player,
-                   std::uint8_t slot, double nowMillis, EventQueue& events);
+    bool breakSlot(World& world, const ContentRegistry& registry, Entity player, std::uint8_t slot,
+                   double nowMillis, EventQueue& events);
 
     /// Put the petal that hatched `pet` back on its reload, as a summon
     /// retired for getting lost does. For whoever ends a pet from outside
     /// the ring -- the sacrifice's star. No-op on anything that is not a pet
     /// or whose owner has nothing equipped that hatches it.
-    void reloadHatcher(World& world, const ContentRegistry& registry, Entity pet,
-                       double nowMillis);
+    void reloadHatcher(World& world, const ContentRegistry& registry, Entity pet, double nowMillis);
 
     /// Answers this tick's summoning shots (CombatSystem::shotLandings), after
     /// combat: each one hatches one more of its summon where it landed, filed
@@ -365,7 +356,7 @@ public:
     void restoreRing(World& world, const ContentRegistry& registry, Entity player,
                      const std::vector<cluster::RingSlot>& ring, double nowMillis);
 
-private:
+  private:
     /// The tick's summed passive bonuses. PlayerModifiers has no field for the
     /// ring's spin and only the few lines that place the ring want one, so it
     /// rides along here rather than growing the component.
@@ -390,8 +381,7 @@ private:
     /// `uptoMillis`, so it resumes where it stood when the flower surfaces.
     /// Every slot, the popped shovel's own included.
     void holdReloads(World& world, Entity player, double uptoMillis);
-    void reconcileSlots(World& world, const ContentRegistry& registry, Entity player,
-                        double nowMillis);
+    void reconcileSlots(World& world, const ContentRegistry& registry, Entity player, double nowMillis);
     /// Decide this tick's loans (PetalSlotState::Lent::lender), at the
     /// lending wearer's best crown's tier. A standing crown wearer is lent one
     /// by its own crown; every other standing flower within kCrownLendRadius
@@ -413,8 +403,7 @@ private:
     /// unbroken, when the loan ends. After reconcileSlots, which drops a petal
     /// combat killed from the ring's list; before placement, which gives it its
     /// place.
-    void serveLentPetal(World& world, const ContentRegistry& registry, Entity player,
-                        double nowMillis);
+    void serveLentPetal(World& world, const ContentRegistry& registry, Entity player, double nowMillis);
     Aggregate recomputeModifiers(World& world, const ContentRegistry& registry, Entity player);
     /// Bank root's armour: one stack per kArmorStackIntervalMillis, capped at
     /// kMaxArmorStacks, and nothing at all for a flower wearing no root.
@@ -423,8 +412,8 @@ private:
     /// a flower has any, and this system is the one holding the loadout.
     /// Combat SPENDS what this banks -- see ArmorStackState.
     void tickArmorStacks(World& world, Entity player, const Aggregate& aggregate, double dt);
-    void applyPassiveHeal(World& world, Entity player, const Aggregate& aggregate,
-                          double nowMillis, double dt);
+    void applyPassiveHeal(World& world, Entity player, const Aggregate& aggregate, double nowMillis,
+                          double dt);
     /// Resize the flower's mana pool to what the bar now grants and run this
     /// tick's regeneration. Called every tick, including on a bar with no
     /// magic petal on it at all: that is how a pool DISAPPEARS when the orb
@@ -441,8 +430,7 @@ private:
     /// there. `aggregate` is wanted for the ring's spin rate, which is the one
     /// modifier PlayerModifiers does not carry.
     void placePetals(World& world, const ContentRegistry& registry, Entity player,
-                     const Aggregate& aggregate, double nowMillis, double dt,
-                     const Terrain* terrain);
+                     const Aggregate& aggregate, double nowMillis, double dt, const Terrain* terrain);
     /// Carry one petal from where it is to where it wants to be.
     ///
     /// gardn's petal step (kPetalFriction) carries it toward its orbit point,
@@ -463,8 +451,8 @@ private:
     void stepPetalPhysics(World& world, const ContentRegistry& registry, PetalInstance& instance,
                           Transform& transform, Vec2 home, Vec2 orbit, double attractionRadius,
                           double spinSpeed, double nowMillis, double dt);
-    void runActions(World& world, const ContentRegistry& registry, Entity player,
-                    double nowMillis, double dt);
+    void runActions(World& world, const ContentRegistry& registry, Entity player, double nowMillis,
+                    double dt);
 
     /// The flower's own damage field, which no petal emits.
     ///
@@ -483,8 +471,7 @@ private:
     /// off. Centred on the flower, paced by the player's own limiter.
     void strikeWornLightning(World& world, const ContentRegistry& registry, Entity player,
                              double nowMillis);
-    void strikeMagicEye(World& world, const ContentRegistry& registry, Entity player,
-                        double nowMillis);
+    void strikeMagicEye(World& world, const ContentRegistry& registry, Entity player, double nowMillis);
 
     /// The battery's discharge: the same strike, armed by the FLOWER's body
     /// touching a mob and paid for out of the petal's own charges.
@@ -508,16 +495,15 @@ private:
     /// banked. Its own pass rather than a behaviour because the thing that
     /// fires it is the END of a contact, which the action pass -- asked about
     /// contacts only on the tick they begin -- never sees.
-    void dischargeCapacitors(World& world, const ContentRegistry& registry, Entity player,
-                             double dt);
+    void dischargeCapacitors(World& world, const ContentRegistry& registry, Entity player, double dt);
 
     /// `health` <= 0 spawns the petal with no Health component at all, which is
     /// what an unbreakable petal is: not one with zero hit points, which would
     /// break on its first tick.
     Entity spawnPetal(World& world, Entity player, Loadout& loadout, std::uint8_t slot,
                       std::uint8_t subIndex, std::uint8_t subCount, const PetalConfig& config,
-                      const PetalStats& stats, const EquippedPetal& equipped,
-                      double health, double nowMillis);
+                      const PetalStats& stats, const EquippedPetal& equipped, double health,
+                      double nowMillis);
     void destroySlotPetals(World& world, Loadout& loadout, std::uint8_t slot);
     /// Takes one petal off the field for good -- broken, swapped out, or its
     /// flower down -- with a Killed cue first, so every client in view plays
@@ -541,9 +527,9 @@ private:
 
     /// Run one petal's scripted behaviour. `at` is where the effect lands,
     /// which is the flower for a spawn and the petal itself thereafter.
-    void runBehaviour(World& world, const ContentRegistry& registry, Entity player,
-                      Entity petal, std::uint16_t configIndex, const PetalStats& stats,
-                      Rarity rarity, Vec2 at, PetalTrigger trigger, double nowMillis);
+    void runBehaviour(World& world, const ContentRegistry& registry, Entity player, Entity petal,
+                      std::uint16_t configIndex, const PetalStats& stats, Rarity rarity, Vec2 at,
+                      PetalTrigger trigger, double nowMillis);
     /// Remember a petal that just broke, so its break effect can run once the
     /// player's own columns are no longer held open by the slot pass.
     void queueBreakBehaviour(World& world, const ContentRegistry& registry, Entity petal);
@@ -560,8 +546,8 @@ private:
     /// `targets`, when not empty, is the only victims the burst may land on
     /// (LightningBurst::targets); it needs `lightning`.
     void emitDamageBurst(World& world, Entity player, Vec2 at, double radius, double damage,
-                         bool lightning = false, bool glitch = false,
-                         std::vector<Entity> targets = {}, ElementalHit elemental = {});
+                         bool lightning = false, bool glitch = false, std::vector<Entity> targets = {},
+                         ElementalHit elemental = {});
     /// One strike. `damage` is the petal's own stat, already up the rarity
     /// ladder; `rarity` is the tier it came from, which is what puts the
     /// fallback on that same ladder for a petal whose `damage` is 0. `glitch`
@@ -590,8 +576,7 @@ private:
     /// The scripted heal, which is a different curve from a burst petal's:
     /// the reference multiplies the script's literal by sqrt(3) per rarity and
     /// by a flat 3 on top of the Healing talent.
-    void healFromBehaviour(World& world, Entity player, double amount, Rarity rarity,
-                           double nowMillis);
+    void healFromBehaviour(World& world, Entity player, double amount, Rarity rarity, double nowMillis);
     /// True once the petal's body overlaps any live wild mob IN ITS REALM,
     /// which is what arms a behaviour that parks until it hits something.
     /// This, compassBearing, collectMobsNear and revivePlayerNear sweep the
@@ -614,16 +599,16 @@ private:
     double spinNeedle(PetalInstance& compass, double nowMillis);
     /// Wild mobs in `realm` whose CENTRE is inside `radius`, which is the
     /// test both the strike and the explosion use.
-    void collectMobsNear(World& world, Realm realm, Vec2 at, double radius,
-                         std::vector<Entity>& out);
+    void collectMobsNear(World& world, Realm realm, Vec2 at, double radius, std::vector<Entity>& out);
     /// Raise the first corpse in `realm` within reach of a yggdrasil. Returns
     /// whether one was raised, which is what spends the petal.
-    bool revivePlayerNear(World& world, Entity reviver, Realm realm, Vec2 at, double nowMillis, Rarity rarity);
+    bool revivePlayerNear(World& world, Entity reviver, Realm realm, Vec2 at, double nowMillis,
+                          Rarity rarity);
     /// The field laid, or NULL_ENTITY when it would be nothing.
-    Entity emitGroundEffect(World& world, Entity player, Vec2 at, GroundEffectKind kind,
-                            double radius, double damagePerSecond, double slowFactor,
-                            Rarity rarity, double lifetimeSeconds,
-                            double damagePerHit = 0.0, double damageIntervalMillis = 0.0);
+    Entity emitGroundEffect(World& world, Entity player, Vec2 at, GroundEffectKind kind, double radius,
+                            double damagePerSecond, double slowFactor, Rarity rarity,
+                            double lifetimeSeconds, double damagePerHit = 0.0,
+                            double damageIntervalMillis = 0.0);
     /// Retire the summons that got lost: way too far from their owner
     /// (kPetRecallDistance, or another realm) or flagged trapped by the AI
     /// (MobAi::petRecall). Each is let go and its loss charged to the petal
@@ -644,8 +629,7 @@ private:
     void carryLoosePetalsAcrossRealms(World& world, Entity player);
     /// Where a loose petal of `radius` is put down: behind the flower's
     /// heading, clear of its body, and outside the walls.
-    Vec2 loosePetalRestPoint(World& world, Entity player, const Transform& owner,
-                             double radius) const;
+    Vec2 loosePetalRestPoint(World& world, Entity player, const Transform& owner, double radius) const;
     /// Put the egg in slot `hatchedBy` back on its reload, if it still hatches
     /// `mobIndex` and is not already reloading. `reloadScale` is the owner's
     /// Reload talent and golden leaves: the slot state and loadout arrive here as references
@@ -662,9 +646,9 @@ private:
     /// The whole ring state rather than the one slot's: a squad is counted and
     /// replaced per SLOT, so eggs of one type stack -- two sticks keep a pair
     /// of sandstorms each -- but capped per PLAYER (kMaxPetEntitiesPerPlayer).
-    void maintainPets(World& world, const ContentRegistry& registry, Entity player,
-                      std::uint8_t slot, const PetalConfig& config, const PetalStats& stats,
-                      Rarity rarity, PetalSlotState& state);
+    void maintainPets(World& world, const ContentRegistry& registry, Entity player, std::uint8_t slot,
+                      const PetalConfig& config, const PetalStats& stats, Rarity rarity,
+                      PetalSlotState& state);
     /// One action of a TIMED summoner (PetalConfig::petLifetimeMillis): pays
     /// `stats.petManaCost` and hatches `petCount` more -- or a roll, on a
     /// rolled petal -- however many it already has out. Nothing is hatched,
@@ -689,31 +673,28 @@ private:
     /// their health and damage on top of `rarity`'s: strengthBoost() of the
     /// petal that hatched them, so a universal egg's squad -- the apex squad
     /// -- is 3 times as strong.
-    void summonPets(World& world, const ContentRegistry& registry, Entity player,
-                    std::uint8_t slot, std::uint16_t mobIndex, Rarity rarity, int count, Vec2 at,
-                    PetalSlotState& state, double strength, double expiresAtMillis = 0.0);
+    void summonPets(World& world, const ContentRegistry& registry, Entity player, std::uint8_t slot,
+                    std::uint16_t mobIndex, Rarity rarity, int count, Vec2 at, PetalSlotState& state,
+                    double strength, double expiresAtMillis = 0.0);
     /// `count` summons as summonPets lays them, each its own draw from the
     /// mobs that fight at `rarity`. See PetalConfig::petMobRandom.
     void summonRandomPets(World& world, const ContentRegistry& registry, Entity player,
-                          std::uint8_t slot, Rarity rarity, int count, Vec2 at,
-                          PetalSlotState& state, double strength, double expiresAtMillis = 0.0);
+                          std::uint8_t slot, Rarity rarity, int count, Vec2 at, PetalSlotState& state,
+                          double strength, double expiresAtMillis = 0.0);
     /// One summoned body, every component a pet carries, at an already
     /// chosen spot and size -- and, if its config has one, its ammunition
     /// ring. summonPets lays chains and broods on top.
-    Entity hatchPetBody(World& world, const ContentRegistry& registry, Entity player,
-                        std::uint8_t slot, std::uint16_t mobIndex, Rarity rarity, Vec2 at,
-                        double angle, Realm realm, double radius, double sizeJitter,
-                        double strength, double expiresAtMillis);
+    Entity hatchPetBody(World& world, const ContentRegistry& registry, Entity player, std::uint8_t slot,
+                        std::uint16_t mobIndex, Rarity rarity, Vec2 at, double angle, Realm realm,
+                        double radius, double sizeJitter, double strength, double expiresAtMillis);
     /// A summoned queen's soldiers (PetBrood): on her config's clock, up to
     /// its maxAlive, each a timed pet of the same owner and slot.
-    void runPetBroods(World& world, const ContentRegistry& registry, Entity player,
-                      double nowMillis);
+    void runPetBroods(World& world, const ContentRegistry& registry, Entity player, double nowMillis);
 
     /// The flower petal opening on the mob it touched: it is spent, and either
     /// the flower is corrupted or a squad of glitch flowers lands on the mob.
-    void crackFlowerPetal(World& world, const ContentRegistry& registry, Entity player,
-                          Entity petal, std::uint8_t slot, Rarity rarity, Vec2 at,
-                          double nowMillis);
+    void crackFlowerPetal(World& world, const ContentRegistry& registry, Entity player, Entity petal,
+                          std::uint8_t slot, Rarity rarity, Vec2 at, double nowMillis);
 
     /// A petal that broke this tick, held until its scripted break effect can
     /// safely run. The break is discovered while the player's columns are open
@@ -811,7 +792,7 @@ private:
     /// reads the enemy grid as it stood at the START of the tick, while the
     /// grid the other systems share files every body and is not rebuilt until
     /// after this system has run.
-    SpatialGrid attractionGrid_;
+    SpatialGrid attractionGrid_{SpatialGrid::kDefaultCellSize, SpatialGrid::Storage::CandidatesOnly};
     std::vector<Entity> attractionCandidates_;
 
     /// The explosions drawn this tick and when that tick was: every blast

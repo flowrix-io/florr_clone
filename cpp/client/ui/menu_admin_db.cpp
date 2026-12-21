@@ -278,12 +278,17 @@ void disclosure(Canvas& canvas, double x, double cy, bool open) {
 
 std::uint32_t valueInk(const net::AdminDbNode& node) {
     switch (node.type) {
-        case Json::Type::String: return kStringInk;
-        case Json::Type::Number: return kNumberInk;
-        case Json::Type::Bool: return kBoolInk;
-        case Json::Type::Null: return kNullInk;
+        case Json::Type::String:
+            return kStringInk;
+        case Json::Type::Number:
+            return kNumberInk;
+        case Json::Type::Bool:
+            return kBoolInk;
+        case Json::Type::Null:
+            return kNullInk;
         case Json::Type::Array:
-        case Json::Type::Object: break;
+        case Json::Type::Object:
+            break;
     }
     return kNullInk;
 }
@@ -309,8 +314,8 @@ std::string valueText(const net::AdminDbNode& node) {
 
 /// "1 entry", "3 items": a table's size the way its kind counts it.
 std::string entriesText(std::uint32_t count, bool isArray) {
-    const char* noun = isArray ? (count == 1 ? " item" : " items")
-                               : (count == 1 ? " entry" : " entries");
+    const char* noun =
+        isArray ? (count == 1 ? " item" : " items") : (count == 1 ? " entry" : " entries");
     return withSeparators(count) + noun;
 }
 
@@ -319,8 +324,8 @@ std::string entriesText(std::uint32_t count, bool isArray) {
 /// Empty for anything else -- a guess shown as fact would be worse than none.
 std::string timestampHint(const std::string& key, const net::AdminDbNode& node) {
     if (node.type != Json::Type::Number) return {};
-    const bool named = key == "timestamp" ||
-                       (key.size() > 2 && key.compare(key.size() - 2, 2, "At") == 0);
+    const bool named =
+        key == "timestamp" || (key.size() > 2 && key.compare(key.size() - 2, 2, "At") == 0);
     if (!named || node.number < 1.0e12 || node.number >= 4.1e12) return {};
     const std::time_t seconds = static_cast<std::time_t>(node.number / 1000.0);
     std::tm utc{};
@@ -413,8 +418,10 @@ void startAdd(State& s, const net::AdminDbPath& parent, bool toArray, double now
     s.addToArray = toArray;
     s.addKey.clear();
     s.addValue.clear();
-    if (toArray) s.addValueField.focusAtEnd(s.addValue, now);
-    else s.addKeyField.focusAtEnd(s.addKey, now);
+    if (toArray)
+        s.addValueField.focusAtEnd(s.addValue, now);
+    else
+        s.addKeyField.focusAtEnd(s.addKey, now);
     s.expanded.insert(pathKey(parent));
 }
 
@@ -429,8 +436,10 @@ void commitEdit(State& s, NetClient& net) {
         Json probe;
         std::string error;
         if (!Json::parse(json, probe, error)) {
-            setStatus(s, "That is not a valid value. Numbers, true, false and null are typed "
-                         "bare; text goes in \"quotes\".", false);
+            setStatus(s,
+                      "That is not a valid value. Numbers, true, false and null are typed "
+                      "bare; text goes in \"quotes\".",
+                      false);
             return;
         }
     }
@@ -490,8 +499,7 @@ std::string fileLocation(const AdminDbState& db, const net::AdminDbPath& path) {
         const bool progress = path[0] == "progress";
         std::string filedAs = db.key;
         if (progress) {
-            const net::AdminDbNode* id =
-                const_cast<net::AdminDbNode&>(db.root).find({"account", "id"});
+            const net::AdminDbNode* id = const_cast<net::AdminDbNode&>(db.root).find({"account", "id"});
             filedAs = id != nullptr && id->type == Json::Type::String ? id->text : "?";
         }
         out = std::string(progress ? "players" : "users") + " \xE2\x80\xBA " + jsonEscape(filedAs);
@@ -499,7 +507,8 @@ std::string fileLocation(const AdminDbState& db, const net::AdminDbPath& path) {
     } else {
         out = db.key;
     }
-    for (std::size_t i = from; i < path.size(); ++i) out += " \xE2\x80\xBA " + path[i];
+    for (std::size_t i = from; i < path.size(); ++i)
+        out += " \xE2\x80\xBA " + path[i];
     return out;
 }
 
@@ -544,9 +553,8 @@ void saveText(State& s, AdminDbState& db, NetClient& net) {
         // "at offset 1234" is no help in a page of text; a line is.
         const std::size_t at = error.rfind(" at offset ");
         if (at != std::string::npos) {
-            const std::size_t offset =
-                std::min<std::size_t>(std::strtoull(error.c_str() + at + 11, nullptr, 10),
-                                      s.textEditor.text().size());
+            const std::size_t offset = std::min<std::size_t>(
+                std::strtoull(error.c_str() + at + 11, nullptr, 10), s.textEditor.text().size());
             const std::string& text = s.textEditor.text();
             const std::size_t line = static_cast<std::size_t>(
                 std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(offset), '\n'));
@@ -555,8 +563,8 @@ void saveText(State& s, AdminDbState& db, NetClient& net) {
         setStatus(s, "Not saved: that is not valid JSON -- " + error + ".", false);
         return;
     }
-    const bool ordered = db.scope == net::AdminDbScope::Account &&
-                         net::orderAdminDbInventory(edited, s.textPath);
+    const bool ordered =
+        db.scope == net::AdminDbScope::Account && net::orderAdminDbInventory(edited, s.textPath);
     const std::string compact = edited.dump();
     if (compact == s.textBase) {
         if (ordered) {
@@ -568,9 +576,11 @@ void saveText(State& s, AdminDbState& db, NetClient& net) {
         return;
     }
     if (!net.adminDbPatch(s.textPath, s.textBase, compact)) {
-        setStatus(s, "Too large to save in one go (" +
-                         withSeparators(static_cast<double>(compact.size() / 1024)) +
-                         " KB). Open a smaller part of it as text.", false);
+        setStatus(s,
+                  "Too large to save in one go (" +
+                      withSeparators(static_cast<double>(compact.size() / 1024)) +
+                      " KB). Open a smaller part of it as text.",
+                  false);
         return;
     }
     s.textSaving = true;
@@ -582,8 +592,8 @@ void saveText(State& s, AdminDbState& db, NetClient& net) {
 /// The right column while it shows text: where the value is filed in the
 /// database file, its buttons, and the editor. A press outside `keepFocus`
 /// takes the caret.
-void textView(MenuContext& ctx, State& s, AdminDbState& db, NetClient& net, Rect area,
-              Rect keepFocus, std::vector<Hit>& regions) {
+void textView(MenuContext& ctx, State& s, AdminDbState& db, NetClient& net, Rect area, Rect keepFocus,
+              std::vector<Hit>& regions) {
     Canvas& canvas = ctx.canvas;
     const Vec2 mouse = ctx.mouse();
     const double now = ctx.timeSeconds;
@@ -611,10 +621,9 @@ void textView(MenuContext& ctx, State& s, AdminDbState& db, NetClient& net, Rect
     action(closeArmed ? "Discard?" : "Close", Act::CloseText, closeArmed ? kDangerChip : kChip,
            closeArmed ? 70.0 : 54.0);
     const bool revertArmed = isArmed(s, "text-revert", now);
-    action(revertArmed ? "Sure?" : "Revert", Act::RevertText, revertArmed ? kDangerChip : kChip,
-           62.0, dirty || revertArmed);
-    action(s.textSaving ? "Saving" : "Save", Act::SaveText, kGoChip, 60.0,
-           dirty && !s.textSaving);
+    action(revertArmed ? "Sure?" : "Revert", Act::RevertText, revertArmed ? kDangerChip : kChip, 62.0,
+           dirty || revertArmed);
+    action(s.textSaving ? "Saving" : "Save", Act::SaveText, kGoChip, 60.0, dirty && !s.textSaving);
 
     double x = toolbar.x;
     const std::string where =
@@ -628,8 +637,12 @@ void textView(MenuContext& ctx, State& s, AdminDbState& db, NetClient& net, Rect
 
 } // namespace
 
-double AdminDbPanel::preferredWidth() { return kWidth; }
-double AdminDbPanel::preferredHeight() { return kHeight; }
+double AdminDbPanel::preferredWidth() {
+    return kWidth;
+}
+double AdminDbPanel::preferredHeight() {
+    return kHeight;
+}
 
 void AdminDbPanel::reset() {
     State& s = state();
@@ -711,12 +724,10 @@ bool AdminDbPanel::render(MenuContext& ctx) {
         // admin's text is left for them to fix.
         s.textSaving = false;
         if (db.resultOk || db.nodeSeq != s.textSaveNode) reloadText(s, db);
-    } else if (s.texting && !s.textSaving && db.nodeSeq != s.textNodeSeq &&
-               !s.textEditor.dirty()) {
+    } else if (s.texting && !s.textSaving && db.nodeSeq != s.textNodeSeq && !s.textEditor.dirty()) {
         reloadText(s, db);
     }
-    if (s.texting && db.loaded &&
-        const_cast<net::AdminDbNode&>(db.root).find(s.textPath) == nullptr) {
+    if (s.texting && db.loaded && const_cast<net::AdminDbNode&>(db.root).find(s.textPath) == nullptr) {
         closeText(s);
         setStatus(s, "What the text view had open is no longer there.", false);
     }
@@ -757,8 +768,7 @@ bool AdminDbPanel::render(MenuContext& ctx) {
     {
         ChipStyle on = kChip;
         on.fill = 0x8A98A6u;
-        chip(canvas, accountsTab, "Accounts", accountsTab.contains(mouse),
-             s.accountsTab ? on : kChip);
+        chip(canvas, accountsTab, "Accounts", accountsTab.contains(mouse), s.accountsTab ? on : kChip);
         chip(canvas, tablesTab, "Tables", tablesTab.contains(mouse), s.accountsTab ? kChip : on);
         addRegion(accountsTab, Act::TabAccounts);
         addRegion(tablesTab, Act::TabTables);
@@ -771,14 +781,14 @@ bool AdminDbPanel::render(MenuContext& ctx) {
                    s.searchField.focused, now, &s.searchField);
         listTop = searchRect.bottom() + 6.0;
         if (!db.listError.empty() && !db.listPending) {
-            text(canvas, ellipsize(db.listError, 12.0, left.w - 4.0), left.x + 2.0,
-                 listTop + 7.0, label(12.0, kBadInk));
+            text(canvas, ellipsize(db.listError, 12.0, left.w - 4.0), left.x + 2.0, listTop + 7.0,
+                 label(12.0, kBadInk));
         } else {
-            const std::string counted =
-                db.listPending && db.accounts.empty()
-                    ? std::string("Searching...")
-                    : withSeparators(db.accounts.size()) + " of " + withSeparators(db.listTotal) +
-                          (db.listTotal == 1 ? " account" : " accounts");
+            const std::string counted = db.listPending && db.accounts.empty()
+                                            ? std::string("Searching...")
+                                            : withSeparators(db.accounts.size()) + " of " +
+                                                  withSeparators(db.listTotal) +
+                                                  (db.listTotal == 1 ? " account" : " accounts");
             text(canvas, counted, left.x + 2.0, listTop + 7.0, label(12.0, kPaper));
         }
         listTop += 18.0;
@@ -787,10 +797,9 @@ bool AdminDbPanel::render(MenuContext& ctx) {
     fillRound(canvas, listView, 6.0, kInk, 0.16);
 
     {
-        const int rowCount = s.accountsTab
-                                 ? static_cast<int>(db.accounts.size()) +
-                                       (db.accounts.size() < db.listTotal ? 1 : 0)
-                                 : static_cast<int>(db.tables.size());
+        const int rowCount = s.accountsTab ? static_cast<int>(db.accounts.size()) +
+                                                 (db.accounts.size() < db.listTotal ? 1 : 0)
+                                           : static_cast<int>(db.tables.size());
         s.list.contentHeight = rowCount * kListRow + 8.0;
         s.list.viewHeight = listView.h;
         if (listView.contains(mouse)) s.list.offset -= ctx.wheel() * kWheelStep;
@@ -847,26 +856,24 @@ bool AdminDbPanel::render(MenuContext& ctx) {
                 if (!account.note.empty()) {
                     // The name first: the note has what the name leaves, and
                     // never less than a quarter of the row.
-                    const double room = row.w - 30.0 - levelW - badgesW - 12.0 -
-                                        measure(account.username, 13.0) - 6.0;
+                    const double room =
+                        row.w - 30.0 - levelW - badgesW - 12.0 - measure(account.username, 13.0) - 6.0;
                     const std::string note =
                         ellipsize(account.note, 12.0, std::max(room, row.w * 0.25));
                     text(canvas, note, bx - 6.0, cy, label(12.0, kNumberInk, Align::Right));
                     noteW = measure(note, 12.0) + 6.0;
                 }
                 const double nameW = row.w - 30.0 - levelW - badgesW - noteW - 12.0;
-                text(canvas, ellipsize(account.username, 13.0, nameW), row.x + 22.0, cy,
-                     label(13.0));
+                text(canvas, ellipsize(account.username, 13.0, nameW), row.x + 22.0, cy, label(13.0));
                 addRegion(clipTo(row, listView), Act::PickAccount, i);
             } else {
                 const AdminDbTableRow& table = db.tables[static_cast<std::size_t>(i)];
-                selected = db.documentOpen && db.scope == net::AdminDbScope::Table &&
-                           db.key == table.name;
+                selected =
+                    db.documentOpen && db.scope == net::AdminDbScope::Table && db.key == table.name;
                 fillRound(canvas, row, 5.0, kPaper, selected ? 0.3 : hovered ? 0.16 : 0.07);
                 const std::string count = entriesText(table.entries, table.isArray);
                 text(canvas, count, row.right() - 8.0, cy, label(12.0, kPaper, Align::Right));
-                text(canvas,
-                     ellipsize(table.name, 13.0, row.w - 24.0 - measure(count, 12.0)),
+                text(canvas, ellipsize(table.name, 13.0, row.w - 24.0 - measure(count, 12.0)),
                      row.x + 10.0, cy, label(13.0));
                 addRegion(clipTo(row, listView), Act::PickTable, i);
             }
@@ -909,8 +916,10 @@ bool AdminDbPanel::render(MenuContext& ctx) {
         text(canvas, title, hx, hy, name);
         hx += measure(title, 18.0) + 10.0;
         if (accountDoc) {
-            if ((db.flags & net::AdminDbIsAdmin) != 0) hx += badge(canvas, "ADMIN", hx, hy, kAdminInk) + 4.0;
-            if ((db.flags & net::AdminDbMuted) != 0) hx += badge(canvas, "MUTED", hx, hy, kMutedInk) + 4.0;
+            if ((db.flags & net::AdminDbIsAdmin) != 0)
+                hx += badge(canvas, "ADMIN", hx, hy, kAdminInk) + 4.0;
+            if ((db.flags & net::AdminDbMuted) != 0)
+                hx += badge(canvas, "MUTED", hx, hy, kMutedInk) + 4.0;
             text(canvas, (db.flags & net::AdminDbOnline) != 0 ? "online" : "offline", hx, hy,
                  label(12.0, kPaper));
 
@@ -971,8 +980,8 @@ bool AdminDbPanel::render(MenuContext& ctx) {
         canvas.fillRect(static_cast<float>(right.x + 8.0), static_cast<float>(treeTop - 3.0),
                         static_cast<float>(right.w - 16.0), 1.0f);
         if (s.texting) {
-            textView(ctx, s, db, net, Rect{right.x, treeTop, right.w, right.bottom() - treeTop},
-                     right, regions);
+            textView(ctx, s, db, net, Rect{right.x, treeTop, right.w, right.bottom() - treeTop}, right,
+                     regions);
         } else {
             treeView = Rect{right.x + 4.0, treeTop, right.w - 8.0, right.bottom() - 4.0 - treeTop};
 
@@ -1016,16 +1025,15 @@ bool AdminDbPanel::render(MenuContext& ctx) {
                     continue;
                 }
                 if (row.kind == TreeRow::Kind::Add) {
-                    fillRound(canvas, Rect{rowRect.x, rowRect.y + 1.0, rowRect.w, rowRect.h - 2.0},
-                              4.0, kPaper, 0.12);
+                    fillRound(canvas, Rect{rowRect.x, rowRect.y + 1.0, rowRect.w, rowRect.h - 2.0}, 4.0,
+                              kPaper, 0.12);
                     double fx = x0 + 12.0;
                     if (!s.addToArray) {
                         const Rect keyRect{fx, y + 2.0, 150.0, kTreeRow - 4.0};
                         inputField(canvas, keyRect, s.addKey, "name", s.addKeyField.focused, now,
                                    &s.addKeyField);
                         trackTextMouse(ctx.window, s.addKeyField, keyRect,
-                                       inputFieldRun(keyRect, s.addKey, s.addKeyField), s.addKey,
-                                       now);
+                                       inputFieldRun(keyRect, s.addKey, s.addKeyField), s.addKey, now);
                         fx = keyRect.right() + 6.0;
                     }
                     const Rect save{rowRight - 56.0, y + 3.0, 52.0, kTreeRow - 6.0};
@@ -1034,8 +1042,8 @@ bool AdminDbPanel::render(MenuContext& ctx) {
                     inputField(canvas, valueRect, s.addValue, "value", s.addValueField.focused, now,
                                &s.addValueField);
                     trackTextMouse(ctx.window, s.addValueField, valueRect,
-                                   inputFieldRun(valueRect, s.addValue, s.addValueField),
-                                   s.addValue, now);
+                                   inputFieldRun(valueRect, s.addValue, s.addValueField), s.addValue,
+                                   now);
                     ChipStyle small = kGoChip;
                     small.textSize = 12.0;
                     chip(canvas, save, "Add", save.contains(mouse), small);
@@ -1056,8 +1064,7 @@ bool AdminDbPanel::render(MenuContext& ctx) {
                 const double keyX = x0 + 12.0;
                 const double keyMax = std::max(40.0, (rowRight - keyX) * 0.45);
                 const std::string shownKey = ellipsize(keyText, 13.0, keyMax);
-                text(canvas, shownKey, keyX, cy,
-                     label(13.0, row.parentIsArray ? kNullInk : kPaper));
+                text(canvas, shownKey, keyX, cy, label(13.0, row.parentIsArray ? kNullInk : kPaper));
                 const double valueX = keyX + measure(shownKey, 13.0) + 12.0;
 
                 // The row's buttons, right-aligned: an x on everything that may be
@@ -1067,8 +1074,8 @@ bool AdminDbPanel::render(MenuContext& ctx) {
                 double bx = rowRight - 4.0;
                 const bool showActions = (hovered || editingThis) && !row.locked;
                 std::vector<Hit> buttons;
-                const auto rowButton = [&](const std::string& caption, Act act,
-                                           const ChipStyle& style, double w) {
+                const auto rowButton = [&](const std::string& caption, Act act, const ChipStyle& style,
+                                           double w) {
                     const Rect r{bx - w, y + 3.0, w, kTreeRow - 6.0};
                     ChipStyle small = style;
                     small.textSize = 12.0;
@@ -1085,8 +1092,7 @@ bool AdminDbPanel::render(MenuContext& ctx) {
                     rowButton("Save", Act::SaveEdit, kGoChip, 52.0);
                     const Rect field{valueX, y + 2.0, std::max(80.0, bx - 4.0 - valueX),
                                      kTreeRow - 4.0};
-                    inputField(canvas, field, s.editText, "", s.editField.focused, now,
-                               &s.editField);
+                    inputField(canvas, field, s.editText, "", s.editField.focused, now, &s.editField);
                     trackTextMouse(ctx.window, s.editField, field,
                                    inputFieldRun(field, s.editText, s.editField), s.editText, now);
                 } else {
@@ -1101,8 +1107,7 @@ bool AdminDbPanel::render(MenuContext& ctx) {
                     }
                     const double valueMax = std::max(20.0, bx - 6.0 - valueX);
                     const std::string shown = ellipsize(valueText(node), 13.0, valueMax);
-                    text(canvas, shown, valueX, cy,
-                         label(13.0, container ? kNullInk : valueInk(node)));
+                    text(canvas, shown, valueX, cy, label(13.0, container ? kNullInk : valueInk(node)));
                     const std::string when = timestampHint(row.key, node);
                     const double whenX = valueX + measure(shown, 13.0) + 10.0;
                     if (!when.empty() && whenX + measure(when, 12.0) < bx - 6.0) {
@@ -1118,8 +1123,7 @@ bool AdminDbPanel::render(MenuContext& ctx) {
                 regions.insert(regions.end(), buttons.begin(), buttons.end());
             }
             canvas.restore();
-            scrollbar(canvas,
-                      Rect{treeView.x, treeView.y + 4.0, treeView.w - 2.0, treeView.h - 13.0},
+            scrollbar(canvas, Rect{treeView.x, treeView.y + 4.0, treeView.w - 2.0, treeView.h - 13.0},
                       s.tree.contentHeight, s.tree.offset, kAdminDbSkin.accent, kScrollbarWidth);
         }
     }
@@ -1136,8 +1140,8 @@ bool AdminDbPanel::render(MenuContext& ctx) {
         const double hintW = measure(hint, 12.0);
         text(canvas, hint, panel.right() - kPad, fy, label(12.0, kPaper, Align::Right));
         if (!s.status.empty()) {
-            text(canvas, ellipsize(s.status, 13.0, panel.w - kPad * 3 - hintW), panel.x + kPad,
-                 fy, label(13.0, s.statusOk ? kOkInk : kBadInk));
+            text(canvas, ellipsize(s.status, 13.0, panel.w - kPad * 3 - hintW), panel.x + kPad, fy,
+                 label(13.0, s.statusOk ? kOkInk : kBadInk));
         }
     }
 
@@ -1296,8 +1300,10 @@ bool AdminDbPanel::render(MenuContext& ctx) {
                 s.textEditor.blur();
                 s.passwording = !s.passwording;
                 s.password.clear();
-                if (s.passwording) s.passwordField.focusAtEnd(s.password, now);
-                else s.passwordField.blur();
+                if (s.passwording)
+                    s.passwordField.focusAtEnd(s.password, now);
+                else
+                    s.passwordField.blur();
                 break;
             case Act::SavePassword:
                 if (s.password.empty()) {

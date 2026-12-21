@@ -20,7 +20,10 @@ const Json& Json::nullValue() {
 void Json::erase(const std::string& key) {
     if (fields_.erase(key) == 0) return;
     for (auto it = order_.begin(); it != order_.end(); ++it) {
-        if (*it == key) { order_.erase(it); break; }
+        if (*it == key) {
+            order_.erase(it);
+            break;
+        }
     }
 }
 
@@ -39,7 +42,10 @@ void jsonEscapeTo(std::string& out, const std::string& in) {
     // and appending it in one piece is most of what writing a row costs.
     bool plain = true;
     for (const unsigned char c : in) {
-        if (c < 0x20 || c == '"' || c == '\\') { plain = false; break; }
+        if (c < 0x20 || c == '"' || c == '\\') {
+            plain = false;
+            break;
+        }
     }
     if (plain) {
         out += '"';
@@ -50,13 +56,27 @@ void jsonEscapeTo(std::string& out, const std::string& in) {
     out += '"';
     for (const unsigned char c : in) {
         switch (c) {
-            case '"':  out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\b': out += "\\b"; break;
-            case '\f': out += "\\f"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
+            case '"':
+                out += "\\\"";
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\b':
+                out += "\\b";
+                break;
+            case '\f':
+                out += "\\f";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
             default:
                 if (c < 0x20) {
                     char buf[8];
@@ -80,11 +100,13 @@ namespace {
 /// Appended to `out` rather than returned: a dump writes one of these per
 /// number, and a string per number was most of what a large row cost.
 void formatNumberTo(std::string& out, double v) {
-    if (std::isnan(v) || std::isinf(v)) { out += '0'; return; }
+    if (std::isnan(v) || std::isinf(v)) {
+        out += '0';
+        return;
+    }
     // Range first: casting a double outside int64 is undefined, and an XP
     // total passes 9.2e18 just after level 500.
-    if (std::abs(v) < 9.2e18 &&
-        v == static_cast<double>(static_cast<std::int64_t>(v))) {
+    if (std::abs(v) < 9.2e18 && v == static_cast<double>(static_cast<std::int64_t>(v))) {
         char digits[24];
         const auto end = std::to_chars(digits, digits + sizeof digits, static_cast<std::int64_t>(v));
         out.append(digits, end.ptr);
@@ -118,13 +140,24 @@ void writeIndent(std::string& out, int indent, int depth) {
 
 void Json::dumpTo(std::string& out, int indent, int depth) const {
     switch (type_) {
-        case Type::Null: out += "null"; return;
-        case Type::Bool: out += bool_ ? "true" : "false"; return;
-        case Type::Number: formatNumberTo(out, number_); return;
-        case Type::String: jsonEscapeTo(out, string_); return;
+        case Type::Null:
+            out += "null";
+            return;
+        case Type::Bool:
+            out += bool_ ? "true" : "false";
+            return;
+        case Type::Number:
+            formatNumberTo(out, number_);
+            return;
+        case Type::String:
+            jsonEscapeTo(out, string_);
+            return;
 
         case Type::Array: {
-            if (array_.empty()) { out += "[]"; return; }
+            if (array_.empty()) {
+                out += "[]";
+                return;
+            }
             out += '[';
             for (std::size_t i = 0; i < array_.size(); ++i) {
                 if (i) out += ',';
@@ -137,7 +170,10 @@ void Json::dumpTo(std::string& out, int indent, int depth) const {
         }
 
         case Type::Object: {
-            if (order_.empty()) { out += "{}"; return; }
+            if (order_.empty()) {
+                out += "{}";
+                return;
+            }
             out += '{';
             bool first = true;
             for (const std::string& key : order_) {
@@ -171,12 +207,15 @@ std::string Json::dump(int indent) const {
 namespace {
 
 class Parser {
-public:
+  public:
     Parser(const std::string& text) : s_(text) {}
 
     bool parse(Json& out, std::string& error) {
         skipWhitespace();
-        if (!parseValue(out)) { error = error_; return false; }
+        if (!parseValue(out)) {
+            error = error_;
+            return false;
+        }
         skipWhitespace();
         if (pos_ != s_.size()) {
             error = fail("trailing data after top-level value");
@@ -185,7 +224,7 @@ public:
         return true;
     }
 
-private:
+  private:
     const std::string& s_;
     std::size_t pos_ = 0;
     std::string error_;
@@ -201,8 +240,10 @@ private:
     void skipWhitespace() {
         while (pos_ < s_.size()) {
             const char c = s_[pos_];
-            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') ++pos_;
-            else break;
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r')
+                ++pos_;
+            else
+                break;
         }
     }
 
@@ -214,17 +255,46 @@ private:
     }
 
     bool parseValue(Json& out) {
-        if (depth_ >= kMaxDepth) { fail("nesting too deep"); return false; }
-        if (pos_ >= s_.size()) { fail("unexpected end of input"); return false; }
+        if (depth_ >= kMaxDepth) {
+            fail("nesting too deep");
+            return false;
+        }
+        if (pos_ >= s_.size()) {
+            fail("unexpected end of input");
+            return false;
+        }
 
         switch (s_[pos_]) {
-            case 'n': if (literal("null")) { out = Json(); return true; } break;
-            case 't': if (literal("true")) { out = Json(true); return true; } break;
-            case 'f': if (literal("false")) { out = Json(false); return true; } break;
-            case '"': { std::string str; if (!parseString(str)) return false; out = Json(std::move(str)); return true; }
-            case '[': return parseArray(out);
-            case '{': return parseObject(out);
-            default: return parseNumber(out);
+            case 'n':
+                if (literal("null")) {
+                    out = Json();
+                    return true;
+                }
+                break;
+            case 't':
+                if (literal("true")) {
+                    out = Json(true);
+                    return true;
+                }
+                break;
+            case 'f':
+                if (literal("false")) {
+                    out = Json(false);
+                    return true;
+                }
+                break;
+            case '"': {
+                std::string str;
+                if (!parseString(str)) return false;
+                out = Json(std::move(str));
+                return true;
+            }
+            case '[':
+                return parseArray(out);
+            case '{':
+                return parseObject(out);
+            default:
+                return parseNumber(out);
         }
         fail("invalid literal");
         return false;
@@ -234,32 +304,63 @@ private:
         const char* begin = s_.c_str() + pos_;
         char* end = nullptr;
         const double v = std::strtod(begin, &end);
-        if (end == begin) { fail("expected a value"); return false; }
+        if (end == begin) {
+            fail("expected a value");
+            return false;
+        }
         pos_ += static_cast<std::size_t>(end - begin);
         out = Json(v);
         return true;
     }
 
     bool parseString(std::string& out) {
-        if (s_[pos_] != '"') { fail("expected '\"'"); return false; }
+        if (s_[pos_] != '"') {
+            fail("expected '\"'");
+            return false;
+        }
         ++pos_;
         out.clear();
         while (true) {
-            if (pos_ >= s_.size()) { fail("unterminated string"); return false; }
+            if (pos_ >= s_.size()) {
+                fail("unterminated string");
+                return false;
+            }
             const char c = s_[pos_++];
             if (c == '"') return true;
-            if (c != '\\') { out += c; continue; }
-            if (pos_ >= s_.size()) { fail("unterminated escape"); return false; }
+            if (c != '\\') {
+                out += c;
+                continue;
+            }
+            if (pos_ >= s_.size()) {
+                fail("unterminated escape");
+                return false;
+            }
             const char esc = s_[pos_++];
             switch (esc) {
-                case '"': out += '"'; break;
-                case '\\': out += '\\'; break;
-                case '/': out += '/'; break;
-                case 'b': out += '\b'; break;
-                case 'f': out += '\f'; break;
-                case 'n': out += '\n'; break;
-                case 'r': out += '\r'; break;
-                case 't': out += '\t'; break;
+                case '"':
+                    out += '"';
+                    break;
+                case '\\':
+                    out += '\\';
+                    break;
+                case '/':
+                    out += '/';
+                    break;
+                case 'b':
+                    out += '\b';
+                    break;
+                case 'f':
+                    out += '\f';
+                    break;
+                case 'n':
+                    out += '\n';
+                    break;
+                case 'r':
+                    out += '\r';
+                    break;
+                case 't':
+                    out += '\t';
+                    break;
                 case 'u': {
                     unsigned int cp = 0;
                     if (!parseHex4(cp)) return false;
@@ -279,18 +380,26 @@ private:
                     appendUtf8(out, cp);
                     break;
                 }
-                default: fail("invalid escape"); return false;
+                default:
+                    fail("invalid escape");
+                    return false;
             }
         }
     }
 
     bool parseHex4(unsigned int& out) {
-        if (pos_ + 4 > s_.size()) { fail("truncated \\u escape"); return false; }
+        if (pos_ + 4 > s_.size()) {
+            fail("truncated \\u escape");
+            return false;
+        }
         out = 0;
         for (int i = 0; i < 4; ++i) {
             const int digit = hexDigit(s_[pos_++]);
             out <<= 4;
-            if (digit < 0) { fail("invalid hex in \\u escape"); return false; }
+            if (digit < 0) {
+                fail("invalid hex in \\u escape");
+                return false;
+            }
             out |= static_cast<unsigned>(digit);
         }
         return true;
@@ -301,16 +410,30 @@ private:
         ++depth_;
         out = Json::array();
         skipWhitespace();
-        if (pos_ < s_.size() && s_[pos_] == ']') { ++pos_; --depth_; return true; }
+        if (pos_ < s_.size() && s_[pos_] == ']') {
+            ++pos_;
+            --depth_;
+            return true;
+        }
         while (true) {
             skipWhitespace();
             Json element;
             if (!parseValue(element)) return false;
             out.push(std::move(element));
             skipWhitespace();
-            if (pos_ >= s_.size()) { fail("unterminated array"); return false; }
-            if (s_[pos_] == ',') { ++pos_; continue; }
-            if (s_[pos_] == ']') { ++pos_; --depth_; return true; }
+            if (pos_ >= s_.size()) {
+                fail("unterminated array");
+                return false;
+            }
+            if (s_[pos_] == ',') {
+                ++pos_;
+                continue;
+            }
+            if (s_[pos_] == ']') {
+                ++pos_;
+                --depth_;
+                return true;
+            }
             fail("expected ',' or ']'");
             return false;
         }
@@ -321,22 +444,39 @@ private:
         ++depth_;
         out = Json::object();
         skipWhitespace();
-        if (pos_ < s_.size() && s_[pos_] == '}') { ++pos_; --depth_; return true; }
+        if (pos_ < s_.size() && s_[pos_] == '}') {
+            ++pos_;
+            --depth_;
+            return true;
+        }
         while (true) {
             skipWhitespace();
             std::string key;
             if (!parseString(key)) return false;
             skipWhitespace();
-            if (pos_ >= s_.size() || s_[pos_] != ':') { fail("expected ':'"); return false; }
+            if (pos_ >= s_.size() || s_[pos_] != ':') {
+                fail("expected ':'");
+                return false;
+            }
             ++pos_;
             skipWhitespace();
             Json value;
             if (!parseValue(value)) return false;
             out[key] = std::move(value);
             skipWhitespace();
-            if (pos_ >= s_.size()) { fail("unterminated object"); return false; }
-            if (s_[pos_] == ',') { ++pos_; continue; }
-            if (s_[pos_] == '}') { ++pos_; --depth_; return true; }
+            if (pos_ >= s_.size()) {
+                fail("unterminated object");
+                return false;
+            }
+            if (s_[pos_] == ',') {
+                ++pos_;
+                continue;
+            }
+            if (s_[pos_] == '}') {
+                ++pos_;
+                --depth_;
+                return true;
+            }
             fail("expected ',' or '}'");
             return false;
         }
@@ -362,7 +502,10 @@ Json Json::parseOrNull(const std::string& text) {
 
 bool Json::parseFile(const std::string& path, Json& out, std::string& error) {
     std::string text;
-    if (!readFile(path, text)) { error = "cannot open " + path; return false; }
+    if (!readFile(path, text)) {
+        error = "cannot open " + path;
+        return false;
+    }
     return parse(text, out, error);
 }
 

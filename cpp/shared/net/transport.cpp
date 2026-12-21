@@ -76,7 +76,9 @@ std::string describePeer(const sockaddr_storage& addr) {
     return std::string(host) + ":" + std::to_string(port);
 }
 
-bool wouldBlock() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
+bool wouldBlock() {
+    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
+}
 #else
 /// How far ahead of the transport this side will run before it stops feeding a
 /// channel. A socket says "not now" with EAGAIN; a WebSocket or a QUIC stream
@@ -94,9 +96,12 @@ constexpr std::size_t kWebSendHighWater = 256 * 1024;
 // ---------------------------------------------------------------------------
 
 Connection::Connection(int fd, ConnectionId id, std::string peer)
-    : fd_(fd), id_(id), peer_(std::move(peer)) {}
+    : fd_(fd), id_(id), peer_(std::move(peer)) {
+}
 
-Connection::~Connection() { shutdownNow(); }
+Connection::~Connection() {
+    shutdownNow();
+}
 
 void Connection::shutdownNow() {
     sink_ = nullptr;
@@ -121,7 +126,9 @@ bool Connection::wantsWrite() const {
     return ready() && outboundSent_ < outbound_.size();
 }
 
-bool Connection::ready() const { return wire_ == Wire::Raw || wire_ == Wire::WebSocket; }
+bool Connection::ready() const {
+    return wire_ == Wire::Raw || wire_ == Wire::WebSocket;
+}
 
 void Connection::beginClientHandshake(const std::string& path) {
     wsClient_ = true;
@@ -138,115 +145,120 @@ bool Connection::unwrap(std::string& errorOut) {
         wireOut_.insert(wireOut_.end(), bytes, bytes + text.size());
     };
     const auto lower = [](std::string s) {
-        for (char& c : s) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+        for (char& c : s)
+            c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
         return s;
     };
     for (;;) {
         switch (wire_) {
-        case Wire::Raw:
-            return true;
-        case Wire::Sniffing: {
-            // An HTTP upgrade starts with GET; the transport's own framing
-            // starts with a little-endian length, which never spells it.
-            static const char kGet[] = "GET ";
-            const std::size_t n = std::min<std::size_t>(wireIn_.size(), 4);
-            if (n == 0) return true;
-            if (std::memcmp(wireIn_.data(), kGet, n) != 0) {
-                wire_ = Wire::Raw;
-                inbound_.insert(inbound_.end(), wireIn_.begin(), wireIn_.end());
-                noteArrival(wireIn_.size(), steadyMillis());
-                wireIn_.clear();
+            case Wire::Raw:
                 return true;
+            case Wire::Sniffing: {
+                // An HTTP upgrade starts with GET; the transport's own framing
+                // starts with a little-endian length, which never spells it.
+                static const char kGet[] = "GET ";
+                const std::size_t n = std::min<std::size_t>(wireIn_.size(), 4);
+                if (n == 0) return true;
+                if (std::memcmp(wireIn_.data(), kGet, n) != 0) {
+                    wire_ = Wire::Raw;
+                    inbound_.insert(inbound_.end(), wireIn_.begin(), wireIn_.end());
+                    noteArrival(wireIn_.size(), steadyMillis());
+                    wireIn_.clear();
+                    return true;
+                }
+                if (n < 4) return true;
+                wire_ = Wire::ServerHandshake;
+                continue;
             }
-            if (n < 4) return true;
-            wire_ = Wire::ServerHandshake;
-            continue;
-        }
-        case Wire::ServerHandshake:
-        case Wire::ClientHandshake: {
-            const std::size_t end = ws::headEnd(wireIn_.data(), wireIn_.size());
-            if (end == 0) {
-                if (wireIn_.size() <= ws::kMaxHeadBytes) return true;
-                errorOut = "websocket handshake too long";
-                return false;
-            }
-            const std::string text(reinterpret_cast<const char*>(wireIn_.data()), end);
-            wireIn_.erase(wireIn_.begin(), wireIn_.begin() + static_cast<std::ptrdiff_t>(end));
-            ws::Head head;
-            const bool parsed = ws::parseHead(text, head);
-            if (wire_ == Wire::ClientHandshake) {
-                if (!parsed || head.first.rfind("HTTP/1.1 101", 0) != 0 ||
-                    head.header("sec-websocket-accept") != ws::acceptFor(wsKey_)) {
-                    errorOut = "websocket refused: " + (parsed ? head.first : std::string("no answer"));
+            case Wire::ServerHandshake:
+            case Wire::ClientHandshake: {
+                const std::size_t end = ws::headEnd(wireIn_.data(), wireIn_.size());
+                if (end == 0) {
+                    if (wireIn_.size() <= ws::kMaxHeadBytes) return true;
+                    errorOut = "websocket handshake too long";
                     return false;
                 }
+                const std::string text(reinterpret_cast<const char*>(wireIn_.data()), end);
+                wireIn_.erase(wireIn_.begin(), wireIn_.begin() + static_cast<std::ptrdiff_t>(end));
+                ws::Head head;
+                const bool parsed = ws::parseHead(text, head);
+                if (wire_ == Wire::ClientHandshake) {
+                    if (!parsed || head.first.rfind("HTTP/1.1 101", 0) != 0 ||
+                        head.header("sec-websocket-accept") != ws::acceptFor(wsKey_)) {
+                        errorOut =
+                            "websocket refused: " + (parsed ? head.first : std::string("no answer"));
+                        return false;
+                    }
+                    wire_ = Wire::WebSocket;
+                    continue;
+                }
+                // "GET <path> HTTP/1.1"
+                const std::size_t space = head.first.find(' ');
+                const std::size_t space2 =
+                    space == std::string::npos ? space : head.first.find(' ', space + 1);
+                const std::string key = head.header("sec-websocket-key");
+                if (!parsed || space == std::string::npos || space2 == std::string::npos ||
+                    head.first.compare(0, space, "GET") != 0 ||
+                    lower(head.header("upgrade")) != "websocket" ||
+                    head.header("sec-websocket-version") != "13" || key.empty()) {
+                    put(ws::badRequest());
+                    wireIn_.clear();
+                    closeGracefully();
+                    return true;
+                }
+                std::string target = head.first.substr(space + 1, space2 - space - 1);
+                target = target.substr(0, target.find('?'));
+                path_ = target.substr(0, 200);
+                // Verbatim, and believed by nobody here, as the web backend keeps
+                // them: see clientAddress (server/account_limits.h).
+                std::string hops = head.header("x-forwarded-for");
+                if (hops.size() > 400) hops = hops.substr(hops.size() - 400);
+                forwarded_.forwardedFor = hops;
+                forwarded_.realIp = head.header("x-real-ip").substr(0, 200);
+                forwarded_.cfConnectingIp = head.header("cf-connecting-ip").substr(0, 200);
+                put(ws::switching(key));
                 wire_ = Wire::WebSocket;
                 continue;
             }
-            // "GET <path> HTTP/1.1"
-            const std::size_t space = head.first.find(' ');
-            const std::size_t space2 = space == std::string::npos ? space : head.first.find(' ', space + 1);
-            const std::string key = head.header("sec-websocket-key");
-            if (!parsed || space == std::string::npos || space2 == std::string::npos ||
-                head.first.compare(0, space, "GET") != 0 || lower(head.header("upgrade")) != "websocket" ||
-                head.header("sec-websocket-version") != "13" || key.empty()) {
-                put(ws::badRequest());
-                wireIn_.clear();
-                closeGracefully();
-                return true;
-            }
-            std::string target = head.first.substr(space + 1, space2 - space - 1);
-            target = target.substr(0, target.find('?'));
-            path_ = target.substr(0, 200);
-            // Verbatim, and believed by nobody here, as the web backend keeps
-            // them: see clientAddress (server/account_limits.h).
-            std::string hops = head.header("x-forwarded-for");
-            if (hops.size() > 400) hops = hops.substr(hops.size() - 400);
-            forwarded_.forwardedFor = hops;
-            forwarded_.realIp = head.header("x-real-ip").substr(0, 200);
-            forwarded_.cfConnectingIp = head.header("cf-connecting-ip").substr(0, 200);
-            put(ws::switching(key));
-            wire_ = Wire::WebSocket;
-            continue;
-        }
-        case Wire::WebSocket: {
-            std::size_t at = 0;
-            bool ok = true;
-            while (at < wireIn_.size()) {
-                ws::Frame frame;
-                std::size_t used = 0;
-                const ws::Decoded got = ws::decode(wireIn_.data() + at, wireIn_.size() - at, !wsClient_, frame,
-                                                   used, errorOut);
-                if (got == ws::Decoded::NeedMore) break;
-                if (got == ws::Decoded::Error) {
-                    ok = false;
-                    break;
-                }
-                at += used;
-                if (frame.opcode <= 0x2) {
-                    // Text, binary and continuation alike: the stream's own
-                    // length prefixes are what find its frames.
-                    if (!frame.payload.empty()) {
-                        inbound_.insert(inbound_.end(), frame.payload.begin(), frame.payload.end());
-                        noteArrival(frame.payload.size(), steadyMillis());
+            case Wire::WebSocket: {
+                std::size_t at = 0;
+                bool ok = true;
+                while (at < wireIn_.size()) {
+                    ws::Frame frame;
+                    std::size_t used = 0;
+                    const ws::Decoded got = ws::decode(wireIn_.data() + at, wireIn_.size() - at,
+                                                       !wsClient_, frame, used, errorOut);
+                    if (got == ws::Decoded::NeedMore) break;
+                    if (got == ws::Decoded::Error) {
+                        ok = false;
+                        break;
                     }
-                } else if (frame.opcode == 0x8) {
-                    ws::encode(wireOut_, 0x8, frame.payload.data(), std::min<std::size_t>(frame.payload.size(), 2),
-                               wsClient_);
-                    errorOut = "peer closed";
-                    ok = false;
-                    break;
-                } else if (frame.opcode == 0x9) {
-                    ws::encode(wireOut_, 0xA, frame.payload.data(), frame.payload.size(), wsClient_);
-                } else if (frame.opcode != 0xA) {
-                    errorOut = "websocket opcode unknown";
-                    ok = false;
-                    break;
+                    at += used;
+                    if (frame.opcode <= 0x2) {
+                        // Text, binary and continuation alike: the stream's own
+                        // length prefixes are what find its frames.
+                        if (!frame.payload.empty()) {
+                            inbound_.insert(inbound_.end(), frame.payload.begin(), frame.payload.end());
+                            noteArrival(frame.payload.size(), steadyMillis());
+                        }
+                    } else if (frame.opcode == 0x8) {
+                        ws::encode(wireOut_, 0x8, frame.payload.data(),
+                                   std::min<std::size_t>(frame.payload.size(), 2), wsClient_);
+                        errorOut = "peer closed";
+                        ok = false;
+                        break;
+                    } else if (frame.opcode == 0x9) {
+                        ws::encode(wireOut_, 0xA, frame.payload.data(), frame.payload.size(),
+                                   wsClient_);
+                    } else if (frame.opcode != 0xA) {
+                        errorOut = "websocket opcode unknown";
+                        ok = false;
+                        break;
+                    }
                 }
+                wireIn_.erase(wireIn_.begin(), wireIn_.begin() + static_cast<std::ptrdiff_t>(at));
+                return ok;
             }
-            wireIn_.erase(wireIn_.begin(), wireIn_.begin() + static_cast<std::ptrdiff_t>(at));
-            return ok;
-        }
         }
         return true;
     }
@@ -307,7 +319,9 @@ void Connection::drainToSink() {
     streamWritten_ += queued.size();
 }
 
-void Connection::send(const ByteWriter& message) { send(message.data(), message.size()); }
+void Connection::send(const ByteWriter& message) {
+    send(message.data(), message.size());
+}
 
 #ifdef __EMSCRIPTEN__
 
@@ -329,7 +343,7 @@ bool Connection::readAvailable(std::string& errorOut) {
             // delivery, so only an empty one says the queue is drained.
             continue;
         }
-        if (n == 0) return true;   // nothing waiting, which is not an end
+        if (n == 0) return true; // nothing waiting, which is not an end
         const std::string reason = web::error(fd_);
         errorOut = reason.empty() ? "peer closed" : reason;
         return false;
@@ -382,7 +396,11 @@ bool Connection::readAvailable(std::string& errorOut) {
             continue;
         }
         into.resize(at);
-        if (n == 0) { errorOut = "peer closed"; alive = false; break; }
+        if (n == 0) {
+            errorOut = "peer closed";
+            alive = false;
+            break;
+        }
         if (wouldBlock()) break;
         errorOut = std::strerror(errno);
         alive = false;
@@ -450,9 +468,11 @@ bool Connection::writeAvailable(std::string& errorOut) {
 
 /// What is wrapped for a WebSocket and not yet taken by the kernel: the
 /// backlog cap counts it, as the web backend's counts what Node holds.
-std::size_t Connection::transportBuffered() const { return wireOut_.size() - wireOutSent_; }
+std::size_t Connection::transportBuffered() const {
+    return wireOut_.size() - wireOutSent_;
+}
 
-#endif  // __EMSCRIPTEN__
+#endif // __EMSCRIPTEN__
 
 void Connection::noteArrival(std::size_t bytes, double atMillis) {
     streamRead_ += bytes;
@@ -522,7 +542,9 @@ bool Connection::nextFrame(std::vector<std::byte>& out) {
 // ---------------------------------------------------------------------------
 
 Listener::Listener() = default;
-Listener::~Listener() { stop(); }
+Listener::~Listener() {
+    stop();
+}
 
 #ifdef __EMSCRIPTEN__
 
@@ -551,8 +573,7 @@ void Listener::acceptPending(TransportHandler& handler) {
     while (true) {
         const int channel = web::accept(listenFd_);
         if (channel < 0) break;
-        auto connection =
-            std::make_unique<Connection>(channel, nextId_++, web::peer(channel));
+        auto connection = std::make_unique<Connection>(channel, nextId_++, web::peer(channel));
         connection->forwarded_ = web::forwarded(channel);
         connection->path_ = web::path(channel);
         connection->maxFrameBytes = maxFrameBytes;
@@ -570,7 +591,10 @@ bool Listener::start(std::uint16_t port, std::string& errorOut) {
     stop();
 
     listenFd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (listenFd_ < 0) { errorOut = std::strerror(errno); return false; }
+    if (listenFd_ < 0) {
+        errorOut = std::strerror(errno);
+        return false;
+    }
 
     int on = 1;
     ::setsockopt(listenFd_, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
@@ -624,7 +648,10 @@ void Listener::acceptPending(TransportHandler& handler) {
             // spinning on the same error for the rest of the tick.
             break;
         }
-        if (!setNonBlocking(fd)) { ::close(fd); continue; }
+        if (!setNonBlocking(fd)) {
+            ::close(fd);
+            continue;
+        }
         setNoDelay(fd);
 
         auto connection = std::make_unique<Connection>(fd, nextId_++, describePeer(addr));
@@ -644,7 +671,7 @@ void Listener::acceptPending(TransportHandler& handler) {
     }
 }
 
-#endif  // __EMSCRIPTEN__
+#endif // __EMSCRIPTEN__
 
 std::string Listener::lateError() const {
     return listenFd_ >= 0 && web::state(listenFd_) == web::State::Closed ? web::error(listenFd_)
@@ -689,10 +716,9 @@ Connection& Listener::take(std::unique_ptr<Connection> connection) {
 }
 
 void Listener::sweepClosed() {
-    connections_.erase(
-        std::remove_if(connections_.begin(), connections_.end(),
-                       [](const std::unique_ptr<Connection>& c) { return !c->open(); }),
-        connections_.end());
+    connections_.erase(std::remove_if(connections_.begin(), connections_.end(),
+                                      [](const std::unique_ptr<Connection>& c) { return !c->open(); }),
+                       connections_.end());
 }
 
 void Listener::pollAdopted(TransportHandler& handler) {
@@ -721,7 +747,8 @@ void Listener::each(const std::function<void(Connection&)>& fn) {
     // Index rather than iterate: a callback may queue a close, and while that
     // does not remove entries here, keeping this index-based makes it safe if
     // it ever does.
-    for (std::size_t i = 0; i < connections_.size(); ++i) fn(*connections_[i]);
+    for (std::size_t i = 0; i < connections_.size(); ++i)
+        fn(*connections_[i]);
 }
 
 void Listener::close(ConnectionId id) {
@@ -744,7 +771,7 @@ void Listener::dropFailed(TransportHandler& handler) {
 }
 
 bool Listener::service(Connection& c, bool readable, bool writable, TransportHandler& handler,
-                      int& delivered, std::string& error) {
+                       int& delivered, std::string& error) {
     if (writable && c.wantsWrite() && beforeWrite) beforeWrite();
     if (writable && !c.writeAvailable(error)) return false;
 
@@ -786,7 +813,8 @@ bool Listener::service(Connection& c, bool readable, bool writable, TransportHan
     // Counted with what the transport is still holding: on the web backend
     // most of a slow peer's backlog lives there, and a cap that only saw this
     // object's half would never fire.
-    if (c.pendingBytes() + c.transportBuffered() > (c.maxPendingBytes != 0 ? c.maxPendingBytes : maxPendingBytes)) {
+    if (c.pendingBytes() + c.transportBuffered() >
+        (c.maxPendingBytes != 0 ? c.maxPendingBytes : maxPendingBytes)) {
         error = "outbound backlog exceeded";
         return false;
     }
@@ -888,7 +916,7 @@ int Listener::poll(TransportHandler& handler, int timeoutMillis) {
     return delivered;
 }
 
-#endif  // __EMSCRIPTEN__
+#endif // __EMSCRIPTEN__
 
 void Listener::flush() {
     // A write that fails here is NOT the end of the connection's bookkeeping,
@@ -928,9 +956,13 @@ void Listener::flush() {
 // ---------------------------------------------------------------------------
 
 Dialer::Dialer() = default;
-Dialer::~Dialer() { disconnect(); }
+Dialer::~Dialer() {
+    disconnect();
+}
 
-std::string Dialer::wsPath() const { return serverLink ? std::string(ws::kLinkPath) : webSocketPath; }
+std::string Dialer::wsPath() const {
+    return serverLink ? std::string(ws::kLinkPath) : webSocketPath;
+}
 
 #ifdef __EMSCRIPTEN__
 
@@ -1037,7 +1069,11 @@ bool Dialer::connect(const std::string& host, std::uint16_t port, std::string& e
     for (addrinfo* it = results; it; it = it->ai_next) {
         fd = ::socket(it->ai_family, it->ai_socktype, it->ai_protocol);
         if (fd < 0) continue;
-        if (!setNonBlocking(fd)) { ::close(fd); fd = -1; continue; }
+        if (!setNonBlocking(fd)) {
+            ::close(fd);
+            fd = -1;
+            continue;
+        }
         setNoDelay(fd);
 
         const int result = ::connect(fd, it->ai_addr, it->ai_addrlen);
@@ -1132,7 +1168,7 @@ int Dialer::poll(TransportHandler& handler, int timeoutMillis) {
     return delivered;
 }
 
-#endif  // __EMSCRIPTEN__
+#endif // __EMSCRIPTEN__
 
 void Dialer::disconnect() {
     connection_.reset();

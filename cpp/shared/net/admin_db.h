@@ -87,8 +87,8 @@ enum class AdminDbScope : std::uint8_t {
 
 enum AdminDbAccountFlags : std::uint8_t {
     AdminDbIsAdmin = 1 << 0,
-    AdminDbMuted   = 1 << 1,
-    AdminDbOnline  = 1 << 2,
+    AdminDbMuted = 1 << 1,
+    AdminDbOnline = 1 << 2,
 };
 
 /// Accounts per List page.

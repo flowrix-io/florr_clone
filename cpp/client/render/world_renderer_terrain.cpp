@@ -3,6 +3,7 @@
 // the maze, the arena and the waves disc.
 
 #include "client/render/world_renderer_internal.h"
+#include <unordered_set>
 
 #include <algorithm>
 #include <chrono>
@@ -40,7 +41,9 @@ namespace {
 
 /// Where one coordinate lands on the device grid: `v` in user units, at
 /// `toPixels` device pixels per user unit, rounded to the nearest whole pixel.
-double snapToPixel(double v, double toPixels) { return std::round(v * toPixels) / toPixels; }
+double snapToPixel(double v, double toPixels) {
+    return std::round(v * toPixels) / toPixels;
+}
 
 /// Device pixels per user unit at the frame's base transform, read back off
 /// the canvas the way the tile cache reads it.
@@ -56,7 +59,9 @@ double devicePixelsPerUnit(const Canvas& canvas) {
 /// ceil(pitch) pixels wide -- and as tall -- so one size of bitmap, cropped
 /// to the smaller cells (drawCachedArtCell), serves the whole grid. The
 /// epsilon keeps a whole-pixel pitch from rounding up a pixel on float error.
-double tileBakePixels(double pitch) { return std::max(1.0, std::ceil(pitch - 1e-6)); }
+double tileBakePixels(double pitch) {
+    return std::max(1.0, std::ceil(pitch - 1e-6));
+}
 
 /// One tile's artwork filling exactly the box (left, top, w, h), whose edges
 /// the caller has put on whole device pixels. `side` is the grid's bake side
@@ -78,8 +83,7 @@ void drawTileArt(Canvas& canvas, const SvgDocument& document, double left, doubl
     canvas.save();
     canvas.translate(static_cast<float>(left), static_cast<float>(top));
     canvas.scale(static_cast<float>(w / side), static_cast<float>(h / side));
-    document.renderFitted(canvas, 0.0f, 0.0f, static_cast<float>(side), static_cast<float>(side),
-                          0.0f);
+    document.renderFitted(canvas, 0.0f, 0.0f, static_cast<float>(side), static_cast<float>(side), 0.0f);
     canvas.restore();
 }
 
@@ -110,12 +114,11 @@ Rect intersection(Rect a, Rect b) {
 /// space. The arc is one whole cell in radius and centred on the shared
 /// corner vertex, which is exactly the circle Maze::cellBlocksPoint tests, so
 /// what is drawn is what is collided with.
-void traceMazeCorner(Canvas& canvas, const Camera& camera, double x0, double y0, double g,
-                     int value) {
+void traceMazeCorner(Canvas& canvas, const Camera& camera, double x0, double y0, double g, int value) {
     const int left = (value >> 1) & 1;
     const int top = value & 1;
     const int concave = (value >> 3) & 1;
-    const double cx = x0 + left * g;   // arc centre = the shared corner vertex
+    const double cx = x0 + left * g; // arc centre = the shared corner vertex
     const double cy = y0 + top * g;
     // A convex floor corner fills only the curved triangle at the vertex
     // opposite the arc centre; a concave wall corner fills the whole cell
@@ -168,9 +171,15 @@ void WorldRenderer::drawMaze(Canvas& canvas, const Camera& camera) const {
 
         WaveBiome tileBiome = WaveBiome::Garden;
         switch (maze.biome()) {
-            case MazeBiome::Garden: tileBiome = WaveBiome::Garden; break;
-            case MazeBiome::Desert: tileBiome = WaveBiome::Desert; break;
-            case MazeBiome::Ocean: tileBiome = WaveBiome::Ocean; break;
+            case MazeBiome::Garden:
+                tileBiome = WaveBiome::Garden;
+                break;
+            case MazeBiome::Desert:
+                tileBiome = WaveBiome::Desert;
+                break;
+            case MazeBiome::Ocean:
+                tileBiome = WaveBiome::Ocean;
+                break;
         }
         const SvgDocument* art =
             sprites_ != nullptr ? sprites_->tileArt(waveBiomeInfo(tileBiome).tile) : nullptr;
@@ -184,8 +193,8 @@ void WorldRenderer::drawMaze(Canvas& canvas, const Camera& camera) const {
             const double toPixels = devicePixelsPerUnit(canvas);
             const double side = tileBakePixels(kTileSize * camera.zoom() * toPixels) / toPixels;
             const auto cornerAt = [&](int x, int y) {
-                const Vec2 c = camera.worldToScreen(
-                    {kMazeOriginX + x * kTileSize, kMazeOriginY + y * kTileSize});
+                const Vec2 c =
+                    camera.worldToScreen({kMazeOriginX + x * kTileSize, kMazeOriginY + y * kTileSize});
                 return Vec2{snapToPixel(c.x, toPixels), snapToPixel(c.y, toPixels)};
             };
             canvas.save();
@@ -211,9 +220,11 @@ void WorldRenderer::drawMaze(Canvas& canvas, const Camera& camera) const {
     const double zoom = camera.zoom();
     const int dim = maze.gridDim();
     const int minGx = std::max(0, static_cast<int>(std::floor((visible.left() - kMazeOriginX) / g)));
-    const int maxGx = std::min(dim - 1, static_cast<int>(std::floor((visible.right() - kMazeOriginX) / g)));
+    const int maxGx =
+        std::min(dim - 1, static_cast<int>(std::floor((visible.right() - kMazeOriginX) / g)));
     const int minGy = std::max(0, static_cast<int>(std::floor((visible.top() - kMazeOriginY) / g)));
-    const int maxGy = std::min(dim - 1, static_cast<int>(std::floor((visible.bottom() - kMazeOriginY) / g)));
+    const int maxGy =
+        std::min(dim - 1, static_cast<int>(std::floor((visible.bottom() - kMazeOriginY) / g)));
 
     canvas.save();
     clipWorldRect(canvas, camera, square);
@@ -222,7 +233,7 @@ void WorldRenderer::drawMaze(Canvas& canvas, const Camera& camera) const {
     for (int gy = minGy; gy <= maxGy; ++gy) {
         for (int gx = minGx; gx <= maxGx; ++gx) {
             const int v = maze.cellValue(gx, gy);
-            if (v == 1) continue;   // plain floor: nothing to draw
+            if (v == 1) continue; // plain floor: nothing to draw
             const double x0 = kMazeOriginX + gx * g;
             const double y0 = kMazeOriginY + gy * g;
             if (v == 0) {
@@ -244,7 +255,9 @@ namespace {
 /// lays radius/80 tiles of 300 across, centred on the disc (TileRenderer.zig
 /// renderGameTileset), which carries the floor on 0.875 radii past the edge.
 /// Past that the canvas is cleared, which is black here.
-double discGroundReach(double radius) { return radius / 80.0 * 300.0 * 0.5; }
+double discGroundReach(double radius) {
+    return radius / 80.0 * 300.0 * 0.5;
+}
 
 /// The square that ground covers, on the screen.
 Rect discGroundOnScreen(const Camera& camera, Vec2 centre, double radius) {
@@ -304,7 +317,8 @@ void WorldRenderer::drawArena(Canvas& canvas, const Camera& camera) const {
         canvas.setLineWidth(1.0f);
         canvas.beginPath();
         const double firstX =
-            kArenaCentre.x + std::ceil((span.left() - kArenaCentre.x) / kArenaGridCell) * kArenaGridCell;
+            kArenaCentre.x +
+            std::ceil((span.left() - kArenaCentre.x) / kArenaGridCell) * kArenaGridCell;
         const double firstY =
             kArenaCentre.y + std::ceil((span.top() - kArenaCentre.y) / kArenaGridCell) * kArenaGridCell;
         for (double x = firstX; x <= span.right(); x += kArenaGridCell) {
@@ -356,9 +370,8 @@ struct CellSpan {
 /// path and the chunk cache both paint through here, so a baked chunk is the
 /// very picture the direct path would have drawn in its place.
 template <typename Map, typename Corner>
-void paintTerrainCells(Canvas& canvas, const Map& map,
-                       const std::vector<const SvgDocument*>& art, CellSpan span, double side,
-                       const Corner& corner) {
+void paintTerrainCells(Canvas& canvas, const Map& map, const std::vector<const SvgDocument*>& art,
+                       CellSpan span, double side, const Corner& corner) {
     const int cols = map.width();
 
     // A cell's compiled artwork, or null: an empty cell, a tile whose art
@@ -508,8 +521,7 @@ constexpr int kMaxChunkBakesPerFrame = 24;
 constexpr int kMaxChunkBakesUntimed = 6;
 constexpr int kChunkBakeCellsPerFrame = 1024;
 double terrainBakeMillis(std::chrono::steady_clock::time_point since) {
-    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since)
-        .count();
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
 }
 
 // --- Dynamic Skybox ---------------------------------------------------------
@@ -530,8 +542,7 @@ double terrainBakeMillis(std::chrono::steady_clock::time_point since) {
 /// the map has neither; drawBoundaryBlocks then fills the outside in plain
 /// wall grey. A scan of the ring, so the caller keeps the answer (see
 /// WorldRenderer::boundaryArt_).
-const SvgDocument* pickBoundaryArt(const MapData& map,
-                                   const std::vector<const SvgDocument*>& art) {
+const SvgDocument* pickBoundaryArt(const MapData& map, const std::vector<const SvgDocument*>& art) {
     const int cols = map.width();
     const int rows = map.height();
     // The outer two cells all round: deep enough to reach past a ring of edge
@@ -602,8 +613,8 @@ void drawBoundaryBlocks(Canvas& canvas, const Camera& camera, const SvgDocument*
         for (int y = 0; y < cells; ++y) {
             for (int x = 0; x < cells; ++x) {
                 if (art) {
-                    art->renderFitted(c, x * step - overlap, y * step - overlap,
-                                      step + 2 * overlap, step + 2 * overlap, 0);
+                    art->renderFitted(c, x * step - overlap, y * step - overlap, step + 2 * overlap,
+                                      step + 2 * overlap, 0);
                 } else {
                     ui::setFill(c, 0x555555u);
                     c.fillRect(x * step, y * step, step, step);
@@ -621,8 +632,8 @@ void drawBoundaryBlocks(Canvas& canvas, const Camera& camera, const SvgDocument*
         const Vec2 b = camera.worldToScreen({right, bottom});
         canvas.save();
         canvas.beginPath();
-        canvas.rect(static_cast<float>(a.x), static_cast<float>(a.y),
-                    static_cast<float>(b.x - a.x), static_cast<float>(b.y - a.y));
+        canvas.rect(static_cast<float>(a.x), static_cast<float>(a.y), static_cast<float>(b.x - a.x),
+                    static_cast<float>(b.y - a.y));
         canvas.clip();
         for (int y = static_cast<int>(std::floor(top / worldSide));
              y < static_cast<int>(std::ceil(bottom / worldSide)); ++y) {
@@ -683,9 +694,9 @@ void WorldRenderer::drawWaves(Canvas& canvas, const Camera& camera, double timeS
         // Squared up on the largest disc, so the pattern holds still as the
         // ground grows under it.
         const double reach = discGroundReach(radius);
-        const Rect visible = intersection(camera.visibleWorld(0),
-                                          Rect{kWavesCentre.x - reach, kWavesCentre.y - reach,
-                                               reach * 2.0, reach * 2.0});
+        const Rect visible =
+            intersection(camera.visibleWorld(0), Rect{kWavesCentre.x - reach, kWavesCentre.y - reach,
+                                                      reach * 2.0, reach * 2.0});
         const double originX = kWavesCentre.x - kWavesMaxRadius * 2.0;
         const double originY = kWavesCentre.y - kWavesMaxRadius * 2.0;
         if (visible.w > 0 && visible.h > 0) {
@@ -696,11 +707,10 @@ void WorldRenderer::drawWaves(Canvas& canvas, const Camera& camera, double timeS
             // Each cell in exactly its own box on whole device pixels, as the
             // map's are (paintTerrainCells).
             const double toPixels = devicePixelsPerUnit(canvas);
-            const double side =
-                tileBakePixels(kWaveTileSize * camera.zoom() * toPixels) / toPixels;
+            const double side = tileBakePixels(kWaveTileSize * camera.zoom() * toPixels) / toPixels;
             const auto cornerAt = [&](int x, int y) {
-                const Vec2 at = camera.worldToScreen(
-                    {originX + x * kWaveTileSize, originY + y * kWaveTileSize});
+                const Vec2 at =
+                    camera.worldToScreen({originX + x * kWaveTileSize, originY + y * kWaveTileSize});
                 return Vec2{snapToPixel(at.x, toPixels), snapToPixel(at.y, toPixels)};
             };
             for (int y = y0; y <= y1; ++y) {
@@ -724,25 +734,29 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
     // and is drawn below like one. Only until this client has built it -- or
     // if it could not -- is its bare grid painted in the theme's two tiles.
     if (realm == kAdminArenaRealm && terrain_ && mapFor(realm) == nullptr) {
-        const auto& floor = kAdminArenaThemes[std::min<std::size_t>(terrain_->adminArena.floor, kAdminArenaThemes.size()-1)];
-        const auto& wall = kAdminArenaThemes[std::min<std::size_t>(terrain_->adminArena.wall, kAdminArenaThemes.size()-1)];
+        const auto& floor = kAdminArenaThemes[std::min<std::size_t>(terrain_->adminArena.floor,
+                                                                    kAdminArenaThemes.size() - 1)];
+        const auto& wall = kAdminArenaThemes[std::min<std::size_t>(terrain_->adminArena.wall,
+                                                                   kAdminArenaThemes.size() - 1)];
         // Black past the arena's edge, as past any map's (below); its floor
         // colour only over its own cells.
         ui::setFill(canvas, 0x000000u);
         canvas.fillRect(0, 0, camera.viewportWidth(), camera.viewportHeight());
         {
             const Vec2 a = camera.worldToScreen({0.0, 0.0});
-            const Vec2 b = camera.worldToScreen({terrain_->tileCols(realm) * kTileSize,
-                                                 terrain_->tileRows(realm) * kTileSize});
+            const Vec2 b = camera.worldToScreen(
+                {terrain_->tileCols(realm) * kTileSize, terrain_->tileRows(realm) * kTileSize});
             ui::setFill(canvas, floor.color);
             canvas.fillRect(static_cast<float>(a.x), static_cast<float>(a.y),
                             static_cast<float>(b.x - a.x), static_cast<float>(b.y - a.y));
         }
         const Rect visible = camera.visibleWorld(0);
-        const int x0 = std::max(0,int(std::floor(visible.left()/kTileSize)));
-        const int y0 = std::max(0,int(std::floor(visible.top()/kTileSize)));
-        const int x1 = std::min(terrain_->tileCols(realm)-1,int(std::floor(visible.right()/kTileSize)));
-        const int y1 = std::min(terrain_->tileRows(realm)-1,int(std::floor(visible.bottom()/kTileSize)));
+        const int x0 = std::max(0, int(std::floor(visible.left() / kTileSize)));
+        const int y0 = std::max(0, int(std::floor(visible.top() / kTileSize)));
+        const int x1 =
+            std::min(terrain_->tileCols(realm) - 1, int(std::floor(visible.right() / kTileSize)));
+        const int y1 =
+            std::min(terrain_->tileRows(realm) - 1, int(std::floor(visible.bottom() / kTileSize)));
         const auto* floorArt = sprites_ ? sprites_->tileArt(floor.floor) : nullptr;
         const auto* wallArt = sprites_ ? sprites_->tileArt(wall.wall) : nullptr;
         if (options.dynamicSkybox) {
@@ -752,29 +766,45 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
         // Each cell in exactly its own box on whole device pixels, as the
         // map's are (paintTerrainCells).
         const double toPixels = devicePixelsPerUnit(canvas);
-        const double side = tileBakePixels(kTileSize*camera.zoom()*toPixels)/toPixels;
+        const double side = tileBakePixels(kTileSize * camera.zoom() * toPixels) / toPixels;
         const auto cornerAt = [&](int x, int y) {
-            const Vec2 at = camera.worldToScreen({x*kTileSize, y*kTileSize});
-            return Vec2{snapToPixel(at.x,toPixels), snapToPixel(at.y,toPixels)};
+            const Vec2 at = camera.worldToScreen({x * kTileSize, y * kTileSize});
+            return Vec2{snapToPixel(at.x, toPixels), snapToPixel(at.y, toPixels)};
         };
-        for (int y=y0;y<=y1;++y) for(int x=x0;x<=x1;++x) {
-            const bool solid = terrain_->atTile(x,y,realm) == Tile::Solid;
-            const auto* art = solid ? wallArt : floorArt;
-            const Vec2 at = cornerAt(x,y);
-            const Vec2 end = cornerAt(x+1,y+1);
-            if (!(end.x > at.x) || !(end.y > at.y)) continue;
-            if (art) {
-                drawTileArt(canvas,*art,at.x,at.y,end.x-at.x,end.y-at.y,side);
-            } else if (solid) { ui::setFill(canvas,0x555555u); canvas.fillRect(at.x,at.y,end.x-at.x,end.y-at.y); }
-        }
-        ui::setStroke(canvas,0x414141u);canvas.setLineWidth(float(4*camera.zoom()));
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x) {
+                const bool solid = terrain_->atTile(x, y, realm) == Tile::Solid;
+                const auto* art = solid ? wallArt : floorArt;
+                const Vec2 at = cornerAt(x, y);
+                const Vec2 end = cornerAt(x + 1, y + 1);
+                if (!(end.x > at.x) || !(end.y > at.y)) continue;
+                if (art) {
+                    drawTileArt(canvas, *art, at.x, at.y, end.x - at.x, end.y - at.y, side);
+                } else if (solid) {
+                    ui::setFill(canvas, 0x555555u);
+                    canvas.fillRect(at.x, at.y, end.x - at.x, end.y - at.y);
+                }
+            }
+        ui::setStroke(canvas, 0x414141u);
+        canvas.setLineWidth(float(4 * camera.zoom()));
         canvas.beginPath();
-        for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x)if(terrain_->atTile(x,y,realm)==Tile::Solid) {
-            const auto line=[&](int dx,int dy,double ax,double ay,double bx,double by){if(terrain_->atTile(x+dx,y+dy,realm)==Tile::Open){const auto a=camera.worldToScreen({ax,ay}),b=camera.worldToScreen({bx,by});canvas.moveTo(a.x,a.y);canvas.lineTo(b.x,b.y);}};
-            const double a=x*kTileSize,b=y*kTileSize;
-            line(-1,0,a,b,a,b+kTileSize);line(1,0,a+kTileSize,b,a+kTileSize,b+kTileSize);
-            line(0,-1,a,b,a+kTileSize,b);line(0,1,a,b+kTileSize,a+kTileSize,b+kTileSize);
-        }
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x)
+                if (terrain_->atTile(x, y, realm) == Tile::Solid) {
+                    const auto line = [&](int dx, int dy, double ax, double ay, double bx, double by) {
+                        if (terrain_->atTile(x + dx, y + dy, realm) == Tile::Open) {
+                            const auto a = camera.worldToScreen({ax, ay}),
+                                       b = camera.worldToScreen({bx, by});
+                            canvas.moveTo(a.x, a.y);
+                            canvas.lineTo(b.x, b.y);
+                        }
+                    };
+                    const double a = x * kTileSize, b = y * kTileSize;
+                    line(-1, 0, a, b, a, b + kTileSize);
+                    line(1, 0, a + kTileSize, b, a + kTileSize, b + kTileSize);
+                    line(0, -1, a, b, a + kTileSize, b);
+                    line(0, 1, a, b + kTileSize, a + kTileSize, b + kTileSize);
+                }
         canvas.stroke();
         return;
     }
@@ -794,8 +824,7 @@ void WorldRenderer::drawTerrain(Canvas& canvas, const Camera& camera, Realm real
     // square stays black, as past any map's edge.
     if (realm == kCustomRealm) {
         if (terrain_ != nullptr && terrain_->endlessWorld(realm)) {
-            drawEndlessTerrain(canvas, camera, terrain_->endlessWorld(realm).get(),
-                               kCustomReachTiles);
+            drawEndlessTerrain(canvas, camera, terrain_->endlessWorld(realm).get(), kCustomReachTiles);
         }
         return;
     }
@@ -943,8 +972,7 @@ void WorldRenderer::drawEndlessTerrain(Canvas& canvas, const Camera& camera, Gen
         for (int cx = cx0 - ring; cx <= cx1 + ring; ++cx) {
             if (cx < chunkLo || cx > chunkHi || cy < chunkLo || cy > chunkHi) continue;
             const bool onScreen = cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1;
-            const double d =
-                distanceSq(middle, {(cx + 0.5) * chunkWorld, (cy + 0.5) * chunkWorld});
+            const double d = distanceSq(middle, {(cx + 0.5) * chunkWorld, (cy + 0.5) * chunkWorld});
             order.push_back({cx, cy, !onScreen, d});
         }
     }
@@ -1050,7 +1078,9 @@ namespace {
 /// Two device scales that are the same zoom: the ease's target and the frame's
 /// zoom it lands on are the same product of the same factors, but a scale
 /// worked out by a different route may differ in the last bit.
-bool sameScale(double a, double b) { return a > 0.0 && b > 0.0 && std::abs(a / b - 1.0) < 1e-9; }
+bool sameScale(double a, double b) {
+    return a > 0.0 && b > 0.0 && std::abs(a / b - 1.0) < 1e-9;
+}
 
 /// Cells along a chunk's side at `bakeScale` device pixels per world unit:
 /// the most, by powers of two, that keep a chunk within kChunkPixels.
@@ -1069,13 +1099,14 @@ std::uint64_t chunkKey(int kx, int ky) {
 
 /// The chunk of `cells` cells holding cell `t`, rounding toward minus
 /// infinity: the endless realm has cells left of and above the origin.
-int chunkOfCell(int t, int cells) { return t >= 0 ? t / cells : -((-t - 1) / cells) - 1; }
+int chunkOfCell(int t, int cells) {
+    return t >= 0 ? t / cells : -((-t - 1) / cells) - 1;
+}
 
 } // namespace
 
-bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
-                                      const TerrainSource& source, int x0, int y0, int x1,
-                                      int y1) const {
+bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera, const TerrainSource& source,
+                                      int x0, int y0, int x1, int y1) const {
     // Device pixels per design unit, off the live transform -- which has to
     // be the frame's own kind, one uniform scale and a translation. Under
     // anything else a chunk blitted onto whole device pixels would not land
@@ -1153,7 +1184,8 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
         } else {
             // What the ahead slot held is a stand-in at best; it keeps that
             // job if the stale slot has nothing better.
-            if (terrainAhead_.source == key && terrainAhead_.chunks.size() > terrainStale_.chunks.size()) {
+            if (terrainAhead_.source == key &&
+                terrainAhead_.chunks.size() > terrainStale_.chunks.size()) {
                 terrainStale_ = std::move(terrainAhead_);
             }
             terrainAhead_ = fresh(aheadWant);
@@ -1219,7 +1251,8 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
     // and the ease paints what the ahead one could not hold.
     const auto heldBytes = [&] {
         std::size_t total = 0;
-        for (const TerrainChunks* gen : gens) total += gen->bytes;
+        for (const TerrainChunks* gen : gens)
+            total += gen->bytes;
         return total;
     };
     const auto evictOldest = [&](TerrainChunks& gen, bool sparingThisFrame) {
@@ -1275,10 +1308,8 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
         const bool timed = chunkBakeMillis_ > 0.0;
         const bool inBudget =
             bakes == 0 ||
-            (timed ? bakes < kMaxChunkBakesPerFrame &&
-                         terrainBakeMillis(bakeStarted) < chunkBakeMillis_
-                   : bakes < kMaxChunkBakesUntimed &&
-                         bakedCells + area <= kChunkBakeCellsPerFrame);
+            (timed ? bakes < kMaxChunkBakesPerFrame && terrainBakeMillis(bakeStarted) < chunkBakeMillis_
+                   : bakes < kMaxChunkBakesUntimed && bakedCells + area <= kChunkBakeCellsPerFrame);
         const std::size_t bytes = static_cast<std::size_t>(width) * height * 4;
         if (!inBudget || !makeRoom(gen, bytes)) return false;
         Canvas bitmap = Canvas::createVirtual(width, height);
@@ -1408,8 +1439,8 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
         const auto covers = [&](const TerrainChunks& gen, const Hole& hole) {
             for (int sy = chunkOfCell(hole.r0, gen.cells); sy <= chunkOfCell(hole.r1, gen.cells);
                  ++sy) {
-                for (int sx = chunkOfCell(hole.c0, gen.cells);
-                     sx <= chunkOfCell(hole.c1, gen.cells); ++sx) {
+                for (int sx = chunkOfCell(hole.c0, gen.cells); sx <= chunkOfCell(hole.c1, gen.cells);
+                     ++sx) {
                     if (gen.chunks.find(chunkKey(sx, sy)) == gen.chunks.end()) return false;
                 }
             }
@@ -1433,7 +1464,8 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
         }
         for (const TerrainChunks* gen : others) {
             bool any = false;
-            for (std::size_t h = 0; h < holes.size() && !any; ++h) any = standIn[h] == gen;
+            for (std::size_t h = 0; h < holes.size() && !any; ++h)
+                any = standIn[h] == gen;
             if (!any) continue;
             canvas.save();
             canvas.beginPath();
@@ -1444,18 +1476,17 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
                             static_cast<float>(box.w), static_cast<float>(box.h));
             }
             canvas.clip();
-            thread_local std::vector<std::uint64_t> drawn;
+            thread_local std::unordered_set<std::uint64_t> drawn;
             drawn.clear();
             for (std::size_t h = 0; h < holes.size(); ++h) {
                 if (standIn[h] != gen) continue;
                 const Hole& hole = holes[h];
-                for (int sy = chunkOfCell(hole.r0, gen->cells);
-                     sy <= chunkOfCell(hole.r1, gen->cells); ++sy) {
+                for (int sy = chunkOfCell(hole.r0, gen->cells); sy <= chunkOfCell(hole.r1, gen->cells);
+                     ++sy) {
                     for (int sx = chunkOfCell(hole.c0, gen->cells);
                          sx <= chunkOfCell(hole.c1, gen->cells); ++sx) {
                         const std::uint64_t key = chunkKey(sx, sy);
-                        if (std::find(drawn.begin(), drawn.end(), key) != drawn.end()) continue;
-                        drawn.push_back(key);
+                        if (!drawn.insert(key).second) continue;
                         const auto it = gen->chunks.find(key);
                         if (it != gen->chunks.end()) blit(*gen, sx, sy, it->second);
                     }
@@ -1485,10 +1516,10 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
             canvas.translate(static_cast<float>(ox), static_cast<float>(oy));
             canvas.scale(static_cast<float>(shrink), static_cast<float>(shrink));
             const double straightSide = tileBakePixels(kTileSize * bakeScale);
-            paint(canvas, straight, straightSide, [&](int tx, int ty) {
-                return Vec2{cornerFor(cache, tx), cornerFor(cache, ty)};
-            });
-            terrainStats_.straightCells += (straight.x1 - straight.x0 + 1) * (straight.y1 - straight.y0 + 1);
+            paint(canvas, straight, straightSide,
+                  [&](int tx, int ty) { return Vec2{cornerFor(cache, tx), cornerFor(cache, ty)}; });
+            terrainStats_.straightCells +=
+                (straight.x1 - straight.x0 + 1) * (straight.y1 - straight.y0 + 1);
             canvas.restore();
         }
     }
@@ -1554,8 +1585,7 @@ bool WorldRenderer::drawTerrainChunks(Canvas& canvas, const Camera& camera,
 }
 
 void WorldRenderer::terrainCacheStats(std::size_t& chunks, std::size_t& bytes) const {
-    chunks = terrainChunks_.chunks.size() + terrainAhead_.chunks.size() +
-             terrainStale_.chunks.size();
+    chunks = terrainChunks_.chunks.size() + terrainAhead_.chunks.size() + terrainStale_.chunks.size();
     bytes = terrainChunks_.bytes + terrainAhead_.bytes + terrainStale_.bytes;
 }
 

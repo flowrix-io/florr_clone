@@ -37,7 +37,9 @@ void GameServer::moveEntityToRealm(Entity entity, Realm realm, Vec2 position) {
     }
     if (from == kAdminArenaRealm && realm != kAdminArenaRealm) {
         if (Session* owner = sessionForEntity(entity); owner && owner->eventKit) {
-            endHostedKit(*owner); transform = world_.tryGet<Transform>(entity); if (!transform) return;
+            endHostedKit(*owner);
+            transform = world_.tryGet<Transform>(entity);
+            if (!transform) return;
         }
     }
     const bool sameRealm = from == realm;
@@ -92,25 +94,29 @@ void GameServer::moveEntityToRealm(Entity entity, Realm realm, Vec2 position) {
     // One pass over the world rather than a per-owner index, because this runs
     // when somebody takes a teleporter and not per tick.
     // Across the Custom boundary, clearHostedGear retires the old kit.
-    if (!crossingCustom) Query<Transform>{world_}.each([&](Entity other, Transform& at) {
-        if (other == entity) return;
-        if (at.realm != from) return;
-        // Except a loose petal: put down HERE it would land on the flower and
-        // have to be shoved off it. The petal pass finds it in the old realm on
-        // its next run and puts it down behind the flower instead
-        // (PetalSystem::carryLoosePetalsAcrossRealms).
-        if (world_.has<LoosePetal>(other)) return;
-        Entity owner = NULL_ENTITY;
-        if (const PetalInstance* petal = world_.tryGet<PetalInstance>(other)) owner = petal->owner;
-        else if (const Pet* pet = world_.tryGet<Pet>(other)) owner = pet->owner;
-        else if (const Projectile* shot = world_.tryGet<Projectile>(other)) owner = shot->creditTo;
-        if (owner != entity) return;
-        at.realm = realm;
-        // Petals are re-placed around the ring by their own system on the next
-        // tick; putting them on the flower now keeps them out of whatever the
-        // destination has at their old coordinates in the meantime.
-        at.position = position;
-    });
+    if (!crossingCustom)
+        Query<Transform>{world_}.each([&](Entity other, Transform& at) {
+            if (other == entity) return;
+            if (at.realm != from) return;
+            // Except a loose petal: put down HERE it would land on the flower and
+            // have to be shoved off it. The petal pass finds it in the old realm on
+            // its next run and puts it down behind the flower instead
+            // (PetalSystem::carryLoosePetalsAcrossRealms).
+            if (world_.has<LoosePetal>(other)) return;
+            Entity owner = NULL_ENTITY;
+            if (const PetalInstance* petal = world_.tryGet<PetalInstance>(other))
+                owner = petal->owner;
+            else if (const Pet* pet = world_.tryGet<Pet>(other))
+                owner = pet->owner;
+            else if (const Projectile* shot = world_.tryGet<Projectile>(other))
+                owner = shot->creditTo;
+            if (owner != entity) return;
+            at.realm = realm;
+            // Petals are re-placed around the ring by their own system on the next
+            // tick; putting them on the flower now keeps them out of whatever the
+            // destination has at their old coordinates in the meantime.
+            at.position = position;
+        });
 
     // The client has no map file: it has to be SENT the destination's grid, or
     // it draws the map it arrived from underneath a body standing somewhere
@@ -134,11 +140,12 @@ void GameServer::moveEntityToRealm(Entity entity, Realm realm, Vec2 position) {
 }
 
 void GameServer::sendRealmChange(Session& session, Vec2 position, bool preserveView) {
-    if(!preserveView)views_[session.connection].reset();
+    if (!preserveView) views_[session.connection].reset();
     net::Connection* connection = listener_.find(session.connection);
     if (connection == nullptr) return;
     ByteWriter w;
-    w.u8(static_cast<std::uint8_t>(preserveView ? net::ServerMessage::ArenaMapUpdate : net::ServerMessage::RealmChange));
+    w.u8(static_cast<std::uint8_t>(preserveView ? net::ServerMessage::ArenaMapUpdate
+                                                : net::ServerMessage::RealmChange));
     w.position(position);
     writeMapGrid(w, *terrain_, session.realm);
     connection->send(w);
@@ -202,8 +209,7 @@ std::vector<Realm> GameServer::realmsOfBiome(const std::string& name) const {
         const MapData* map = worldMaps_.forRealm(realm);
         if (map == nullptr) continue;
         const std::string biome = biomeOfRealm(realm);
-        if (fold(biome) == wanted || fold(map->id()) == wanted ||
-            fold(biomeLabel(biome)) == wanted) {
+        if (fold(biome) == wanted || fold(map->id()) == wanted || fold(biomeLabel(biome)) == wanted) {
             realms.push_back(realm);
         }
     }
@@ -233,7 +239,8 @@ Realm GameServer::spawnRealmFor(const Session& session) const {
         if (found) return hel;
     }
     if (session.trialFloor > 0 && isTrialRealm(session.trialRealm)) return session.trialRealm;
-    if (session.spawnChoice == kAdminArenaSpawnChoice && (effectiveAdmin(session) || session.adminArenaAdmitted))
+    if (session.spawnChoice == kAdminArenaSpawnChoice &&
+        (effectiveAdmin(session) || session.adminArenaAdmitted))
         return kAdminArenaRealm;
     if (session.spawnChoice == kMazeSpawnChoice) return Realm::Maze;
     if (session.spawnChoice == kCustomSpawnChoice && !session.userId.empty()) return kCustomRealm;
@@ -319,10 +326,9 @@ void GameServer::settleArenaDeath(Session& victim, Entity killer) {
                 theirs->score += mine->score;
             }
         }
-        forEachBagStack(victim.arena->inventory,
-                        [&](Rarity rarity, const std::string& key, int count) {
-                            if (count > 0) winner->arena->addItem(rarity, key, count);
-                        });
+        forEachBagStack(victim.arena->inventory, [&](Rarity rarity, const std::string& key, int count) {
+            if (count > 0) winner->arena->addItem(rarity, key, count);
+        });
         sendProfile(*winner);
     }
     if (ArenaScore* mine = world_.tryGet<ArenaScore>(victim.entity)) mine->score = 0;
@@ -332,9 +338,7 @@ void GameServer::settleArenaDeath(Session& victim, Entity killer) {
 
 std::string GameServer::adminChangeMaze(const std::string& argument) {
     static const std::array<const char*, 3> kBiomeNames = {{"garden", "desert", "ocean"}};
-    const auto biomeName = [](MazeBiome biome) {
-        return kBiomeNames[static_cast<std::size_t>(biome)];
-    };
+    const auto biomeName = [](MazeBiome biome) { return kBiomeNames[static_cast<std::size_t>(biome)]; };
 
     const std::int64_t currentDay = activeMaze().day();
     const std::string token = lowerCase(trimmed(argument));
@@ -346,8 +350,8 @@ std::string GameServer::adminChangeMaze(const std::string& argument) {
         // The three layouts are authored, not generated: the day number only
         // picks which one is active, so asking for a biome means asking for the
         // nearest day that lands on it.
-        const auto want = static_cast<std::int64_t>(
-            token == "garden" ? 0 : (token == "desert" ? 1 : 2));
+        const auto want =
+            static_cast<std::int64_t>(token == "garden" ? 0 : (token == "desert" ? 1 : 2));
         const std::int64_t current = ((currentDay % 3) + 3) % 3;
         const std::int64_t advance = ((want - current) + 3) % 3;
         if (advance == 0) return "Maze is already " + token + ".";
@@ -388,13 +392,15 @@ std::string GameServer::adminChangeMaze(const std::string& argument) {
     flowers.each([&](Entity entity, PlayerTag&, Transform& transform) {
         if (transform.realm == Realm::Maze) inside.push_back(entity);
     });
-    for (const Entity entity : inside) teleportEntity(entity, entrance);
+    for (const Entity entity : inside)
+        teleportEntity(entity, entrance);
     modes_->clearMaze(world_, commands_);
     broadcastMazeInfo();
 
     return "Maze changed to day " + std::to_string(activeMaze().day()) + " (" +
-           biomeName(activeMaze().biome()) + "). Offset from real day: " +
-           (mazeDayOffset_ >= 0 ? "+" : "") + std::to_string(mazeDayOffset_) + ".";
+           biomeName(activeMaze().biome()) +
+           "). Offset from real day: " + (mazeDayOffset_ >= 0 ? "+" : "") +
+           std::to_string(mazeDayOffset_) + ".";
 }
 
 void GameServer::sendMazeInfo(net::Connection& connection) {

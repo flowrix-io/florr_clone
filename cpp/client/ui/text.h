@@ -19,7 +19,7 @@ namespace flix::ui {
 /// face here is that same look, and measuring and painting cannot disagree
 /// about which face a run is in.
 class Fonts {
-public:
+  public:
     /// Loads the bundled face, or a platform fallback, for its outlines. The
     /// web build loads nothing: the page draws the glyphs, and the face's
     /// metrics are compiled in (face_metrics.h). Returns false only when no
@@ -35,8 +35,7 @@ public:
 /// Appends `text`'s glyph outlines to `path`, with the pen starting at the
 /// text origin. `x`/`y` are the origin, not a bounding box. Native only: the
 /// web build has no outlines.
-void appendGlyphs(Path2D& path, const std::string& text, double x, double baselineY,
-                  double size);
+void appendGlyphs(Path2D& path, const std::string& text, double x, double baselineY, double size);
 #endif
 
 double measure(const std::string& text, double size);

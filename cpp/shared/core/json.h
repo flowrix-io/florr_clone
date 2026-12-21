@@ -15,7 +15,7 @@
 namespace flix {
 
 class Json {
-public:
+  public:
     enum class Type { Null, Bool, Number, String, Array, Object };
 
     Json() = default;
@@ -28,8 +28,16 @@ public:
     Json(const char* v) : type_(Type::String), string_(v) {}
     Json(std::string v) : type_(Type::String), string_(std::move(v)) {}
 
-    static Json array() { Json j; j.type_ = Type::Array; return j; }
-    static Json object() { Json j; j.type_ = Type::Object; return j; }
+    static Json array() {
+        Json j;
+        j.type_ = Type::Array;
+        return j;
+    }
+    static Json object() {
+        Json j;
+        j.type_ = Type::Object;
+        return j;
+    }
 
     Type type() const { return type_; }
     bool isNull() const { return type_ == Type::Null; }
@@ -63,7 +71,10 @@ public:
     Json& operator[](std::size_t i) { return array_[i]; }
     const Json& operator[](std::size_t i) const { return array_[i]; }
     void push(Json v) {
-        if (type_ != Type::Array) { type_ = Type::Array; array_.clear(); }
+        if (type_ != Type::Array) {
+            type_ = Type::Array;
+            array_.clear();
+        }
         array_.push_back(std::move(v));
     }
     const std::vector<Json>& items() const { return array_; }
@@ -82,7 +93,11 @@ public:
 
     /// Inserting lookup. Creates the key (as null) when absent.
     Json& operator[](const std::string& key) {
-        if (type_ != Type::Object) { type_ = Type::Object; fields_.clear(); order_.clear(); }
+        if (type_ != Type::Object) {
+            type_ = Type::Object;
+            fields_.clear();
+            order_.clear();
+        }
         auto it = fields_.find(key);
         if (it == fields_.end()) {
             order_.push_back(key);
@@ -118,7 +133,7 @@ public:
     /// uses, so the pieces are not each built as a string of their own first.
     void dumpTo(std::string& out, int indent, int depth) const;
 
-private:
+  private:
     static const Json& nullValue();
 
     Type type_ = Type::Null;

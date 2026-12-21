@@ -28,18 +28,18 @@ struct TrialProgressData {
 
         int clearedRooms() const {
             if (legacyCleared) return kTrialChambersPerFloor;
-            return static_cast<int>(std::count_if(rooms.begin(), rooms.end(),
-                                                  [](int stars) { return stars >= 0; }));
+            return static_cast<int>(
+                std::count_if(rooms.begin(), rooms.end(), [](int stars) { return stars >= 0; }));
         }
         bool cleared() const { return clearedRooms() == kTrialChambersPerFloor; }
         int bestStars() const {
             int total = 0;
-            for (int stars : rooms) total += std::max(0, stars);
+            for (int stars : rooms)
+                total += std::max(0, stars);
             return std::max(legacyBest, total);
         }
         bool unlocksNext() const {
-            return grandfatheredUnlock ||
-                   (cleared() && bestStars() >= kTrialStarsToUnlockNextFloor);
+            return grandfatheredUnlock || (cleared() && bestStars() >= kTrialStarsToUnlockNextFloor);
         }
         bool earnedBonus() const { return cleared() && bestStars() == 9; }
         bool claimable() const {
@@ -72,8 +72,7 @@ TrialProgressData readProgress(const PlayerRecord& record, int season) {
     out.unlocked = root["unlocked"].asBool(false);
     const int storedSeason = root["season"].asInt(-1);
     const Json& cleared = root["cleared"];
-    const Json& best = root["legacyBestStars"].isArray() ? root["legacyBestStars"]
-                                                        : root["bestStars"];
+    const Json& best = root["legacyBestStars"].isArray() ? root["legacyBestStars"] : root["bestStars"];
     const Json& claimed = root["claimedReward"];
     const Json& full = root["fullReward"];
     const Json& rooms = root["chamberStars"];
@@ -99,16 +98,14 @@ TrialProgressData readProgress(const PlayerRecord& record, int season) {
             }
         }
         legacyChain = legacyChain && floor.cleared();
-        floor.grandfatheredUnlock =
-            (legacyChain && floor.bestStars() < kTrialStarsToUnlockNextFloor) ||
-            savedFloorFlag(grandfathered, index) > 0;
+        floor.grandfatheredUnlock = (legacyChain && floor.bestStars() < kTrialStarsToUnlockNextFloor) ||
+                                    savedFloorFlag(grandfathered, index) > 0;
         const int rewardFlag = savedFloorFlag(claimed, index);
         floor.claimedBonus = savedFloorFlag(full, index) > 0 || rewardFlag >= 2;
         if (rewardFlag > 0 || floor.claimedBonus) {
             floor.claimedRooms = kTrialChambersPerFloor;
         } else if (claimedRooms.isArray() && index < claimedRooms.size()) {
-            floor.claimedRooms =
-                std::clamp(claimedRooms[index].asInt(), 0, kTrialChambersPerFloor);
+            floor.claimedRooms = std::clamp(claimedRooms[index].asInt(), 0, kTrialChambersPerFloor);
         }
     }
     return out;
@@ -136,7 +133,8 @@ void writeProgress(PlayerRecord& record, const TrialProgressData& data) {
         best.push(floor.bestStars());
         legacyBest.push(floor.legacyBest);
         Json savedRooms = Json::array();
-        for (int stars : floor.rooms) savedRooms.push(stars);
+        for (int stars : floor.rooms)
+            savedRooms.push(stars);
         rooms.push(std::move(savedRooms));
         claimedRooms.push(floor.claimedRooms);
     }
@@ -153,7 +151,8 @@ void writeProgress(PlayerRecord& record, const TrialProgressData& data) {
 
 int unlockedFloor(const TrialProgressData& data) {
     int unlocked = 1;
-    while (unlocked < kTrialFloorCount && data.floors[unlocked - 1].unlocksNext()) ++unlocked;
+    while (unlocked < kTrialFloorCount && data.floors[unlocked - 1].unlocksNext())
+        ++unlocked;
     return unlocked;
 }
 
@@ -161,8 +160,8 @@ bool safeTrialMob(std::string_view id) {
     // Chains, nests and fixtures can create bodies that are not part of the
     // chamber's TrialMob set. Keep the trial roster to self-contained mobs so
     // a clear cannot leave minions behind or accidentally pay their drops.
-    return id != "centipede" && id != "desert_centipede" &&
-           id != "evil_centipede" && id != "leech" && id != "tomb";
+    return id != "centipede" && id != "desert_centipede" && id != "evil_centipede" && id != "leech" &&
+           id != "tomb";
 }
 
 const char* trialMobId(WaveBiome biome, int floor, int chamber, int wave, Rng& roster) {
@@ -186,7 +185,8 @@ const char* trialMobId(WaveBiome biome, int floor, int chamber, int wave, Rng& r
     const auto pick = trialIsRefreshing(floor)
                           ? roster.below(count)
                           : static_cast<std::uint32_t>(trialRarityIndex(floor) + chamber + wave +
-                                                       kPermanentTrialEdition) % count;
+                                                       kPermanentTrialEdition) %
+                                count;
     return candidates[pick];
 }
 
@@ -226,8 +226,7 @@ ParkedTrialRun readParkedRun(const PlayerRecord& record) {
     if (!saved.isObject()) return out;
     const int floor = saved["floor"].asInt();
     const int chamber = saved["chamber"].asInt();
-    if (floor < 1 || floor > kTrialFloorCount || chamber < 1 ||
-        chamber > kTrialChambersPerFloor) {
+    if (floor < 1 || floor > kTrialFloorCount || chamber < 1 || chamber > kTrialChambersPerFloor) {
         return out;
     }
     // A trial update reshuffles the refreshing floors' rosters, so a run on
@@ -278,15 +277,10 @@ void GameServer::stepTrialSecretDiscovery() {
     const Realm room = worldMaps_.realmOfId("trial_secret", roomFound);
     if (!gardenFound || !roomFound) return;
 
-    // The passage is garden.tmj's row 43, columns 70-88: a fake wall (the
-    // `secret_passage` layer: drawn, never colliding) through the wall that
-    // separates the north-west ultra ground from the mythic ground east of it.
-    // Only the middle of the line opens the room: the flower has to walk
-    // about eight tiles into the wall, not just poke into its end.
-    constexpr double kPassageLeft = 78.0 * kTileSize;
-    constexpr double kPassageRight = 81.0 * kTileSize;
-    constexpr double kPassageTop = 43.0 * kTileSize;
-    constexpr double kPassageBottom = 44.0 * kTileSize;
+    // The hidden passage runs west along row 3 of Garden. The flower's rim
+    // has to reach the edge of the map before we move it into the trial room.
+    constexpr int kPassageRow = 3;
+    constexpr double kEdgeSlack = 4.0;
     const Vec2 kRoomCentre{1.5 * kTileSize, 1.5 * kTileSize};
     for (auto& entry : sessions_) {
         Session& session = entry.second;
@@ -294,10 +288,9 @@ void GameServer::stepTrialSecretDiscovery() {
         Transform* transform = world_.tryGet<Transform>(session.entity);
         if (transform == nullptr || transform->realm != garden) continue;
         const Vec2 at = transform->position;
-        if (at.x < kPassageLeft || at.x >= kPassageRight ||
-            at.y < kPassageTop || at.y >= kPassageBottom) {
-            continue;
-        }
+        const Body* body = world_.tryGet<Body>(session.entity);
+        if (!body || at.x - body->radius > kEdgeSlack) continue;
+        if (at.y < kPassageRow * kTileSize || at.y >= (kPassageRow + 1) * kTileSize) continue;
 
         PlayerRecord& record = database_.progress(session.userId);
         Json& progress = record.extra["trialGrounds"];
@@ -320,8 +313,8 @@ void GameServer::sendTrialProgress(Session& session, net::Connection* connection
     if (connection == nullptr) connection = listener_.find(session.connection);
     if (connection == nullptr) return;
     const PlayerRecord* record = database_.findProgress(session.userId);
-    const TrialProgressData progress = record != nullptr ? readProgress(*record, kTrialSeason)
-                                                         : TrialProgressData{};
+    const TrialProgressData progress =
+        record != nullptr ? readProgress(*record, kTrialSeason) : TrialProgressData{};
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::TrialProgress));
     w.u32(static_cast<std::uint32_t>(kTrialSeason));
@@ -362,8 +355,8 @@ void GameServer::startTrial(Session& session, int floor) {
     } else {
         const int biomes = static_cast<int>(WaveBiome::Count);
         trial.biome = static_cast<WaveBiome>(trialIsRefreshing(floor)
-                                                ? roster.below(biomes)
-                                                : (kPermanentTrialEdition + floor) % biomes);
+                                                 ? roster.below(biomes)
+                                                 : (kPermanentTrialEdition + floor) % biomes);
     }
     for (int chamber = 1; chamber <= kTrialChambersPerFloor; ++chamber) {
         auto& waves = trial.roster[chamber - 1];
@@ -402,8 +395,8 @@ void GameServer::startTrial(Session& session, int floor) {
         trial.deaths = parked.deaths;
         trial.chamberStartedMillis = now - parked.elapsedSeconds * 1000.0;
         if (Transform* at = world_.tryGet<Transform>(session.entity)) {
-            at->position = terrain_->clampInside(kWavesCentre + parked.flower, kPlayerBaseRadius,
-                                                 trial.realm);
+            at->position =
+                terrain_->clampInside(kWavesCentre + parked.flower, kPlayerBaseRadius, trial.realm);
         }
         if (Health* health = world_.tryGet<Health>(session.entity)) {
             health->current = health->max * parked.flowerHealth;
@@ -415,7 +408,8 @@ void GameServer::startTrial(Session& session, int floor) {
             trial.nextWaveAtMillis = now + 1500.0;
         } else {
             std::vector<TrialMobSpot> standing;
-            for (const auto& [offset, health] : parked.mobs) standing.push_back({offset, health});
+            for (const auto& [offset, health] : parked.mobs)
+                standing.push_back({offset, health});
             trial.wave = parked.wave - 1;
             spawnTrialWave(trial, now, &standing);
         }
@@ -423,8 +417,8 @@ void GameServer::startTrial(Session& session, int floor) {
     }
     if (net::Connection* connection = listener_.find(session.connection)) {
         sendNotice(*connection, net::NoticeSeverity::Good,
-                   "Trial resumed where the server restart left it: Floor " +
-                       std::to_string(floor) + ", chamber " + std::to_string(trial.chamber) +
+                   "Trial resumed where the server restart left it: Floor " + std::to_string(floor) +
+                       ", chamber " + std::to_string(trial.chamber) +
                        (parked.active ? ", wave " + std::to_string(std::max(1, trial.wave)) : "") +
                        ".");
     }
@@ -554,10 +548,9 @@ void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis,
     const int count = trialMobsInWave(trial.floor, trial.chamber, trial.wave);
     const int spawnCount = resume != nullptr ? static_cast<int>(resume->size()) : count;
     const Rarity rarity = trialRarity(trial.floor);
-    const double mobRadius = mob == kInvalidIndex
-                                 ? 0.0
-                                 : content().mobStats(mob, rarity).radius *
-                                       content().mob(mob).maxRandomSize();
+    const double mobRadius = mob == kInvalidIndex ? 0.0
+                                                  : content().mobStats(mob, rarity).radius *
+                                                        content().mob(mob).maxRandomSize();
     // Keep every mob outside the flower/loadout area, keep simultaneous mobs
     // apart on their ring, and size the chamber from those mobs.
     const double spawnRadius = trialSpawnRadius(mobRadius, count);
@@ -567,11 +560,13 @@ void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis,
         const MobConfig& config = content().mob(mob);
         if (config.segmentCount > 0 && config.segmentBodyIndex < content().mobCount()) {
             const double bodyRadius = content().mobStats(config.segmentBodyIndex, rarity).radius;
-            const double tail = config.segmentSpacing(mobRadius, bodyRadius) +
-                                (config.segmentCount - 1) *
-                                    config.segmentSpacing(bodyRadius, bodyRadius);
-            arenaRadius = std::max(arenaRadius, spawnRadius + tail +
-                bodyRadius * content().mob(config.segmentBodyIndex).maxRandomSize() + 500.0);
+            const double tail =
+                config.segmentSpacing(mobRadius, bodyRadius) +
+                (config.segmentCount - 1) * config.segmentSpacing(bodyRadius, bodyRadius);
+            arenaRadius = std::max(
+                arenaRadius, spawnRadius + tail +
+                                 bodyRadius * content().mob(config.segmentBodyIndex).maxRandomSize() +
+                                 500.0);
         }
     }
     terrain_->trialRadii[realmSlot] = arenaRadius;
@@ -582,10 +577,8 @@ void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis,
             awayFromPlayer = std::atan2(offset.y, offset.x) + kPi;
         }
     }
-    const double angularStep = count > 1
-                                   ? 2.0 * std::asin(std::clamp(
-                                         (mobRadius + 200.0) / spawnRadius, 0.0, 1.0))
-                                   : 0.0;
+    const double angularStep =
+        count > 1 ? 2.0 * std::asin(std::clamp((mobRadius + 200.0) / spawnRadius, 0.0, 1.0)) : 0.0;
     const double firstAngle = awayFromPlayer - angularStep * (count - 1) * 0.5;
     for (int i = 0; i < spawnCount && mob != kInvalidIndex; ++i) {
         // Lay the wave out on the half of the arena opposite the flower's
@@ -600,17 +593,14 @@ void GameServer::spawnTrialWave(TrialRun& trial, double nowMillis,
             at = kWavesCentre + offset;
             angle = std::atan2(offset.y, offset.x);
         }
-        const Entity spawned = spawning_->spawnMob(world_, *terrain_, content(), mob,
-                                                    rarity, at,
-                                                    trial.realm, nowMillis, rng_, true,
-                                                    angle + kPi);
+        const Entity spawned = spawning_->spawnMob(world_, *terrain_, content(), mob, rarity, at,
+                                                   trial.realm, nowMillis, rng_, true, angle + kPi);
         if (spawned == NULL_ENTITY) continue;
         // A private Trial realm gets the mob's ordinary rarity-scaled health,
         // less the apex balance buffs (trialMobHealthScale). The Waves-only
         // boss multiplier is not applied by spawnMob here.
         const double healthScale = trialMobHealthScale(rarity);
-        const double left = resume != nullptr ? (*resume)[static_cast<std::size_t>(i)].health
-                                              : 1.0;
+        const double left = resume != nullptr ? (*resume)[static_cast<std::size_t>(i)].health : 1.0;
         const auto enlist = [&](Entity body) {
             world_.add<TrialMob>(body);
             if (Health* health = world_.tryGet<Health>(body); health && healthScale != 1.0) {
@@ -655,8 +645,7 @@ void GameServer::stepTrial(TrialRun& trial, double nowMillis) {
         trial.deathCounted = true;
         ++trial.deaths;
         trial.reviveAtMillis = nowMillis + kTrialReviveMillis;
-        if (trialChallenge(trial.floor, trial.chamber) == TrialChallenge::Defeat &&
-            trial.deaths >= 4) {
+        if (trialChallenge(trial.floor, trial.chamber) == TrialChallenge::Defeat && trial.deaths >= 4) {
             finishTrial(trial, false, "Four deaths in one chamber.");
             return;
         }
@@ -697,8 +686,8 @@ void GameServer::stepTrial(TrialRun& trial, double nowMillis) {
     for (int wave = 1; wave < trial.wave; ++wave) {
         before += trialMobsInWave(trial.floor, trial.chamber, wave);
     }
-    trial.killed = before + std::max(0, trialMobsInWave(trial.floor, trial.chamber, trial.wave) -
-                                            living);
+    trial.killed =
+        before + std::max(0, trialMobsInWave(trial.floor, trial.chamber, trial.wave) - living);
     if (living == 0) {
         if (trial.wave < trial.waveCount) {
             clearTrialMobs(trial);
@@ -765,9 +754,8 @@ void GameServer::finishTrial(TrialRun& trial, bool success, const std::string& r
     session.spawnChoice.clear();
     if (net::Connection* connection = listener_.find(session.connection)) {
         const PlayerRecord* record = database_.findProgress(session.userId);
-        const int stars = record != nullptr
-                              ? readProgress(*record, kTrialSeason).floors[floor - 1].bestStars()
-                              : 0;
+        const int stars =
+            record != nullptr ? readProgress(*record, kTrialSeason).floors[floor - 1].bestStars() : 0;
         sendNotice(*connection, success ? net::NoticeSeverity::Good : net::NoticeSeverity::Bad,
                    reason + "  Saved floor score: " + std::to_string(stars) + "/9.");
         sendFullProfile(session, *connection);
@@ -806,7 +794,8 @@ void GameServer::handleClaimTrialReward(Session& session, net::Connection& conne
                 const int unpaid = cleared - saved.claimedRooms;
                 const auto share = [&](int total) {
                     return static_cast<std::uint32_t>(total * cleared / kTrialChambersPerFloor -
-                                                 total * saved.claimedRooms / kTrialChambersPerFloor);
+                                                      total * saved.claimedRooms /
+                                                          kTrialChambersPerFloor);
                 };
                 stars += share(trialBaseRewardStars(floor));
                 xp += trialBaseRewardXp(floor) * unpaid / kTrialChambersPerFloor;
@@ -834,7 +823,8 @@ void GameServer::handleClaimTrialReward(Session& session, net::Connection& conne
             if (hasBody) {
                 for (const Entity body : bodiesOf(session)) {
                     if (body == NULL_ENTITY || !world_.isAlive(body)) continue;
-                    if (PlayerProgress* live = world_.tryGet<PlayerProgress>(body)) live->stars = record.stars;
+                    if (PlayerProgress* live = world_.tryGet<PlayerProgress>(body))
+                        live->stars = record.stars;
                 }
                 // A flower in the maze is on the maze's own track; this XP
                 // belongs to the outside one, which no body is holding.
@@ -897,7 +887,8 @@ void GameServer::clearTrialMobs(TrialRun& trial) {
         const Transform* at = world_.tryGet<Transform>(entity);
         if (at != nullptr && at->realm == trial.realm) remove.push_back(entity);
     });
-    for (Entity entity : remove) destroyBody(entity);
+    for (Entity entity : remove)
+        destroyBody(entity);
 }
 
 void GameServer::sendTrialState(Session& session, const TrialRun& trial) {
@@ -925,12 +916,11 @@ void GameServer::sendTrialState(Session& session, const TrialRun& trial) {
     w.f32(static_cast<float>(trialFailureSeconds(trial.floor, trial.chamber)));
     w.f32(static_cast<float>(revive));
     const int slot = trialRealmIndex(trial.realm);
-    const double radius = slot >= 0 ? terrain_->trialRadii[static_cast<std::size_t>(slot)]
-                                    : kTrialArenaRadius;
+    const double radius =
+        slot >= 0 ? terrain_->trialRadii[static_cast<std::size_t>(slot)] : kTrialArenaRadius;
     w.f32(static_cast<float>(radius));
     w.u8(static_cast<std::uint8_t>(std::clamp(trial.killed, 0, 255)));
-    w.u8(static_cast<std::uint8_t>(
-        std::clamp(trialMobCount(trial.floor, trial.chamber), 0, 255)));
+    w.u8(static_cast<std::uint8_t>(std::clamp(trialMobCount(trial.floor, trial.chamber), 0, 255)));
     w.u8(static_cast<std::uint8_t>(trial.chamberStars));
     connection->send(w);
 }

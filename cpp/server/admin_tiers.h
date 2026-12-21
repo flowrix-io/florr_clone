@@ -76,15 +76,24 @@ enum class AdminPower {
 /// The lowest tier (the largest number) that still holds `power`.
 constexpr int lowestTierWith(AdminPower power) {
     switch (power) {
-        case AdminPower::UpdateServer: return 1;
-        case AdminPower::ManageWaves: return 1;
-        case AdminPower::GivePetals: return 2;
-        case AdminPower::SpawnMobs: return 3;
-        case AdminPower::BlockGuests: return 1;
-        case AdminPower::MuteHistory: return 1;
-        case AdminPower::SkinVotes: return 1;
-        case AdminPower::RenameAccounts: return 1;
-        case AdminPower::RenameGuilds: return 1;
+        case AdminPower::UpdateServer:
+            return 1;
+        case AdminPower::ManageWaves:
+            return 1;
+        case AdminPower::GivePetals:
+            return 2;
+        case AdminPower::SpawnMobs:
+            return 3;
+        case AdminPower::BlockGuests:
+            return 1;
+        case AdminPower::MuteHistory:
+            return 1;
+        case AdminPower::SkinVotes:
+            return 1;
+        case AdminPower::RenameAccounts:
+            return 1;
+        case AdminPower::RenameGuilds:
+            return 1;
     }
     return kTopAdminTier;
 }
@@ -98,28 +107,35 @@ constexpr bool validAdminTier(int tier) {
 /// Whether an admin of `tier` holds `power`. Anything that is not a tier or
 /// the owner's rank holds nothing, so "not an admin" is refused too.
 constexpr bool adminTierAllows(int tier, AdminPower power) {
-    return tier >= kOwnerAdminTier && tier <= kBottomAdminTier &&
-           tier <= lowestTierWith(power);
+    return tier >= kOwnerAdminTier && tier <= kBottomAdminTier && tier <= lowestTierWith(power);
 }
 
 /// "the server owner" or "tier 3", for "X is ..." and "(...)".
 inline std::string adminTierLabel(int tier) {
-    return tier == kOwnerAdminTier ? std::string("the server owner")
-                                   : "tier " + std::to_string(tier);
+    return tier == kOwnerAdminTier ? std::string("the server owner") : "tier " + std::to_string(tier);
 }
 
 /// "update the server", for a refusal's "Tier 3 admins cannot ...".
 inline const char* adminPowerVerb(AdminPower power) {
     switch (power) {
-        case AdminPower::UpdateServer: return "update the server";
-        case AdminPower::ManageWaves: return "manage wave rooms";
-        case AdminPower::GivePetals: return "give petals";
-        case AdminPower::SpawnMobs: return "spawn mobs";
-        case AdminPower::BlockGuests: return "block account creation";
-        case AdminPower::MuteHistory: return "see who muted or unmuted a player";
-        case AdminPower::SkinVotes: return "see or clear skin votes";
-        case AdminPower::RenameAccounts: return "rename accounts";
-        case AdminPower::RenameGuilds: return "rename guild tags";
+        case AdminPower::UpdateServer:
+            return "update the server";
+        case AdminPower::ManageWaves:
+            return "manage wave rooms";
+        case AdminPower::GivePetals:
+            return "give petals";
+        case AdminPower::SpawnMobs:
+            return "spawn mobs";
+        case AdminPower::BlockGuests:
+            return "block account creation";
+        case AdminPower::MuteHistory:
+            return "see who muted or unmuted a player";
+        case AdminPower::SkinVotes:
+            return "see or clear skin votes";
+        case AdminPower::RenameAccounts:
+            return "rename accounts";
+        case AdminPower::RenameGuilds:
+            return "rename guild tags";
     }
     return "do that";
 }

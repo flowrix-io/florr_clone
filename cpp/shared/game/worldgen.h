@@ -39,7 +39,7 @@ namespace flix::worldgen {
 /// Bump whenever a change here, or in generated_map.cpp, changes what a seed
 /// produces. Folded into the content hash (ContentRegistry), so a client
 /// built with one generator cannot join a server running another.
-inline constexpr int kWorldGenVersion = 12;  // Sections have a mob density field.
+inline constexpr int kWorldGenVersion = 12; // Sections have a mob density field.
 
 inline constexpr int kChunk = 48;
 
@@ -47,14 +47,14 @@ inline constexpr int kChunk = 48;
 enum Cell : std::uint8_t {
     Floor = 0,
     Wall = 1,
-    Tunnel = 2,   ///< wall cut away to join regions up
+    Tunnel = 2, ///< wall cut away to join regions up
 };
 
 /// What a wall is made of.
 enum Kind : std::uint8_t {
     KindWall = 0,
     KindWater = 1,
-    KindChip = 2,   ///< a sealed pocket of the computer, filled with a chip
+    KindChip = 2, ///< a sealed pocket of the computer, filled with a chip
 };
 
 enum Biome : std::uint8_t {
@@ -98,9 +98,9 @@ const BiomeInfo& biomeInfo(int biome);
 struct Chunk {
     int cx = 0;
     int cy = 0;
-    std::vector<std::uint8_t> cells;   ///< Cell
-    std::vector<std::uint8_t> biome;   ///< Biome
-    std::vector<std::uint8_t> kind;    ///< Kind; meaningful on walls
+    std::vector<std::uint8_t> cells; ///< Cell
+    std::vector<std::uint8_t> biome; ///< Biome
+    std::vector<std::uint8_t> kind;  ///< Kind; meaningful on walls
 };
 
 /// A rectangle of the world, row-major, as the chunks say.
@@ -115,7 +115,7 @@ struct Region {
 };
 
 class Generator {
-public:
+  public:
     explicit Generator(const std::string& seed);
     ~Generator();
     Generator(const Generator&) = delete;
@@ -125,13 +125,17 @@ public:
     /// function of the seed and its coordinates.
     Chunk chunk(int cx, int cy) const;
 
+    // Section discovery needs the biome of each tile before players get
+    // close enough to need walls, crossings or tunnels.
+    std::vector<std::uint8_t> chunkBiomes(int cx, int cy) const;
+
     /// Every cell of [x0, x0+w) x [y0, y0+h), generated chunk by chunk.
     Region region(int x0, int y0, int w, int h) const;
 
     /// The seed's own hash of `k`: an independent stream for each purpose.
     std::uint32_t sub(std::uint32_t k) const;
 
-private:
+  private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

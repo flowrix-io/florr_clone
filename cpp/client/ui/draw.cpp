@@ -28,9 +28,12 @@ Color toColor(std::uint32_t rgb, double alpha) {
 /// Where the pen starts, given an alignment and the text's measured width.
 double originX(double x, double width, Align align) {
     switch (align) {
-        case Align::Centre: return x - width * 0.5;
-        case Align::Right: return x - width;
-        default: return x;
+        case Align::Centre:
+            return x - width * 0.5;
+        case Align::Right:
+            return x - width;
+        default:
+            return x;
     }
 }
 
@@ -38,10 +41,14 @@ double originX(double x, double width, Align align) {
 /// em box; ascent is positive and descent is negative, as the font stores them.
 double baselineY(double y, double size, Baseline baseline) {
     switch (baseline) {
-        case Baseline::Top: return y + ascent(size);
-        case Baseline::Bottom: return y + descent(size);
-        case Baseline::Alphabetic: return y;
-        default: return y + (ascent(size) + descent(size)) * 0.5;
+        case Baseline::Top:
+            return y + ascent(size);
+        case Baseline::Bottom:
+            return y + descent(size);
+        case Baseline::Alphabetic:
+            return y;
+        default:
+            return y + (ascent(size) + descent(size)) * 0.5;
     }
 }
 
@@ -103,14 +110,12 @@ void paintRun(Canvas& canvas, const std::string& s, double penX, double baseline
                        fillFirst)) {
         return;
     }
-    paintRunDirect(canvas, s, penX, baseline, style, strokeWidth, strokeAlpha, fillAlpha,
-                   fillFirst);
+    paintRunDirect(canvas, s, penX, baseline, style, strokeWidth, strokeAlpha, fillAlpha, fillFirst);
 #endif
 }
 
 Vec2 textPen(const std::string& s, double x, double y, const TextStyle& style) {
-    return {originX(x, measure(s, style.size), style.align),
-            baselineY(y, style.size, style.baseline)};
+    return {originX(x, measure(s, style.size), style.align), baselineY(y, style.size, style.baseline)};
 }
 
 void text(Canvas& canvas, const std::string& s, double x, double y, const TextStyle& style) {
@@ -136,8 +141,8 @@ double textWidth(Canvas&, const std::string& s, double size) {
     return measure(s, size);
 }
 
-void plate(Canvas& canvas, Rect r, std::uint32_t fill, double radius,
-           std::uint32_t outline, double outlineWidth, double alpha) {
+void plate(Canvas& canvas, Rect r, std::uint32_t fill, double radius, std::uint32_t outline,
+           double outlineWidth, double alpha) {
     if (r.w <= 0 || r.h <= 0) return;
     const double width = outlineWidth < 0 ? outlineFor(std::min(r.w, r.h)) : outlineWidth;
     // Inset by half the stroke so the outline sits inside the requested
@@ -168,9 +173,12 @@ void button(Canvas& canvas, Rect r, const std::string& label, bool hovered, bool
     // 1.1, outline 0.8. A linear channel scale agrees with these everywhere
     // except a clamped brighten, which is where the two visibly diverge.
     std::uint32_t fill = style.fill;
-    if (!style.enabled) fill = hsvScale(fill, 0.45);
-    else if (pressed) fill = hsvScale(fill, 0.9);
-    else if (hovered) fill = hsvScale(fill, 1.1);
+    if (!style.enabled)
+        fill = hsvScale(fill, 0.45);
+    else if (pressed)
+        fill = hsvScale(fill, 0.9);
+    else if (hovered)
+        fill = hsvScale(fill, 1.1);
 
     // The outline is derived from the BASE colour, not the hover/press shade,
     // so a button's edge holds still while its face lights up.
@@ -196,8 +204,8 @@ void button(Canvas& canvas, Rect r, const std::string& label, bool hovered, bool
     text(canvas, label, r.x + r.w * 0.5, r.y + r.h * 0.5, ts);
 }
 
-void disc(Canvas& canvas, Vec2 centre, double radius, std::uint32_t fill,
-          std::uint32_t outline, double outlineWidth, double alpha) {
+void disc(Canvas& canvas, Vec2 centre, double radius, std::uint32_t fill, std::uint32_t outline,
+          double outlineWidth, double alpha) {
     if (radius <= 0) return;
     const double width = outlineWidth < 0 ? outlineFor(radius * 2) : outlineWidth;
     setFill(canvas, fill, alpha);
@@ -245,10 +253,9 @@ void healthBar(Canvas& canvas, const HealthBar& bar) {
     // One of rysteria's round-capped strokes, as the capsule it covers. Filled
     // rather than stroked: the same pixels, with no line cap or stroke
     // transform for the web canvas to carry.
-    const auto stroke = [&](double from, double run, double width, std::uint32_t colour,
-                            double alpha) {
-        return Shape{from - width * 0.5, midY - width * 0.5, run + width, width, width * 0.5,
-                     colour, alpha};
+    const auto stroke = [&](double from, double run, double width, std::uint32_t colour, double alpha) {
+        return Shape{
+            from - width * 0.5, midY - width * 0.5, run + width, width, width * 0.5, colour, alpha};
     };
     // Bottom to top, in rysteria's order. The red runs from the green's end
     // rather than from the start as rysteria strokes it: the same pixels once
@@ -256,10 +263,9 @@ void healthBar(Canvas& canvas, const HealthBar& bar) {
     // of the bar, where antialiasing lets the red through as a yellow rim.
     const double trail = length * (lag - health);
     const Shape shapes[] = {
-        {bar.plateX, bar.plateY, bar.plateWidth, bar.plateHeight, bar.plateRadius,
-         bar.plateColour, 1.0},
-        stroke(startX + length * health, trail, thickness, kHealthLag,
-               trail > 1e-3 ? fade(lag) : 0.0),
+        {bar.plateX, bar.plateY, bar.plateWidth, bar.plateHeight, bar.plateRadius, bar.plateColour,
+         1.0},
+        stroke(startX + length * health, trail, thickness, kHealthLag, trail > 1e-3 ? fade(lag) : 0.0),
         stroke(startX, length * health, thickness, bar.fill, fade(health)),
         stroke(startX, length * shield, thickness * kHealthShieldRatio, kPaper, fade(shield)),
     };
@@ -322,15 +328,15 @@ void healthBar(Canvas& canvas, const HealthBar& bar) {
             addShape(path, shapes[above[0]]);
             canvas.fill(path, "evenodd");
         } else {
-            for (std::size_t k = 0; k < covering; ++k) clipOut(shapes[above[k]]);
+            for (std::size_t k = 0; k < covering; ++k)
+                clipOut(shapes[above[k]]);
             canvas.fill(path);
         }
         canvas.restore();
     }
 }
 
-void selectionHighlight(Canvas& canvas, const TextRun& run, const TextSelection& selection,
-                        Rect band) {
+void selectionHighlight(Canvas& canvas, const TextRun& run, const TextSelection& selection, Rect band) {
     if (selection.empty()) return;
     const double left = std::max(xOfIndex(run, selection.begin()), band.x);
     const double right = std::min(xOfIndex(run, selection.end()), band.right());
@@ -345,7 +351,9 @@ Rect inputFieldBand(Rect r) {
             r.h - kInputFrameWidth * 2};
 }
 
-double inputTextSize(Rect r) { return std::max(kInputTextSize, r.h * 0.4); }
+double inputTextSize(Rect r) {
+    return std::max(kInputTextSize, r.h * 0.4);
+}
 
 namespace {
 
@@ -397,14 +405,13 @@ InputLayout inputLayout(Rect r, InputLook look, const InputPrefix* prefix) {
 
 } // namespace
 
-TextRun inputFieldRun(Rect r, const std::string& value, const TextFieldState& state,
-                      InputLook look, const InputPrefix* prefix) {
+TextRun inputFieldRun(Rect r, const std::string& value, const TextFieldState& state, InputLook look,
+                      const InputPrefix* prefix) {
     const InputLayout layout = inputLayout(r, look, prefix);
     TextRun run;
     run.text = value;
     run.size = layout.size;
-    const double scroll =
-        state.focused ? followCaret(state, value, run.size, layout.span) : 0.0;
+    const double scroll = state.focused ? followCaret(state, value, run.size, layout.span) : 0.0;
     run.originX = layout.left - scroll;
     return run;
 }
@@ -422,8 +429,8 @@ Rect inputFieldPlate(Canvas& canvas, Rect r) {
                     static_cast<float>(r.h));
     const Rect band = inputFieldBand(r);
     setFill(canvas, kInputFill);
-    canvas.fillRect(static_cast<float>(band.x), static_cast<float>(band.y),
-                    static_cast<float>(band.w), static_cast<float>(band.h));
+    canvas.fillRect(static_cast<float>(band.x), static_cast<float>(band.y), static_cast<float>(band.w),
+                    static_cast<float>(band.h));
     return band;
 }
 
@@ -456,16 +463,14 @@ void inputField(Canvas& canvas, Rect r, const std::string& value, const std::str
         case InputLook::Standard: {
             const Rect band = inputFieldPlate(canvas, r);
             style.fill = kInk;
-            caretBand = highlightBand =
-                Rect{band.x, band.y + 2.0, band.w, std::max(2.0, band.h - 4.0)};
+            caretBand = highlightBand = Rect{band.x, band.y + 2.0, band.w, std::max(2.0, band.h - 4.0)};
             break;
         }
         case InputLook::Auth:
             // The outline is CENTRED on the box, as `ctx.stroke()` draws it,
             // so the plate is half its width larger than `r` on every side --
             // and it widens rather than recolours when focused.
-            strokedBox(canvas, r, 3.0, kField, 1.0, borderOf(kField), focused ? 5.0 : 4.0,
-                       1.0);
+            strokedBox(canvas, r, 3.0, kField, 1.0, borderOf(kField), focused ? 5.0 : 4.0, 1.0);
             style.fill = kPaper;
             // The browser's drawInput leaves `lineJoin = 'round'` ambient
             // across the drawText that follows.
@@ -481,8 +486,8 @@ void inputField(Canvas& canvas, Rect r, const std::string& value, const std::str
             // Inset by half the line so the edge lands INSIDE the box, as a
             // one-pixel border does; a centred stroke would make it wider.
             canvas.beginPath();
-            canvas.roundRect(static_cast<float>(r.x), static_cast<float>(r.y),
-                             static_cast<float>(r.w), static_cast<float>(r.h), 3.0f);
+            canvas.roundRect(static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w),
+                             static_cast<float>(r.h), 3.0f);
             setFill(canvas, kInk, 0.3);
             canvas.fill();
             canvas.beginPath();
@@ -505,9 +510,8 @@ void inputField(Canvas& canvas, Rect r, const std::string& value, const std::str
             break;
         case InputLook::Chat:
             canvas.beginPath();
-            canvas.roundRect(static_cast<float>(r.x), static_cast<float>(r.y),
-                             static_cast<float>(r.w), static_cast<float>(r.h),
-                             static_cast<float>(kChatInputRadius));
+            canvas.roundRect(static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w),
+                             static_cast<float>(r.h), static_cast<float>(kChatInputRadius));
             setFill(canvas, kPaper);
             canvas.fill();
             canvas.save();
@@ -638,8 +642,8 @@ void endLayer(Canvas& frame, Canvas& layer, const LayerBox& box, double alpha) {
     blitLayer(frame, layer, box, alpha);
 }
 
-LayerStart beginKeptLayer(Canvas& frame, std::unique_ptr<Canvas>& layer, Rect extent,
-                          LayerBox& box, std::uint64_t contentKey, std::uint64_t& paintedKey) {
+LayerStart beginKeptLayer(Canvas& frame, std::unique_ptr<Canvas>& layer, Rect extent, LayerBox& box,
+                          std::uint64_t contentKey, std::uint64_t& paintedKey) {
     const std::array<float, 6> m = frame.currentTransform();
     LayerBox at;
     if (!layerBoxFor(frame, m, extent, at)) return LayerStart::Off;
@@ -650,13 +654,13 @@ LayerStart beginKeptLayer(Canvas& frame, std::unique_ptr<Canvas>& layer, Rect ex
         key = (key ^ static_cast<std::uint64_t>(v)) * 1099511628211ull;
         key ^= key >> 29;
     };
-    for (const float v : m) fold(std::llround(static_cast<double>(v) * 1024.0));
+    for (const float v : m)
+        fold(std::llround(static_cast<double>(v) * 1024.0));
     fold(at.x);
     fold(at.y);
     fold(at.w);
     fold(at.h);
-    if (layer && key == paintedKey && layer->pixelWidth() >= at.w &&
-        layer->pixelHeight() >= at.h) {
+    if (layer && key == paintedKey && layer->pixelWidth() >= at.w && layer->pixelHeight() >= at.h) {
         box = at;
         return LayerStart::Keep;
     }
@@ -671,8 +675,7 @@ void blitLayer(Canvas& frame, Canvas& layer, const LayerBox& box, double alpha) 
     frame.save();
     frame.resetTransform();
     frame.setGlobalAlpha(static_cast<float>(alpha));
-    frame.drawCanvas(layer, 0, 0, w, h, static_cast<float>(box.x), static_cast<float>(box.y), w,
-                     h);
+    frame.drawCanvas(layer, 0, 0, w, h, static_cast<float>(box.x), static_cast<float>(box.y), w, h);
     frame.restore();
 }
 

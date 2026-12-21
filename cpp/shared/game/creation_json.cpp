@@ -38,12 +38,15 @@ void note(Notes notes, std::string text) {
     if (notes != nullptr) notes->push_back(std::move(text));
 }
 
-std::string quoted(const std::string& key) { return "\"" + key + "\""; }
+std::string quoted(const std::string& key) {
+    return "\"" + key + "\"";
+}
 
 std::string numberText(double v) {
     if (v == std::floor(v) && std::fabs(v) < 1e15) return std::to_string(static_cast<long long>(v));
     std::string text = std::to_string(v);
-    while (!text.empty() && text.back() == '0') text.pop_back();
+    while (!text.empty() && text.back() == '0')
+        text.pop_back();
     if (!text.empty() && text.back() == '.') text.pop_back();
     return text;
 }
@@ -74,7 +77,8 @@ std::string mobRefRefusal(const std::string& path, const Json& value) {
     const std::string named = value.isString() ? "\"" + value.asString() + "\"" : "that";
     return quoted(path) + ": " + named +
            " is not a mob design. Only designs spawn in the Custom mode: name one as "
-           "\"" + std::string(kCustomMobPrefix) + "<its id>\" (its Browse card's Copy JSON).";
+           "\"" +
+           std::string(kCustomMobPrefix) + "<its id>\" (its Browse card's Copy JSON).";
 }
 
 /// Copies the members of `in` the caller lists into `out`, a number among
@@ -94,8 +98,8 @@ Json boundObject(const std::string& path, const Json& in, std::initializer_list<
         for (const Bound& b : bounds) {
             if (key == b.key) bound = &b;
         }
-        out[key] = bound != nullptr ? clamped(path + "." + key, value, bound->lo, bound->hi, notes)
-                                    : value;
+        out[key] =
+            bound != nullptr ? clamped(path + "." + key, value, bound->lo, bound->hi, notes) : value;
     }
     return out;
 }
@@ -108,10 +112,10 @@ bool keep(const std::string&, const Json& in, Json& out, SkinKind, Notes) {
     return true;
 }
 
-#define FLIX_CLAMP_RULE(name, lo, hi)                                                      \
-    bool name(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) { \
-        out = clamped(key, in, lo, hi, notes);                                             \
-        return true;                                                                       \
+#define FLIX_CLAMP_RULE(name, lo, hi)                                                                  \
+    bool name(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {              \
+        out = clamped(key, in, lo, hi, notes);                                                         \
+        return true;                                                                                   \
     }
 
 /// The bodies one petal may bring: pets per petal, and their ceiling.
@@ -180,7 +184,7 @@ bool spawnWavesRule(const std::string& key, const Json& in, Json& out, SkinKind,
 bool spawnSpec(const std::string& key, const Json& in, Json& out, Notes notes,
                std::initializer_list<Bound> bounds) {
     if (!in.isObject()) {
-        out = in;  // the loader warns and ignores it
+        out = in; // the loader warns and ignores it
         return true;
     }
     if (!designMob(in["mobType"])) {
@@ -223,10 +227,9 @@ bool projectileRule(const std::string& key, const Json& in, Json& out, SkinKind 
         out = in;
         return true;
     }
-    out = boundObject(key, in,
-                      {{"count", 1, kMaxBodies}, {"burstCount", 1, kMaxBodies},
-                       {"summonMax", 1, kMaxPets}},
-                      notes);
+    out = boundObject(
+        key, in, {{"count", 1, kMaxBodies}, {"burstCount", 1, kMaxBodies}, {"summonMax", 1, kMaxPets}},
+        notes);
     // A petal's shot may summon where it lands: a design, like every mob.
     if (kind == SkinKind::Petal && out.contains("summonMobType") && !designMob(out["summonMobType"])) {
         note(notes, mobRefRefusal(key + ".summonMobType", out["summonMobType"]));
@@ -242,8 +245,7 @@ bool petalRingRule(const std::string& key, const Json& in, Json& out, SkinKind, 
         return true;
     }
     out = boundObject(key, in,
-                      {{"count", 0, kMaxBodies}, {"maxCount", 0, kMaxBodies},
-                       {"countPerRarity", 0, 1}},
+                      {{"count", 0, kMaxBodies}, {"maxCount", 0, kMaxBodies}, {"countPerRarity", 0, 1}},
                       notes);
     return true;
 }
@@ -268,9 +270,8 @@ bool rarityBuffsRule(const std::string& key, const Json& in, Json& out, SkinKind
     out = Json::object();
     for (const std::string& tier : in.keys()) {
         const Json& buff = in[tier];
-        out[tier] = buff.isObject()
-                        ? boundObject(key + "." + tier, buff, {{"extraPets", 0, 2}}, notes)
-                        : buff;
+        out[tier] =
+            buff.isObject() ? boundObject(key + "." + tier, buff, {{"extraPets", 0, 2}}, notes) : buff;
     }
     return true;
 }
@@ -281,10 +282,10 @@ bool playerModifiersRule(const std::string& key, const Json& in, Json& out, Skin
         return true;
     }
     // A flower a hundred times its size would sit on half the Custom map.
-    out = boundObject(key, in,
-                      {{"playerRadius", 0.25, 4}, {"magnetism", 0, kMaxRadius},
-                       {"attackRange", 0, kMaxRadius}},
-                      notes);
+    out = boundObject(
+        key, in,
+        {{"playerRadius", 0.25, 4}, {"magnetism", 0, kMaxRadius}, {"attackRange", 0, kMaxRadius}},
+        notes);
     return true;
 }
 
@@ -300,7 +301,7 @@ bool radiationRule(const std::string& key, const Json& in, Json& out, SkinKind, 
 bool randomSizeRule(const std::string& key, const Json& in, Json& out, SkinKind kind, Notes notes) {
     out = Json::array();
     if (!in.isArray() || in.size() != 2) {
-        out = in;  // the loader warns and spawns it at its base size
+        out = in; // the loader warns and spawns it at its base size
         return true;
     }
     const CreationLimits limits = creationLimits(kind);
@@ -311,8 +312,8 @@ bool randomSizeRule(const std::string& key, const Json& in, Json& out, SkinKind 
 }
 
 bool equipFlagsRule(const std::string& key, const Json& in, Json& out, SkinKind, Notes notes) {
-    static const char* const kAllowed[] = {"Cutter", "ThirdEye", "Observer", "Antennae", "Disc",
-                                           "Bandage"};
+    static const char* const kAllowed[] = {"Cutter",   "ThirdEye", "Observer",
+                                           "Antennae", "Disc",     "Bandage"};
     const std::string flag = in.asString();
     for (const char* allowed : kAllowed) {
         if (flag == allowed) {
@@ -348,60 +349,151 @@ struct KeyRule {
 
 /// Every petals.json key parsePetal reads that a design may set.
 const KeyRule kPetalKeys[] = {
-    {"color", keep}, {"rarityFills", keep}, {"rarityCounts", rarityCountsRule},
-    {"rarityBuffs", rarityBuffsRule}, {"damageFromMobBody", keep},
-    {"visual_scale", artScaleRule}, {"world_scale", artScaleRule}, {"icon_scale", artScaleRule},
-    {"icon_ring", artScaleRule}, {"ownSource", keep}, {"faceOutward", keep}, {"minRarity", keep},
-    {"playerModifiers", playerModifiersRule}, {"knockback", keep}, {"projectile", projectileRule},
-    {"projectileReflection", keep}, {"range", keep}, {"bodyDamage", keep},
-    {"armorReduction", keep}, {"armorPerStack", keep}, {"petalArmor", keep},
-    {"petDamageScale", keep}, {"flatHealth", keep}, {"clawCritDamage", keep}, {"lifesteal", keep},
-    {"equipFlags", equipFlagsRule}, {"poison", keep}, {"poisonDuration", keep},
-    {"extraPoisonDuration", keep}, {"noHealDuration", keep}, {"burrowDuration", keep},
-    {"speed", keep}, {"noPhysics", keep}, {"defendOnly", keep}, {"ignoresMobs", keep},
-    {"clumped", keep}, {"clumpFacesInward", keep}, {"clumpSpacing", keep},
-    {"clumpOutsideRing", keep}, {"independentHealth", keep}, {"perPieceStats", keep},
-    {"wallCollide", keep}, {"emissive", keep}, {"burstHeal", keep}, {"burstHealChargeMs", keep},
-    {"passiveHeal", keep}, {"passiveHealDefendOnly", keep}, {"passiveHealBelow", keep},
-    {"killHeal", keep}, {"killHealDuration", keep}, {"burstShield", keep},
-    {"baseMaxMana", keep}, {"burstMana", keep}, {"burstManaChargeMs", keep},
-    {"passiveMana", keep}, {"requiredMana", keep}, {"lightningDamage", keep}, {"element", keep},
-    {"elementalDamage", keep}, {"fixedDirection", keep}, {"visualOffsetX", keep},
-    {"visualOffsetY", keep}, {"damageCooldown", keep}, {"damageCooldownPerMob", keep},
-    {"cameraZoom", cameraZoomRule}, {"lightRadius", radiusRule}, {"lightColor", keep},
-    {"petMobType", mobRefRule}, {"petMobRarity", keep}, {"petCount", petCountRule},
-    {"petCountMax", petCountRule}, {"petLifetimeMs", keep}, {"petManaCost", keep},
-    {"petSummonIntervalScale", keep}, {"maxHealthGrowth", keep}, {"slowFactor", keep},
-    {"slowDuration", keep}, {"spongeDamageDuration", keep}, {"waveAmplitude", keep},
-    {"waveFrequency", keep}, {"attractionForce", keep}, {"webRadius", radiusRule},
+    {"color", keep},
+    {"rarityFills", keep},
+    {"rarityCounts", rarityCountsRule},
+    {"rarityBuffs", rarityBuffsRule},
+    {"damageFromMobBody", keep},
+    {"visual_scale", artScaleRule},
+    {"world_scale", artScaleRule},
+    {"icon_scale", artScaleRule},
+    {"icon_ring", artScaleRule},
+    {"ownSource", keep},
+    {"faceOutward", keep},
+    {"minRarity", keep},
+    {"playerModifiers", playerModifiersRule},
+    {"knockback", keep},
+    {"projectile", projectileRule},
+    {"projectileReflection", keep},
+    {"range", keep},
+    {"bodyDamage", keep},
+    {"armorReduction", keep},
+    {"armorPerStack", keep},
+    {"petalArmor", keep},
+    {"petDamageScale", keep},
+    {"flatHealth", keep},
+    {"clawCritDamage", keep},
+    {"lifesteal", keep},
+    {"equipFlags", equipFlagsRule},
+    {"poison", keep},
+    {"poisonDuration", keep},
+    {"extraPoisonDuration", keep},
+    {"noHealDuration", keep},
+    {"burrowDuration", keep},
+    {"speed", keep},
+    {"noPhysics", keep},
+    {"defendOnly", keep},
+    {"ignoresMobs", keep},
+    {"clumped", keep},
+    {"clumpFacesInward", keep},
+    {"clumpSpacing", keep},
+    {"clumpOutsideRing", keep},
+    {"independentHealth", keep},
+    {"perPieceStats", keep},
+    {"wallCollide", keep},
+    {"emissive", keep},
+    {"burstHeal", keep},
+    {"burstHealChargeMs", keep},
+    {"passiveHeal", keep},
+    {"passiveHealDefendOnly", keep},
+    {"passiveHealBelow", keep},
+    {"killHeal", keep},
+    {"killHealDuration", keep},
+    {"burstShield", keep},
+    {"baseMaxMana", keep},
+    {"burstMana", keep},
+    {"burstManaChargeMs", keep},
+    {"passiveMana", keep},
+    {"requiredMana", keep},
+    {"lightningDamage", keep},
+    {"element", keep},
+    {"elementalDamage", keep},
+    {"fixedDirection", keep},
+    {"visualOffsetX", keep},
+    {"visualOffsetY", keep},
+    {"damageCooldown", keep},
+    {"damageCooldownPerMob", keep},
+    {"cameraZoom", cameraZoomRule},
+    {"lightRadius", radiusRule},
+    {"lightColor", keep},
+    {"petMobType", mobRefRule},
+    {"petMobRarity", keep},
+    {"petCount", petCountRule},
+    {"petCountMax", petCountRule},
+    {"petLifetimeMs", keep},
+    {"petManaCost", keep},
+    {"petSummonIntervalScale", keep},
+    {"maxHealthGrowth", keep},
+    {"slowFactor", keep},
+    {"slowDuration", keep},
+    {"spongeDamageDuration", keep},
+    {"waveAmplitude", keep},
+    {"waveFrequency", keep},
+    {"attractionForce", keep},
+    {"webRadius", radiusRule},
     {"radiation", radiationRule},
 };
 
 /// Every mobs.json key parseMob reads that a design may set.
 const KeyRule kMobKeys[] = {
-    {"color", keep}, {"armor", keep}, {"evasion", keep}, {"cooldown", keep}, {"range", keep},
-    {"visual_scale", artScaleRule}, {"visualOffsetX", keep}, {"visualOffsetY", keep},
-    {"ai_type", keep}, {"min_rarity", mobMinRarityRule}, {"hideRotation", keep},
-    {"reversed", keep}, {"no_mob_collision", keep}, {"collides_with_own_kind", keep},
-    {"hole", keep}, {"colony", keep}, {"stinger", keep}, {"bee_ai", keep}, {"cruiseSpeed", keep},
-    {"chase_speed", keep}, {"crab_ai", keep}, {"centipede_ai", keep}, {"digger_ai", keep},
-    {"hornet_ai", keep}, {"gardn_ai", keep}, {"petHealthScale", keep}, {"petDamageScale", keep},
-    {"random_size", randomSizeRule}, {"initial_spawns", mobListRule},
-    {"spawn_waves", spawnWavesRule}, {"queen", mobRefRule}, {"projectile", projectileRule},
-    {"petal_ring", petalRingRule}, {"periodic_spawn", periodicSpawnRule},
-    {"death_spawn", deathSpawnRule}, {"remains_ms", keep}, {"undead_ms", keep},
-    {"undead_common_ms", keep}, {"ambush", ambushRule}, {"lightning", keep}, {"web", keep},
-    {"dropProjectile", keep}, {"recover", keep}, {"jump", keep}, {"disguise", disguiseRule},
-    {"poison", keep}, {"poisonDuration", keep}, {"emissive", keep}, {"light_color", keep},
+    {"color", keep},
+    {"armor", keep},
+    {"evasion", keep},
+    {"cooldown", keep},
+    {"range", keep},
+    {"visual_scale", artScaleRule},
+    {"visualOffsetX", keep},
+    {"visualOffsetY", keep},
+    {"ai_type", keep},
+    {"min_rarity", mobMinRarityRule},
+    {"hideRotation", keep},
+    {"reversed", keep},
+    {"no_mob_collision", keep},
+    {"collides_with_own_kind", keep},
+    {"hole", keep},
+    {"colony", keep},
+    {"stinger", keep},
+    {"bee_ai", keep},
+    {"cruiseSpeed", keep},
+    {"chase_speed", keep},
+    {"crab_ai", keep},
+    {"centipede_ai", keep},
+    {"digger_ai", keep},
+    {"hornet_ai", keep},
+    {"gardn_ai", keep},
+    {"petHealthScale", keep},
+    {"petDamageScale", keep},
+    {"random_size", randomSizeRule},
+    {"initial_spawns", mobListRule},
+    {"spawn_waves", spawnWavesRule},
+    {"queen", mobRefRule},
+    {"projectile", projectileRule},
+    {"petal_ring", petalRingRule},
+    {"periodic_spawn", periodicSpawnRule},
+    {"death_spawn", deathSpawnRule},
+    {"remains_ms", keep},
+    {"undead_ms", keep},
+    {"undead_common_ms", keep},
+    {"ambush", ambushRule},
+    {"lightning", keep},
+    {"web", keep},
+    {"dropProjectile", keep},
+    {"recover", keep},
+    {"jump", keep},
+    {"disguise", disguiseRule},
+    {"poison", keep},
+    {"poisonDuration", keep},
+    {"emissive", keep},
+    {"light_color", keep},
     {"light_radius", radiusRule},
 };
 
 /// Keys the studio's own fields set (the footer's name, the board's picture,
 /// the Stats view's numbers): the editor moves them into CreationStats.
-const char* const kPetalStudioKeys[] = {"name", "image", "description", "damage", "health",
-                                        "size", "cooldown", "count", "price"};
-const char* const kMobStudioKeys[] = {"name",  "image", "description", "damage", "health",
-                                      "size",  "speed", "xp",          "groups"};
+const char* const kPetalStudioKeys[] = {"name", "image",    "description", "damage", "health",
+                                        "size", "cooldown", "count",       "price"};
+const char* const kMobStudioKeys[] = {"name", "image", "description", "damage", "health",
+                                      "size", "speed", "xp",          "groups"};
 
 /// Keys the loader reads that no design may set, and why.
 struct Barred {
@@ -438,9 +530,11 @@ Json sanitizeCreationEntryJson(SkinKind kind, const Json& entry, std::vector<std
         const Json& value = entry[key];
         bool studio = false;
         if (mob) {
-            for (const char* k : kMobStudioKeys) studio = studio || key == k;
+            for (const char* k : kMobStudioKeys)
+                studio = studio || key == k;
         } else {
-            for (const char* k : kPetalStudioKeys) studio = studio || key == k;
+            for (const char* k : kPetalStudioKeys)
+                studio = studio || key == k;
         }
         if (studio) {
             note(notes, quoted(key) + " is set by the studio itself; ignored here");
@@ -489,8 +583,8 @@ std::string sanitizeCreationEntry(SkinKind kind, const std::string& text,
     if (kept.isNull()) return {};
     std::string compact = kept.dump();
     if (compact.size() > kMaxCreationEntryBytes) {
-        note(notes, "the extra keys come to " + std::to_string(compact.size()) +
-                        " bytes, past the " + std::to_string(kMaxCreationEntryBytes) +
+        note(notes, "the extra keys come to " + std::to_string(compact.size()) + " bytes, past the " +
+                        std::to_string(kMaxCreationEntryBytes) +
                         " a design may hold; none of them kept");
         return {};
     }

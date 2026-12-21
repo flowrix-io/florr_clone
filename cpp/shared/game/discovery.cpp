@@ -1,6 +1,7 @@
 // The `discoveredAreas` table's encoding (shared/game/discovery.h).
 
 #include "shared/game/discovery.h"
+#include "shared/game/section_key.h"
 
 #include <algorithm>
 #include <array>
@@ -12,23 +13,8 @@ namespace {
 
 constexpr const char* kPrefix = "d1.";
 constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-/// A section key's low byte is its biome plus one (sectionKey,
-/// generated_map.cpp); a mask has a bit for each.
+// One bit per discovered biome in each zone.
 constexpr int kMaxBiomes = 64;
-
-// The key's layout, as sectionKey writes it: zone i in bits 36-63 and zone j
-// in bits 8-35, each 28 bits signed, and the biome plus one in bits 0-7.
-int zoneAxis(std::uint64_t bits) {
-    std::int32_t v = static_cast<std::int32_t>(bits & 0xfffffffu);
-    if ((v & 0x8000000) != 0) v -= 0x10000000;
-    return static_cast<int>(v);
-}
-
-std::uint64_t keyOf(int i, int j, int biome) {
-    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(i) & 0xfffffffu) << 36) |
-           (static_cast<std::uint64_t>(static_cast<std::uint32_t>(j) & 0xfffffffu) << 8) |
-           static_cast<std::uint64_t>(biome + 1);
-}
 
 std::uint64_t zigzag(std::int64_t v) {
     return (static_cast<std::uint64_t>(v) << 1) ^ static_cast<std::uint64_t>(v >> 63);
@@ -87,7 +73,8 @@ std::string toBase64(const std::string& bytes) {
 bool fromBase64(const std::string& text, std::size_t from, std::string& out) {
     std::array<int, 256> value;
     value.fill(-1);
-    for (int k = 0; k < 64; ++k) value[static_cast<std::uint8_t>(kAlphabet[k])] = k;
+    for (int k = 0; k < 64; ++k)
+        value[static_cast<std::uint8_t>(kAlphabet[k])] = k;
     const std::size_t n = text.size() - from;
     if (n % 4 == 1) return false;
     out.clear();
@@ -120,7 +107,9 @@ std::string encodeDiscoveredAreas(std::vector<std::uint64_t> keys) {
     for (const std::uint64_t key : keys) {
         const int biome = static_cast<int>(key & 0xffu) - 1;
         if (biome < 0 || biome >= kMaxBiomes) continue;
-        zones.push_back({zoneAxis(key >> 8), zoneAxis(key >> 36), std::uint64_t{1} << biome});
+        int i, j;
+        sectionKeyZone(key, i, j);
+        zones.push_back({j, i, std::uint64_t{1} << biome});
     }
     std::sort(zones.begin(), zones.end(),
               [](const Zone& a, const Zone& b) { return std::tie(a.j, a.i) < std::tie(b.j, b.i); });
@@ -131,10 +120,13 @@ std::string encodeDiscoveredAreas(std::vector<std::uint64_t> keys) {
     for (std::size_t k = 0; k < zones.size();) {
         const int j = zones[k].j, i = zones[k].i;
         std::uint64_t mask = 0;
-        for (; k < zones.size() && zones[k].j == j && zones[k].i == i; ++k) mask |= zones[k].mask;
+        for (; k < zones.size() && zones[k].j == j && zones[k].i == i; ++k)
+            mask |= zones[k].mask;
         putVarint(bytes, zigzag(static_cast<std::int64_t>(j) - lastJ));
-        if (!first && j == lastJ) putVarint(bytes, static_cast<std::uint64_t>(static_cast<std::int64_t>(i) - lastI - 1));
-        else putVarint(bytes, zigzag(i));
+        if (!first && j == lastJ)
+            putVarint(bytes, static_cast<std::uint64_t>(static_cast<std::int64_t>(i) - lastI - 1));
+        else
+            putVarint(bytes, zigzag(i));
         putVarint(bytes, mask);
         first = false;
         lastJ = j;
@@ -156,14 +148,16 @@ bool decodeDiscoveredAreas(const std::string& text, std::vector<std::uint64_t>& 
     std::int64_t lastJ = 0, lastI = 0;
     while (at < bytes.size()) {
         std::uint64_t dj = 0, iv = 0, mask = 0;
-        if (!getVarint(bytes, at, dj) || !getVarint(bytes, at, iv) || !getVarint(bytes, at, mask)) return false;
+        if (!getVarint(bytes, at, dj) || !getVarint(bytes, at, iv) || !getVarint(bytes, at, mask))
+            return false;
         const std::int64_t j = lastJ + unzigzag(dj);
         const bool sameRow = !first && j == lastJ;
         if (sameRow && iv > static_cast<std::uint64_t>(kAxisHi - kAxisLo)) return false;
         const std::int64_t i = sameRow ? lastI + 1 + static_cast<std::int64_t>(iv) : unzigzag(iv);
         if (j < kAxisLo || j > kAxisHi || i < kAxisLo || i > kAxisHi || mask == 0) return false;
         for (int biome = 0; biome < kMaxBiomes; ++biome)
-            if ((mask >> biome) & 1u) out.push_back(keyOf(static_cast<int>(i), static_cast<int>(j), biome));
+            if ((mask >> biome) & 1u)
+                out.push_back(sectionKey(static_cast<int>(i), static_cast<int>(j), biome));
         first = false;
         lastJ = j;
         lastI = i;

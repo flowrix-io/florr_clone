@@ -41,8 +41,8 @@ double millisSince(Clock::time_point start) {
 double percentile(std::vector<double> samples, double p) {
     if (samples.empty()) return 0.0;
     std::sort(samples.begin(), samples.end());
-    const std::size_t at = std::min(samples.size() - 1,
-                                    static_cast<std::size_t>(p * (samples.size() - 1) + 0.5));
+    const std::size_t at =
+        std::min(samples.size() - 1, static_cast<std::size_t>(p * (samples.size() - 1) + 0.5));
     return samples[at];
 }
 
@@ -75,9 +75,8 @@ int main(int argc, char** argv) {
         all.push_back(clients.back().get());
     }
     if (!h.stepUntil(all, [&] {
-            return std::all_of(all.begin(), all.end(), [](NetClient* c) {
-                return c->status() == NetClient::Status::Playing;
-            });
+            return std::all_of(all.begin(), all.end(),
+                               [](NetClient* c) { return c->status() == NetClient::Status::Playing; });
         })) {
         std::printf("clients never reached Playing\n");
         return 1;
@@ -117,7 +116,8 @@ int main(int argc, char** argv) {
         // Turning slowly so the volleys fan out the way a player's would.
         input.aimAngle = i * 0.05;
         clients[0]->sendInput(input);
-        for (NetClient* c : all) c->poll(0);
+        for (NetClient* c : all)
+            c->poll(0);
 
         auto start = Clock::now();
         h.server.serviceNetwork(0);
@@ -132,7 +132,8 @@ int main(int argc, char** argv) {
         h.server.serviceNetwork(0);
         network += millisSince(start);
         networkCost.push_back(network);
-        for (NetClient* c : all) c->poll(0);
+        for (NetClient* c : all)
+            c->poll(0);
 
         std::uint32_t inBytes = 0;
         std::uint32_t outBytes = 0;
@@ -149,22 +150,24 @@ int main(int argc, char** argv) {
     // The first two seconds are the cloud building up; the steady state is
     // what a player standing there holding attack costs.
     const std::size_t warm = std::min(tickCost.size(), static_cast<std::size_t>(warmTicks));
-    const std::vector<double> steadyTick(tickCost.begin() + static_cast<std::ptrdiff_t>(warm), tickCost.end());
-    const std::vector<double> steadyNet(networkCost.begin() + static_cast<std::ptrdiff_t>(warm), networkCost.end());
+    const std::vector<double> steadyTick(tickCost.begin() + static_cast<std::ptrdiff_t>(warm),
+                                         tickCost.end());
+    const std::vector<double> steadyNet(networkCost.begin() + static_cast<std::ptrdiff_t>(warm),
+                                        networkCost.end());
     double tickSum = 0;
-    for (const double t : steadyTick) tickSum += t;
+    for (const double t : steadyTick)
+        tickSum += t;
     double netSum = 0;
-    for (const double t : steadyNet) netSum += t;
+    for (const double t : steadyNet)
+        netSum += t;
     const double n = std::max<double>(1.0, static_cast<double>(steadyTick.size()));
 
     std::printf("petal=%s seconds=%.0f observers=%d\n", petal.c_str(), seconds, observers);
     std::printf("shots: peak %zu, mean %.0f\n", peakShots, shotTicks / std::max(1, ticks));
     std::printf("tick ms:    mean %.3f  p50 %.3f  p95 %.3f  max %.3f\n", tickSum / n,
-                percentile(steadyTick, 0.5), percentile(steadyTick, 0.95),
-                percentile(steadyTick, 1.0));
+                percentile(steadyTick, 0.5), percentile(steadyTick, 0.95), percentile(steadyTick, 1.0));
     std::printf("network ms: mean %.3f  p50 %.3f  p95 %.3f  max %.3f\n", netSum / n,
-                percentile(steadyNet, 0.5), percentile(steadyNet, 0.95),
-                percentile(steadyNet, 1.0));
+                percentile(steadyNet, 0.5), percentile(steadyNet, 0.95), percentile(steadyNet, 1.0));
     const double steadySeconds = n * net::kTickSeconds;
     std::printf("download:   %.0f B/s to the shooter\n",
                 static_cast<double>(steadyBytes) / steadySeconds);

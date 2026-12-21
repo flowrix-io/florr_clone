@@ -46,12 +46,16 @@ DailyRewardTotals dailyRewardTotals(const PlayerRecord& record) {
 /// off to sign in to an account that was never made.
 net::AuthStatus refusalStatus(CreateStatus status) {
     switch (status) {
-        case CreateStatus::UsernameInvalid: return net::AuthStatus::UsernameInvalid;
-        case CreateStatus::UsernameTaken:   return net::AuthStatus::UsernameTaken;
-        case CreateStatus::PasswordInvalid: return net::AuthStatus::PasswordInvalid;
+        case CreateStatus::UsernameInvalid:
+            return net::AuthStatus::UsernameInvalid;
+        case CreateStatus::UsernameTaken:
+            return net::AuthStatus::UsernameTaken;
+        case CreateStatus::PasswordInvalid:
+            return net::AuthStatus::PasswordInvalid;
         // "Made" with no account to show for it is no account either.
         case CreateStatus::Ok:
-        case CreateStatus::ServerError:     break;
+        case CreateStatus::ServerError:
+            break;
     }
     return net::AuthStatus::ServerError;
 }
@@ -72,7 +76,8 @@ void GameServer::sendAuthResult(net::Connection& connection, net::AuthStatus sta
 
 bool GameServer::spendLoginBudget(Session& session, net::Connection& connection) {
     if (spend(session.loginAttemptsAllowed)) return true;
-    sendAuthResult(connection, net::AuthStatus::RateLimited, "", "", "Too many attempts. Wait a moment.");
+    sendAuthResult(connection, net::AuthStatus::RateLimited, "", "",
+                   "Too many attempts. Wait a moment.");
     return false;
 }
 
@@ -400,8 +405,7 @@ void GameServer::sendSetUsernameResult(net::Connection& connection, bool ok,
     connection.send(w);
 }
 
-void GameServer::handleSetUsername(Session& session, net::Connection& connection,
-                                   ByteReader& reader) {
+void GameServer::handleSetUsername(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string requested = trimmed(reader.str());
     if (!reader.ok()) return;
 
@@ -475,7 +479,8 @@ void GameServer::carryAccountRename(const std::string& userId, const std::string
     }
     if (!authored.empty()) {
         Json& catalog = database_.rawTable("customSkins");
-        for (const std::string& id : authored) catalog[id]["author"] = newName;
+        for (const std::string& id : authored)
+            catalog[id]["author"] = newName;
         database_.markDirty();
         const Json& stored = database_.storedTable("customSkins");
         for (const std::string& id : authored) {
@@ -520,7 +525,7 @@ void GameServer::carryAccountRename(const std::string& userId, const std::string
 }
 
 void GameServer::handleSetProfileHidden(Session& session, net::Connection& connection,
-                                       ByteReader& reader) {
+                                        ByteReader& reader) {
     const bool hidden = reader.u8() != 0;
     if (!reader.ok()) return;
     // WHOSE card this is comes from the session, as a password change's does.
@@ -622,8 +627,7 @@ void GameServer::signOut(Session& session) {
     // one would be handed to whoever signs in on it next, as a disconnect
     // never would. Callers that already departed (replaceOtherSessions, the
     // database editor's sign-out) make this a no-op.
-    departSquad(session, listener_.find(session.connection),
-                squadDisplayName(squadIdOf(session)));
+    departSquad(session, listener_.find(session.connection), squadDisplayName(squadIdOf(session)));
     // A body in the world belongs to the account that is going away, so it
     // comes off first -- and with its progress saved, because a logout is a
     // deliberate exit, not a drop. Left alone it would be an orphan: a flower
@@ -667,9 +671,8 @@ void GameServer::sendDailyStreak(Session& session, net::Connection& connection) 
     DailyRewardPetal petal;
     if (streak.newDay) {
         if (const PlayerRecord* record = database_.findProgress(session.userId)) {
-            petal = rollDailyRewardPetal(dailyRewardTotals(*record), streak.streak,
-                                         session.userId, streak.day,
-                                         dailyRewardPool(content(), loot_->dropTables()));
+            petal = rollDailyRewardPetal(dailyRewardTotals(*record), streak.streak, session.userId,
+                                         streak.day, dailyRewardPool(content(), loot_->dropTables()));
         }
         if (petal.given()) {
             database_.addItem(session.userId, petal.rarity,

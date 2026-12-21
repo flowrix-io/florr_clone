@@ -24,7 +24,7 @@ namespace flix::crypto {
 /// registration hash (Database::accountAddressHash) and the database editor's
 /// key (admin_db::deriveKey).
 class Sha256 {
-public:
+  public:
     Sha256() { reset(); }
     void reset();
     void update(const void* data, std::size_t length);
@@ -32,7 +32,7 @@ public:
     /// Writes the digest and leaves the object unusable until reset().
     void finish(std::uint8_t out[32]);
 
-private:
+  private:
     void compress(const std::uint8_t block[64]);
 
     std::uint32_t state_[8];
@@ -114,7 +114,7 @@ bool aeadOpen(const std::uint8_t key[32], const std::uint8_t nonce[12], const vo
 /// fixed number so the world generates identically on every machine -- exactly
 /// the property that makes it unusable for a session token.
 class SecureRandom {
-public:
+  public:
     SecureRandom();
 
     void bytes(void* out, std::size_t length);
@@ -126,7 +126,7 @@ public:
     /// rather than hand out guessable sessions.
     bool seededFromKernel() const { return kernelSeeded_; }
 
-private:
+  private:
     void refill();
 
     std::uint8_t key_[32]{};

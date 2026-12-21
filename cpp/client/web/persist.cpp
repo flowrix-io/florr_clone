@@ -37,6 +37,7 @@ std::unordered_map<std::string, std::string>& mirrored() {
 /// Returns 0 if the origin has no storage to give -- a private window, or
 /// cookies blocked -- in which case nothing is installed and every later call
 /// answers "no storage".
+// clang-format off
 EM_JS(int, installStorage, (), {
     if (Module.flixStorage) return Module.flixStorage.available ? 1 : 0;
 
@@ -101,6 +102,7 @@ EM_JS(int, installStorage, (), {
     };
     return available ? 1 : 0;
 });
+// clang-format on
 
 /// Installs the JS half of the backend: WasmFS calls into these for every read
 /// and write of a file that lives in it.
@@ -109,6 +111,7 @@ EM_JS(int, installStorage, (), {
 /// localStorage after each change, rather than being re-encoded out of storage
 /// on every read. Both files are a few hundred bytes, so the copy is free and
 /// reads stay a subarray away.
+// clang-format off
 EM_JS(void, installBackend, (void* backend, const char* prefixPtr), {
     const prefix = UTF8ToString(prefixPtr);
     const storage = Module.flixStorage;
@@ -166,6 +169,7 @@ EM_JS(void, installBackend, (void* backend, const char* prefixPtr), {
 
     wasmFS$backends[backend] = impl;
 });
+// clang-format on
 
 /// Names the storage key the next file created in this backend belongs to.
 ///
@@ -174,14 +178,17 @@ EM_JS(void, installBackend, (void* backend, const char* prefixPtr), {
 /// already been asked to make the file. So the name is passed sideways, set
 /// here and picked up by the allocFile hook that the create below runs
 /// synchronously.
+// clang-format off
 EM_JS(void, expectNext, (void* backend, const char* namePtr), {
     wasmFS$backends[backend].pending = UTF8ToString(namePtr);
 });
+// clang-format on
 
 // The path-based half. A stored value comes back in two calls: size() decodes
 // it and reports the length, the caller sizes a buffer, take() fills it. The
 // obvious single call -- return a malloc'd buffer -- needs _malloc exported to
 // JavaScript, which is a link setting nothing else here asks for.
+// clang-format off
 EM_JS(int, storedSize, (const char* keyPtr), {
     const storage = Module.flixStorage;
     const bytes = storage.get(UTF8ToString(keyPtr));
@@ -189,18 +196,24 @@ EM_JS(int, storedSize, (const char* keyPtr), {
     storage.staged = bytes;
     return bytes.length;
 });
+// clang-format on
 
+// clang-format off
 EM_JS(void, storedTake, (char* out, int capacity), {
     const storage = Module.flixStorage;
     const bytes = storage.staged;
     storage.staged = null;
     if (bytes) HEAPU8.set(bytes.subarray(0, capacity), out);
 });
+// clang-format on
 
+// clang-format off
 EM_JS(int, storedPut, (const char* keyPtr, const char* data, int size), {
     return Module.flixStorage.set(UTF8ToString(keyPtr), HEAPU8.subarray(data, data + size)) ? 1 : 0;
 });
+// clang-format on
 
+// clang-format off
 EM_JS(void, installPageHide, (), {
     // pagehide covers a reload, a navigation and a close on the desktop.
     // Mobile browsers routinely kill a backgrounded tab without firing it, and
@@ -212,6 +225,7 @@ EM_JS(void, installPageHide, (), {
         if (document.visibilityState === 'hidden') flush();
     });
 });
+// clang-format on
 
 } // namespace
 
@@ -238,8 +252,8 @@ bool mountStorage(const std::vector<std::string>& names, const std::string& pref
     // removed file takes its name binding with it.
     for (const std::string& name : names) {
         expectNext(backend, name.c_str());
-        const int fd = wasmfs_create_file((std::string(kStorageDirectory) + "/" + name).c_str(),
-                                          0666, backend);
+        const int fd =
+            wasmfs_create_file((std::string(kStorageDirectory) + "/" + name).c_str(), 0666, backend);
         if (fd >= 0) ::close(fd);
     }
     return true;

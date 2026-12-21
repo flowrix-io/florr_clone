@@ -46,8 +46,8 @@ void paintRunLive(Canvas& canvas, const std::string& s, double penX, double base
 /// a steady fade (the chat panel) is cached and a moving one (a damage number)
 /// never repeats a key and draws live.
 bool paintRunFromAtlas(Canvas& canvas, const std::string& s, double penX, double baseline,
-                       const TextStyle& style, double strokeWidth, double strokeAlpha,
-                       double fillAlpha, bool fillFirst);
+                       const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
+                       bool fillFirst);
 
 /// Bakes the runs that have been waiting. Call once a frame, before anything
 /// is drawn; it is also what advances the atlas's clock.
@@ -59,11 +59,11 @@ void resetTextAtlas();
 
 /// What the debug panel's Profiling tab shows of the atlas.
 struct TextAtlasStats {
-    std::size_t runs = 0;       // baked and held
+    std::size_t runs = 0; // baked and held
     int bakedLastFrame = 0;
 };
 TextAtlasStats textAtlasStats();
 
 } // namespace flix::ui
 
-#endif   // __EMSCRIPTEN__
+#endif // __EMSCRIPTEN__

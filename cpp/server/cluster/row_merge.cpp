@@ -34,10 +34,14 @@ Json edit(const char* kind) {
 bool same(const Json& a, const Json& b) {
     if (a.type() != b.type()) return false;
     switch (a.type()) {
-        case Json::Type::Null: return true;
-        case Json::Type::Bool: return a.asBool() == b.asBool();
-        case Json::Type::Number: return a.asDouble() == b.asDouble();
-        case Json::Type::String: return a.stringRef() == b.stringRef();
+        case Json::Type::Null:
+            return true;
+        case Json::Type::Bool:
+            return a.asBool() == b.asBool();
+        case Json::Type::Number:
+            return a.asDouble() == b.asDouble();
+        case Json::Type::String:
+            return a.stringRef() == b.stringRef();
         case Json::Type::Array: {
             if (a.size() != b.size()) return false;
             for (std::size_t i = 0; i < a.size(); ++i) {
@@ -91,7 +95,8 @@ Json difference(const Json& from, const Json& to, bool amounts, bool top) {
         e.push(b);
         out[key] = std::move(e);
     };
-    for (const std::string& key : from.keys()) compare(key);
+    for (const std::string& key : from.keys())
+        compare(key);
     for (const std::string& key : to.keys()) {
         if (!from.contains(key)) compare(key);
     }
@@ -100,7 +105,9 @@ Json difference(const Json& from, const Json& to, bool amounts, bool top) {
 
 } // namespace
 
-Json rowDifference(const Json& from, const Json& to) { return difference(from, to, false, true); }
+Json rowDifference(const Json& from, const Json& to) {
+    return difference(from, to, false, true);
+}
 
 void applyRowDifference(Json& row, const Json& change) {
     if (!change.isObject()) return;

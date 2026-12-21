@@ -65,8 +65,14 @@ struct TextSelection {
     bool empty() const { return caret == anchor; }
     std::size_t begin() const { return caret < anchor ? caret : anchor; }
     std::size_t end() const { return caret < anchor ? anchor : caret; }
-    void collapse(std::size_t at) { caret = at; anchor = at; }
-    void selectAll(const std::string& value) { anchor = 0; caret = value.size(); }
+    void collapse(std::size_t at) {
+        caret = at;
+        anchor = at;
+    }
+    void selectAll(const std::string& value) {
+        anchor = 0;
+        caret = value.size();
+    }
     std::string of(const std::string& value) const {
         return empty() ? std::string() : value.substr(begin(), end() - begin());
     }
@@ -92,11 +98,11 @@ struct TextEditFrame {
     std::string pasted;
     /// Extends the selection instead of collapsing it, for every caret move.
     bool shift = false;
-    bool copy = false;        ///< Ctrl/Cmd+C
-    bool cut = false;         ///< Ctrl/Cmd+X
-    bool selectAll = false;   ///< Ctrl/Cmd+A
+    bool copy = false;      ///< Ctrl/Cmd+C
+    bool cut = false;       ///< Ctrl/Cmd+X
+    bool selectAll = false; ///< Ctrl/Cmd+A
     bool backspace = false;
-    bool erase = false;       ///< the Delete key
+    bool erase = false; ///< the Delete key
     bool left = false, right = false, up = false, down = false;
     bool home = false, end = false;
     /// Inserts a newline in a multiline field; ignored in any other.
@@ -209,7 +215,7 @@ double followCaret(const TextFieldState&, const std::string& value, double size,
 /// Recording a box twice costs nothing: the set is only ever asked whether a
 /// point is in any of them.
 class TextFieldRegions {
-public:
+  public:
     static TextFieldRegions& instance();
 
     /// Drops last frame's set. Called once, at the top of the frame. The
@@ -238,7 +244,7 @@ public:
         return hadFocused_;
     }
 
-private:
+  private:
     std::vector<Rect> boxes_;
     Rect focused_{};
     Rect lastFocused_{};
@@ -276,14 +282,14 @@ bool editText(Window&, std::string& value, TextFieldState&, double timeSeconds,
 ///
 /// Returns true when the press landed inside the field, so a panel can keep
 /// the same click from also reaching whatever is behind it.
-bool trackTextMouse(Window&, TextFieldState&, Rect box, const TextRun&,
-                    const std::string& value, double timeSeconds);
+bool trackTextMouse(Window&, TextFieldState&, Rect box, const TextRun&, const std::string& value,
+                    double timeSeconds);
 
 /// The same for a multiline field, whose lines are laid out at `lineHeight`
 /// starting with the first line's centre at `firstBaseline`.
 bool trackTextMouseMultiline(Window&, TextFieldState&, Rect box, const std::string& value,
-                             double originX, double firstBaseline, double lineHeight,
-                             double size, double timeSeconds);
+                             double originX, double firstBaseline, double lineHeight, double size,
+                             double timeSeconds);
 
 /// The pointer handling of the two above for a field that lays out its own
 /// text -- one that scrolls, say, where the layout those two assume does not

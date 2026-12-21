@@ -38,14 +38,18 @@ class WorldMaps;
 /// wall tile must carry a whole-cell collision shape -- a wall layer blocks
 /// with its tiles' shapes, and an unshaped tile blocks nothing
 /// (admin_arena_wall_themes_are_solid_tiles).
-struct AdminArenaTheme { const char* name; const char* floor; const char* wall; std::uint32_t color; };
-inline constexpr std::array<AdminArenaTheme, 5> kAdminArenaThemes{{
-    {"garden", "grass_c_0.svg", "castle_c_0.svg", 0x1EA761u},
-    {"hel", "hel_c_0.svg", "dirt_c_0.svg", 0x8F0606u},
-    {"desert", "desert_c_0.svg", "dirt_c_0.svg", 0xD9CFA4u},
-    {"computer", "computer_ground_black.svg", "computer_ground_green.svg", 0x0F3D2Au},
-    {"jungle", "grass2_c_0.svg", "dirt_c_0.svg", 0x15A12Fu}
-}};
+struct AdminArenaTheme {
+    const char* name;
+    const char* floor;
+    const char* wall;
+    std::uint32_t color;
+};
+inline constexpr std::array<AdminArenaTheme, 5> kAdminArenaThemes{
+    {{"garden", "grass_c_0.svg", "castle_c_0.svg", 0x1EA761u},
+     {"hel", "hel_c_0.svg", "dirt_c_0.svg", 0x8F0606u},
+     {"desert", "desert_c_0.svg", "dirt_c_0.svg", 0xD9CFA4u},
+     {"computer", "computer_ground_black.svg", "computer_ground_green.svg", 0x0F3D2Au},
+     {"jungle", "grass2_c_0.svg", "dirt_c_0.svg", 0x15A12Fu}}};
 inline int adminArenaTheme(const std::string& name) {
     for (std::size_t i = 0; i < kAdminArenaThemes.size(); ++i)
         if (name == kAdminArenaThemes[i].name) return static_cast<int>(i);
@@ -56,26 +60,26 @@ inline constexpr int kAdminArenaMinSize = 4;
 
 /// What the host did to one cell, over whatever the base map has there.
 enum class AdminArenaEdit : std::uint8_t {
-    Keep = 0,   ///< the base map's cell, as authored
-    Wall = 1,   ///< a wall-theme tile on the arena_walls layer
-    Open = 2,   ///< every colliding base layer emptied here
+    Keep = 0, ///< the base map's cell, as authored
+    Wall = 1, ///< a wall-theme tile on the arena_walls layer
+    Open = 2, ///< every colliding base layer emptied here
 };
 inline constexpr std::uint8_t kAdminArenaEditMax = static_cast<std::uint8_t>(AdminArenaEdit::Open);
 
 /// Everything the arena map is built from. Small on purpose: this, not the
 /// map, is what is saved and what goes on the wire.
 struct AdminArenaLayout {
-    std::string base;                   ///< staged map id, or empty for a plain floor
+    std::string base; ///< staged map id, or empty for a plain floor
     int cols = 0;
     int rows = 0;
-    std::uint8_t floor = 1;             ///< index into kAdminArenaThemes
+    std::uint8_t floor = 1; ///< index into kAdminArenaThemes
     std::uint8_t wall = 0;
-    std::vector<std::uint8_t> edits;    ///< cols*rows AdminArenaEdit, row-major
+    std::vector<std::uint8_t> edits; ///< cols*rows AdminArenaEdit, row-major
 
     bool valid() const {
-        return cols >= kAdminArenaMinSize && rows >= kAdminArenaMinSize &&
-               cols <= kAdminArenaMaxSize && rows <= kAdminArenaMaxSize &&
-               floor < kAdminArenaThemes.size() && wall < kAdminArenaThemes.size() &&
+        return cols >= kAdminArenaMinSize && rows >= kAdminArenaMinSize && cols <= kAdminArenaMaxSize &&
+               rows <= kAdminArenaMaxSize && floor < kAdminArenaThemes.size() &&
+               wall < kAdminArenaThemes.size() &&
                edits.size() == static_cast<std::size_t>(cols) * static_cast<std::size_t>(rows);
     }
 };

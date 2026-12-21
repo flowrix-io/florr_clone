@@ -110,8 +110,8 @@ enum class Token : std::uint8_t {
     Keyword,
     Comment,
     Punctuation,
-    Tag,        ///< an element's name and its brackets
-    Attribute,  ///< an attribute's name, or a JSON object's key
+    Tag,       ///< an element's name and its brackets
+    Attribute, ///< an attribute's name, or a JSON object's key
 };
 
 struct Span {
@@ -140,7 +140,7 @@ std::vector<Span> highlightLine(const std::string& line, Syntax syntax);
 /// call usable. Typing and erasing are grouped into one step per burst, the
 /// way every editor groups them, so one undo takes back a word, not a letter.
 class EditHistory {
-public:
+  public:
     /// Starts over on `text`, which is what the file holds now: a fresh open,
     /// a revert, a save that reloaded.
     void reset(const std::string& text);
@@ -148,8 +148,8 @@ public:
     /// Records whatever changed between the text as last seen and `text`.
     /// `before` and `after` are the selection either side of the change: an
     /// undo puts back the first, a redo the second.
-    void record(const std::string& text, const TextSelection& before,
-                const TextSelection& after, double timeSeconds);
+    void record(const std::string& text, const TextSelection& before, const TextSelection& after,
+                double timeSeconds);
 
     bool canUndo() const { return !undo_.empty(); }
     bool canRedo() const { return !redo_.empty(); }
@@ -164,7 +164,7 @@ public:
     /// oldest steps go first past it.
     static constexpr std::size_t kMaxBytes = 16u << 20;
 
-private:
+  private:
     struct Edit {
         std::size_t offset = 0;
         std::string removed;

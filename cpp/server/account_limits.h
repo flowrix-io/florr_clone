@@ -200,7 +200,7 @@ bool cameThroughProxy(const std::string& peer, const net::ForwardedHeaders& head
 std::string addressKey(const std::string& peer);
 
 class AccountLimiter {
-public:
+  public:
     /// Says once, on stderr, when this build is not enforcing anything.
     AccountLimiter();
 
@@ -222,8 +222,7 @@ public:
     /// taken, weak password) still costs its token: otherwise probing which
     /// names exist is free.
     LimitVerdict spendRegistration(const std::string& key,
-                                   const std::function<AddressStanding()>& standing,
-                                   double nowMillis);
+                                   const std::function<AddressStanding()>& standing, double nowMillis);
 
     /// Spend one login attempt's budget. A password guess costs the guesser
     /// nothing and costs this server a bcrypt verify.
@@ -245,7 +244,7 @@ public:
     /// Test hook: forget everything.
     void reset(double nowMillis);
 
-private:
+  private:
     struct Bucket {
         double tokens = 0;
         double updatedAtMillis = 0;
@@ -266,8 +265,8 @@ private:
 
     Bucket& bucketFor(std::unordered_map<std::string, Bucket>& table, const std::string& key,
                       double burst, double refillPerSecond, double nowMillis);
-    void sweep(std::unordered_map<std::string, Bucket>& table, double burst,
-               double refillPerSecond, double nowMillis);
+    void sweep(std::unordered_map<std::string, Bucket>& table, double burst, double refillPerSecond,
+               double nowMillis);
     void sweepCreators(double nowMillis);
     /// Records a refusal against `creator`, and blocks it when that is one
     /// too many. Returns true when this strike is the one that blocked it.

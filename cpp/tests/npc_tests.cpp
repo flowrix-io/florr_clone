@@ -1061,7 +1061,9 @@ TEST(an_oracle_craft_is_certain_and_costs_exactly_its_price) {
     }));
     CHECK_EQ(client.oracleCooldownRemainingMillis(), 0.0);
 
-    // One upgrade for seven: seven in, one out, no roll anywhere.
+    // The daily gift is already claimed, so only the Oracle can change the stack.
+    CHECK(client.dailyStreak().known);
+    CHECK(!client.dailyStreak().newDay);
     OracleOutcome outcome;
     standBeside(h, client, "oracle");
     client.requestOracleCraft(rose, Rarity::Common);

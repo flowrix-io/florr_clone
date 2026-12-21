@@ -72,7 +72,7 @@ struct MarkupSpan {
     /// Whether `color` was set by the markup. A run without one inherits
     /// whatever colour the caller was already drawing in.
     bool hasColor = false;
-    std::uint32_t color = 0;    ///< 0xRRGGBB
+    std::uint32_t color = 0; ///< 0xRRGGBB
 
     /// The destination of the enclosing <a href>, http(s) only. Always empty
     /// unless links are honoured (MarkupOptions::links), because only a page

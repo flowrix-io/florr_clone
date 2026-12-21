@@ -1,9 +1,6 @@
 #pragma once
-// A real server on loopback, with real clients speaking the real protocol.
-//
-// Extracted from integration_tests.cpp once a second file needed it. Nothing
-// here is a stub: below the socket it is the shipping code path, which is the
-// whole point -- a test that mocks the server tests the mock.
+// Run the production client and server over loopback. Each fixture owns
+// its database and drives both sides of the connection from the test thread.
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -160,12 +157,21 @@ struct Harness {
         // A disconnect takes the flower out at once, as the suite was written
         // for; the tests of the reconnect grace turn it back on.
         config.reconnectGraceMillis = 0;
+        // A restart needs the original listener address. Other fixtures
+        // can take a free port, starting at a different offset per process.
+        config.port = 0;
         if (configure) configure(config);
-
+        const auto requestedPort = config.port;
+        constexpr int poolSize = 60;
+        const int attempts = requestedPort ? 1 : poolSize;
         std::string error;
-        for (std::uint16_t candidate = 47100; candidate < 47160; ++candidate) {
-            config.port = candidate;
-            if (server.start(config, error)) { port = candidate; ready = true; break; }
+        for (int i = 0; i < attempts; ++i) {
+            const auto candidate = static_cast<std::uint16_t>(47100 + (::getpid() + i) % poolSize);
+            config.port = requestedPort ? requestedPort : candidate;
+            if (!server.start(config, error)) continue;
+            port = config.port;
+            ready = true;
+            break;
         }
         if (!ready) std::printf("  harness could not start a server: %s\n", error.c_str());
     }
@@ -800,15 +806,18 @@ inline void seedUser(const std::string& path, const std::string& username,
     db.save();
 }
 
-/// Gives a seeded account a stack -- `itemKey` is the bag's own key,
-/// "petal_rose" -- which no amount of playing would hand out reliably.
+enum class DailyGift { Claimed, Pending };
+
+// Tests that count a specific stack need a predictable starting inventory.
+// Claim today's streak here so signing in can't add a random copy to that stack.
 inline void seedStack(const std::string& path, const std::string& username, const char* itemKey,
-                      Rarity rarity, int count) {
+                      Rarity rarity, int count, DailyGift gift = DailyGift::Claimed) {
     Database db;
     std::string error;
     db.load(path, error);
     const Account* account = db.findUser(username);
     if (account == nullptr) return;
+    if (gift == DailyGift::Claimed) db.processDailyStreak(account->id);
     db.progress(account->id).addItem(rarity, itemKey, count);
     db.markDirty();
     db.save();

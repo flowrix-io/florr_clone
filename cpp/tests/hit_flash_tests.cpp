@@ -219,6 +219,7 @@ TEST(a_squadmates_hit_off_screen_flashes_but_puts_no_number_in_the_world) {
     view.setRealm(Realm::Overworld);
     const auto frameAfter = [&](std::uint8_t flag) {
         WorldRenderer renderer;
+        renderer.options.hideOtherDamage = false;
         ViewEvent hit = hitFor(0.5);
         hit.flag = flag;
         ingest(renderer, {hit});

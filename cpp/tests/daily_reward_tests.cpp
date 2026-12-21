@@ -315,7 +315,7 @@ TEST(signing_in_on_a_new_day_grants_the_days_petal_and_tells_the_client) {
     // or the two rungs below it, and nothing above.
     Harness h("daily-reward-grant", [](const std::string& path) {
         seedUser(path, "streaker", "password7");
-        seedStack(path, "streaker", "petal_basic", Rarity::Super, 40);
+        seedStack(path, "streaker", "petal_basic", Rarity::Super, 40, DailyGift::Pending);
     }, dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
 

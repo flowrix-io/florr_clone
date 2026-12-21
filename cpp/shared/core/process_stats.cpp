@@ -25,6 +25,7 @@ namespace {
 // than throwing on the first property they touch. Anything but a finite,
 // positive number is 0 too, because a NaN reaching the cast below would be
 // undefined behaviour.
+// clang-format off
 EM_JS(double, flix_process_memory, (int heap), {
   if (typeof process === 'undefined' || !process.memoryUsage) return 0;
   try {
@@ -35,6 +36,7 @@ EM_JS(double, flix_process_memory, (int heap), {
     return 0;
   }
 });
+// clang-format on
 
 std::uint64_t nodeMemory(bool heap) {
     const double bytes = flix_process_memory(heap ? 1 : 0);
@@ -50,8 +52,8 @@ std::uint64_t residentBytes() {
 #elif defined(__APPLE__)
     mach_task_basic_info info{};
     mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
-    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO,
-                  reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS) {
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info),
+                  &count) != KERN_SUCCESS) {
         return 0;
     }
     return static_cast<std::uint64_t>(info.resident_size);

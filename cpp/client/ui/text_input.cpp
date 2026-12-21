@@ -11,7 +11,9 @@ namespace flix::ui {
 namespace {
 
 /// Whether `byte` starts a UTF-8 sequence rather than continuing one.
-bool isLead(unsigned char byte) { return (byte & 0xC0) != 0x80; }
+bool isLead(unsigned char byte) {
+    return (byte & 0xC0) != 0x80;
+}
 
 /// The part of `text` a field with these options will take, trimmed to `room`
 /// bytes on a character boundary.
@@ -20,15 +22,15 @@ bool isLead(unsigned char byte) { return (byte & 0xC0) != 0x80; }
 /// filter that stands between a field and a screenful of shell output: control
 /// characters go, a newline survives only in a multiline field, and everything
 /// past the cap is dropped rather than truncating the character it lands in.
-std::string acceptable(const std::string& text, const TextEditOptions& options,
-                       std::size_t room) {
+std::string acceptable(const std::string& text, const TextEditOptions& options, std::size_t room) {
     std::string out;
     if (room == 0) return out;
     out.reserve(text.size() < room ? text.size() : room);
 
     for (std::size_t i = 0; i < text.size();) {
         std::size_t next = i + 1;
-        while (next < text.size() && !isLead(static_cast<unsigned char>(text[next]))) ++next;
+        while (next < text.size() && !isLead(static_cast<unsigned char>(text[next])))
+            ++next;
         const unsigned char lead = static_cast<unsigned char>(text[i]);
         const std::size_t width = next - i;
         i = next;
@@ -76,13 +78,14 @@ std::size_t lineEnd(const std::string& s, std::size_t at) {
 /// in the game typed in reverse.
 std::size_t snapToBoundary(const std::string& value, std::size_t at) {
     if (at > value.size()) return value.size();
-    while (at > 0 && at < value.size() && !isLead(static_cast<unsigned char>(value[at]))) --at;
+    while (at > 0 && at < value.size() && !isLead(static_cast<unsigned char>(value[at])))
+        --at;
     return at;
 }
 
 bool isWordByte(unsigned char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-           c == '_' || c >= 0x80;
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
+           c >= 0x80;
 }
 
 /// A second press within this long, and near enough, continues a click streak.
@@ -94,14 +97,16 @@ std::size_t utf8Prev(const std::string& s, std::size_t at) {
     if (at > s.size()) at = s.size();
     if (at == 0) return 0;
     std::size_t i = at - 1;
-    while (i > 0 && !isLead(static_cast<unsigned char>(s[i]))) --i;
+    while (i > 0 && !isLead(static_cast<unsigned char>(s[i])))
+        --i;
     return i;
 }
 
 std::size_t utf8Next(const std::string& s, std::size_t at) {
     if (at >= s.size()) return s.size();
     std::size_t i = at + 1;
-    while (i < s.size() && !isLead(static_cast<unsigned char>(s[i]))) ++i;
+    while (i < s.size() && !isLead(static_cast<unsigned char>(s[i])))
+        ++i;
     return i;
 }
 
@@ -191,8 +196,7 @@ TextEditResult editText(const TextEditFrame& frame, std::string& value, TextSele
                                                   : utf8Prev(value, selection.caret));
     }
     if (frame.right) {
-        moveTo(!frame.shift && !selection.empty() ? selection.end()
-                                                  : utf8Next(value, selection.caret));
+        moveTo(!frame.shift && !selection.empty() ? selection.end() : utf8Next(value, selection.caret));
     }
     // Home and End are the LINE's ends in a multiline field and the value's in
     // a single-line one, which in a single-line field is the same answer.
@@ -214,14 +218,16 @@ TextEditResult editText(const TextEditFrame& frame, std::string& value, TextSele
             // a multi-byte character in it would otherwise pull the caret
             // sideways.
             std::size_t column = 0;
-            for (std::size_t i = start; i < selection.caret; i = utf8Next(value, i)) ++column;
+            for (std::size_t i = start; i < selection.caret; i = utf8Next(value, i))
+                ++column;
 
             const std::size_t row = up ? lineStart(value, start - 1) : stop + 1;
             // Past the end of a shorter line the caret parks at that line's
             // end, which is what every editor does.
             const std::size_t rowEnd = lineEnd(value, row);
             std::size_t at = row;
-            for (std::size_t i = 0; i < column && at < rowEnd; ++i) at = utf8Next(value, at);
+            for (std::size_t i = 0; i < column && at < rowEnd; ++i)
+                at = utf8Next(value, at);
             moveTo(at);
         }
     }
@@ -244,7 +250,7 @@ std::size_t indexAtX(const TextRun& run, double px) {
     // line of text.
     std::size_t best = 0;
     double bestDistance = std::fabs(px - run.originX);
-    for (std::size_t at = utf8Next(run.text, 0); ; at = utf8Next(run.text, at)) {
+    for (std::size_t at = utf8Next(run.text, 0);; at = utf8Next(run.text, at)) {
         const double distance = std::fabs(px - xOfIndex(run, at));
         if (distance < bestDistance) {
             bestDistance = distance;
@@ -325,8 +331,7 @@ bool caretVisible(const TextFieldState& state, double timeSeconds) {
     return std::fmod(std::max(0.0, timeSeconds - state.caretSeconds), 1.0) < 0.5;
 }
 
-double followCaret(const TextFieldState& state, const std::string& value, double size,
-                   double span) {
+double followCaret(const TextFieldState& state, const std::string& value, double size, double span) {
     span = std::max(1.0, span);
     const double toCaret =
         measure(value.substr(0, std::min(state.selection.caret, value.size())), size);
@@ -410,8 +415,10 @@ bool pressAt(Window& window, TextFieldState& state, std::size_t at, const std::s
     } else {
         // Shift-click extends from wherever the selection was anchored, which
         // is what makes "click here, shift-click there" select the span.
-        if (window.shiftHeld()) state.selection.caret = at;
-        else state.selection.collapse(at);
+        if (window.shiftHeld())
+            state.selection.caret = at;
+        else
+            state.selection.collapse(at);
         state.dragging = true;
     }
     return true;
@@ -468,8 +475,8 @@ namespace {
 /// `lineHeight` with the first line's MIDDLE at `firstBaseline`.
 std::size_t indexAtPoint(const std::string& value, double originX, double firstBaseline,
                          double lineHeight, double size, Vec2 point) {
-    const double rows = lineHeight > 0 ? (point.y - (firstBaseline - lineHeight * 0.5)) / lineHeight
-                                       : 0.0;
+    const double rows =
+        lineHeight > 0 ? (point.y - (firstBaseline - lineHeight * 0.5)) / lineHeight : 0.0;
     int row = static_cast<int>(std::floor(rows));
     if (row < 0) row = 0;
 
@@ -490,9 +497,9 @@ std::size_t indexAtPoint(const std::string& value, double originX, double firstB
 
 } // namespace
 
-bool trackTextMouseMultiline(Window& window, TextFieldState& state, Rect box,
-                             const std::string& value, double originX, double firstBaseline,
-                             double lineHeight, double size, double timeSeconds) {
+bool trackTextMouseMultiline(Window& window, TextFieldState& state, Rect box, const std::string& value,
+                             double originX, double firstBaseline, double lineHeight, double size,
+                             double timeSeconds) {
     return trackTextMouseWith(
         window, state, box, value, timeSeconds,
         [&](Vec2 point) {
@@ -519,8 +526,10 @@ bool trackTextMouseWith(Window& window, TextFieldState& state, Rect box, const s
 
     if (!window.mousePressed(MouseButton::Left)) return false;
     if (!box.contains(mouse)) {
-        if (blurOutside) state.blur();
-        else state.dragging = false;
+        if (blurOutside)
+            state.blur();
+        else
+            state.dragging = false;
         return false;
     }
     return pressAt(window, state, resolve(mouse), value, timeSeconds, true);

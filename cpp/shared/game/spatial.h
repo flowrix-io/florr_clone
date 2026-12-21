@@ -1,26 +1,8 @@
 #pragma once
-// The broadphase: a uniform bucket grid per realm, rebuilt from scratch every
-// tick.
-//
-// Everything that asks "what is near me" -- contact damage, petal hits,
-// projectile tests, mob aggro, drop pickup -- asks it here first. Rebuilding
-// beats maintaining: in a world where nearly every entity moves every tick, an
-// incremental structure spends more time on removals and re-insertions than a
-// full rebuild costs, and it can go wrong. This cannot.
-//
-// Results are CANDIDATES. A query returns every entity whose inserted
-// footprint shares a cell with the queried region, which is a superset of the
-// entities that actually overlap it; the caller does the exact test, because
-// the caller is the one that knows whether it wants circles, capsules or a
-// cone. What the grid guarantees is that the superset is complete and that
-// nothing appears in it twice.
-//
-// One LAYER per realm (see realm.h). The overworld, the arena and the maze
-// are separate coordinate spaces whose positions overlap numerically, so an
-// entity is filed under its realm and a query names the realm it is asking
-// about. A candidate list therefore never crosses realms, and no caller has
-// to remember to check -- a maze mob at (3000, 3000) is simply not in the
-// grid an overworld flower at (3000, 3000) queries.
+// Broad-phase collision and proximity queries. Each realm has its own grid.
+// Most bodies move every tick, so the server rebuilds the grid and reuses
+// the space from the last tick. Queries return each candidate once, even
+// when a large body straddles several cells.
 
 #include <array>
 #include <cstddef>
@@ -39,41 +21,22 @@ namespace flix {
 class Terrain;
 
 class SpatialGrid {
-public:
-    /// A petal ring is about 200 units across and a mob's aggro range 400 to
-    /// 800, so at 600 the common query touches four cells and the widest one
-    /// nine. Smaller cells shrink the candidate list but multiply the bucket
-    /// count, and the whole grid is walked on wrap-around.
+  public:
+    // Most petal and aggro queries fit in a handful of cells at this size.
     static constexpr double kDefaultCellSize = 600.0;
 
-    /// Each realm's layer covers that realm's square from (0, 0). A position
-    /// outside it is clamped into the border cells rather than dropped, so
-    /// nothing is ever lost to the grid; it is only found by more queries than
-    /// it needs to be.
-    ///
-    /// Every layer is born the default world's size, because the maps are not
-    /// loaded yet when a World is built. sizeToRealms() below is what fits
-    /// them to the maps that were actually staged; skipping it costs a query
-    /// on a small map some empty cells, never a missed candidate.
-    explicit SpatialGrid(double cellSize = kDefaultCellSize);
+    // Only combat and spawn placement need to look up the original circles.
+    // Movement and attraction already have the positions they need.
+    enum class Storage { Circles, CandidatesOnly };
+    explicit SpatialGrid(double cellSize = kDefaultCellSize, Storage storage = Storage::Circles);
 
-    /// Re-sizes every layer to the realm it holds, once the maps are loaded.
-    ///
-    /// Cheap and idempotent: a layer whose cell count did not change keeps its
-    /// bucket vectors, and with them the capacity that makes the steady-state
-    /// rebuild allocation-free.
+    /// Fit the grid to the loaded maps and discard any previous entries.
     void sizeToRealms(const Terrain& terrain);
 
-    /// Retires every bucket in O(1) by bumping an epoch. The bucket vectors
-    /// keep their capacity, which is what makes the steady-state rebuild
-    /// allocation-free.
+    /// Start a fresh tick in constant time, keeping the pool for reuse.
     void clear();
 
-    /// Files `e` under every cell its bounding circle touches, in its realm.
-    ///
-    /// Fat insertion, deliberately: filing a boss only under its centre cell
-    /// makes it invisible to a query that overlaps nothing but its edge, and
-    /// that bug looks like "the big mob has no hitbox on its left side".
+    /// Include every cell the body touches so a hit on its edge still counts.
     void insert(Entity e, Realm realm, Vec2 position, double radius = 0.0);
 
     /// Candidates within `radius` of `center`, in one realm. `out` is cleared
@@ -84,22 +47,9 @@ public:
     void queryRect(Realm realm, Vec2 min, Vec2 max, std::vector<Entity>& out) const;
     void queryRect(Realm realm, const Rect& area, std::vector<Entity>& out) const;
 
-    /// Every entity whose FILED circle overlaps the disc, in one realm, each
-    /// once -- the circles query() would hand back minus the ones that are
-    /// nowhere near. Still candidates: a body moved since it was filed is
-    /// found where it was filed, so a caller that moves bodies widens its
-    /// radius by what they may have moved, as it would for query(). A non-
-    /// finite filed radius always overlaps; a negative one counts as zero.
-    ///
-    /// For a small disc asked many times over: a projectile is a few units
-    /// across, and query() hands it every petal, flower and mob in a 600-unit
-    /// cell -- a hundred candidates for its one or two hits, ten thousand
-    /// times a tick where the shooters stand together. Each bucket a query
-    /// like this touches is split, the first time it is asked in an epoch,
-    /// into kFineSplit x kFineSplit sub-cells holding the circles inline, so
-    /// the test is a dense scan of a cell or two and nothing else is read.
-    /// Buckets no such query reaches are never split. The order is not
-    /// query()'s: a caller that wants one sorts the answer.
+    /// Check the circles as they were when inserted. Split busy cells into
+    /// smaller ones on demand so a projectile can skip most of the crowd.
+    /// Without a unique circle per entity, fall back to query().
     void queryOverlapping(Realm realm, Vec2 center, double radius, std::vector<Entity>& out) const;
 
     /// Entities inserted since the last clear, across every realm. An entity
@@ -107,21 +57,15 @@ public:
     std::size_t size() const { return inserted_; }
     bool empty() const { return inserted_ == 0; }
 
-    /// The circle `e` was filed as this epoch: position and radius exactly as
-    /// insert() was handed them.
     struct FiledCircle {
         Vec2 position;
         double radius = 0;
     };
 
-    /// Where `e` was filed, or null when it was not filed this epoch -- or
-    /// when anything was filed twice, after which no one circle is the answer.
-    /// For a caller that would otherwise look the entity's components up only
-    /// to find it far away: one dense load instead of an archetype chase. It
-    /// is the position at FILING time; a caller that moves bodies after that
-    /// must not trust it for those.
+    /// The original circle is unavailable after a duplicate insert or when
+    /// this grid only stores candidates.
     const FiledCircle* filedCircle(Entity e) const {
-        if (refiled_ || e == NULL_ENTITY) return nullptr;
+        if (storage_ == Storage::CandidatesOnly || refiled_ || e == NULL_ENTITY) return nullptr;
         const std::uint32_t idx = entityIndex(e);
         if (idx >= filed_.size() || filed_[idx] != epoch_) return nullptr;
         return &filedCircles_[idx];
@@ -131,13 +75,10 @@ public:
     int rows(Realm realm) const { return layer(realm).rows; }
     double cellSize() const { return cellSize_; }
 
-    /// Total slots reserved across every bucket of every layer. Only tests
-    /// care: it is how they assert that a steady-state rebuild stopped
-    /// allocating.
+    /// Count reserved entity slots so tests can check reuse across ticks.
     std::size_t reservedEntries() const;
 
-    /// Cell coordinates for a point in a realm, clamped into that layer -- or,
-    /// on a WRAPPED layer, not clamped at all: bucketAt() folds them.
+    /// Endless maps wrap when we look up a cell. Other maps clamp at the edge.
     int cellX(Realm realm, double x) const {
         const Layer& l = layer(realm);
         return l.wrap ? wrappedCell(x, invCellSize_) : cellIndex(x, invCellSize_, l.cols);
@@ -147,7 +88,7 @@ public:
         return l.wrap ? wrappedCell(y, invCellSize_) : cellIndex(y, invCellSize_, l.rows);
     }
 
-private:
+  private:
     /// Hard cap per axis. A caller asking for a one-unit cell over the whole
     /// world would otherwise ask for 3.6 billion buckets.
     static constexpr int kMaxAxisCells = 512;
@@ -155,40 +96,27 @@ private:
     static int cellIndex(double offset, double invCellSize, int axisCells);
     static int wrappedCell(double offset, double invCellSize);
 
-    /// One realm's buckets.
+    // A cell keeps only the index of its bucket. Allocate a row of indices
+    // when the first body reaches it, even on the largest endless maps.
     struct Layer {
         int cols = 1;
         int rows = 1;
-        std::vector<std::vector<Entity>> buckets;
-        /// Which epoch each bucket was last written in. A bucket whose epoch
-        /// is stale still holds last tick's entities; readers skip it and the
-        /// next insert clears it. That is the whole trick behind an O(1)
-        /// clear().
-        std::vector<std::uint32_t> bucketEpoch;
-        /// queryOverlapping()'s split of each bucket: which epoch it was split
-        /// in (0 for not this one, and reset by an insert into the bucket),
-        /// and where in fine_ the split is. Scratch for a const read, as
-        /// stamp_ is.
-        mutable std::vector<std::uint32_t> fineEpoch;
-        mutable std::vector<std::uint32_t> fineSlot;
-        /// An ENDLESS realm's layer (shared/game/generated_map.h), far wider
-        /// than kMaxAxisCells cells could cover at any useful size: its cells
-        /// repeat every cols x rows, so two places that far apart share a
-        /// bucket. Each is still found -- every reader tests what a bucket
-        /// hands it -- and the bodies of one endless realm are only ever a few
-        /// clusters round its flowers.
         bool wrap = false;
+        std::uint32_t base = 0;
+        std::vector<std::vector<std::uint32_t>> slots;
 
-        std::size_t bucketAt(int cx, int cy) const {
-            if (wrap) {
-                cx %= cols;
-                if (cx < 0) cx += cols;
-                cy %= rows;
-                if (cy < 0) cy += rows;
-            }
-            return static_cast<std::size_t>(cy) * static_cast<std::size_t>(cols) +
-                   static_cast<std::size_t>(cx);
+        void resize(double span, double invCellSize);
+
+        int coordinate(int value, int limit) const {
+            if (!wrap) return value;
+            const int remainder = value % limit;
+            return remainder < 0 ? remainder + limit : remainder;
         }
+
+        std::uint32_t key(int x, int y) const {
+            return base + static_cast<std::uint32_t>(y * cols + x);
+        }
+
         /// The last cell a walk from `from` to `to` should visit: on a wrapped
         /// layer never a whole lap, which would visit a bucket twice.
         int walkEnd(int from, int to, int axis) const {
@@ -205,6 +133,20 @@ private:
     Layer& layer(Realm realm) { return layers_[realmIndex(realm)]; }
     const Layer& layer(Realm realm) const { return layers_[realmIndex(realm)]; }
 
+    struct Bucket {
+        std::vector<Entity> members;
+        std::uint32_t key = 0;
+        mutable std::uint32_t fineSlot = 0; // one-based, zero until the first overlap query
+    };
+
+    // Only the first used_ buckets belong to this tick. A stale slot may
+    // point into that range, so also check the realm and cell in the key.
+    std::vector<Bucket> buckets_;
+    std::size_t used_ = 0;
+    const Bucket* findBucket(const Layer& layer, int cx, int cy) const;
+    Bucket& getBucket(Layer& layer, int cx, int cy);
+
+    Storage storage_;
     double cellSize_ = kDefaultCellSize;
     double invCellSize_ = 1.0 / kDefaultCellSize;
     std::array<Layer, kMaxRealms> layers_;
@@ -239,28 +181,20 @@ private:
     /// sub-cells each and a boss under up to the square of this.
     static constexpr int kFineSplit = 8;
     static constexpr int kFineCells = kFineSplit * kFineSplit;
-    struct FineEntry {
-        Entity entity = NULL_ENTITY;
-        Vec2 position;
-        /// The filed radius as the overlap test reads it: zero for a
-        /// negative one, and infinite for one that is not a number.
-        double reach = 0;
-    };
     /// One bucket split: sub-cell `c`'s entries are entries[start[c],
     /// start[c + 1]), sub-cells row by row, so a span of one row is one run.
     /// An entity is under every sub-cell of the bucket its circle touches.
     struct FineBucket {
         std::array<std::uint32_t, kFineCells + 1> start{};
-        std::vector<FineEntry> entries;
+        std::vector<Entity> entries;
+        std::size_t memberCount = 0;
     };
     /// Splits made this epoch, reused from one epoch to the next for their
     /// capacity: fine_[0, fineUsed_) are live.
     mutable std::vector<FineBucket> fine_;
     mutable std::size_t fineUsed_ = 0;
-    mutable std::uint32_t fineEpoch_ = 0;
-    const FineBucket& fineBucket(const Layer& source, std::size_t bucket, int cx, int cy) const;
+    const FineBucket& fineBucket(const Layer& source, const Bucket& bucket, int cx, int cy) const;
     int fineIndex(double offset) const;
-    static void fitFine(Layer& layer);
 };
 
 } // namespace flix

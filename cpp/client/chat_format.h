@@ -40,8 +40,7 @@ enum class ChatFormat : std::uint8_t {
 /// The swatches the bar offers, left to right. Each channel is a doubled hex
 /// digit, so the tag can spell it in three (#f44).
 inline constexpr std::uint32_t kChatFormatColours[] = {
-    0xFF4444u, 0xFFAA00u, 0xFFEE44u, 0x44DD44u,
-    0x44EEFFu, 0x4488FFu, 0xCC66FFu, 0xFF88CCu,
+    0xFF4444u, 0xFFAA00u, 0xFFEE44u, 0x44DD44u, 0x44EEFFu, 0x4488FFu, 0xCC66FFu, 0xFF88CCu,
 };
 inline constexpr std::size_t kChatFormatColourCount =
     sizeof(kChatFormatColours) / sizeof(kChatFormatColours[0]);

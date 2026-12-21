@@ -155,8 +155,8 @@ void bar(Canvas& canvas, Rect r, double fraction, std::uint32_t track, std::uint
         roundPath(canvas, r, r.h * 0.5);
         canvas.clip();
         setFill(canvas, fill);
-        canvas.fillRect(static_cast<float>(r.x), static_cast<float>(r.y),
-                        static_cast<float>(r.w * f), static_cast<float>(r.h));
+        canvas.fillRect(static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w * f),
+                        static_cast<float>(r.h));
         canvas.restore();
     }
     if (!caption.empty()) {
@@ -167,8 +167,8 @@ void bar(Canvas& canvas, Rect r, double fraction, std::uint32_t track, std::uint
 
 /// A tier's heading, in the Inventory's way: its name centred between two
 /// rules out to the edges of the column.
-void ruledHeading(Canvas& canvas, const std::string& caption, double left, double width,
-                  double midY, std::uint32_t colour, std::uint32_t rule) {
+void ruledHeading(Canvas& canvas, const std::string& caption, double left, double width, double midY,
+                  std::uint32_t colour, std::uint32_t rule) {
     const double centre = left + width * 0.5;
     const double half = measure(caption, kHeadingSize) * 0.5;
     if (centre - half - kRuleGap > left) {
@@ -220,7 +220,9 @@ std::vector<double>& claimClickedAt() {
 
 } // namespace
 
-double AchievementsPanel::preferredWidth() { return kPanelWidth; }
+double AchievementsPanel::preferredWidth() {
+    return kPanelWidth;
+}
 
 double AchievementsPanel::preferredHeight(int viewHeight) {
     // As tall as the view under the icon row allows, up to the cap.
@@ -275,8 +277,7 @@ bool AchievementsPanel::render(MenuContext& ctx) {
                          toggleWidth, kFootBarHeight};
     const Rect toggleBoxRect{toggleRow.x, footMid - kToggleSide * 0.5, kToggleSide, kToggleSide};
     const Rect summaryBar{panel.x + kPadding, footMid - kFootBarHeight * 0.5,
-                          std::max(0.0, toggleRow.x - kFootGap - (panel.x + kPadding)),
-                          kFootBarHeight};
+                          std::max(0.0, toggleRow.x - kFootGap - (panel.x + kPadding)), kFootBarHeight};
     const Rect view{panel.x + kPadding, panel.y + kBodyTop, panel.w - kPadding * 2,
                     std::max(0.0, panel.h - kBodyTop - kFootHeight - 4.0)};
     const double listWidth = view.w - kScrollbarWidth - 6.0;
@@ -322,8 +323,8 @@ bool AchievementsPanel::render(MenuContext& ctx) {
             card.state = s;
             card.lines = wrapWords(def.description, kDescSize, textWidth);
             if (card.lines.empty()) card.lines.emplace_back();
-            const double inner = kNameBlock +
-                                 static_cast<double>(card.lines.size()) * kDescPitch + kBarBlock;
+            const double inner =
+                kNameBlock + static_cast<double>(card.lines.size()) * kDescPitch + kBarBlock;
             card.top = contentHeight;
             card.height = std::max(inner + kInset, kRewardSize + kChipGap + kChipHeight + kInset * 2);
             contentHeight += card.height + kCardGap;
@@ -407,8 +408,7 @@ bool AchievementsPanel::render(MenuContext& ctx) {
     bar(canvas, summaryBar,
         listedTotal > 0 ? std::min(1.0, static_cast<double>(claimedTotal) / listedTotal) : 0.0,
         skin.border, kXpBar,
-        known ? std::to_string(claimedTotal) + " / " + std::to_string(listedTotal) +
-                    " claimed"
+        known ? std::to_string(claimedTotal) + " / " + std::to_string(listedTotal) + " claimed"
               : std::string("Loading..."),
         13.0);
     // The shared toggle, as the Inventory's Stack and the account panel's.
@@ -429,8 +429,8 @@ bool AchievementsPanel::render(MenuContext& ctx) {
     canvas.clip();
 
     if (known && items.empty()) {
-        text(canvas, "All claimed!", view.x + listWidth * 0.5,
-             view.y + 30.0, label(15.0, kPaper, Align::Centre));
+        text(canvas, "All claimed!", view.x + listWidth * 0.5, view.y + 30.0,
+             label(15.0, kPaper, Align::Centre));
     }
 
     for (const Item& item : items) {
@@ -490,8 +490,8 @@ bool AchievementsPanel::render(MenuContext& ctx) {
             style.fill = waiting ? borderOf(tier) : (isWorn ? kAccent : kContinue);
             style.textSize = 14.0;
             const char* caption = waiting ? "..." : (!claimed ? "Claim" : (isWorn ? "Using" : "Use"));
-            button(canvas, chipAt, caption,
-                   !waiting && view.contains(mouse) && chipAt.contains(mouse), false, style);
+            button(canvas, chipAt, caption, !waiting && view.contains(mouse) && chipAt.contains(mouse),
+                   false, style);
         }
         canvas.restore();
     }

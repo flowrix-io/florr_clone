@@ -117,7 +117,7 @@ constexpr double kEmptySize = 15.0;
 
 constexpr std::uint32_t kDetailInk = 0xD6D6F0u;
 constexpr std::uint32_t kDeadInk = 0xFF8A80u;
-constexpr std::uint32_t kSteeredInk = 0xFFD166u;   ///< gold
+constexpr std::uint32_t kSteeredInk = 0xFFD166u; ///< gold
 constexpr std::uint32_t kSelfInk = 0x9FE7FFu;
 constexpr std::uint32_t kOkInk = 0xB9F6A6u;
 constexpr std::uint32_t kBadInk = 0xFFB0B0u;
@@ -129,7 +129,8 @@ constexpr ChipStyle kDangerChip{0xC0504Du};
 
 enum class Tab : std::uint8_t { Players, Spawn, Give, Announce, Arena, Codes, Events };
 constexpr int kTabCount = 7;
-constexpr const char* kTabLabels[kTabCount] = {"Players", "Spawn", "Give", "Announce", "Arena", "Star Codes", "Events"};
+constexpr const char* kTabLabels[kTabCount] = {"Players", "Spawn",      "Give",  "Announce",
+                                               "Arena",   "Star Codes", "Events"};
 
 /// What a click landed on.
 enum class Act : std::uint8_t {
@@ -196,8 +197,8 @@ struct State {
     /// server names a row; the account name is what Give types.
     net::ConnectionId selected = 0;
     std::string selectedUsername;
-    TextFieldState recipientField,spawnXField,spawnYField,arenaTargetField;
-    std::string spawnX,spawnY,arenaTarget;
+    TextFieldState recipientField, spawnXField, spawnYField, arenaTargetField;
+    std::string spawnX, spawnY, arenaTarget;
     TextFieldState spawnSizeField, spawnSpeedField;
     std::string spawnSize, spawnSpeed;
     bool spawnInvisible = false;
@@ -358,9 +359,15 @@ std::string controlHint(const NetClient& net, const net::AdminDashboardPlayer& r
 
 } // namespace
 
-bool AdminDashboardPanel::expanded() { return state().builderFull && state().tab==Tab::Arena; }
-double AdminDashboardPanel::preferredWidth() { return kWidth; }
-double AdminDashboardPanel::preferredHeight() { return kHeight; }
+bool AdminDashboardPanel::expanded() {
+    return state().builderFull && state().tab == Tab::Arena;
+}
+double AdminDashboardPanel::preferredWidth() {
+    return kWidth;
+}
+double AdminDashboardPanel::preferredHeight() {
+    return kHeight;
+}
 
 void AdminDashboardPanel::reset() {
     // From nothing, every open: the selection, the searches and the status
@@ -397,7 +404,8 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
     if (s.generation != d.generation) {
         s.generation = d.generation;
         s.arena.dragging = false;
-        s.arena.widthField.blur(); s.arena.heightField.blur();
+        s.arena.widthField.blur();
+        s.arena.heightField.blur();
         s.requested = false;
         s.selected = 0;
         s.selectedUsername.clear();
@@ -415,8 +423,7 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
         s.requested = true;
         net.adminDashboardPlayers(s.search, 0);
     }
-    if (s.searchChangedAt >= 0 && now - s.searchChangedAt >= kSearchDebounce &&
-        net.haveSession()) {
+    if (s.searchChangedAt >= 0 && now - s.searchChangedAt >= kSearchDebounce && net.haveSession()) {
         s.searchChangedAt = -1;
         net.adminDashboardPlayers(s.search, 0);
         s.list.offset = 0;
@@ -450,13 +457,17 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
     text(canvas, "every request is checked by the server", panel.x + 96.0, panel.y + 25.0,
          label(kSubtitleSize, kDetailInk));
 
-    if(s.tab==Tab::Arena) {
-        const Rect full{panel.right()-250,panel.y+8,112,30};
-        chip(canvas,full,s.builderFull?"Panel view":"Open builder",full.contains(mouse),kChip);
-        if(ctx.clicked(full)){s.builderFull=!s.builderFull;s.arena.dragging=false;}
+    if (s.tab == Tab::Arena) {
+        const Rect full{panel.right() - 250, panel.y + 8, 112, 30};
+        chip(canvas, full, s.builderFull ? "Panel view" : "Open builder", full.contains(mouse), kChip);
+        if (ctx.clicked(full)) {
+            s.builderFull = !s.builderFull;
+            s.arena.dragging = false;
+        }
     }
-    const Rect db{panel.right()-132,panel.y+8,88,30};chip(canvas,db,"Database",db.contains(mouse),kChip);
-    if(ctx.clicked(db))net.sendChat("/admin db");
+    const Rect db{panel.right() - 132, panel.y + 8, 88, 30};
+    chip(canvas, db, "Database", db.contains(mouse), kChip);
+    if (ctx.clicked(db)) net.sendChat("/admin db");
     const Rect closeRect = closeButtonRect(panel);
     panelClose(canvas, closeRect, closeRect.contains(mouse));
     addRegion(closeRect, Act::Close);
@@ -482,13 +493,20 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
     Rect amountRect{};
     Rect announcementRect{};
 
-    const auto editField=[&](Rect r,std::string& value,TextFieldState& field,const std::string& placeholder) {
-        inputField(canvas,r,value,placeholder,field.focused,now,&field);
-        trackTextMouse(ctx.window,field,r,inputFieldRun(r,value,field),value,now);
-        if(field.focused){ctx.wantsText=true;TextEditOptions options;options.maxBytes=32;options.asciiOnly=true;editText(ctx.window,value,field,now,options);}
+    const auto editField = [&](Rect r, std::string& value, TextFieldState& field,
+                               const std::string& placeholder) {
+        inputField(canvas, r, value, placeholder, field.focused, now, &field);
+        trackTextMouse(ctx.window, field, r, inputFieldRun(r, value, field), value, now);
+        if (field.focused) {
+            ctx.wantsText = true;
+            TextEditOptions options;
+            options.maxBytes = 32;
+            options.asciiOnly = true;
+            editText(ctx.window, value, field, now, options);
+        }
     };
-    if(s.tab==Tab::Codes)renderStarCodes(ctx,body);
-    if(s.tab==Tab::Events)renderEventSetup(ctx,body);
+    if (s.tab == Tab::Codes) renderStarCodes(ctx, body);
+    if (s.tab == Tab::Events) renderEventSetup(ctx, body);
     // -- the Players tab -------------------------------------------------------
 
     if (s.tab == Tab::Players) {
@@ -497,11 +515,12 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
                    &s.searchField);
         double listTop = searchRect.bottom() + 6.0;
         const std::string counted =
-            !net.haveSession() ? std::string("Not connected.")
+            !net.haveSession()                      ? std::string("Not connected.")
             : d.playersPending && d.players.empty() ? std::string("Searching...")
-            : d.playersRefused && d.players.empty() ? std::string("Not loaded -- press Refresh.")
-            : withSeparators(d.players.size()) + " of " + withSeparators(d.playersTotal) +
-                  (d.playersTotal == 1 ? " flower in the world" : " flowers in the world");
+            : d.playersRefused && d.players.empty()
+                ? std::string("Not loaded -- press Refresh.")
+                : withSeparators(d.players.size()) + " of " + withSeparators(d.playersTotal) +
+                      (d.playersTotal == 1 ? " flower in the world" : " flowers in the world");
         text(canvas, counted, left.x + 2.0, listTop + 7.0, label(kRowDetailSize, kDetailInk));
         listTop += kCountLine;
         const Rect listView{left.x, listTop, left.w, std::max(0.0, left.bottom() - listTop)};
@@ -558,8 +577,8 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
             text(canvas, shownAccount, row.x + 8.0, cy, label(kRowNameSize));
             const double plateX = row.x + 8.0 + measure(shownAccount, kRowNameSize) + 8.0;
             if (player.name != player.username && plateX < badgeRight - 30.0) {
-                text(canvas, ellipsize(player.name, kRowDetailSize, badgeRight - plateX - 6.0),
-                     plateX, cy, label(kRowDetailSize, kDetailInk));
+                text(canvas, ellipsize(player.name, kRowDetailSize, badgeRight - plateX - 6.0), plateX,
+                     cy, label(kRowDetailSize, kDetailInk));
             }
             addRegion(clipTo(row, listView), Act::PickPlayer, i);
         }
@@ -578,16 +597,16 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
         const net::AdminDashboardPlayer* row = selectedRow(d, s);
         const double hy = right.y + 20.0;
         if (s.selected == 0) {
-            text(canvas, "Pick a player on the left.", right.x + right.w * 0.5,
-                 right.y + right.h * 0.5, label(kEmptySize, kPaper, Align::Centre));
+            text(canvas, "Pick a player on the left.", right.x + right.w * 0.5, right.y + right.h * 0.5,
+                 label(kEmptySize, kPaper, Align::Centre));
         } else {
             TextStyle name = label(kPickedSize);
             name.roundJoin = true;
             const std::string title = ellipsize("@" + s.selectedUsername, kPickedSize, right.w - 24.0);
             text(canvas, title, right.x + 12.0, hy, name);
             if (!s.selectedName.empty() && s.selectedName != s.selectedUsername) {
-                text(canvas, ellipsize(s.selectedName, kRowDetailSize, right.w - 24.0),
-                     right.x + 12.0, hy + 20.0, label(kRowDetailSize, kDetailInk));
+                text(canvas, ellipsize(s.selectedName, kRowDetailSize, right.w - 24.0), right.x + 12.0,
+                     hy + 20.0, label(kRowDetailSize, kDetailInk));
             }
 
             // The actions. Control is offered only when the list says it can
@@ -597,8 +616,10 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
             // list is a page behind -- is still worth asking for: the server
             // knows where they are, and says.
             std::string hint;
-            if (row != nullptr) hint = controlHint(net, *row);
-            else if (net.controllingFlower()) hint = "Release the flower you are steering first.";
+            if (row != nullptr)
+                hint = controlHint(net, *row);
+            else if (net.controllingFlower())
+                hint = "Release the flower you are steering first.";
             ChipStyle control = kGoChip;
             control.enabled = hint.empty();
             const Rect controlRect{right.x + 12.0, cy, kActionChipWidth, kChipHeight};
@@ -622,14 +643,13 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
             // The bag: the account's own record, best tier first.
             const double bagTop = cy + kChipHeight + 26.0;
             const std::string bagCaption =
-                d.bagGone ? std::string("That player has left.")
+                d.bagGone                       ? std::string("That player has left.")
                 : d.bagPending && d.bag.empty() ? std::string("Loading the bag...")
-                : d.bagRefused && d.bag.empty() ? std::string("Bag not loaded -- press Refresh.")
-                    : "Bag: " + withSeparators(d.bagTotal) +
-                          (d.bagTotal == 1 ? " stack" : " stacks") +
-                          (d.bag.size() < d.bagTotal
-                               ? " (" + withSeparators(d.bag.size()) + " shown)"
-                               : std::string());
+                : d.bagRefused && d.bag.empty()
+                    ? std::string("Bag not loaded -- press Refresh.")
+                    : "Bag: " + withSeparators(d.bagTotal) + (d.bagTotal == 1 ? " stack" : " stacks") +
+                          (d.bag.size() < d.bagTotal ? " (" + withSeparators(d.bag.size()) + " shown)"
+                                                     : std::string());
             text(canvas, bagCaption, right.x + 12.0, bagTop + 8.0, label(kTextSize));
             const Rect bagView{right.x + 4.0, bagTop + kCountLine + 4.0, right.w - 8.0,
                                std::max(0.0, right.bottom() - 4.0 - (bagTop + kCountLine + 4.0))};
@@ -660,9 +680,10 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
                 const net::AdminDashboardStack& stack = d.bag[static_cast<std::size_t>(i)];
                 fillRound(canvas, Rect{line.x, line.y + 4.0, 6.0, line.h - 8.0}, 2.0,
                           rarityColor(stack.rarity));
-                const std::string petal = stack.petalIndex < content().petalCount()
-                                              ? catalogueName(false, content().petal(stack.petalIndex).id)
-                                              : std::string("?");
+                const std::string petal =
+                    stack.petalIndex < content().petalCount()
+                        ? catalogueName(false, content().petal(stack.petalIndex).id)
+                        : std::string("?");
                 text(canvas, ellipsize(petal, kTextSize, line.w * 0.5), line.x + 14.0, ly,
                      label(kTextSize));
                 text(canvas, rarityLabel(stack.rarity), line.x + line.w * 0.62, ly,
@@ -676,8 +697,7 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
             }
             canvas.restore();
             scrollbar(canvas, Rect{bagView.x, bagView.y + 4.0, bagView.w - 2.0, bagView.h - 13.0},
-                      s.bag.contentHeight, s.bag.offset, kAdminDashboardSkin.accent,
-                      kScrollbarWidth);
+                      s.bag.contentHeight, s.bag.offset, kAdminDashboardSkin.accent, kScrollbarWidth);
         }
     }
 
@@ -716,8 +736,8 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
             fillRound(canvas, row, 4.0, kPaper, picked ? 0.3 : hovered ? 0.16 : 0.06);
             const double cy = row.y + row.h * 0.5;
             const double idWidth = std::min(measure(matches[i].id, kRowDetailSize), rowW * 0.45);
-            text(canvas, ellipsize(matches[i].name, kTextSize, rowW - idWidth - 22.0),
-                 row.x + 8.0, cy, label(kTextSize));
+            text(canvas, ellipsize(matches[i].name, kTextSize, rowW - idWidth - 22.0), row.x + 8.0, cy,
+                 label(kTextSize));
             text(canvas, ellipsize(matches[i].id, kRowDetailSize, idWidth), row.right() - 6.0, cy,
                  label(kRowDetailSize, kDetailInk, Align::Right));
             addRegion(clipTo(row, listView), Act::PickItem, static_cast<int>(i));
@@ -738,9 +758,9 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
         double ry = right.y + 20.0;
         const std::string purpose =
             mobs ? std::string("Spawned at your own flower, even while you steer another.")
-                 : (s.selectedUsername.empty() ? std::string("Pick a player on the Players tab first.")
-                                               : "Given to @" + s.selectedUsername +
-                                                     "'s account, online or not.");
+                 : (s.selectedUsername.empty()
+                        ? std::string("Pick a player on the Players tab first.")
+                        : "Given to @" + s.selectedUsername + "'s account, online or not.");
         text(canvas, ellipsize(purpose, kTextSize, right.w - 24.0), right.x + 12.0, ry,
              label(kTextSize, kDetailInk));
         ry += 30.0;
@@ -776,10 +796,12 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
                    &form.amountField);
         ry += kFieldHeight + 18.0;
 
-        if(mobs) {
-            text(canvas,"Tile X / Y (blank = on you)",right.x+12,ry+10,label(kRowDetailSize));ry+=24;
-            editField({right.x+12,ry,120,30},s.spawnX,s.spawnXField,"Tile X");
-            editField({right.x+142,ry,120,30},s.spawnY,s.spawnYField,"Tile Y");ry+=42;
+        if (mobs) {
+            text(canvas, "Tile X / Y (blank = on you)", right.x + 12, ry + 10, label(kRowDetailSize));
+            ry += 24;
+            editField({right.x + 12, ry, 120, 30}, s.spawnX, s.spawnXField, "Tile X");
+            editField({right.x + 142, ry, 120, 30}, s.spawnY, s.spawnYField, "Tile Y");
+            ry += 42;
             text(canvas, "Size multiplier", right.x + 12, ry + 10, label(kRowDetailSize));
             text(canvas, "Speed multiplier", right.x + 142, ry + 10, label(kRowDetailSize));
             ry += 24;
@@ -792,22 +814,23 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
             addRegion(invisible, Act::ToggleSpawnInvisibility);
             ry += kChipHeight + 12;
         } else {
-            text(canvas,"Recipient username",right.x+12,ry+10,label(kRowDetailSize));ry+=24;
-            editField({right.x+12,ry,right.w-24,30},s.selectedUsername,s.recipientField,"Type any account username");ry+=42;
+            text(canvas, "Recipient username", right.x + 12, ry + 10, label(kRowDetailSize));
+            ry += 24;
+            editField({right.x + 12, ry, right.w - 24, 30}, s.selectedUsername, s.recipientField,
+                      "Type any account username");
+            ry += 42;
         }
-        const bool ready = !form.picked.empty() && validAmount(form.amount) &&
-                           (mobs || !s.selectedUsername.empty());
+        const bool ready =
+            !form.picked.empty() && validAmount(form.amount) && (mobs || !s.selectedUsername.empty());
         ChipStyle go = kGoChip;
         go.enabled = ready;
         go.textSize = kSubmitTextSize;
         const Rect action{right.x + 12.0, ry, kSubmitWidth, kChipHeight + kSubmitExtra};
-        chip(canvas, action, mobs ? "Spawn" : "Give",
-             ready && action.contains(mouse), go);
+        chip(canvas, action, mobs ? "Spawn" : "Give", ready && action.contains(mouse), go);
         if (ready) addRegion(action, mobs ? Act::Spawn : Act::Give);
         if (!validAmount(form.amount)) {
             text(canvas,
-                 "The amount is a whole number from 1 to " + std::string(kMaxAmountDigits, '9') +
-                     ".",
+                 "The amount is a whole number from 1 to " + std::string(kMaxAmountDigits, '9') + ".",
                  right.x + 12.0, action.bottom() + 16.0, label(kRowDetailSize, kBadInk));
         }
     }
@@ -822,156 +845,254 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
             setStatus(s, "Sent to host. Server replies appear in chat.", true);
         };
         const auto button = [&](Rect r, const std::string& title, bool selected = false) {
-            chip(canvas,r,title,r.contains(mouse),selected ? kOnChip : kChip);
+            chip(canvas, r, title, r.contains(mouse), selected ? kOnChip : kChip);
             return !arenaGesture && ctx.clicked(r);
         };
         const auto& terrain = net.terrain();
-        const bool active = net.status() == NetClient::Status::Playing && net.view().realm() == kAdminArenaRealm;
+        const bool active =
+            net.status() == NetClient::Status::Playing && net.view().realm() == kAdminArenaRealm;
         const int cols = active ? terrain.tileCols(kAdminArenaRealm) : 0;
         const int rows = active ? terrain.tileRows(kAdminArenaRealm) : 0;
         if (edit.cols != cols || edit.rows != rows) {
-            edit.cols = cols; edit.rows = rows; edit.pan = {}; edit.dragging = false;
+            edit.cols = cols;
+            edit.rows = rows;
+            edit.pan = {};
+            edit.dragging = false;
         }
-        const double mapWidth = std::min(s.builderFull ? body.w-360 : body.w*0.47, body.h-65.0);
-        const Rect mapView{body.x,body.y+23,mapWidth,mapWidth};
+        const double mapWidth = std::min(s.builderFull ? body.w - 360 : body.w * 0.47, body.h - 65.0);
+        const Rect mapView{body.x, body.y + 23, mapWidth, mapWidth};
         const double controlsX = body.x + mapWidth + 16;
         const double controlsW = body.right() - controlsX;
-        text(canvas, active ? std::to_string(cols)+" x "+std::to_string(rows)+" tiles - drag to paint" : "Live arena preview", body.x,body.y+9,label(kTextSize));
-        fillRound(canvas,mapView,4,kInk,0.7);
+        text(canvas,
+             active ? std::to_string(cols) + " x " + std::to_string(rows) + " tiles - drag to paint"
+                    : "Live arena preview",
+             body.x, body.y + 9, label(kTextSize));
+        fillRound(canvas, mapView, 4, kInk, 0.7);
         if (active && cols > 0 && rows > 0) {
-            const double cell = std::min(mapView.w/cols,mapView.h/rows)*edit.zoom;
+            const double cell = std::min(mapView.w / cols, mapView.h / rows) * edit.zoom;
             // Keep zoomed maps reachable without allowing the whole grid to vanish.
-            const double excessX = std::max(0.0,cols*cell-mapView.w)*0.5;
-            const double excessY = std::max(0.0,rows*cell-mapView.h)*0.5;
-            edit.pan.x = std::clamp(edit.pan.x,-excessX,excessX);
-            edit.pan.y = std::clamp(edit.pan.y,-excessY,excessY);
-            const Vec2 origin{mapView.x+(mapView.w-cols*cell)*0.5+edit.pan.x,
-                              mapView.y+(mapView.h-rows*cell)*0.5+edit.pan.y};
-            const auto tileAt = [&](Vec2 p) { return Vec2{std::floor((p.x-origin.x)/cell),std::floor((p.y-origin.y)/cell)}; };
+            const double excessX = std::max(0.0, cols * cell - mapView.w) * 0.5;
+            const double excessY = std::max(0.0, rows * cell - mapView.h) * 0.5;
+            edit.pan.x = std::clamp(edit.pan.x, -excessX, excessX);
+            edit.pan.y = std::clamp(edit.pan.y, -excessY, excessY);
+            const Vec2 origin{mapView.x + (mapView.w - cols * cell) * 0.5 + edit.pan.x,
+                              mapView.y + (mapView.h - rows * cell) * 0.5 + edit.pan.y};
+            const auto tileAt = [&](Vec2 p) {
+                return Vec2{std::floor((p.x - origin.x) / cell), std::floor((p.y - origin.y) / cell)};
+            };
             if (ctx.pressed() && mapView.contains(mouse)) {
                 const Vec2 tile = tileAt(mouse);
-                if (edit.tool == 3 || (tile.x>=1 && tile.y>=1 && tile.x<cols-1 && tile.y<rows-1)) {
-                    edit.dragging = true; arenaGesture = true; edit.anchor = edit.end = tile; edit.stroke.clear();
-                    edit.mouseStart = mouse; edit.panStart = edit.pan;
+                if (edit.tool == 3 ||
+                    (tile.x >= 1 && tile.y >= 1 && tile.x < cols - 1 && tile.y < rows - 1)) {
+                    edit.dragging = true;
+                    arenaGesture = true;
+                    edit.anchor = edit.end = tile;
+                    edit.stroke.clear();
+                    edit.mouseStart = mouse;
+                    edit.panStart = edit.pan;
                 }
             }
             if (edit.dragging) {
-                if (edit.tool == 3) edit.pan = edit.panStart + mouse - edit.mouseStart;
+                if (edit.tool == 3)
+                    edit.pan = edit.panStart + mouse - edit.mouseStart;
                 else {
-                    const Vec2 next=tileAt(mouse);
-                    if(edit.tool!=1) {
-                        const int steps=std::clamp(int(std::max(std::abs(next.x-edit.end.x),std::abs(next.y-edit.end.y))),1,512);
-                        for(int i=0;i<=steps && edit.stroke.size()<512;++i) {
-                            Vec2 tile{std::floor(edit.end.x+(next.x-edit.end.x)*i/steps),std::floor(edit.end.y+(next.y-edit.end.y)*i/steps)};
-                            if(tile.x>=1&&tile.y>=1&&tile.x<cols-1&&tile.y<rows-1 && (edit.stroke.empty() || edit.stroke.back().x!=tile.x || edit.stroke.back().y!=tile.y))edit.stroke.push_back(tile);
+                    const Vec2 next = tileAt(mouse);
+                    if (edit.tool != 1) {
+                        const int steps = std::clamp(
+                            int(std::max(std::abs(next.x - edit.end.x), std::abs(next.y - edit.end.y))),
+                            1, 512);
+                        for (int i = 0; i <= steps && edit.stroke.size() < 512; ++i) {
+                            Vec2 tile{std::floor(edit.end.x + (next.x - edit.end.x) * i / steps),
+                                      std::floor(edit.end.y + (next.y - edit.end.y) * i / steps)};
+                            if (tile.x >= 1 && tile.y >= 1 && tile.x < cols - 1 && tile.y < rows - 1 &&
+                                (edit.stroke.empty() || edit.stroke.back().x != tile.x ||
+                                 edit.stroke.back().y != tile.y))
+                                edit.stroke.push_back(tile);
                         }
                     }
-                    edit.end=next;
+                    edit.end = next;
                 }
             }
-            canvas.save(); canvas.beginPath(); canvas.rect(mapView.x,mapView.y,mapView.w,mapView.h); canvas.clip();
-            for (int y=0;y<rows;++y) for (int x=0;x<cols;++x) {
-                const Rect tile{origin.x+x*cell,origin.y+y*cell,cell,cell};
-                if (tile.right()<mapView.x || tile.x>mapView.right() || tile.bottom()<mapView.y || tile.y>mapView.bottom()) continue;
-                setFill(canvas,terrain.atTile(x,y,kAdminArenaRealm)==Tile::Solid ? 0xB5B1CDu : 0x285A46u);
-                const double gap = cell >= 6 ? 0.7 : 0;
-                canvas.fillRect(tile.x,tile.y,cell-gap,cell-gap);
-            }
+            canvas.save();
+            canvas.beginPath();
+            canvas.rect(mapView.x, mapView.y, mapView.w, mapView.h);
+            canvas.clip();
+            for (int y = 0; y < rows; ++y)
+                for (int x = 0; x < cols; ++x) {
+                    const Rect tile{origin.x + x * cell, origin.y + y * cell, cell, cell};
+                    if (tile.right() < mapView.x || tile.x > mapView.right() ||
+                        tile.bottom() < mapView.y || tile.y > mapView.bottom())
+                        continue;
+                    setFill(canvas, terrain.atTile(x, y, kAdminArenaRealm) == Tile::Solid ? 0xB5B1CDu
+                                                                                          : 0x285A46u);
+                    const double gap = cell >= 6 ? 0.7 : 0;
+                    canvas.fillRect(tile.x, tile.y, cell - gap, cell - gap);
+                }
             if (edit.dragging && edit.tool != 3) {
-                setFill(canvas,edit.tool==2 ? 0x79DF9Fu : 0xF6BE55u);
-                canvas.setGlobalAlpha(canvas.globalAlpha()*0.6f);
-                if(edit.tool==1) {
-                    if (const auto paint = arenaPaintRect(edit.anchor,edit.end,cols,rows))
-                        canvas.fillRect(origin.x+paint->x*cell,origin.y+paint->y*cell,paint->width*cell,paint->height*cell);
-                } else for(const auto& tile:edit.stroke)
-                    canvas.fillRect(origin.x+tile.x*cell,origin.y+tile.y*cell,std::min(double(edit.brushSize),cols-1-tile.x)*cell,std::min(double(edit.brushSize),rows-1-tile.y)*cell);
+                setFill(canvas, edit.tool == 2 ? 0x79DF9Fu : 0xF6BE55u);
+                canvas.setGlobalAlpha(canvas.globalAlpha() * 0.6f);
+                if (edit.tool == 1) {
+                    if (const auto paint = arenaPaintRect(edit.anchor, edit.end, cols, rows))
+                        canvas.fillRect(origin.x + paint->x * cell, origin.y + paint->y * cell,
+                                        paint->width * cell, paint->height * cell);
+                } else
+                    for (const auto& tile : edit.stroke)
+                        canvas.fillRect(origin.x + tile.x * cell, origin.y + tile.y * cell,
+                                        std::min(double(edit.brushSize), cols - 1 - tile.x) * cell,
+                                        std::min(double(edit.brushSize), rows - 1 - tile.y) * cell);
             }
             canvas.restore();
             if (edit.dragging && ctx.released()) {
                 if (edit.tool != 3) {
-                    if(edit.tool==1) {
-                        if (const auto paint = arenaPaintRect(edit.anchor,edit.end,cols,rows))
-                            order("build "+std::to_string(paint->x)+" "+std::to_string(paint->y)+" "+std::to_string(paint->width)+" "+std::to_string(paint->height)+" wall");
-                    } else for(std::size_t start=0;start<edit.stroke.size();start+=512) {
-                        Json q=Json::object(),points=Json::array();
-                        for(std::size_t i=start;i<std::min(start+512,edit.stroke.size());++i){Json point=Json::array();point.push(int(edit.stroke[i].x));point.push(int(edit.stroke[i].y));points.push(point);}
-                        q["kind"]="arena";q["action"]="stroke";q["points"]=points;q["size"]=edit.brushSize;q["erase"]=edit.tool==2;net.requestAdminTools(q);
-                    }
+                    if (edit.tool == 1) {
+                        if (const auto paint = arenaPaintRect(edit.anchor, edit.end, cols, rows))
+                            order("build " + std::to_string(paint->x) + " " + std::to_string(paint->y) +
+                                  " " + std::to_string(paint->width) + " " +
+                                  std::to_string(paint->height) + " wall");
+                    } else
+                        for (std::size_t start = 0; start < edit.stroke.size(); start += 512) {
+                            Json q = Json::object(), points = Json::array();
+                            for (std::size_t i = start; i < std::min(start + 512, edit.stroke.size());
+                                 ++i) {
+                                Json point = Json::array();
+                                point.push(int(edit.stroke[i].x));
+                                point.push(int(edit.stroke[i].y));
+                                points.push(point);
+                            }
+                            q["kind"] = "arena";
+                            q["action"] = "stroke";
+                            q["points"] = points;
+                            q["size"] = edit.brushSize;
+                            q["erase"] = edit.tool == 2;
+                            net.requestAdminTools(q);
+                        }
                 }
                 edit.dragging = false;
-            } else if (edit.dragging && !ctx.window.mouseDown(MouseButton::Left)) edit.dragging = false;
+            } else if (edit.dragging && !ctx.window.mouseDown(MouseButton::Left))
+                edit.dragging = false;
         } else {
             edit.dragging = false;
-            text(canvas,"Select Admin Arena in the biome picker",mapView.x+10,mapView.y+mapView.h*0.45,label(kRowDetailSize));
-            text(canvas,"then open Admin > Arena to edit.",mapView.x+10,mapView.y+mapView.h*0.45+22,label(kRowDetailSize));
+            text(canvas, "Select Admin Arena in the biome picker", mapView.x + 10,
+                 mapView.y + mapView.h * 0.45, label(kRowDetailSize));
+            text(canvas, "then open Admin > Arena to edit.", mapView.x + 10,
+                 mapView.y + mapView.h * 0.45 + 22, label(kRowDetailSize));
         }
-        const double toolY = mapView.bottom()+8;
-        const double tw = (mapView.w-30)/6;
-        const char* tools[]{"Brush","Box","Erase","Pan"};
-        for(int i=0;i<4;++i) if(button({mapView.x+i*(tw+6),toolY,tw,32},tools[i],edit.tool==i)) { edit.tool=i; edit.dragging=false; }
-        if(button({mapView.x+4*(tw+6),toolY,tw,32},"-")) { edit.zoom=std::max(1.0,edit.zoom/2); edit.dragging=false; }
-        if(button({mapView.x+5*(tw+6),toolY,tw,32},"+")) { edit.zoom=std::min(8.0,edit.zoom*2); edit.dragging=false; }
+        const double toolY = mapView.bottom() + 8;
+        const double tw = (mapView.w - 30) / 6;
+        const char* tools[]{"Brush", "Box", "Erase", "Pan"};
+        for (int i = 0; i < 4; ++i)
+            if (button({mapView.x + i * (tw + 6), toolY, tw, 32}, tools[i], edit.tool == i)) {
+                edit.tool = i;
+                edit.dragging = false;
+            }
+        if (button({mapView.x + 4 * (tw + 6), toolY, tw, 32}, "-")) {
+            edit.zoom = std::max(1.0, edit.zoom / 2);
+            edit.dragging = false;
+        }
+        if (button({mapView.x + 5 * (tw + 6), toolY, tw, 32}, "+")) {
+            edit.zoom = std::min(8.0, edit.zoom * 2);
+            edit.dragging = false;
+        }
 
         std::vector<std::string> layouts;
-        if(const auto* maps=net.worldMaps()) for(const auto& map:maps->maps())
-            if(map.width()>=4 && map.height()>=4 && map.width()<=kAdminArenaMaxSize && map.height()<=kAdminArenaMaxSize) layouts.push_back(map.id());
-        double y=body.y;
-        text(canvas,"Load a layout (replaces arena)",controlsX,y+9,label(kTextSize));
-        y+=24;
-        if(!layouts.empty()) {
-            edit.layout=std::clamp(edit.layout,0,int(layouts.size())-1);
-            if(button({controlsX,y,32,32},"<")) edit.layout=(edit.layout+int(layouts.size())-1)%layouts.size();
-            if(button({controlsX+controlsW-118,y,32,32},">")) edit.layout=(edit.layout+1)%layouts.size();
-            text(canvas,ellipsize(layouts[edit.layout],kTextSize,controlsW-166),controlsX+42,y+16,label(kTextSize));
-            if(button({controlsX+controlsW-80,y,80,32},"Load")) order("map "+layouts[edit.layout]);
+        if (const auto* maps = net.worldMaps())
+            for (const auto& map : maps->maps())
+                if (map.width() >= 4 && map.height() >= 4 && map.width() <= kAdminArenaMaxSize &&
+                    map.height() <= kAdminArenaMaxSize)
+                    layouts.push_back(map.id());
+        double y = body.y;
+        text(canvas, "Load a layout (replaces arena)", controlsX, y + 9, label(kTextSize));
+        y += 24;
+        if (!layouts.empty()) {
+            edit.layout = std::clamp(edit.layout, 0, int(layouts.size()) - 1);
+            if (button({controlsX, y, 32, 32}, "<"))
+                edit.layout = (edit.layout + int(layouts.size()) - 1) % layouts.size();
+            if (button({controlsX + controlsW - 118, y, 32, 32}, ">"))
+                edit.layout = (edit.layout + 1) % layouts.size();
+            text(canvas, ellipsize(layouts[edit.layout], kTextSize, controlsW - 166), controlsX + 42,
+                 y + 16, label(kTextSize));
+            if (button({controlsX + controlsW - 80, y, 80, 32}, "Load"))
+                order("map " + layouts[edit.layout]);
         }
-        y+=47;
-        text(canvas,"Empty map size (4-128 tiles)",controlsX,y,label(kTextSize)); y+=12;
-        const Rect widthRect{controlsX,y,64,32}, heightRect{controlsX+87,y,64,32};
-        inputField(canvas,widthRect,edit.width,"Width",edit.widthField.focused,now,&edit.widthField);
-        text(canvas,"x",controlsX+74,y+16,label(kTextSize));
-        inputField(canvas,heightRect,edit.height,"Height",edit.heightField.focused,now,&edit.heightField);
-        for (int i=0;i<2;++i) {
-            auto& field=i==0 ? edit.widthField : edit.heightField;
-            auto& value=i==0 ? edit.width : edit.height;
-            const Rect r=i==0 ? widthRect : heightRect;
-            trackTextMouse(ctx.window,field,r,inputFieldRun(r,value,field),value,now);
-            if(field.focused) {
-                ctx.wantsText=true;
-                TextEditOptions digits; digits.maxBytes=3; digits.asciiOnly=true;
-                editText(ctx.window,value,field,now,digits);
+        y += 47;
+        text(canvas, "Empty map size (4-128 tiles)", controlsX, y, label(kTextSize));
+        y += 12;
+        const Rect widthRect{controlsX, y, 64, 32}, heightRect{controlsX + 87, y, 64, 32};
+        inputField(canvas, widthRect, edit.width, "Width", edit.widthField.focused, now,
+                   &edit.widthField);
+        text(canvas, "x", controlsX + 74, y + 16, label(kTextSize));
+        inputField(canvas, heightRect, edit.height, "Height", edit.heightField.focused, now,
+                   &edit.heightField);
+        for (int i = 0; i < 2; ++i) {
+            auto& field = i == 0 ? edit.widthField : edit.heightField;
+            auto& value = i == 0 ? edit.width : edit.height;
+            const Rect r = i == 0 ? widthRect : heightRect;
+            trackTextMouse(ctx.window, field, r, inputFieldRun(r, value, field), value, now);
+            if (field.focused) {
+                ctx.wantsText = true;
+                TextEditOptions digits;
+                digits.maxBytes = 3;
+                digits.asciiOnly = true;
+                editText(ctx.window, value, field, now, digits);
             }
         }
-        if(button({controlsX+controlsW-110,y,110,32},"Create empty")) {
-            const auto valid=[](const std::string& v) { return !v.empty() && v.size()<=3 && v.find_first_not_of("0123456789")==std::string::npos && std::stoi(v)>=4 && std::stoi(v)<=128; };
-            if(valid(edit.width) && valid(edit.height)) order("empty "+edit.width+" "+edit.height);
-            else setStatus(s,"Width and height must be 4-128 tiles.",false);
+        if (button({controlsX + controlsW - 110, y, 110, 32}, "Create empty")) {
+            const auto valid = [](const std::string& v) {
+                return !v.empty() && v.size() <= 3 &&
+                       v.find_first_not_of("0123456789") == std::string::npos && std::stoi(v) >= 4 &&
+                       std::stoi(v) <= 128;
+            };
+            if (valid(edit.width) && valid(edit.height))
+                order("empty " + edit.width + " " + edit.height);
+            else
+                setStatus(s, "Width and height must be 4-128 tiles.", false);
         }
-        y+=50;
-        for(int i=0;i<2;++i) {
-            const bool wall=i==0;
-            const auto index=std::min<std::size_t>(wall ? terrain.adminArena.wall : terrain.adminArena.floor,kAdminArenaThemes.size()-1);
-            text(canvas,wall ? "Walls" : "Floor",controlsX,y+16,label(kTextSize));
-            if(button({controlsX+62,y,32,32},"<") && active) order(std::string(wall ? "wall " : "floor ")+kAdminArenaThemes[(index+kAdminArenaThemes.size()-1)%kAdminArenaThemes.size()].name);
-            text(canvas,active ? kAdminArenaThemes[index].name : "Join to preview",controlsX+104,y+16,label(kTextSize));
-            if(button({controlsX+controlsW-32,y,32,32},">") && active) order(std::string(wall ? "wall " : "floor ")+kAdminArenaThemes[(index+1)%kAdminArenaThemes.size()].name);
-            y+=44;
+        y += 50;
+        for (int i = 0; i < 2; ++i) {
+            const bool wall = i == 0;
+            const auto index =
+                std::min<std::size_t>(wall ? terrain.adminArena.wall : terrain.adminArena.floor,
+                                      kAdminArenaThemes.size() - 1);
+            text(canvas, wall ? "Walls" : "Floor", controlsX, y + 16, label(kTextSize));
+            if (button({controlsX + 62, y, 32, 32}, "<") && active)
+                order(
+                    std::string(wall ? "wall " : "floor ") +
+                    kAdminArenaThemes[(index + kAdminArenaThemes.size() - 1) % kAdminArenaThemes.size()]
+                        .name);
+            text(canvas, active ? kAdminArenaThemes[index].name : "Join to preview", controlsX + 104,
+                 y + 16, label(kTextSize));
+            if (button({controlsX + controlsW - 32, y, 32, 32}, ">") && active)
+                order(std::string(wall ? "wall " : "floor ") +
+                      kAdminArenaThemes[(index + 1) % kAdminArenaThemes.size()].name);
+            y += 44;
         }
-        if(button({controlsX,y,(controlsW-8)/2,34},"Enable PvP")) order("pvp on");
-        if(button({controlsX+(controlsW+8)/2,y,(controlsW-8)/2,34},"Disable PvP")) order("pvp off");
-        y+=46;
-        if(button({controlsX,y,(controlsW-8)/2,34},"Bring everyone")) order("bring all");
-        if(button({controlsX+(controlsW+8)/2,y,(controlsW-8)/2,34},"Return everyone")) order("return all");
-        y+=46;
-        text(canvas,"Brush size: "+std::to_string(edit.brushSize),controlsX,y+16,label(kTextSize));
-        if(button({controlsX+140,y,36,32},"-"))edit.brushSize=std::max(1,edit.brushSize-1);
-        if(button({controlsX+184,y,36,32},"+"))edit.brushSize=std::min(16,edit.brushSize+1);
-        y+=40;
-        if(button({controlsX,y,(controlsW-8)/2,32},"Update")){
-            Json q=Json::object();q["kind"]="arena";q["action"]="update";net.requestAdminTools(q);setStatus(s,"Updating the live map and saving it.",true);
+        if (button({controlsX, y, (controlsW - 8) / 2, 34}, "Enable PvP")) order("pvp on");
+        if (button({controlsX + (controlsW + 8) / 2, y, (controlsW - 8) / 2, 34}, "Disable PvP"))
+            order("pvp off");
+        y += 46;
+        if (button({controlsX, y, (controlsW - 8) / 2, 34}, "Bring everyone")) order("bring all");
+        if (button({controlsX + (controlsW + 8) / 2, y, (controlsW - 8) / 2, 34}, "Return everyone"))
+            order("return all");
+        y += 46;
+        text(canvas, "Brush size: " + std::to_string(edit.brushSize), controlsX, y + 16,
+             label(kTextSize));
+        if (button({controlsX + 140, y, 36, 32}, "-")) edit.brushSize = std::max(1, edit.brushSize - 1);
+        if (button({controlsX + 184, y, 36, 32}, "+"))
+            edit.brushSize = std::min(16, edit.brushSize + 1);
+        y += 40;
+        if (button({controlsX, y, (controlsW - 8) / 2, 32}, "Update")) {
+            Json q = Json::object();
+            q["kind"] = "arena";
+            q["action"] = "update";
+            net.requestAdminTools(q);
+            setStatus(s, "Updating the live map and saving it.", true);
         }
-        if(button({controlsX+(controlsW+8)/2,y,(controlsW-8)/2,32},"Save now")) {
-            Json q=Json::object();q["kind"]="event";q["action"]="save_current";net.requestAdminTools(q);setStatus(s,"Asked the server to save the arena to disk.",true);
+        if (button({controlsX + (controlsW + 8) / 2, y, (controlsW - 8) / 2, 32}, "Save now")) {
+            Json q = Json::object();
+            q["kind"] = "event";
+            q["action"] = "save_current";
+            net.requestAdminTools(q);
+            setStatus(s, "Asked the server to save the arena to disk.", true);
         }
     }
 
@@ -980,8 +1101,9 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
     if (s.tab == Tab::Announce) {
         fillRound(canvas, body, 6.0, kInk, 0.16);
         double ay = body.y + 22.0;
-        text(canvas, "Every player sees a banner for six seconds, and the line in their "
-                     "Admin chat tab.",
+        text(canvas,
+             "Every player sees a banner for six seconds, and the line in their "
+             "Admin chat tab.",
              body.x + 12.0, ay, label(kTextSize));
         ay += 20.0;
         text(canvas, "Full admins only: a temporary grant is refused, and the refusal is in chat.",
@@ -999,33 +1121,36 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
         ChipStyle go = kGoChip;
         go.enabled = ready;
         go.textSize = kSubmitTextSize;
-        const Rect action{body.x + 12.0, ay - kSubmitExtra, kAnnounceWidth,
-                          kChipHeight + kSubmitExtra};
+        const Rect action{body.x + 12.0, ay - kSubmitExtra, kAnnounceWidth, kChipHeight + kSubmitExtra};
         chip(canvas, action, "Announce", ready && action.contains(mouse), go);
         if (ready) addRegion(action, Act::Announce);
     }
 
-    if(s.tab==Tab::Arena) {
-        const double mapWidth=std::min(s.builderFull ? body.w-360 : body.w*0.47,body.h-65.0);
-        const double x=body.x+mapWidth+16,w=body.right()-x;
-        editField({x,body.bottom()-70,w-160,30},s.arenaTarget,s.arenaTargetField,"Player username");
-        const Rect bring{body.right()-150,body.bottom()-70,70,30},back{body.right()-74,body.bottom()-70,74,30};
-        chip(canvas,bring,"Bring",bring.contains(mouse),kChip);chip(canvas,back,"Return",back.contains(mouse),kChip);
-        if(!s.arenaTarget.empty() && s.arenaTarget.find_first_of(" \t\r\n")==std::string::npos) {
-            if(ctx.clicked(bring))net.sendChat("/admin arena bring "+s.arenaTarget);
-            if(ctx.clicked(back))net.sendChat("/admin arena return "+s.arenaTarget);
+    if (s.tab == Tab::Arena) {
+        const double mapWidth = std::min(s.builderFull ? body.w - 360 : body.w * 0.47, body.h - 65.0);
+        const double x = body.x + mapWidth + 16, w = body.right() - x;
+        editField({x, body.bottom() - 70, w - 160, 30}, s.arenaTarget, s.arenaTargetField,
+                  "Player username");
+        const Rect bring{body.right() - 150, body.bottom() - 70, 70, 30},
+            back{body.right() - 74, body.bottom() - 70, 74, 30};
+        chip(canvas, bring, "Bring", bring.contains(mouse), kChip);
+        chip(canvas, back, "Return", back.contains(mouse), kChip);
+        if (!s.arenaTarget.empty() && s.arenaTarget.find_first_of(" \t\r\n") == std::string::npos) {
+            if (ctx.clicked(bring)) net.sendChat("/admin arena bring " + s.arenaTarget);
+            if (ctx.clicked(back)) net.sendChat("/admin arena return " + s.arenaTarget);
         }
     }
     // -- the footer: how the last request went -------------------------------
 
     {
         const double fy = footerTop + kFooterHeight * 0.5 - 3.0;
-        const std::string hint = s.tab == Tab::Arena ? "Released edits autosave on the server" : "Enter submits, Esc leaves a field";
+        const std::string hint = s.tab == Tab::Arena ? "Released edits autosave on the server"
+                                                     : "Enter submits, Esc leaves a field";
         const double hintW = measure(hint, kRowDetailSize);
         text(canvas, hint, panel.right() - kPad, fy, label(kRowDetailSize, kDetailInk, Align::Right));
         if (!s.status.empty()) {
-            text(canvas, ellipsize(s.status, kTextSize, panel.w - kPad * 3 - hintW), panel.x + kPad,
-                 fy, label(kTextSize, s.statusOk ? kOkInk : kBadInk));
+            text(canvas, ellipsize(s.status, kTextSize, panel.w - kPad * 3 - hintW), panel.x + kPad, fy,
+                 label(kTextSize, s.statusOk ? kOkInk : kBadInk));
         }
     }
 
@@ -1034,12 +1159,19 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
     const auto sendSpawn = [&] {
         ItemForm& form = s.spawn;
         std::string coordinates;
-        if(!s.spawnX.empty() || !s.spawnY.empty()) {
+        if (!s.spawnX.empty() || !s.spawnY.empty()) {
             try {
-                std::size_t a=0,b=0;const double x=std::stod(s.spawnX,&a),y=std::stod(s.spawnY,&b);
-                if(a!=s.spawnX.size()||b!=s.spawnY.size()||!std::isfinite(x)||!std::isfinite(y)||x<0||y<0||x>128||y>128)throw 0;
-                coordinates=std::to_string((x+0.5)*kTileSize)+" "+std::to_string((y+0.5)*kTileSize)+" ";
-            }catch(...){setStatus(s,"Enter valid tile X and Y coordinates.",false);return;}
+                std::size_t a = 0, b = 0;
+                const double x = std::stod(s.spawnX, &a), y = std::stod(s.spawnY, &b);
+                if (a != s.spawnX.size() || b != s.spawnY.size() || !std::isfinite(x) ||
+                    !std::isfinite(y) || x < 0 || y < 0 || x > 128 || y > 128)
+                    throw 0;
+                coordinates = std::to_string((x + 0.5) * kTileSize) + " " +
+                              std::to_string((y + 0.5) * kTileSize) + " ";
+            } catch (...) {
+                setStatus(s, "Enter valid tile X and Y coordinates.", false);
+                return;
+            }
         }
         const auto validScale = [](const std::string& value) {
             if (value.empty()) return true;
@@ -1061,10 +1193,11 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
         if (!s.spawnSpeed.empty()) options += " speed=" + s.spawnSpeed;
         if (s.spawnInvisible) options += " invisible=true";
         const std::string rarity = rarityName(static_cast<Rarity>(form.rarity));
-        net.sendChat("/admin spawn " + form.picked + " " + rarity + " " + coordinates +
-                     form.amount + options);
-        setStatus(s, "Asked the server to spawn " + form.amount + " " + rarity + " " +
-                         catalogueName(true, form.picked) + ". Its answer is in chat.",
+        net.sendChat("/admin spawn " + form.picked + " " + rarity + " " + coordinates + form.amount +
+                     options);
+        setStatus(s,
+                  "Asked the server to spawn " + form.amount + " " + rarity + " " +
+                      catalogueName(true, form.picked) + ". Its answer is in chat.",
                   true);
     };
     const auto sendGive = [&] {
@@ -1074,9 +1207,9 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
         // the list names the row by, which no console command reads.
         net.sendChat("/admin give " + s.selectedUsername + " " + form.picked + " " + rarity + " " +
                      form.amount);
-        setStatus(s, "Asked the server to give @" + s.selectedUsername + " " + form.amount + " " +
-                         rarity + " " + catalogueName(false, form.picked) +
-                         ". Its answer is in chat.",
+        setStatus(s,
+                  "Asked the server to give @" + s.selectedUsername + " " + form.amount + " " + rarity +
+                      " " + catalogueName(false, form.picked) + ". Its answer is in chat.",
                   true);
     };
     const auto sendAnnouncement = [&] {
@@ -1110,8 +1243,7 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
     if (itemSearchRect.w > 0) {
         ItemForm& form = s.tab == Tab::Spawn ? s.spawn : s.give;
         trackTextMouse(ctx.window, form.searchField, itemSearchRect,
-                       inputFieldRun(itemSearchRect, form.search, form.searchField), form.search,
-                       now);
+                       inputFieldRun(itemSearchRect, form.search, form.searchField), form.search, now);
         trackTextMouse(ctx.window, form.amountField, amountRect,
                        inputFieldRun(amountRect, form.amount, form.amountField), form.amount, now);
         if (form.searchField.focused) {
@@ -1142,8 +1274,8 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
             if (escape) form.amountField.blur();
         }
         if (s.tab == Tab::Spawn) {
-            for (TextFieldState* field : {&s.spawnXField, &s.spawnYField,
-                                          &s.spawnSizeField, &s.spawnSpeedField}) {
+            for (TextFieldState* field :
+                 {&s.spawnXField, &s.spawnYField, &s.spawnSizeField, &s.spawnSpeedField}) {
                 if (!field->focused) continue;
                 if (enter && validAmount(form.amount) && !form.picked.empty()) sendSpawn();
                 if (escape) field->blur();
@@ -1192,7 +1324,8 @@ bool AdminDashboardPanel::render(MenuContext& ctx) {
                 s.give.searchField.blur();
                 s.give.amountField.blur();
                 s.announcementField.blur();
-                s.arena.widthField.blur(); s.arena.heightField.blur();
+                s.arena.widthField.blur();
+                s.arena.heightField.blur();
                 s.arena.dragging = false;
                 break;
             case Act::PickPlayer:

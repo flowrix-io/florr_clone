@@ -55,8 +55,7 @@ struct ViewBox {
 /// nobody to save the work for, and a test or bench that never adds a player
 /// sees the unmodified rules. (On a live server an empty world's band mobs
 /// are asleep as records anyway; see SpawnSystem.)
-inline bool seenByAny(Vec2 position, double radius, Realm realm,
-                      const std::vector<ViewBox>& views) {
+inline bool seenByAny(Vec2 position, double radius, Realm realm, const std::vector<ViewBox>& views) {
     if (views.empty()) return true;
     const double r = std::isfinite(radius) && radius > 0.0 ? radius : 0.0;
     for (const ViewBox& view : views) {

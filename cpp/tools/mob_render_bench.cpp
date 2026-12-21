@@ -102,8 +102,8 @@ int main(int argc, char** argv) {
     // seat them the way the server does: one per seat, sized at the ring's own
     // `hitScale`, flagged so the renderer turns each outward.
     if (config.petalRing.present && config.petalRing.shootOnHit) {
-        const int seats = clamp(ringEnv != nullptr ? std::atoi(ringEnv) : config.petalRing.count,
-                                0, config.petalRing.count);
+        const int seats = clamp(ringEnv != nullptr ? std::atoi(ringEnv) : config.petalRing.count, 0,
+                                config.petalRing.count);
         std::uint32_t nextId = 1000;
         for (int i = 0; i < count; ++i) {
             const auto owner = view.entities().find(static_cast<std::uint32_t>(100 + i));
@@ -129,15 +129,15 @@ int main(int argc, char** argv) {
 
     // Warm-up, so first-touch page faults and lazily compiled art are not in
     // the sample.
-    for (int i = 0; i < 10; ++i) renderer.draw(canvas, view, camera, centre, i * 0.016);
+    for (int i = 0; i < 10; ++i)
+        renderer.draw(canvas, view, camera, centre, i * 0.016);
 
     double mobsMillis = 0, wallMillis = 0, peak = 0;
     for (int f = 0; f < frames; ++f) {
         const auto start = std::chrono::steady_clock::now();
         renderer.draw(canvas, view, camera, centre, 100.0 + f * 0.016);
         const double wall =
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
-                .count();
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         wallMillis += wall;
         if (wall > peak) peak = wall;
         mobsMillis += renderer.sectionTiming().mobsMillis;
@@ -147,7 +147,8 @@ int main(int argc, char** argv) {
         const std::vector<std::uint8_t> pixels = canvas.getImageData(0, 0, kW, kH);
         if (FILE* file = std::fopen(dump, "wb")) {
             std::fprintf(file, "P6\n%d %d\n255\n", kW, kH);
-            for (std::size_t i = 0; i + 3 < pixels.size(); i += 4) std::fwrite(&pixels[i], 1, 3, file);
+            for (std::size_t i = 0; i + 3 < pixels.size(); i += 4)
+                std::fwrite(&pixels[i], 1, 3, file);
             std::fclose(file);
         }
     }

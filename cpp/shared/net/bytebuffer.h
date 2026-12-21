@@ -20,7 +20,7 @@
 namespace flix {
 
 class ByteWriter {
-public:
+  public:
     ByteWriter() { bytes_.reserve(256); }
     explicit ByteWriter(std::size_t reserve) { bytes_.reserve(reserve); }
 
@@ -65,11 +65,14 @@ public:
     /// would do for a drawn map, but an endless realm reaches about +-2.7e11
     /// units (shared/game/generated_map.h), where an f32 is thousands of units
     /// coarse.
-    void position(Vec2 p) { f64(p.x); f64(p.y); }
+    void position(Vec2 p) {
+        f64(p.x);
+        f64(p.y);
+    }
 
     /// Angle quantised to 1/65536 of a turn (~0.005 degrees).
     void angle(double radians) {
-        const double turns = wrapAngle(radians) / kTau + 0.5;   // -> [0, 1)
+        const double turns = wrapAngle(radians) / kTau + 0.5; // -> [0, 1)
         u16(static_cast<std::uint16_t>(clamp(turns, 0.0, 0.99998474) * 65536.0));
     }
 
@@ -98,9 +101,7 @@ public:
         return at;
     }
 
-    void patchU16(std::size_t at, std::uint16_t v) {
-        std::memcpy(bytes_.data() + at, &v, sizeof v);
-    }
+    void patchU16(std::size_t at, std::uint16_t v) { std::memcpy(bytes_.data() + at, &v, sizeof v); }
 
     const std::byte* data() const { return bytes_.data(); }
     std::size_t size() const { return bytes_.size(); }
@@ -109,12 +110,12 @@ public:
     std::vector<std::byte>& buffer() { return bytes_; }
     const std::vector<std::byte>& buffer() const { return bytes_; }
 
-private:
+  private:
     std::vector<std::byte> bytes_;
 };
 
 class ByteReader {
-public:
+  public:
     ByteReader(const std::byte* data, std::size_t size) : data_(data), size_(size) {}
     explicit ByteReader(const std::vector<std::byte>& bytes)
         : data_(bytes.data()), size_(bytes.size()) {}
@@ -140,7 +141,10 @@ public:
         std::uint32_t v = 0;
         for (int shift = 0; shift < 35; shift += 7) {
             const std::uint8_t b = u8();
-            if (shift == 28 && b > 0x0F) { failed_ = true; return 0; }
+            if (shift == 28 && b > 0x0F) {
+                failed_ = true;
+                return 0;
+            }
             v |= static_cast<std::uint32_t>(b & 0x7F) << shift;
             if ((b & 0x80) == 0) return v;
         }
@@ -187,9 +191,12 @@ public:
     /// half-applied one.
     bool ok() const { return !failed_; }
 
-private:
+  private:
     bool want(std::size_t n) {
-        if (failed_ || pos_ + n > size_) { failed_ = true; return false; }
+        if (failed_ || pos_ + n > size_) {
+            failed_ = true;
+            return false;
+        }
         return true;
     }
 

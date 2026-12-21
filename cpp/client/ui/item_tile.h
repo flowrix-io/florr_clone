@@ -120,7 +120,7 @@ PetalIconMetric petalIconMetric(std::uint16_t petalIndex, double sizeStat,
 
 /// One item, and the states a surface needs to show it in.
 struct ItemTile {
-    std::uint16_t petalIndex = kNoPetal;  ///< an empty slot: the plate alone
+    std::uint16_t petalIndex = kNoPetal; ///< an empty slot: the plate alone
     Rarity rarity = Rarity::Common;
 
     /// An empty cell: the panel's own colours instead of a rarity, and no
@@ -167,7 +167,7 @@ struct ItemTile {
 
     bool hovered = false;
     bool selected = false;
-    bool disabled = false;  ///< greyed out; the caller also blocks the click
+    bool disabled = false; ///< greyed out; the caller also blocks the click
     /// The plate and rim drawn in flat grey rather than the rarity's colours;
     /// the petal, its name and the badge are drawn exactly as they would be.
     /// What the oracle shows a stack it cannot yet pay for: the tile still

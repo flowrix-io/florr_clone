@@ -136,7 +136,8 @@ std::string percentText(double percent) {
     std::snprintf(buffer, sizeof buffer, "%.2f", percent);
     std::string out = buffer;
     if (out.find('.') != std::string::npos) {
-        while (!out.empty() && out.back() == '0') out.pop_back();
+        while (!out.empty() && out.back() == '0')
+            out.pop_back();
         if (!out.empty() && out.back() == '.') out.pop_back();
     }
     return out + "%";
@@ -165,7 +166,6 @@ double cloverBonus(const Profile& profile, Rarity rarity) {
     }
     return bonus;
 }
-
 
 } // namespace
 
@@ -307,8 +307,8 @@ bool CraftingPanel::render(MenuContext& ctx) {
     const Rect panel = card.panel;
     // florr's old client turns this window over to Absorb with a button in
     // Absorb's purple beside the close button.
-    const Rect switchRect = drawSlotSwitch(canvas, card, kAbsorbSkin.fill, mouse,
-                                           ctx.window.mouseDown(MouseButton::Left));
+    const Rect switchRect =
+        drawSlotSwitch(canvas, card, kAbsorbSkin.fill, mouse, ctx.window.mouseDown(MouseButton::Left));
 
     // --- the ring ----------------------------------------------------------
     // Through the roll AND through a FAILED result the ring keeps showing the
@@ -383,9 +383,8 @@ bool CraftingPanel::render(MenuContext& ctx) {
         tile.timeSeconds = ctx.timeSeconds;
         // Idle, a slot holds its share of what is staged, so four staged
         // petals fill four slots. The roll and the outcome show all five.
-        const bool occupied =
-            ringFilled && (!inResult || (!lastSuccess_ && survives_[at])) &&
-            (phase_ != Phase::Idle || slotCount(i) > 0);
+        const bool occupied = ringFilled && (!inResult || (!lastSuccess_ && survives_[at])) &&
+                              (phase_ != Phase::Idle || slotCount(i) > 0);
         double& grow = grow_[at];
         const std::uint32_t key = occupied ? tileKey(ringPetal, ringRarity) : kNothing;
         if (key != slotKey_[at]) {
@@ -397,8 +396,8 @@ bool CraftingPanel::render(MenuContext& ctx) {
                 if (revealFrame && !lastSuccess_) {
                     // Along the ring's turn: radius times spin, tangent to it.
                     const Vec2 carry = Vec2::fromAngle(angles[at] + kPi * 0.5, radius * spin_);
-                    fx_.burst(centres[at], slotTile_[at].rarity,
-                              slotBurstGrains(slotTile_[at].rarity), kBurst, carry);
+                    fx_.burst(centres[at], slotTile_[at].rarity, slotBurstGrains(slotTile_[at].rarity),
+                              kBurst, carry);
                 }
             }
             slotKey_[at] = key;
@@ -535,12 +534,8 @@ bool CraftingPanel::render(MenuContext& ctx) {
         // the spin reveals the outcome: the server's answer lands in the live
         // profile long before that, and would give the result away.
         heldBag_ = profile;
-        for (Profile::Stack& stack : heldBag_.inventory) {
-            if (stack.petalIndex == stagedPetal_ && stack.rarity == stagedRarity_) {
-                const auto staged = static_cast<std::uint32_t>(std::max(0, stagedCount_));
-                stack.count = stack.count > staged ? stack.count - staged : 0;
-            }
-        }
+        heldBag_.inventory.subtractStaged(stagedPetal_, stagedRarity_,
+                                          static_cast<std::uint32_t>(std::max(0, stagedCount_)));
         holdingBag_ = true;
         // Handed over, so the staging area is empty from here: the ring is
         // drawing the roll's copy, not something still takeable back.
@@ -559,7 +554,8 @@ bool CraftingPanel::render(MenuContext& ctx) {
         const Rect upgradeRect{card.slot.x - kResultSlot * 0.5, card.slot.y - kResultSlot * 0.5,
                                kResultSlot, kResultSlot};
         bool onSlot = upgraded && upgradeRect.contains(mouse);
-        for (const Rect& slot : slots) onSlot = onSlot || slot.contains(mouse);
+        for (const Rect& slot : slots)
+            onSlot = onSlot || slot.contains(mouse);
         if (onSlot) {
             phase_ = Phase::Idle;
             return true;

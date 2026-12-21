@@ -31,7 +31,9 @@ constexpr int kRimCells = 2;
 /// and everything with a body at 32% or more.
 constexpr double kBodyShare = 0.25;
 
-double cellCentre(int i) { return kGridOrigin + (i + 0.5) * kSkinLookCell; }
+double cellCentre(int i) {
+    return kGridOrigin + (i + 0.5) * kSkinLookCell;
+}
 
 bool sameColour(std::uint32_t a, std::uint32_t b, int slack);
 
@@ -47,14 +49,15 @@ bool inBand(const SkinLook& look, int x, int y) {
 }
 
 /// True when a painted cell is in `look`'s rim (SkinLook::rim).
-bool inRim(const SkinLook& look, int x, int y) { return look.rimAt(x, y); }
+bool inRim(const SkinLook& look, int x, int y) {
+    return look.rimAt(x, y);
+}
 
 /// True when a cell is something drawn on `look`: painted, not the body's
 /// colour and not rim.
 bool isDetail(const SkinLook& look, int x, int y) {
     const std::uint32_t colour = look.at(x, y);
-    return colour != 0 && !look.rimAt(x, y) &&
-           !sameColour(colour, look.body, kSkinLookColourSlack);
+    return colour != 0 && !look.rimAt(x, y) && !sameColour(colour, look.body, kSkinLookColourSlack);
 }
 
 /// The first and last cells whose centres lie in [lo, hi], clamped to the
@@ -90,7 +93,7 @@ double segmentDistanceSq(Point p, Point a, Point b) {
 
 /// The full grid while a skin is being painted; cropped once it is done.
 class Raster {
-public:
+  public:
     Raster() : cells_(static_cast<std::size_t>(kSkinLookGrid) * kSkinLookGrid, 0u) {}
 
     /// Calls `fn(x, y, worldPoint)` for every cell inside the clip disc whose
@@ -98,7 +101,8 @@ public:
     template <class Fn>
     void eachCell(double minX, double minY, double maxX, double maxY, Fn&& fn) {
         const int y1 = lastCellAtOrBefore(maxY);
-        for (int y = firstCellAtOrAfter(minY); y <= y1; ++y) eachCellInRow(y, minX, maxX, fn);
+        for (int y = firstCellAtOrAfter(minY); y <= y1; ++y)
+            eachCellInRow(y, minX, maxX, fn);
     }
 
     /// The same along one row, named by index: a row's own centre handed back
@@ -195,7 +199,7 @@ public:
         return look;
     }
 
-private:
+  private:
     /// Fills in what skinsLookSimilar reads, so a cached look need not recount.
     static void measure(SkinLook& look) {
         std::unordered_map<std::uint32_t, int> counts;
@@ -257,7 +261,8 @@ private:
                 if (look.at(x, y) == 0) continue;
                 bool edge = false;
                 for (int dy = -1; dy <= 1 && !edge; ++dy) {
-                    for (int dx = -1; dx <= 1 && !edge; ++dx) edge = look.at(x + dx, y + dy) == 0;
+                    for (int dx = -1; dx <= 1 && !edge; ++dx)
+                        edge = look.at(x + dx, y + dy) == 0;
                 }
                 if (!edge) continue;
                 depth[index(x, y)] = 1;
@@ -404,8 +409,8 @@ std::vector<Point> outlineOf(const SkinShape& shape, const Placement& at) {
             for (int i = 0; i <= kCurveSegments; ++i) {
                 const double t = static_cast<double>(i) / kCurveSegments, u = 1.0 - t;
                 const double b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
-                out.push_back(at.toWorld(b1 * p1x + b2 * p2x + b3 * p3x,
-                                         b1 * p1y + b2 * p2y + b3 * p3y));
+                out.push_back(
+                    at.toWorld(b1 * p1x + b2 * p2x + b3 * p3x, b1 * p1y + b2 * p2y + b3 * p3y));
             }
             break;
         }
@@ -428,50 +433,51 @@ void sampleShape(Raster& raster, const SkinShape& shape) {
     // `edge` is the distance from the outline, for the stroke.
     auto perCell = [&](double reach, auto&& inside, auto&& edge) {
         const double r = reach + half;
-        raster.eachCell(shape.x - r, shape.y - r, shape.x + r, shape.y + r,
-                        [&](int x, int y, Point p) {
-                            const Point l = at.toLocal(p);
-                            if (stroked && edge(l) <= half) {
-                                raster.paint(x, y, stroke);
-                            } else if (filled && inside(l)) {
-                                raster.paint(x, y, fill);
-                            }
-                        });
+        raster.eachCell(shape.x - r, shape.y - r, shape.x + r, shape.y + r, [&](int x, int y, Point p) {
+            const Point l = at.toLocal(p);
+            if (stroked && edge(l) <= half) {
+                raster.paint(x, y, stroke);
+            } else if (filled && inside(l)) {
+                raster.paint(x, y, fill);
+            }
+        });
     };
 
     switch (shape.t) {
         case SkinShapeType::Circle: {
             const double r = shape.r != 0 ? shape.r : 1.0;
-            perCell(r, [&](Point l) { return l.x * l.x + l.y * l.y <= r * r; },
-                    [&](Point l) { return std::abs(std::sqrt(l.x * l.x + l.y * l.y) - r); });
+            perCell(
+                r, [&](Point l) { return l.x * l.x + l.y * l.y <= r * r; },
+                [&](Point l) { return std::abs(std::sqrt(l.x * l.x + l.y * l.y) - r); });
             return;
         }
         case SkinShapeType::Ellipse: {
             const double rx = shape.rx != 0 ? shape.rx : 1.0;
             const double ry = shape.ry != 0 ? shape.ry : 1.0;
-            perCell(std::max(rx, ry),
-                    [&](Point l) { return (l.x / rx) * (l.x / rx) + (l.y / ry) * (l.y / ry) <= 1.0; },
-                    [&](Point l) {
-                        // First-order distance to the ellipse, |g| / |grad g|
-                        // for g = |(x/rx, y/ry)| - 1: exact on a circle and
-                        // close enough near any outline a cell can resolve.
-                        const double q = std::hypot(l.x / rx, l.y / ry);
-                        const double grad = std::hypot(l.x / (rx * rx), l.y / (ry * ry));
-                        if (q <= 0 || grad <= 0) return rx + ry;
-                        return std::abs(q - 1.0) / (grad / q);
-                    });
+            perCell(
+                std::max(rx, ry),
+                [&](Point l) { return (l.x / rx) * (l.x / rx) + (l.y / ry) * (l.y / ry) <= 1.0; },
+                [&](Point l) {
+                    // First-order distance to the ellipse, |g| / |grad g|
+                    // for g = |(x/rx, y/ry)| - 1: exact on a circle and
+                    // close enough near any outline a cell can resolve.
+                    const double q = std::hypot(l.x / rx, l.y / ry);
+                    const double grad = std::hypot(l.x / (rx * rx), l.y / (ry * ry));
+                    if (q <= 0 || grad <= 0) return rx + ry;
+                    return std::abs(q - 1.0) / (grad / q);
+                });
             return;
         }
         case SkinShapeType::Rect: {
             const double rx = shape.rx != 0 ? shape.rx : 1.0;
             const double ry = shape.ry != 0 ? shape.ry : 1.0;
-            perCell(std::hypot(rx, ry),
-                    [&](Point l) { return std::abs(l.x) <= rx && std::abs(l.y) <= ry; },
-                    [&](Point l) {
-                        const double ax = std::abs(l.x) - rx, ay = std::abs(l.y) - ry;
-                        if (ax <= 0 && ay <= 0) return std::min(-ax, -ay);
-                        return std::hypot(std::max(ax, 0.0), std::max(ay, 0.0));
-                    });
+            perCell(
+                std::hypot(rx, ry), [&](Point l) { return std::abs(l.x) <= rx && std::abs(l.y) <= ry; },
+                [&](Point l) {
+                    const double ax = std::abs(l.x) - rx, ay = std::abs(l.y) - ry;
+                    if (ax <= 0 && ay <= 0) return std::min(-ax, -ay);
+                    return std::hypot(std::max(ax, 0.0), std::max(ay, 0.0));
+                });
             return;
         }
         case SkinShapeType::Polygon:
@@ -493,7 +499,8 @@ bool sameColour(std::uint32_t a, std::uint32_t b, int slack) {
     if (a == b) return true;
     if (a == 0 || b == 0) return false;
     for (int shift = 0; shift <= 16; shift += 8) {
-        const int ca = static_cast<int>((a >> shift) & 0xFF), cb = static_cast<int>((b >> shift) & 0xFF);
+        const int ca = static_cast<int>((a >> shift) & 0xFF),
+                  cb = static_cast<int>((b >> shift) & 0xFF);
         if (std::abs(ca - cb) > slack) return false;
     }
     return true;
@@ -579,10 +586,10 @@ SkinLook fittedOnto(const SkinLook& look, const SkinLook& like, double scale) {
     };
     const int left = std::max(0, toGrid(look.x0, look.centreX, like.centreX) - 1);
     const int top = std::max(0, toGrid(look.y0, look.centreY, like.centreY) - 1);
-    const int right = std::min(kSkinLookGrid - 1,
-                               toGrid(look.x0 + look.w - 1, look.centreX, like.centreX) + 1);
-    const int bottom = std::min(kSkinLookGrid - 1,
-                                toGrid(look.y0 + look.h - 1, look.centreY, like.centreY) + 1);
+    const int right =
+        std::min(kSkinLookGrid - 1, toGrid(look.x0 + look.w - 1, look.centreX, like.centreX) + 1);
+    const int bottom =
+        std::min(kSkinLookGrid - 1, toGrid(look.y0 + look.h - 1, look.centreY, like.centreY) + 1);
     SkinLook out;
     out.hasBody = look.hasBody;
     out.body = look.body;
@@ -629,7 +636,8 @@ bool differsByAtMostLinedUp(const SkinLook& a, const SkinLook& b, int allowed) {
 
 void hashBytes(std::uint64_t& h, const void* data, std::size_t size) {
     const auto* bytes = static_cast<const unsigned char*>(data);
-    for (std::size_t i = 0; i < size; ++i) h = (h ^ bytes[i]) * 1099511628211ull;
+    for (std::size_t i = 0; i < size; ++i)
+        h = (h ^ bytes[i]) * 1099511628211ull;
 }
 
 void hashNumber(std::uint64_t& h, double v) {
@@ -650,11 +658,13 @@ SkinLook sampleSkinLook(const std::vector<SkinShape>& shapes) {
     // ownDetail leaves out, and it has nothing of its own.
     static const SkinLook starter = [] {
         Raster raster;
-        for (const SkinShape& shape : starterSkinShapes()) sampleShape(raster, shape);
+        for (const SkinShape& shape : starterSkinShapes())
+            sampleShape(raster, shape);
         return raster.crop();
     }();
     Raster raster;
-    for (const SkinShape& shape : shapes) sampleShape(raster, shape);
+    for (const SkinShape& shape : shapes)
+        sampleShape(raster, shape);
     SkinLook look = raster.crop();
     look.ownDetail = look.detail - starterEyesIn(look, starter);
     return look;
@@ -678,12 +688,13 @@ std::uint64_t skinShapesHash(const std::vector<SkinShape>& shapes) {
     std::uint64_t h = 1469598103934665603ull;
     for (const SkinShape& s : shapes) {
         hashNumber(h, static_cast<double>(s.t));
-        for (const double v : {s.x, s.y, s.r, s.rx, s.ry, s.x2, s.y2, s.cx1, s.cy1, s.cx2, s.cy2,
-                               s.rot, s.sw}) {
+        for (const double v :
+             {s.x, s.y, s.r, s.rx, s.ry, s.x2, s.y2, s.cx1, s.cy1, s.cx2, s.cy2, s.rot, s.sw}) {
             hashNumber(h, v);
         }
         hashNumber(h, static_cast<double>(s.points.size()));
-        for (const double v : s.points) hashNumber(h, v);
+        for (const double v : s.points)
+            hashNumber(h, v);
         hashText(h, s.fill);
         hashText(h, s.stroke);
     }

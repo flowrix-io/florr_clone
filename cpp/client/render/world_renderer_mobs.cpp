@@ -172,8 +172,7 @@ MobMotion WorldRenderer::mobMotion(const MobDraw& mob, double clockSeconds) cons
         // Once a frame, for the reason mobEye gives: a mob painted twice in
         // one frame must not walk twice as far.
         pace.advancedFrame = frame_;
-        const double dtMs = clamp((clockSeconds - pace.lastSeconds) * 1000.0, 0.0,
-                                  kMaxMotionStepMs);
+        const double dtMs = clamp((clockSeconds - pace.lastSeconds) * 1000.0, 0.0, kMaxMotionStepMs);
         if (dtMs > 0.0) {
             // florr's own bookkeeping, in its order: ease the ground speed
             // toward what the body covered this frame, then walk the legs on
@@ -235,14 +234,13 @@ void WorldRenderer::drawLoadedSting(Canvas& canvas, const MobConfig& config, con
     // the way a projectile is: twice that times the ammunition's
     // visual_scale. So the sting that leaves is the missile that arrives.
     const PetalConfig& petal = content_->petal(ammo);
-    const double radius = mobShotRadius(content_->petalStats(ammo, mob.rarity).size,
-                                        mobShotOwnerScale(mob.radius));
+    const double radius =
+        mobShotRadius(content_->petalStats(ammo, mob.rarity).size, mobShotOwnerScale(mob.radius));
     const double length = 2.0 * radius * petalArtScale(&petal);
     // Loaded, it sits where fireVolley puts a stinger's shot.from. Reloading,
     // it is drawn back in by up to its own length -- far enough to hide under
     // the body it is coming out of.
-    const double out =
-        (stingerMuzzleDistance(mob.radius, radius) - length * (1.0 - load)) * grown;
+    const double out = (stingerMuzzleDistance(mob.radius, radius) - length * (1.0 - load)) * grown;
     // A volley of several (the hel wasp's) is worn as a fan, one sting per
     // bearing the volley leaves on, each out along its own angle -- where
     // fireVolley puts that shot's `from`.
@@ -284,14 +282,13 @@ void WorldRenderer::drawGarbagePile(Canvas& canvas, std::uint32_t netId, double 
     if (!sprites_ || !content_) return;
     // The pile itself is paintGarbagePile's; what it is built from -- the
     // droppable petals and their artwork -- is this renderer's.
-    paintGarbagePile(canvas, netId, baseSize, droppablePetals(),
-                     [&](Canvas& target, std::uint16_t index, double x, double y, double size,
-                         double rotation) {
-                         const PetalConfig& config = content_->petal(index);
-                         sprites_->drawPetal(target, index, Rarity::Common, x, y,
-                                             size * config.size * petalArtScale(&config),
-                                             rotation, timeSeconds);
-                     });
+    paintGarbagePile(
+        canvas, netId, baseSize, droppablePetals(),
+        [&](Canvas& target, std::uint16_t index, double x, double y, double size, double rotation) {
+            const PetalConfig& config = content_->petal(index);
+            sprites_->drawPetal(target, index, Rarity::Common, x, y,
+                                size * config.size * petalArtScale(&config), rotation, timeSeconds);
+        });
 }
 
 void WorldRenderer::drawDiggerMob(Canvas& canvas, const MobDraw& mob, double radius,
@@ -321,7 +318,7 @@ void WorldRenderer::drawDiggerPicture(Canvas& canvas, double radius, double time
 }
 
 void WorldRenderer::drawRendererMobPicture(Canvas& canvas, std::uint16_t mobIndex, Rarity rarity,
-                                         double radius, double timeSeconds) const {
+                                           double radius, double timeSeconds) const {
     if (!content_ || mobIndex >= content_->mobCount()) return;
     const MobConfig& config = content_->mob(mobIndex);
     if (config.id == "digger") {
@@ -342,9 +339,11 @@ void WorldRenderer::drawRendererMobPicture(Canvas& canvas, std::uint16_t mobInde
     const bool ring = config.petalRing.present;
     const int leaves = ring ? config.petalRing.leaves : 0;
     paintLeafCover(canvas, leaves, true);
-    drawFace(canvas, config.petalRing.combatOrbit ? FaceHasCorruption :
-             (!ring || config.petalRing.squareEyes ? FaceSquareEyes : 0), EquipNone, 3.0,
-             0.0, 15.0, timeSeconds, ring ? config.petalRing.faceColor : (config.colorRgba >> 8));
+    drawFace(canvas,
+             config.petalRing.combatOrbit ? FaceHasCorruption
+                                          : (!ring || config.petalRing.squareEyes ? FaceSquareEyes : 0),
+             EquipNone, 3.0, 0.0, 15.0, timeSeconds,
+             ring ? config.petalRing.faceColor : (config.colorRgba >> 8));
     paintLeafCover(canvas, leaves, false);
     canvas.restore();
     if (ring) {
@@ -358,9 +357,8 @@ void WorldRenderer::drawRendererMobPicture(Canvas& canvas, std::uint16_t mobInde
 }
 
 void WorldRenderer::drawPetalRingMob(Canvas& canvas, const MobConfig& config, const MobDraw& mob,
-                                     double radius, double rotation, bool mirrored,
-                                     Vec2 bodyShift, double timeSeconds,
-                                     const MobMotion* motion) const {
+                                     double radius, double rotation, bool mirrored, Vec2 bodyShift,
+                                     double timeSeconds, const MobMotion* motion) const {
     // Only the BODY takes the art offset. The ring is where the server hits
     // from, and moving it with the drawing would draw seeds where none are.
     canvas.save();
@@ -376,8 +374,10 @@ void WorldRenderer::drawPetalRingMob(Canvas& canvas, const MobConfig& config, co
         canvas.scale(static_cast<float>(scale), static_cast<float>(scale));
         const Vec2 eye = mobEye(mob);
         paintLeafCover(canvas, config.petalRing.leaves, true);
-        drawFace(canvas, config.petalRing.combatOrbit ? FaceHasCorruption : (config.petalRing.squareEyes ? FaceSquareEyes : 0), EquipNone, eye.x, eye.y,
-                 14.5, timeSeconds, config.petalRing.faceColor);
+        drawFace(canvas,
+                 config.petalRing.combatOrbit ? FaceHasCorruption
+                                              : (config.petalRing.squareEyes ? FaceSquareEyes : 0),
+                 EquipNone, eye.x, eye.y, 14.5, timeSeconds, config.petalRing.faceColor);
         paintLeafCover(canvas, config.petalRing.leaves, false);
         canvas.restore();
     } else {
@@ -431,9 +431,8 @@ void WorldRenderer::drawDecorativeRing(Canvas& canvas, const MobConfig& config, 
     // ring that is part of the BODY does not have one: a dandelion's seed head
     // is attached to it, and seeds sweeping past a mob that is standing still
     // read as something orbiting it rather than something growing out of it.
-    const double spin = config.petalRing.spins
-                            ? std::fmod(timeSeconds * kPetalSpinRate * speed, kTau)
-                            : 0.0;
+    const double spin =
+        config.petalRing.spins ? std::fmod(timeSeconds * kPetalSpinRate * speed, kTau) : 0.0;
     const double step = kTau / std::max(1, count);
     for (int i = 0; i < count; ++i) {
         const double angle = i * step + spin;
@@ -445,9 +444,10 @@ void WorldRenderer::drawDecorativeRing(Canvas& canvas, const MobConfig& config, 
         const auto& types = config.petalRing.petalIndices;
         const auto shown = types.empty() ? index : types[static_cast<std::size_t>(i) % types.size()];
         const auto& drawn = content_->petal(shown);
-        const double size = ringRadius * config.petalRing.petalScale * drawn.size * petalArtScale(&drawn);
-        sprites_->drawPetal(canvas, shown, rarity, std::cos(angle) * orbit,
-                            std::sin(angle) * orbit, size, facing, timeSeconds);
+        const double size =
+            ringRadius * config.petalRing.petalScale * drawn.size * petalArtScale(&drawn);
+        sprites_->drawPetal(canvas, shown, rarity, std::cos(angle) * orbit, std::sin(angle) * orbit,
+                            size, facing, timeSeconds);
     }
 }
 
@@ -456,8 +456,8 @@ bool WorldRenderer::poseMob(const MobDraw& mob, const MobConfig* config, double 
     // A mob that has locked on beats its wings twice as fast, but only the two
     // kinds that actually chase: a passive mob fleeing is not excited, and a
     // sandstorm has no target to lock on to in the first place.
-    const bool hurries = mob.chasing && config &&
-                         (config->ai == AiKind::Neutral || config->ai == AiKind::Hostile);
+    const bool hurries =
+        mob.chasing && config && (config->ai == AiKind::Neutral || config->ai == AiKind::Hostile);
     pose.timeSeconds = hurries ? clockSeconds * 2.0 : clockSeconds;
 
     const double visualScale = (config && config->visualScale > 0) ? config->visualScale : 1.0;
@@ -475,7 +475,8 @@ bool WorldRenderer::poseMob(const MobDraw& mob, const MobConfig* config, double 
     // Only the encounter root, and only a species with its own projectile
     // attack, spins. Some shooters normally hide rotation (e.g. cactus), so
     // the explicit phase state overrides that art preference during the fight.
-    const bool universalSpin = mob.universalPhase >= 2 && !mob.npc && !mob.pet && config &&
+    const bool universalSpin =
+        mob.universalPhase >= 2 && !mob.npc && !mob.pet && config &&
         ((config->projectile.present && config->projectile.ammoPetalIndex != kInvalidIndex) ||
          config->dropProjectile.present || config->petalRing.shootOnHit);
     const bool hideRotation = config && config->hideRotation && !universalSpin;
@@ -507,8 +508,7 @@ double WorldRenderer::glitchFlowerReach(const MobConfig& config, const MobPose& 
     // The wrapper has to cover the RING, not just the body: it sizes its
     // buffer from the radius it is handed. The ring stays on the hitbox, so a
     // shifted body only needs the shift added on.
-    return pose.diameter * 0.5 * (config.petalRing.orbitScale * 0.5 + 0.3) +
-           pose.bodyShift.length();
+    return pose.diameter * 0.5 * (config.petalRing.orbitScale * 0.5 + 0.3) + pose.bodyShift.length();
 }
 
 /// Below this many design units across, a mob is not drawn at all
@@ -573,8 +573,7 @@ void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobD
         // of it is sixteen full-screen fills a frame, so a glow that large is
         // painted coarsely. The browser build blits a baked sprite and never
         // pays this at all.
-        drawPetalGlow(canvas, lightRadius, config->lightColorRgba >> 8,
-                      lightRadius > 300.0 ? 6 : 16);
+        drawPetalGlow(canvas, lightRadius, config->lightColorRgba >> 8, lightRadius > 300.0 ? 6 : 16);
         canvas.restore();
     }
 
@@ -585,8 +584,7 @@ void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobD
 
     // Before the body, so the sting comes out from under it. Off the HITBOX
     // centre rather than the art's: it is the server's muzzle.
-    if (config && config->stingerShooter && config->projectile.present &&
-        !config->hideRotation) {
+    if (config && config->stingerShooter && config->projectile.present && !config->hideRotation) {
         const double drawnAtRest = mob.radius * 2.0 * visualScale * zoom;
         drawLoadedSting(canvas, *config, mob, screen, rotation,
                         drawnAtRest > 0.0 ? diameter / drawnAtRest : 1.0, zoom, clockSeconds);
@@ -612,8 +610,8 @@ void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobD
     } else if (config && config->petalRing.present) {
         const double radius = diameter * 0.5;
         const auto paint = [&](Canvas& target) {
-            drawPetalRingMob(target, *config, mob, radius, rotation, mirrored, bodyShift,
-                             timeSeconds, &motion);
+            drawPetalRingMob(target, *config, mob, radius, rotation, mirrored, bodyShift, timeSeconds,
+                             &motion);
         };
         if (id == "glitch_flower") {
             drawGlitched(canvas, screen, glitchFlowerReach(*config, pose), mob.netId, timeSeconds,
@@ -634,8 +632,8 @@ void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobD
         // toward its facing with the same time constant a player's are. So the
         // gaze is the facing, eased, in world space -- which with no
         // rotation applied is the art's space too.
-        sprites_->drawMob(canvas, mob.typeIndex, mob.rarity, art.x, art.y, diameter, 0.0,
-                          timeSeconds, false, mob.radius * visualScale, mobGaze(mob), &motion);
+        sprites_->drawMob(canvas, mob.typeIndex, mob.rarity, art.x, art.y, diameter, 0.0, timeSeconds,
+                          false, mob.radius * visualScale, mobGaze(mob), &motion);
     } else if (sprites_ && sprites_->mobDrawable(mob.typeIndex)) {
         // The world radius is handed over beside the drawn one because the mobs
         // drawn by code cut their detail from how big the mob IS. Not the death

@@ -1,18 +1,5 @@
-// The title screen: where a logged-in player stands before there is a world.
-//
-// The scrolling backdrop and its drifting petals, the flower's name, the
-// spawn picker's two rows, the Ready button and the daily-login card. The
-// panels over it are the menu system's (client/ui/menus.h) and the chat line
-// under it is app_chat.cpp's -- what is left here is the screen those are
-// drawn on, plus the one decision it exists to take: where the next game
-// starts.
-//
-// The picker is the part worth knowing about. Every staged map contributes
-// the player spawn rectangles somebody drew on it; the default and the two
-// realms with no map file of their own are synthesised at the front; and
-// pickerTabs() files the result under one tab per biome -- so a build with
-// one map shows the row the browser build has, and a build with seven still
-// fits the frame.
+// The lobby shows the spawn picker, player name and daily gift. Each map supplies its spawn
+// points. pickerTabs() groups them by biome.
 
 #include "client/app.h"
 
@@ -47,16 +34,8 @@ constexpr double kPickerRowHeight = 32.0;
 /// the original single biome row had.
 constexpr double kPickerSingleRowHeight = 35.0;
 constexpr double kPickerGap = 10.0;
-/// A picker button's NATURAL width, and its widest: the browser build's biome
-/// button, which is 90 by 35 however many biomes the row holds. The row only
-/// ever shrinks from this. Letting a short row divide the frame between its
-/// buttons instead made every one of them a 150-wide slab -- a picker that
-/// looks like a different control depending on how many maps are staged, and
-/// nothing like the row it replaced.
 constexpr double kPickerNaturalWidth = 90.0;
-/// The floor a crowded row shrinks to. Below it the labels stop fitting, so
-/// the row is allowed to run off the frame instead -- which is what the
-/// reference does, and better than an unreadable button.
+// Shrinking any further would clip the labels.
 constexpr double kPickerMinWidth = 70.0;
 /// Breathing room the widest row keeps from the design frame's edges.
 constexpr double kPickerMargin = 10.0;
@@ -118,16 +97,14 @@ TrialPickerLayout trialPickerLayout(double viewWidth, double viewHeight, bool re
     const bool narrow = viewWidth < 700.0;
     const double maxHeight = narrow ? 820.0 : 720.0;
     const double height = std::max(430.0, std::min(maxHeight, viewHeight - 24.0));
-    out.panel = {viewWidth * 0.5 - width * 0.5, viewHeight * 0.5 - height * 0.5,
-                 width, height};
+    out.panel = {viewWidth * 0.5 - width * 0.5, viewHeight * 0.5 - height * 0.5, width, height};
     out.close = closeButtonRect(out.panel);
-    out.route = {out.panel.x + 28.0, out.panel.y + 126.0,
-                 refreshing ? 230.0 : out.panel.w - 56.0, 50.0};
-    out.start = {out.panel.x + out.panel.w * 0.5 - 112.0,
-                 out.panel.bottom() - 57.0, 224.0, 42.0};
+    out.route = {out.panel.x + 28.0, out.panel.y + 126.0, refreshing ? 230.0 : out.panel.w - 56.0,
+                 50.0};
+    out.start = {out.panel.x + out.panel.w * 0.5 - 112.0, out.panel.bottom() - 57.0, 224.0, 42.0};
 
-    const int count = refreshing ? kTrialFloorCount - kTrialPermanentFloorCount
-                                 : kTrialPermanentFloorCount;
+    const int count =
+        refreshing ? kTrialFloorCount - kTrialPermanentFloorCount : kTrialPermanentFloorCount;
     const int columns = refreshing ? (narrow ? 1 : 2) : (narrow ? 2 : 4);
     const int rows = (count + columns - 1) / columns;
     const double gap = narrow ? 8.0 : (refreshing ? 16.0 : 12.0);
@@ -142,8 +119,7 @@ TrialPickerLayout trialPickerLayout(double viewWidth, double viewHeight, bool re
                         gridTop + (i / columns) * (cellH + gap), cellW, cellH};
         out.floors.push_back(cell);
         const double claimH = std::min(30.0, std::max(20.0, cellH * 0.36));
-        out.claims.push_back({cell.x + 10.0, cell.bottom() - claimH - 8.0,
-                              cell.w - 20.0, claimH});
+        out.claims.push_back({cell.x + 10.0, cell.bottom() - claimH - 8.0, cell.w - 20.0, claimH});
     }
     return out;
 }
@@ -165,21 +141,18 @@ std::string formatDuration(std::int64_t millis) {
     return std::to_string(sec) + "s";
 }
 
-/// A picker row's button width: the natural width, shrunk only as far as a
-/// crowded row needs to fit `rowSpace`, and never below the floor that keeps
-/// its labels readable. A row with room to spare gets buttons the size the
-/// reference draws them, not the size of its share of the frame.
+// Keep the default button width until the row runs out of space.
 double pickerButtonWidth(std::size_t count, double rowSpace) {
     if (count == 0) return kPickerNaturalWidth;
-    const double fitted = (rowSpace - kPickerMargin * 2.0 - (count - 1) * kPickerGap) /
-                          static_cast<double>(count);
+    const double fitted =
+        (rowSpace - kPickerMargin * 2.0 - (count - 1) * kPickerGap) / static_cast<double>(count);
     return clamp(fitted, kPickerMinWidth, kPickerNaturalWidth);
 }
 
 /// One row of `count` buttons of `width` by `height`, centred on centreX at
 /// `y`.
-void layPickerRow(std::vector<Rect>& out, std::size_t count, double width, double centreX,
-                  double y, double height = kPickerRowHeight) {
+void layPickerRow(std::vector<Rect>& out, std::size_t count, double width, double centreX, double y,
+                  double height = kPickerRowHeight) {
     if (count == 0) return;
     const double rowWidth = count * (width + kPickerGap) - kPickerGap;
     for (std::size_t i = 0; i < count; ++i) {
@@ -191,10 +164,8 @@ void layPickerRow(std::vector<Rect>& out, std::size_t count, double width, doubl
 /// unlike the in-game bar: here there is no plate for an over-full fill to
 /// overhang.
 double levelFraction(const LevelProgress& progress) {
-    return progress.xpForNext > 0 ? clamp(progress.xpIntoLevel / progress.xpForNext, 0.0, 1.0)
-                                  : 0.0;
+    return progress.xpForNext > 0 ? clamp(progress.xpIntoLevel / progress.xpForNext, 0.0, 1.0) : 0.0;
 }
-
 
 } // namespace
 
@@ -238,11 +209,11 @@ void App::updateLobby() {
     if (config_.autoTrialPickerPage != 0) {
         trialPickerOpen_ = true;
         trialRefreshingPicker_ = config_.autoTrialPickerPage == 2;
-        selectedTrialFloor_ = trialRefreshingPicker_
-                                  ? std::clamp(net_.trialProgress().unlockedFloor,
-                                               kTrialPermanentFloorCount + 1, kTrialFloorCount)
-                                  : std::clamp(net_.trialProgress().unlockedFloor,
-                                               1, kTrialPermanentFloorCount);
+        selectedTrialFloor_ =
+            trialRefreshingPicker_
+                ? std::clamp(net_.trialProgress().unlockedFloor, kTrialPermanentFloorCount + 1,
+                             kTrialFloorCount)
+                : std::clamp(net_.trialProgress().unlockedFloor, 1, kTrialPermanentFloorCount);
         config_.autoTrialPickerPage = 0;
     } else if (config_.autoJoin && !config_.autoUsername.empty()) {
         startGame();
@@ -282,8 +253,7 @@ void App::updateLobby() {
         ui::trackTextMouse(window_, nameField_, nameBox_,
                            ui::inputFieldRun(nameBox_, playerName_, nameField_), playerName_,
                            timeSeconds_);
-        // Enter starts the game only from here, which is the one place the
-        // reference accepts it: with nothing focused, Enter opens chat.
+        // Enter starts a game from the name field. With no field focused, it opens chat.
         if (window_.keyPressed(Key::Enter)) {
             nameField_.blur();
             startGame();
@@ -310,11 +280,7 @@ void App::updateLobby() {
     if (!menus_.capturesMouse(mouse)) {
         if (window_.mousePressed(MouseButton::Left)) {
             pressedControl_.clear();
-            // Every title-screen control is hit inclusive on all four edges:
-            // the browser wrote each test as `x >= left && x <= left + width`
-            // (index.ts:877, 900, 915-916, 955-956), so its rightmost column
-            // and bottom row are live where ui::hit -- half-open, because the
-            // world's collision code needs it that way -- leaves them dead.
+            // Include all four edges in the hit test.
             if (insideInclusive(layout.ready, mouse)) pressedControl_ = "start";
             for (std::size_t i = 0; i < layout.tabs.size(); ++i) {
                 if (insideInclusive(layout.tabs[i], mouse)) {
@@ -358,8 +324,8 @@ void App::updateLobby() {
                 onPicker = true;
                 trialPickerOpen_ = true;
                 trialRefreshingPicker_ = false;
-                selectedTrialFloor_ = std::clamp(net_.trialProgress().unlockedFloor, 1,
-                                                 kTrialPermanentFloorCount);
+                selectedTrialFloor_ =
+                    std::clamp(net_.trialProgress().unlockedFloor, 1, kTrialPermanentFloorCount);
                 // A run a restart parked is the floor to show first.
                 if (const int parked = net_.trialProgress().parkedFloor; parked > 0) {
                     trialRefreshingPicker_ = trialIsRefreshing(parked);
@@ -382,13 +348,7 @@ void App::updateLobby() {
                 pickerTab_ = pickerTabOf(settings.spawnChoice);
             }
 
-            // Focus follows the click. Ready and the picker's two rows are the
-            // things the reference lets you click WITHOUT losing the caret in
-            // the name field; everything else blurs it.
-            // Taking the name whole: a click into the box that was not already
-            // focused selects it, so the first keystroke replaces the old name
-            // rather than appending to it -- which is what a browser does and
-            // what this box, capped at twenty characters, wants.
+            // Keep the name field focused while choosing a spawn point or clicking Ready.
             if (insideInclusive(layout.name, mouse)) {
                 if (!nameField_.focused) nameField_.focus(playerName_, timeSeconds_);
             } else if (!onPicker && !insideInclusive(layout.ready, mouse)) {
@@ -421,15 +381,7 @@ void App::enterGame() {
     screen_ = config_.autoDead ? Screen::Dead : Screen::Playing;
     deathCardVisible_ = true;
     runLoot_.clear();
-    // The browser starts the tutorial a second after the game's socket
-    // authenticates, which is this moment: Game builds the Tutorial, and
-    // reaching the world is what a Game exists for.
-    //
-    // A scripted login is not a player, and the card would cover a quarter
-    // of every other capture -- which is precisely why the TypeScript
-    // client's parity harness wrote `tutorial_completed` before those joins
-    // and cleared it for the one shot that wanted the card. --tutorial is
-    // that shot.
+    // Skip the tutorial during scripted logins unless the caller requested it with --tutorial.
     if (config_.autoTutorial || config_.autoUsername.empty()) {
         tutorial_.beginGame(menus_.settings(), timeSeconds_, config_.autoTutorial);
     }
@@ -444,14 +396,13 @@ void App::startGame() {
     // deliberately NOT written back to the settings: the file is the player's,
     // and a screenshot run that left "maze" in it would send their next
     // ordinary game to the maze.
-    const std::string chosenTrial = trialStartFloor_ > 0
-                                        ? std::string(kTrialsSpawnChoice) + ":" +
-                                              std::to_string(trialStartFloor_)
-                                        : std::string();
-    const std::string where = !chosenTrial.empty()
-                                  ? chosenTrial
-                                  : (config_.autoSpawn.empty() ? menus_.settings().spawnChoice
-                                                               : config_.autoSpawn);
+    const std::string chosenTrial =
+        trialStartFloor_ > 0 ? std::string(kTrialsSpawnChoice) + ":" + std::to_string(trialStartFloor_)
+                             : std::string();
+    const std::string where =
+        !chosenTrial.empty()
+            ? chosenTrial
+            : (config_.autoSpawn.empty() ? menus_.settings().spawnChoice : config_.autoSpawn);
     const bool prestige = config_.autoPrestige || (config_.autoSpawn.empty() && prestigeOn());
     // In world units, as every input frame reports it (sendInputFrame): the
     // camera's base zoom alone shows more than the design frame's 1920x1080.
@@ -481,15 +432,17 @@ void App::drawLoading(Canvas& canvas, double time) {
 // ---------------------------------------------------------------------------
 
 const SvgDocument* App::titleBackground(const std::string& backdrop) {
-    // The ground artworks, by the name a spawn point's `backdrop` names them
-    // with -- which defaults to the spawn point's own id, so a point called
-    // `desert` gets the desert without saying anything. Anything unrecognised
-    // tiles the garden's, which is what the browser build did too.
+    // Use the spawn point's ID as its default backdrop. Unknown IDs fall back to Garden.
     static const std::unordered_map<std::string, std::string> kFiles = {
-        {"default", "land.svg"},     {"garden", "land.svg"},
+        {"default", "land.svg"},
+        {"garden", "land.svg"},
         {"desert", "desert.svg"},
-        {"ocean", "ocean.svg"},   {"hel", "hel.svg"},       {"ant_hell", "ant_hell.svg"},
-        {"sewers", "sewers.svg"}, {"jungle", "jungle.svg"}, {"computer", "computer.svg"},
+        {"ocean", "ocean.svg"},
+        {"hel", "hel.svg"},
+        {"ant_hell", "ant_hell.svg"},
+        {"sewers", "sewers.svg"},
+        {"jungle", "jungle.svg"},
+        {"computer", "computer.svg"},
         {"unknown", "unknown.svg"},
         // The generated Infinite world's rainbow (maps/ground/infinite.svg).
         {"infinite", "infinite.svg"},
@@ -505,8 +458,8 @@ const SvgDocument* App::titleBackground(const std::string& backdrop) {
     // otherwise re-parse an SVG per frame.
     auto cached = titleBackgrounds_.find(file);
     if (cached == titleBackgrounds_.end()) {
-        auto document = std::make_shared<SvgDocument>(
-            SvgDocument::fromFile(config_.dataDir + "/" + file));
+        auto document =
+            std::make_shared<SvgDocument>(SvgDocument::fromFile(config_.dataDir + "/" + file));
         cached = titleBackgrounds_.emplace(file, std::move(document)).first;
     }
     // A missing or unparseable backdrop is optional art, never a failure: the
@@ -521,15 +474,15 @@ void App::drawTitleBackground(Canvas& canvas, double time) {
     std::string backdrop = "default";
     for (const SpawnChoice& choice : spawnChoices_) {
         if (choice.id != menus_.settings().spawnChoice) continue;
-        if (!choice.backdrop.empty()) backdrop = choice.backdrop;
-        else if (!choice.biome.empty()) backdrop = choice.biome;
+        if (!choice.backdrop.empty())
+            backdrop = choice.backdrop;
+        else if (!choice.biome.empty())
+            backdrop = choice.biome;
         break;
     }
     const SvgDocument* texture = titleBackground(backdrop);
 
-    // A fixed step per rendered frame rather than elapsed seconds: this is the
-    // reference's own clock, and matching it is what keeps the two scrolling
-    // at the same rate for the same number of frames.
+    // Scroll by a fixed distance per frame.
     titleBackgroundTime_ += 16.0;
 
     if (texture) {
@@ -554,12 +507,10 @@ void App::drawTitleBackground(Canvas& canvas, double time) {
                 // makes the seams crawl as the camera moves.
                 const double x = std::floor(startX + i * tileW - cameraX - 1.0);
                 const double y = std::floor(startY + j * tileH - cameraY - 1.0);
-                // The counts above are the reference's, and they overshoot the
-                // window by a tile in each direction; a tile that lands wholly
-                // outside it is a whole SVG rasterized into nothing. On a
-                // 1280x720 window that is twenty of the thirty-five.
-                if (x + tileW + 2 <= 0 || y + tileH + 2 <= 0 ||
-                    x >= canvas.width() || y >= canvas.height()) {
+                // The extra row and column cover partial tiles while scrolling. Skip any fully
+                // offscreen SVGs.
+                if (x + tileW + 2 <= 0 || y + tileH + 2 <= 0 || x >= canvas.width() ||
+                    y >= canvas.height()) {
                     continue;
                 }
                 // Fifteen copies of one static picture a frame: on the web
@@ -567,18 +518,14 @@ void App::drawTitleBackground(Canvas& canvas, double time) {
                 // (see art_cache.h for why those are not the same answer).
                 if (!drawCachedArt(canvas, *texture, x, y, tileW + 2, tileH + 2)) {
                     texture->renderFitted(canvas, static_cast<float>(x), static_cast<float>(y),
-                                          static_cast<float>(tileW + 2),
-                                          static_cast<float>(tileH + 2),
+                                          static_cast<float>(tileW + 2), static_cast<float>(tileH + 2),
                                           static_cast<float>(time));
                 }
             }
         }
     } else {
-        // No art: a flat field, which is what the reference falls back to. A
-        // pattern here would be a second design nobody asked for.
         setFill(canvas, kBackdrop);
-        canvas.fillRect(0, 0, static_cast<float>(canvas.width()),
-                        static_cast<float>(canvas.height()));
+        canvas.fillRect(0, 0, static_cast<float>(canvas.width()), static_cast<float>(canvas.height()));
     }
 
     // A golden wash while the arrow is up, so the screen says which world
@@ -587,8 +534,7 @@ void App::drawTitleBackground(Canvas& canvas, double time) {
         canvas.save();
         canvas.setGlobalAlpha(static_cast<float>(kPrestigeBackdropWash));
         setFill(canvas, kPrestigeYellow);
-        canvas.fillRect(0, 0, static_cast<float>(canvas.width()),
-                        static_cast<float>(canvas.height()));
+        canvas.fillRect(0, 0, static_cast<float>(canvas.width()), static_cast<float>(canvas.height()));
         canvas.restore();
     }
 
@@ -609,8 +555,8 @@ void App::drawTitlePetals(Canvas& canvas, double time) {
         petal.size = (0.5 + titleRng_.unit() * 1.5) * kTitlePetalPixels;
         petal.rotation = titleRng_.unit() * 360.0;
         petal.rotationSpeed = (titleRng_.unit() - 0.5) * 4.0;
-        petal.petal = titlePetalTypes_[titleRng_.below(
-            static_cast<std::uint32_t>(titlePetalTypes_.size()))];
+        petal.petal =
+            titlePetalTypes_[titleRng_.below(static_cast<std::uint32_t>(titlePetalTypes_.size()))];
         titlePetals_.push_back(petal);
     }
 
@@ -625,14 +571,13 @@ void App::drawTitlePetals(Canvas& canvas, double time) {
                                       [exit](const TitlePetal& p) { return p.x > exit; }),
                        titlePetals_.end());
 
-    // Animated petal art is baked at ~24fps in the reference, so quantise the
-    // clock the SVG animations read rather than letting them run smooth.
+    // Update the animated petal art at 24 frames per second.
     const double artTime = std::floor(time * 1000.0 / 42.0) * 0.042;
     // Oldest first: a new petal lands on top of the ones already flying.
     for (const TitlePetal& petal : titlePetals_) {
         sprites_.drawPetal(canvas, petal.petal, Rarity::Common, petal.x + petal.size * 0.5,
-                           petal.y + petal.size * 0.5, petal.size,
-                           petal.rotation * kPi / 180.0, artTime);
+                           petal.y + petal.size * 0.5, petal.size, petal.rotation * kPi / 180.0,
+                           artTime);
     }
 }
 
@@ -681,8 +626,7 @@ std::vector<App::PickerTab> App::pickerTabs() const {
     }
     // The maze wears the colour of the biome it is today, as that biome's own
     // tab does; the purple stays for a biome with no tab of its own.
-    const char* mazeBiome =
-        kMazeBiomeGroups[static_cast<std::size_t>(activeMaze().biome())];
+    const char* mazeBiome = kMazeBiomeGroups[static_cast<std::size_t>(activeMaze().biome())];
     for (const PickerTab& tab : tabs) {
         if (tab.id == mazeBiome) maze.color = tab.color;
     }
@@ -718,11 +662,7 @@ std::string App::defaultSpawnChoice() const {
 }
 
 App::LobbyLayout App::lobbyLayout(int viewWidth, int viewHeight) const {
-    // The browser title screen's rhythm, measured from the centre: the name
-    // field and the Ready button side by side a hundred above it, the
-    // "Spawn At:" label halfway between that and the tabs, then the picker's two rows -- the biome
-    // tabs at twenty-two above and the selected biome's doors at fourteen
-    // below -- both of which have to clear the loadout bar at fifty below.
+    // Center the name and Ready button together above the spawn picker.
     const double centreX = viewWidth * 0.5;
     const double centreY = viewHeight * 0.5;
 
@@ -734,8 +674,7 @@ App::LobbyLayout App::lobbyLayout(int viewWidth, int viewHeight) const {
     // wrapping would put the picker on top of the loadout bar. The frame is
     // the design width, or less of it when the window's aspect shows less --
     // a 16:9 window scaled to the design HEIGHT shows about 1650 units.
-    const double rowSpace = std::min(static_cast<double>(viewWidth),
-                                     static_cast<double>(kDesignWidth));
+    const double rowSpace = std::min(static_cast<double>(viewWidth), static_cast<double>(kDesignWidth));
     const std::vector<PickerTab> tabs = pickerTabs();
     // One row when every tab has at most one door -- the shipped case, where
     // a biome is entered from its main area alone and the sublevels hang off
@@ -744,7 +683,8 @@ App::LobbyLayout App::lobbyLayout(int viewWidth, int viewHeight) const {
     // tall), and there is no doors row to open. Two rows only when some tab
     // really has several doors to choose between.
     bool singleRow = true;
-    for (const PickerTab& tab : tabs) singleRow &= tab.choices.size() <= 1;
+    for (const PickerTab& tab : tabs)
+        singleRow &= tab.choices.size() <= 1;
     if (singleRow) {
         layPickerRow(layout.tabs, tabs.size(), pickerButtonWidth(tabs.size(), rowSpace), centreX,
                      centreY - 20.0, kPickerSingleRowHeight);
@@ -754,8 +694,7 @@ App::LobbyLayout App::lobbyLayout(int viewWidth, int viewHeight) const {
         for (const PickerTab& tab : tabs) {
             if (tab.id != pickerTab_) continue;
             layPickerRow(layout.doors, tab.choices.size(),
-                         pickerButtonWidth(tab.choices.size(), rowSpace), centreX,
-                         centreY + 14.0);
+                         pickerButtonWidth(tab.choices.size(), rowSpace), centreX, centreY + 14.0);
         }
     }
 
@@ -779,8 +718,10 @@ App::LobbyLayout App::lobbyLayout(int viewWidth, int viewHeight) const {
     // loadout bar -- flooooio's own slot for it, over its inventory -- at its
     // full size wherever that fits, which is every shape but the classic bar.
     double pickerBottom = centreY;
-    for (const Rect& r : layout.tabs) pickerBottom = std::max(pickerBottom, r.bottom());
-    for (const Rect& r : layout.doors) pickerBottom = std::max(pickerBottom, r.bottom());
+    for (const Rect& r : layout.tabs)
+        pickerBottom = std::max(pickerBottom, r.bottom());
+    for (const Rect& r : layout.doors)
+        pickerBottom = std::max(pickerBottom, r.bottom());
     const double loadoutTop = centreY + titleLoadoutTopY(menus_.settings().classicLoadoutBar);
     const double room = loadoutTop - pickerBottom - kTitleXpClearance * 2.0;
     const double scale = clamp(room / kTitleXpHeight, kTitleXpMinScale, 1.0);
@@ -794,11 +735,7 @@ void App::drawLobby(Canvas& canvas, double time) {
     const double centreX = canvas.width() * 0.5;
     const double centreY = canvas.height() * 0.5;
     const Vec2 mouse{window_.mouseX(), window_.mouseY()};
-    // A panel under the pointer owns it: the reference stops updating the
-    // title screen's hover as soon as one of its menus is open, so a button
-    // does not light up through the card standing on it. A pointer that has
-    // left the window owns nothing at all -- `mouseleave` drops the hovered
-    // biome, the hovered Ready button and the latched press together.
+    // A menu under the pointer owns hover and click events.
     const bool freeMouse = pointerInWindow(window_) && !menus_.capturesMouse(mouse);
 
     TextStyle title;
@@ -816,9 +753,8 @@ void App::drawLobby(Canvas& canvas, double time) {
     // much.
     const double nameSpan = inputFieldBand(layout.name).w - kInputPadding * 2;
     inputField(canvas, layout.name,
-               nameField_.focused
-                   ? playerName_
-                   : ellipsize(playerName_, inputTextSize(layout.name), nameSpan),
+               nameField_.focused ? playerName_
+                                  : ellipsize(playerName_, inputTextSize(layout.name), nameSpan),
                "This flower is called...", nameField_.focused, time, &nameField_);
 
     ButtonStyle readyStyle;
@@ -832,9 +768,8 @@ void App::drawLobby(Canvas& canvas, double time) {
     label.align = Align::Centre;
     // Centred in the gap between the name field and the biome tabs, so it
     // belongs to neither.
-    const double labelY = layout.tabs.empty()
-                              ? centreY - 50.0
-                              : (layout.name.bottom() + layout.tabs.front().y) * 0.5;
+    const double labelY =
+        layout.tabs.empty() ? centreY - 50.0 : (layout.name.bottom() + layout.tabs.front().y) * 0.5;
     if (prestigeOn()) {
         label.fill = kPrestigeYellow;
         text(canvas, std::string("Spawn At (") + kPrestigeLabel + "):", centreX, labelY, label);
@@ -846,14 +781,12 @@ void App::drawLobby(Canvas& canvas, double time) {
     // tab. The chosen one in each row is drawn darker with a heavier
     // outline, rather than brighter: hover already means brighter, and two
     // states that both brighten are two states nobody can tell apart.
-    const auto pickerButton = [&](const Rect& box, const std::string& text_,
-                                  std::uint32_t colour, bool chosen, const std::string& id) {
+    const auto pickerButton = [&](const Rect& box, const std::string& text_, std::uint32_t colour,
+                                  bool chosen, const std::string& id) {
         ButtonStyle style;
         style.fill = chosen ? hsvScale(colour, 0.85) : colour;
         style.outlineWidth = chosen ? 5.0 : 4.0;
-        // A crowded row shrinks its type with its buttons, so "Ant Hell"
-        // still fits inside one. A row at its natural width keeps the
-        // reference's 14.
+        // Shrink the labels with the buttons so longer names still fit.
         style.textSize = box.w < kPickerNaturalWidth ? 12.0 : 14.0;
         button(canvas, box, text_, freeMouse && !chosen && insideInclusive(box, mouse),
                freeMouse && pressedControl_ == id, style);
@@ -863,11 +796,10 @@ void App::drawLobby(Canvas& canvas, double time) {
     for (std::size_t i = 0; i < layout.tabs.size() && i < tabs.size(); ++i) {
         const bool chosen = tabs[i].id == pickerTab_;
         if (chosen) open = &tabs[i];
-        pickerButton(layout.tabs[i], tabs[i].label, tabs[i].color, chosen,
-                     "tab_" + std::to_string(i));
+        pickerButton(layout.tabs[i], tabs[i].label, tabs[i].color, chosen, "tab_" + std::to_string(i));
     }
-    for (std::size_t i = 0; open != nullptr && i < layout.doors.size() &&
-                            i < open->choices.size(); ++i) {
+    for (std::size_t i = 0; open != nullptr && i < layout.doors.size() && i < open->choices.size();
+         ++i) {
         const SpawnChoice& choice = spawnChoices_[open->choices[i]];
         const bool chosen = choice.id == menus_.settings().spawnChoice;
         // The maze's one door is its tab's colour: today's biome.
@@ -876,8 +808,7 @@ void App::drawLobby(Canvas& canvas, double time) {
                      "door_" + std::to_string(i));
     }
 
-    drawPrestigeButton(canvas, layout.prestige,
-                       freeMouse && insideInclusive(layout.prestige, mouse),
+    drawPrestigeButton(canvas, layout.prestige, freeMouse && insideInclusive(layout.prestige, mouse),
                        freeMouse && pressedControl_ == "prestige");
     drawTrialsButton(canvas, layout.trials, freeMouse && insideInclusive(layout.trials, mouse),
                      freeMouse && pressedControl_ == "trials");
@@ -904,8 +835,7 @@ void App::drawLobby(Canvas& canvas, double time) {
     // The last two lines name the keys that arm and empty the trash slot,
     // which only the classic bar has. The modern one leaves Q/E/T unbound, so
     // it must not go on advertising them.
-    const std::size_t shown =
-        std::size(lines) - (menus_.settings().classicLoadoutBar ? 0u : 2u);
+    const std::size_t shown = std::size(lines) - (menus_.settings().classicLoadoutBar ? 0u : 2u);
     // Below the loadout bar, which occupies centreY+50 to centreY+260 and
     // paints a different amount of that box depending on which shape it is in
     // -- the modern metrics hang the number captions under the second row,
@@ -926,8 +856,8 @@ void App::updateTrialPicker() {
         return;
     }
     if (!window_.mouseReleased(MouseButton::Left)) return;
-    const TrialPickerLayout layout = trialPickerLayout(
-        window_.width(), window_.height(), trialRefreshingPicker_);
+    const TrialPickerLayout layout =
+        trialPickerLayout(window_.width(), window_.height(), trialRefreshingPicker_);
     const Vec2 mouse{window_.mouseX(), window_.mouseY()};
     if (hit(closeButtonHit(layout.panel, window_), mouse)) {
         trialPickerOpen_ = false;
@@ -935,15 +865,14 @@ void App::updateTrialPicker() {
     }
     if (hit(layout.route, mouse)) {
         trialRefreshingPicker_ = !trialRefreshingPicker_;
-        selectedTrialFloor_ = trialRefreshingPicker_
-                                  ? std::clamp(net_.trialProgress().unlockedFloor,
-                                               kTrialPermanentFloorCount + 1, kTrialFloorCount)
-                                  : std::clamp(net_.trialProgress().unlockedFloor,
-                                               1, kTrialPermanentFloorCount);
+        selectedTrialFloor_ =
+            trialRefreshingPicker_
+                ? std::clamp(net_.trialProgress().unlockedFloor, kTrialPermanentFloorCount + 1,
+                             kTrialFloorCount)
+                : std::clamp(net_.trialProgress().unlockedFloor, 1, kTrialPermanentFloorCount);
         return;
     }
-    if (hit(layout.start, mouse) &&
-        selectedTrialFloor_ <= net_.trialProgress().unlockedFloor) {
+    if (hit(layout.start, mouse) && selectedTrialFloor_ <= net_.trialProgress().unlockedFloor) {
         trialStartFloor_ = selectedTrialFloor_;
         trialPickerOpen_ = false;
         startGame();
@@ -972,8 +901,8 @@ void App::drawTrialPicker(Canvas& canvas) {
     canvas.save();
     setFill(canvas, kInk, 0.72);
     canvas.fillRect(0, 0, static_cast<float>(canvas.width()), static_cast<float>(canvas.height()));
-    const TrialPickerLayout layout = trialPickerLayout(
-        canvas.width(), canvas.height(), trialRefreshingPicker_);
+    const TrialPickerLayout layout =
+        trialPickerLayout(canvas.width(), canvas.height(), trialRefreshingPicker_);
     const Rect& panel = layout.panel;
 
     // A menu card like every other: its frame, the inset boxes on it and the
@@ -986,25 +915,25 @@ void App::drawTrialPicker(Canvas& canvas) {
     small.align = Align::Centre;
     const Rect blessing{panel.x + 28.0, panel.y + 62.0, panel.w - 56.0, 52.0};
     fillRound(canvas, blessing, kMenuRadius, skin.border);
-    text(canvas, "Blessing: Purger of the Corruption",
-         blessing.x + blessing.w * 0.5, blessing.y + 17.0, small);
+    text(canvas, "Blessing: Purger of the Corruption", blessing.x + blessing.w * 0.5, blessing.y + 17.0,
+         small);
     TextStyle caption = small;
     caption.size = 11.0;
-    text(canvas, trialBuffLabel(net_.trialProgress().buff),
-         blessing.x + blessing.w * 0.5, blessing.y + 38.0, caption);
+    text(canvas, trialBuffLabel(net_.trialProgress().buff), blessing.x + blessing.w * 0.5,
+         blessing.y + 38.0, caption);
 
     const Vec2 mouse{window_.mouseX(), window_.mouseY()};
     ButtonStyle routeStyle;
     routeStyle.fill = skin.border;
     routeStyle.textSize = 14.0;
-    const std::string routeLabel = trialRefreshingPicker_ ? "<  Permanent Trials"
-                                                          : "Enter Refreshing Trials  >";
+    const std::string routeLabel =
+        trialRefreshingPicker_ ? "<  Permanent Trials" : "Enter Refreshing Trials  >";
     button(canvas, layout.route, routeLabel, hit(layout.route, mouse), false, routeStyle);
     if (trialRefreshingPicker_) {
         TextStyle reset = small;
         reset.align = Align::Right;
-        text(canvas, "Resets with each trial update",
-             panel.right() - 26.0, layout.route.y + 15.0, reset);
+        text(canvas, "Resets with each trial update", panel.right() - 26.0, layout.route.y + 15.0,
+             reset);
     }
 
     const int firstFloor = trialRefreshingPicker_ ? kTrialPermanentFloorCount + 1 : 1;
@@ -1017,14 +946,13 @@ void App::drawTrialPicker(Canvas& canvas) {
         style.outlineWidth = selectedTrialFloor_ == floor ? 5.0 : 3.0;
         style.textSize = trialRefreshingPicker_ ? 17.0 : 14.0;
         const bool compact = cell.w < 180.0;
-        const std::string label = locked
-                                      ? "Floor " + std::to_string(floor) + "  -  Locked"
-                                      : (compact ? "F" : "Floor ") + std::to_string(floor) +
-                                            (compact ? "  " : "  |  ") + trialFloorLabel(floor) +
-                                            (compact ? "  " : "  |  ") +
-                                            std::to_string(net_.trialProgress().bestStars[
-                                                static_cast<std::size_t>(floor - 1)]) +
-                                            (compact ? "/9" : "/9 stars");
+        const std::string label =
+            locked ? "Floor " + std::to_string(floor) + "  -  Locked"
+                   : (compact ? "F" : "Floor ") + std::to_string(floor) + (compact ? "  " : "  |  ") +
+                         trialFloorLabel(floor) + (compact ? "  " : "  |  ") +
+                         std::to_string(
+                             net_.trialProgress().bestStars[static_cast<std::size_t>(floor - 1)]) +
+                         (compact ? "/9" : "/9 stars");
         button(canvas, cell, "", !locked && hit(cell, mouse), false, style);
         TextStyle floorText = small;
         floorText.size = compact ? 10.5 : (trialRefreshingPicker_ ? 17.0 : 13.0);
@@ -1043,15 +971,14 @@ void App::drawTrialPicker(Canvas& canvas) {
     TextStyle section = small;
     section.align = Align::Left;
     section.size = 12.0;
-    text(canvas, "Clear 3 rooms with " + std::to_string(kTrialStarsToUnlockNextFloor) +
-                     "+ stars to advance",
+    text(canvas,
+         "Clear 3 rooms with " + std::to_string(kTrialStarsToUnlockNextFloor) + "+ stars to advance",
          panel.x + 30.0, panel.y + 198.0, section);
 
     const std::string description =
         std::string(trialIsWaveFloor(selectedTrialFloor_) ? "Wave floor" : "Introduction floor") +
-        "  |  3 chambers  |  Final chamber: " +
-        std::to_string(trialMobCount(selectedTrialFloor_, 3)) + " enemies across " +
-        std::to_string(trialWaveCount(selectedTrialFloor_, 3)) + " wave" +
+        "  |  3 chambers  |  Final chamber: " + std::to_string(trialMobCount(selectedTrialFloor_, 3)) +
+        " enemies across " + std::to_string(trialWaveCount(selectedTrialFloor_, 3)) + " wave" +
         (trialWaveCount(selectedTrialFloor_, 3) == 1 ? "" : "s");
     const NetClient::TrialRewardReceipt& receipt = net_.trialReward();
     const int parkedFloor = net_.trialProgress().parkedFloor;
@@ -1062,30 +989,26 @@ void App::drawTrialPicker(Canvas& canvas) {
                  std::to_string(net_.trialProgress().parkedChamber) +
                  "  |  Resume picks it up exactly there";
     } else if (parkedFloor > 0) {
-        footer = "Starting this floor gives up the run paused on Floor " +
-                 std::to_string(parkedFloor);
+        footer = "Starting this floor gives up the run paused on Floor " + std::to_string(parkedFloor);
     }
     if (trialRewardPreviewFloor_ > 0) {
         const int floor = trialRewardPreviewFloor_;
         const auto stars = trialBaseRewardStars(floor) + trialFullRewardStars(floor);
         const auto xp = trialBaseRewardXp(floor) + trialFullRewardXp(floor);
         const auto petals = trialBaseRewardPetals(floor) + trialFullRewardPetals(floor);
-        footer = "Floor " + std::to_string(floor) + " 9-star rewards: " +
-                 std::to_string(stars) + " stars  |  " +
-                 std::to_string(static_cast<std::uint64_t>(xp)) + " XP  |  " +
-                 std::to_string(petals) + " " +
-                 std::string(rarityLabel(trialRewardRarity(floor))) + " " +
-                 titleCaseId(std::string(
-                     trialRewardPetal(floor))) + " petals";
+        footer = "Floor " + std::to_string(floor) + " 9-star rewards: " + std::to_string(stars) +
+                 " stars  |  " + std::to_string(static_cast<std::uint64_t>(xp)) + " XP  |  " +
+                 std::to_string(petals) + " " + std::string(rarityLabel(trialRewardRarity(floor))) +
+                 " " + titleCaseId(std::string(trialRewardPetal(floor))) + " petals";
     } else if (receipt.known) {
         if (receipt.ok) {
-            footer = "Floor " + std::to_string(receipt.floor) + " claimed: " +
-                     std::to_string(receipt.stars) + " stars  |  " +
+            footer = "Floor " + std::to_string(receipt.floor) +
+                     " claimed: " + std::to_string(receipt.stars) + " stars  |  " +
                      std::to_string(static_cast<std::uint32_t>(receipt.xp)) + " XP  |  " +
                      std::to_string(receipt.petals) + " " +
                      std::string(rarityLabel(trialRewardRarity(receipt.floor))) + " " +
-                     titleCaseId(receipt.petal) +
-                     " petals" + (receipt.fullBonus ? "  |  Includes 9-star bonus" : "");
+                     titleCaseId(receipt.petal) + " petals" +
+                     (receipt.fullBonus ? "  |  Includes 9-star bonus" : "");
         } else {
             footer = receipt.reason;
         }
@@ -1095,8 +1018,7 @@ void App::drawTrialPicker(Canvas& canvas) {
     const bool canStart = selectedTrialFloor_ <= net_.trialProgress().unlockedFloor;
     startStyle.fill = canStart ? kContinue : 0x514E58u;
     startStyle.textSize = 16.0;
-    button(canvas, layout.start,
-           canStart ? (resumes ? "Resume Floor" : "Start Floor") : "Floor Locked",
+    button(canvas, layout.start, canStart ? (resumes ? "Resume Floor" : "Start Floor") : "Floor Locked",
            canStart && hit(layout.start, mouse), false, startStyle);
     panelClose(canvas, layout.close, hit(closeButtonHit(panel, window_), mouse));
     canvas.restore();
@@ -1135,10 +1057,9 @@ namespace {
 
 /// game-icons.net lorc/trophy (CC BY 3.0, credited on the Credits tab), on a
 /// 512-unit square.
-constexpr const char* kTrophyIconPath =
-    "M256.156 21.625c-45.605 0-86.876 2.852-117.22 7.563-15.17 2.355-27.554 5.11-36.874 8.53-4.66 1.71-8.568 3.515-11.968 6.094-3.238 2.457-6.65 6.36-6.97 11.75h-.75c0 10.08.362 20.022 1.064 29.813H57.53c-.12-7.952.003-15.922.376-23.875l-26.812-6.28C22.55 161.892 64.1 265.716 140.564 339.655l15.655-29.594a250.817 250.817 0 0 1-12.157-10.75 143.483 143.483 0 0 1 19.28-16.843c13.468 13.172 28.182 23.565 43.813 30.655 22.114 17.744 8.053 29.368-23.5 36.25 58.863 10.6 38.948 62.267-14.125 92.313-2.14.27-4.256.523-6.28.812-12.047 1.718-21.876 3.71-29.406 6.25-3.765 1.27-6.958 2.6-9.906 4.656-2.95 2.055-6.626 5.705-6.626 11.406 0 5.702 3.677 9.32 6.626 11.375 2.948 2.055 6.14 3.387 9.906 4.657 7.53 2.54 17.36 4.532 29.406 6.25 24.094 3.436 56.784 5.53 92.906 5.53 36.123 0 68.812-2.094 92.906-5.53 12.048-1.718 21.877-3.71 29.407-6.25 3.764-1.27 6.957-2.602 9.905-4.656 2.948-2.055 6.625-5.674 6.625-11.375 0-5.702-3.677-9.352-6.625-11.407-2.948-2.055-6.14-3.387-9.906-4.656-7.53-2.54-17.36-4.532-29.408-6.25-2.013-.287-4.12-.544-6.25-.813-53.076-30.045-72.99-81.71-14.125-92.312-31.568-6.886-45.63-18.522-23.468-36.28 15.74-7.15 30.547-17.655 44.092-30.97 6.648 4.773 12.84 10.038 18.47 15.72a300.791 300.791 0 0 1-12.72 12.217l16.188 29.594c79.118-71.955 116.195-179.53 110.03-285l-27.342 7.97c.45 7.61.64 15.19.562 22.75h-25.594a416.913 416.913 0 0 0 1.063-29.814h-.75c-.323-5.39-3.763-9.293-7-11.75-3.402-2.58-7.31-4.383-11.97-6.093-9.32-3.422-21.704-6.177-36.875-8.532-30.342-4.71-71.613-7.563-117.22-7.563zm0 18.688c44.822 0 85.426 2.854 114.344 7.343 14.46 2.245 26.06 4.932 33.313 7.594 1.04.382 1.775.75 2.625 1.125-.85.375-1.58.742-2.625 1.125-7.252 2.662-18.854 5.38-33.313 7.625-28.918 4.49-69.522 7.344-114.344 7.344-44.82 0-85.425-2.855-114.344-7.345-14.46-2.245-26.06-4.963-33.312-7.625-1.05-.386-1.77-.748-2.625-1.125.853-.376 1.577-.74 2.625-1.125 7.252-2.662 18.853-5.35 33.313-7.594 28.918-4.49 69.522-7.343 114.343-7.343zm-197.25 71.874H86.25c8.057 57.878 28.23 108.83 56.188 146.25-6.974 5.74-13.407 11.968-19.188 18.688-38.648-46.456-59.042-104.647-64.344-164.938zm367.188 0h27C447.51 171.82 425.336 228.34 388.03 275a158.506 158.506 0 0 0-17.842-16.97c27.81-37.38 47.873-88.175 55.906-145.842z";
+constexpr const char* kTrophyIconPath = "M256.156 21.625c-45.605 0-86.876 2.852-117.22 7.563-15.17 2.355-27.554 5.11-36.874 8.53-4.66 1.71-8.568 3.515-11.968 6.094-3.238 2.457-6.65 6.36-6.97 11.75h-.75c0 10.08.362 20.022 1.064 29.813H57.53c-.12-7.952.003-15.922.376-23.875l-26.812-6.28C22.55 161.892 64.1 265.716 140.564 339.655l15.655-29.594a250.817 250.817 0 0 1-12.157-10.75 143.483 143.483 0 0 1 19.28-16.843c13.468 13.172 28.182 23.565 43.813 30.655 22.114 17.744 8.053 29.368-23.5 36.25 58.863 10.6 38.948 62.267-14.125 92.313-2.14.27-4.256.523-6.28.812-12.047 1.718-21.876 3.71-29.406 6.25-3.765 1.27-6.958 2.6-9.906 4.656-2.95 2.055-6.626 5.705-6.626 11.406 0 5.702 3.677 9.32 6.626 11.375 2.948 2.055 6.14 3.387 9.906 4.657 7.53 2.54 17.36 4.532 29.406 6.25 24.094 3.436 56.784 5.53 92.906 5.53 36.123 0 68.812-2.094 92.906-5.53 12.048-1.718 21.877-3.71 29.407-6.25 3.764-1.27 6.957-2.602 9.905-4.656 2.948-2.055 6.625-5.674 6.625-11.375 0-5.702-3.677-9.352-6.625-11.407-2.948-2.055-6.14-3.387-9.906-4.656-7.53-2.54-17.36-4.532-29.408-6.25-2.013-.287-4.12-.544-6.25-.813-53.076-30.045-72.99-81.71-14.125-92.312-31.568-6.886-45.63-18.522-23.468-36.28 15.74-7.15 30.547-17.655 44.092-30.97 6.648 4.773 12.84 10.038 18.47 15.72a300.791 300.791 0 0 1-12.72 12.217l16.188 29.594c79.118-71.955 116.195-179.53 110.03-285l-27.342 7.97c.45 7.61.64 15.19.562 22.75h-25.594a416.913 416.913 0 0 0 1.063-29.814h-.75c-.323-5.39-3.763-9.293-7-11.75-3.402-2.58-7.31-4.383-11.97-6.093-9.32-3.422-21.704-6.177-36.875-8.532-30.342-4.71-71.613-7.563-117.22-7.563zm0 18.688c44.822 0 85.426 2.854 114.344 7.343 14.46 2.245 26.06 4.932 33.313 7.594 1.04.382 1.775.75 2.625 1.125-.85.375-1.58.742-2.625 1.125-7.252 2.662-18.854 5.38-33.313 7.625-28.918 4.49-69.522 7.344-114.344 7.344-44.82 0-85.425-2.855-114.344-7.345-14.46-2.245-26.06-4.963-33.312-7.625-1.05-.386-1.77-.748-2.625-1.125.853-.376 1.577-.74 2.625-1.125 7.252-2.662 18.853-5.35 33.313-7.594 28.918-4.49 69.522-7.343 114.343-7.343zm-197.25 71.874H86.25c8.057 57.878 28.23 108.83 56.188 146.25-6.974 5.74-13.407 11.968-19.188 18.688-38.648-46.456-59.042-104.647-64.344-164.938zm367.188 0h27C447.51 171.82 425.336 228.34 388.03 275a158.506 158.506 0 0 0-17.842-16.97c27.81-37.38 47.873-88.175 55.906-145.842z";
 
-}  // namespace
+} // namespace
 
 void App::drawTrialsButton(Canvas& canvas, const Rect& box, bool hovered, bool pressed) {
     if (box.w <= 0.0) return;
@@ -1151,8 +1072,7 @@ void App::drawTrialsButton(Canvas& canvas, const Rect& box, bool hovered, bool p
     static const Path2D trophy = svgPathData(kTrophyIconPath);
     const double size = box.h * 0.62;
     canvas.save();
-    canvas.translate(static_cast<float>(box.x + box.w * 0.5),
-                     static_cast<float>(box.y + box.h * 0.5));
+    canvas.translate(static_cast<float>(box.x + box.w * 0.5), static_cast<float>(box.y + box.h * 0.5));
     canvas.scale(static_cast<float>(size / 512.0), static_cast<float>(size / 512.0));
     canvas.translate(-256.0f, -256.0f);
     setFill(canvas, kPaper);
@@ -1179,8 +1099,8 @@ void App::drawTitleXpBar(Canvas& canvas, const Rect& track) {
         canvas.beginPath();
         canvas.roundRect(static_cast<float>(track.x - thick * 0.5),
                          static_cast<float>(middle - thick * 0.5),
-                         static_cast<float>(track.w * titleXpShown_ + thick),
-                         static_cast<float>(thick), static_cast<float>(thick * 0.5));
+                         static_cast<float>(track.w * titleXpShown_ + thick), static_cast<float>(thick),
+                         static_cast<float>(thick * 0.5));
         setFill(canvas, kTitleXpFill, std::min(1.0, titleXpShown_ / kTitleXpFadeBelow));
         canvas.fill();
     }
@@ -1193,8 +1113,8 @@ void App::drawTitleXpBar(Canvas& canvas, const Rect& track) {
     label.align = Align::Centre;
     label.baseline = Baseline::Middle;
     text(canvas,
-         altHeld ? "Lvl " + std::to_string(progress.level) + " - " +
-                       formatWhole(progress.xpIntoLevel) + "/" + formatWhole(progress.xpForNext)
+         altHeld ? "Lvl " + std::to_string(progress.level) + " - " + formatWhole(progress.xpIntoLevel) +
+                       "/" + formatWhole(progress.xpForNext)
                  : "Lvl " + std::to_string(progress.level) + " Flower",
          track.x + track.w * 0.5, middle, label);
 }
@@ -1207,15 +1127,8 @@ const SvgDocument* App::streakStar(std::uint32_t fill) {
     auto cached = streakStars_.find(fill);
     if (cached != streakStars_.end()) return cached->second->empty() ? nullptr : cached->second.get();
 
-    // The game-icons.net 'stars' glyph, the same one the menu strip uses, but
-    // stroked and tinted: the card's star has a thick black outline and a fill
-    // that says whether today has been claimed, and renderFitted cannot
-    // recolour a document after the fact.
-    //
-    // TWO paths, stroke-only then fill-only, because SVG paints fill under
-    // stroke and the reference paints stroke under fill. One path would show
-    // the whole 36-unit stroke instead of the outer half of it, and the star
-    // would read as an outline with a small yellow centre.
+    // Use the menu star with a heavier outline. Its fill shows whether the player claimed
+    // today’s reward.
     static const char* kStarPath =
         "M256 38.013c-22.458 0-66.472 110.3-84.64 123.502-18.17 13.2-136.674 20.975-143.614 "
         "42.334-6.94 21.358 84.362 97.303 91.302 118.662 6.94 21.36-22.286 136.465-4.116 149.665 "
@@ -1227,8 +1140,8 @@ const SvgDocument* App::streakStar(std::uint32_t fill) {
     const std::string svg =
         std::string("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\">"
                     "<path fill=\"none\" stroke=\"#000000\" stroke-width=\"36\" "
-                    "stroke-linejoin=\"round\" d=\"") + kStarPath +
-        "\"/><path stroke=\"none\" fill=\"" + colour + "\" d=\"" + kStarPath + "\"/></svg>";
+                    "stroke-linejoin=\"round\" d=\"") +
+        kStarPath + "\"/><path stroke=\"none\" fill=\"" + colour + "\" d=\"" + kStarPath + "\"/></svg>";
     auto document = std::make_shared<SvgDocument>(SvgDocument::fromString(svg));
     cached = streakStars_.emplace(fill, std::move(document)).first;
     return cached->second->empty() ? nullptr : cached->second.get();
@@ -1246,25 +1159,23 @@ void App::drawDailyStreak(Canvas& canvas, double time) {
     constexpr double kPetalTile = 60.0;
     constexpr double kPetalLine = 22.0;
     const bool showPetal = !streak.petalId.empty();
-    const std::uint16_t petalIndex =
-        showPetal ? content().petalIndex(streak.petalId) : kInvalidIndex;
+    const std::uint16_t petalIndex = showPetal ? content().petalIndex(streak.petalId) : kInvalidIndex;
     // The tile only where this build knows the petal: there is no art to draw
     // for one it does not, and the line alone still says what it was.
     const bool petalTile = petalIndex != kInvalidIndex;
     const double petalRow = showPetal ? (petalTile ? kPetalTile + 12.0 : kPetalLine) : 0.0;
     const Rect card{canvas.width() - kWidth - 16.0, 16.0, kWidth, 150.0 + petalRow};
 
-    // Border and body as two filled rounded rects rather than a stroke: that is
-    // how the reference draws it, and a centred stroke would round differently.
+    // Filling both rectangles keeps their rounded corners aligned.
     canvas.beginPath();
-    canvas.roundRect(static_cast<float>(card.x), static_cast<float>(card.y),
-                     static_cast<float>(card.w), static_cast<float>(card.h), 3.0f);
+    canvas.roundRect(static_cast<float>(card.x), static_cast<float>(card.y), static_cast<float>(card.w),
+                     static_cast<float>(card.h), 3.0f);
     setFill(canvas, shade(kStreakPanel, 0.7));
     canvas.fill();
     canvas.beginPath();
     canvas.roundRect(static_cast<float>(card.x + kBorder), static_cast<float>(card.y + kBorder),
-                     static_cast<float>(card.w - kBorder * 2),
-                     static_cast<float>(card.h - kBorder * 2), 1.0f);
+                     static_cast<float>(card.w - kBorder * 2), static_cast<float>(card.h - kBorder * 2),
+                     1.0f);
     setFill(canvas, kStreakPanel);
     canvas.fill();
 
@@ -1273,8 +1184,7 @@ void App::drawDailyStreak(Canvas& canvas, double time) {
     const int cycleDay = streak.streak > 0 ? ((streak.streak - 1) % 5) + 1 : 0;
     const double starX = card.x + card.w * 0.5;
     const double starY = card.y + 40.0;
-    const std::uint32_t fill =
-        cycleDay > 0 ? (streak.newDay ? 0xFFF28Au : 0xFFE65Du) : 0x8A4858u;
+    const std::uint32_t fill = cycleDay > 0 ? (streak.newDay ? 0xFFF28Au : 0xFFE65Du) : 0x8A4858u;
 
     // A short wobble to celebrate a fresh claim, easing out as it runs down.
     // Keyed on when the card first had something to say rather than on
@@ -1284,14 +1194,12 @@ void App::drawDailyStreak(Canvas& canvas, double time) {
     const double pulseLeft = streak.newDay ? kStreakPulseSeconds - (time - streakSeenAt_) : 0.0;
     const double radius =
         pulseLeft > 0
-            ? 22.0 * (1.0 + std::sin(time * 1000.0 / 140.0) * 0.08 *
-                                (pulseLeft / kStreakPulseSeconds))
+            ? 22.0 * (1.0 + std::sin(time * 1000.0 / 140.0) * 0.08 * (pulseLeft / kStreakPulseSeconds))
             : 22.0;
     if (const SvgDocument* star = streakStar(fill)) {
         star->renderFitted(canvas, static_cast<float>(starX - radius),
-                           static_cast<float>(starY - radius),
-                           static_cast<float>(radius * 2.0), static_cast<float>(radius * 2.0),
-                           0.0f);
+                           static_cast<float>(starY - radius), static_cast<float>(radius * 2.0),
+                           static_cast<float>(radius * 2.0), 0.0f);
     }
     if (cycleDay > 0) {
         TextStyle number;
@@ -1308,8 +1216,7 @@ void App::drawDailyStreak(Canvas& canvas, double time) {
     status.align = Align::Centre;
     status.baseline = Baseline::Top;
     status.fill = claimed ? kPaper : kWarning;
-    text(canvas,
-         claimed ? ("Claimed · Day " + std::to_string(streak.streak)) : "Ready to claim!",
+    text(canvas, claimed ? ("Claimed · Day " + std::to_string(streak.streak)) : "Ready to claim!",
          card.x + card.w * 0.5, card.y + 74.0, status);
 
     if (showPetal && petalTile) {
@@ -1320,8 +1227,7 @@ void App::drawDailyStreak(Canvas& canvas, double time) {
         tile.tooltip = false;
         tile.timeSeconds = time;
         drawItemTile(canvas, sprites_,
-                     Rect{card.x + (card.w - kPetalTile) * 0.5, card.y + 96.0, kPetalTile,
-                          kPetalTile},
+                     Rect{card.x + (card.w - kPetalTile) * 0.5, card.y + 96.0, kPetalTile, kPetalTile},
                      tile);
     } else if (showPetal) {
         // No art for a petal this build does not know: its id, titled.
@@ -1331,8 +1237,7 @@ void App::drawDailyStreak(Canvas& canvas, double time) {
         reward.baseline = Baseline::Top;
         reward.fill = rarityColor(streak.petalRarity);
         text(canvas,
-             "+1 " + std::string(rarityLabel(streak.petalRarity)) + " " +
-                 titleCaseId(streak.petalId),
+             "+1 " + std::string(rarityLabel(streak.petalRarity)) + " " + titleCaseId(streak.petalId),
              card.x + card.w * 0.5, card.y + 96.0, reward);
     }
 
@@ -1340,11 +1245,10 @@ void App::drawDailyStreak(Canvas& canvas, double time) {
     countdown.size = 11.0;
     countdown.align = Align::Left;
     countdown.baseline = Baseline::Top;
-    text(canvas,
-         claimed ? ("Next: " + formatDuration(streak.nextClaimAtMillis - now)) : "Next: now",
+    text(canvas, claimed ? ("Next: " + formatDuration(streak.nextClaimAtMillis - now)) : "Next: now",
          card.x + 12.0, card.y + 100.0 + petalRow, countdown);
-    text(canvas, "Resets: " + formatDuration(streak.streakExpiresAtMillis - now),
-         card.x + 12.0, card.y + 120.0 + petalRow, countdown);
+    text(canvas, "Resets: " + formatDuration(streak.streakExpiresAtMillis - now), card.x + 12.0,
+         card.y + 120.0 + petalRow, countdown);
 }
 
 } // namespace flix

@@ -34,7 +34,7 @@
 namespace flix::cluster {
 
 class LeaseJournal {
-public:
+  public:
     ~LeaseJournal();
 
     /// Opens the file at `path`, reading what an earlier run left in it. An
@@ -88,7 +88,7 @@ public:
     static constexpr std::uint64_t kCompactBytes = 4ull << 20;
     static constexpr double kSyncMillis = 1000.0;
 
-private:
+  private:
     struct Entry {
         std::uint64_t seq = 0;
         char kind = 'r';
@@ -103,7 +103,8 @@ private:
         bool ended() const { return closed || (!entries.empty() && entries.back().kind == 'e'); }
     };
 
-    std::uint64_t record(char kind, const std::string& user, std::uint32_t lease, const std::string& row);
+    std::uint64_t record(char kind, const std::string& user, std::uint32_t lease,
+                         const std::string& row);
     static std::string line(const std::string& user, const Entry& entry);
     void compact();
 

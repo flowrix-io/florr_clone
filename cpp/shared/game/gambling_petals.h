@@ -8,7 +8,9 @@ namespace flix {
 inline constexpr std::uint8_t kNoGamblingRoll = 255;
 inline constexpr double kChipEvasion = 0.9;
 
-inline bool petalRollsOnReload(const std::string& id) { return id == "domino" || id == "card"; }
+inline bool petalRollsOnReload(const std::string& id) {
+    return id == "domino" || id == "card";
+}
 inline bool validGamblingRoll(const std::string& id, std::uint8_t roll) {
     return (id == "domino" && roll < 49) || (id == "card" && roll < 4);
 }

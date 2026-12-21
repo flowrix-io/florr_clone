@@ -94,7 +94,7 @@ void seedAdmin(const std::string& path) {
     Database db;
     std::string error;
     db.load(path, error);
-    db.setPasswordCost(4);   // the default cost makes this the slowest part
+    db.setPasswordCost(4); // the default cost makes this the slowest part
     CreateResult created = db.createUser("probeboss", "password7");
     if (created.ok()) created.account->admin = true;
     db.markDirty();
@@ -115,7 +115,7 @@ constexpr const char* const kDenseRarities[] = {"rare", "epic", "legendary"};
 /// sensing pass can still see it (kBotSenseRadius) and the trip is a HUNT
 /// rather than a rally.
 constexpr double kBossSpawnDistance = 1350.0;
-constexpr int kBossSpawnInterval = 300;   // ten seconds
+constexpr int kBossSpawnInterval = 300; // ten seconds
 /// Nearer than this and the bot has arrived: see where bossInRange is set.
 constexpr double kBossApproachFloor = 500.0;
 
@@ -135,8 +135,8 @@ int main(int argc, char** argv) {
     const bool boss = mode == "boss";
     const bool dense = boss || mode == "dense";
 
-    Harness h("bot-probe", dense ? seedAdmin : std::function<void(const std::string&)>{},
-              dataDir(), bots);
+    Harness h("bot-probe", dense ? seedAdmin : std::function<void(const std::string&)>{}, dataDir(),
+              bots);
     if (!h.ready) {
         std::fprintf(stderr, "bot_probe: could not start a server\n");
         return 1;
@@ -149,8 +149,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         client.requestLogin("probeboss", "password7");
-        if (!h.stepUntil({&client},
-                         [&] { return client.status() == NetClient::Status::LoggedIn; })) {
+        if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::LoggedIn; })) {
             std::fprintf(stderr, "bot_probe: could not log the admin in\n");
             return 1;
         }
@@ -341,7 +340,10 @@ int main(int argc, char** argv) {
         // it, was killed; one that vanished at full health in an empty field
         // was recycled by the unseen-despawn sweep.
         for (auto it = mobHealth.begin(); it != mobHealth.end();) {
-            if (liveMobs.count(it->first) != 0) { ++it; continue; }
+            if (liveMobs.count(it->first) != 0) {
+                ++it;
+                continue;
+            }
             if (mobHealthFraction[it->first] < 0.45 || mobNearBot[it->first]) ++mobDeaths;
             mobHealthFraction.erase(it->first);
             mobNearBot.erase(it->first);
@@ -500,7 +502,10 @@ int main(int argc, char** argv) {
             for (std::size_t m = 0; m < mobList.size(); ++m) {
                 for (std::size_t b = 0; b < botAt.size(); ++b) {
                     if (botRealm[b] != mobRealm[m]) continue;
-                    if ((mobAt[m] - botAt[b]).lengthSq() < 2000.0 * 2000.0) { ++near; break; }
+                    if ((mobAt[m] - botAt[b]).lengthSq() < 2000.0 * 2000.0) {
+                        ++near;
+                        break;
+                    }
                 }
             }
             // The three "how far from the one human" numbers are about the
@@ -572,7 +577,8 @@ int main(int argc, char** argv) {
                 }
                 if (here.size() < 2) continue;
                 Vec2 mean{0, 0};
-                for (const Vec2 a : here) mean += a;
+                for (const Vec2 a : here)
+                    mean += a;
                 mean = mean / static_cast<double>(here.size());
                 for (std::size_t i = 0; i < here.size(); ++i) {
                     double nearest = 1e18;
@@ -629,8 +635,7 @@ int main(int argc, char** argv) {
     const double bodies = std::max<std::size_t>(1, traces.size());
     const double alive = std::max(1L, aliveTicks);
 
-    std::printf("\n--- bot_probe: %g simulated seconds, %d bots ----------------\n", seconds,
-                bots);
+    std::printf("\n--- bot_probe: %g simulated seconds, %d bots ----------------\n", seconds, bots);
     std::printf("  engaged   %5.1f%%   (a mob inside petal reach)\n",
                 100.0 * static_cast<double>(engagedTicks) / alive);
     std::printf("  ram       %5.1f%%   (a mob body overlapping the bot's)\n",
@@ -643,12 +648,12 @@ int main(int argc, char** argv) {
                 bossInRangeTicks);
     std::printf("  ignored   %5.1f%%   of in-reach ticks spent NOT attacking"
                 " (%0.1f%% of those the player's own mobs)\n",
-                engagedTicks > 0 ? 100.0 * static_cast<double>(passedTicks) /
-                                       static_cast<double>(engagedTicks)
-                                 : 0.0,
-                passedTicks > 0 ? 100.0 * static_cast<double>(passedClaimedTicks) /
-                                      static_cast<double>(passedTicks)
-                                : 0.0);
+                engagedTicks > 0
+                    ? 100.0 * static_cast<double>(passedTicks) / static_cast<double>(engagedTicks)
+                    : 0.0,
+                passedTicks > 0
+                    ? 100.0 * static_cast<double>(passedClaimedTicks) / static_cast<double>(passedTicks)
+                    : 0.0);
     std::printf("  kills     %5ld     mobs killed (vanished while nearly dead)\n", mobDeaths);
     std::printf("  damage    %5.0f     total health taken off mobs\n", damageToMobs);
     if (nearestMobSamples > 0) {
@@ -664,8 +669,7 @@ int main(int argc, char** argv) {
     std::printf("  reversals %5.1f     hard turns (>115 deg) per bot per minute\n",
                 static_cast<double>(reversals) / bodies / (seconds / 60.0));
     std::printf("  straight  %5.2f     net/path over %ds windows (1 = a straight line)\n",
-                straightCount > 0 ? straight / straightCount : 0.0,
-                kWindowTicks / 30);
+                straightCount > 0 ? straight / straightCount : 0.0, kWindowTicks / 30);
     if (clumpSamples > 0) {
         std::printf("  spacing   %5.0f     mean nearest-other-bot distance, within a biome\n",
                     spacingSum / clumpSamples);
@@ -721,9 +725,8 @@ int main(int argc, char** argv) {
             std::fprintf(out, "kind,x,y\n");
             Query<PlayerTag, PlayerAccount, Transform> players{world};
             players.each([&](Entity, PlayerTag&, PlayerAccount& account, Transform& transform) {
-                std::fprintf(out, "%s,%.1f,%.1f\n",
-                             account.userId.empty() ? "bot" : "human", transform.position.x,
-                             transform.position.y);
+                std::fprintf(out, "%s,%.1f,%.1f\n", account.userId.empty() ? "bot" : "human",
+                             transform.position.x, transform.position.y);
             });
             Query<MobTag, Transform> allMobs{world};
             allMobs.each([&](Entity e, MobTag&, Transform& transform) {

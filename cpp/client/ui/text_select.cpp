@@ -19,12 +19,14 @@ std::uint64_t hashOf(const std::string& text, double penX, double size) {
         h ^= byte;
         h *= 1099511628211ull;
     };
-    for (const char c : text) eat(static_cast<unsigned char>(c));
+    for (const char c : text)
+        eat(static_cast<unsigned char>(c));
     // Quarter-pixel resolution on x and whole points on the size. The vertical
     // position is deliberately NOT part of this: a panel that scrolls moves its
     // labels down the screen without making them different labels.
     const auto quarters = static_cast<std::int64_t>(std::llround(penX * 4.0));
-    for (int i = 0; i < 8; ++i) eat(static_cast<unsigned char>((quarters >> (i * 8)) & 0xFF));
+    for (int i = 0; i < 8; ++i)
+        eat(static_cast<unsigned char>((quarters >> (i * 8)) & 0xFF));
     eat(static_cast<unsigned char>(std::lround(size)));
     // Never 0: that is the "nowhere" key.
     return h == 0 ? 1 : h;
@@ -46,7 +48,9 @@ TextStyle selectedStyle(double size) {
 
 } // namespace
 
-double CapturedRun::width() const { return measure(text, size); }
+double CapturedRun::width() const {
+    return measure(text, size);
+}
 
 Rect CapturedRun::band() const {
     const double top = baselineY - ascent(size);
@@ -55,10 +59,16 @@ Rect CapturedRun::band() const {
     return {penX, top, width(), std::max(1.0, bottom - top)};
 }
 
-bool capturingText() { return gCapturing; }
+bool capturingText() {
+    return gCapturing;
+}
 
-TextCaptureScope::TextCaptureScope(bool on) : was_(gCapturing) { gCapturing = on; }
-TextCaptureScope::~TextCaptureScope() { gCapturing = was_; }
+TextCaptureScope::TextCaptureScope(bool on) : was_(gCapturing) {
+    gCapturing = on;
+}
+TextCaptureScope::~TextCaptureScope() {
+    gCapturing = was_;
+}
 
 TextSelect& TextSelect::instance() {
     static TextSelect layer;
@@ -68,7 +78,8 @@ TextSelect& TextSelect::instance() {
 void TextSelect::beginFrame() {
     previousBands_.clear();
     previousBands_.reserve(runs_.size());
-    for (const CapturedRun& run : runs_) previousBands_.push_back(run.band());
+    for (const CapturedRun& run : runs_)
+        previousBands_.push_back(run.band());
     runs_.clear();
     byKey_.clear();
     seen_.clear();
@@ -107,7 +118,9 @@ void TextSelect::record(const std::string& text, double penX, double baselineY, 
     runs_.push_back(std::move(run));
 }
 
-void TextSelect::setFocusedField(const FocusedField& field) { focused_ = field; }
+void TextSelect::setFocusedField(const FocusedField& field) {
+    focused_ = field;
+}
 
 TextPoint TextSelect::resolve(Vec2 point) const {
     if (runs_.empty()) return {};
@@ -118,10 +131,10 @@ TextPoint TextSelect::resolve(Vec2 point) const {
     double bestScore = 0;
     for (const CapturedRun& run : runs_) {
         const Rect band = run.band();
-        const double dy = point.y < band.y      ? band.y - point.y
+        const double dy = point.y < band.y          ? band.y - point.y
                           : point.y > band.bottom() ? point.y - band.bottom()
                                                     : 0.0;
-        const double dx = point.x < band.x       ? band.x - point.x
+        const double dx = point.x < band.x         ? band.x - point.x
                           : point.x > band.right() ? point.x - band.right()
                                                    : 0.0;
         // Vertical distance dominates: the run on the pointer's own line wins
@@ -287,8 +300,7 @@ void TextSelect::paint(Canvas& canvas) const {
         setFill(canvas, kSelectionPlate);
         canvas.fillRect(static_cast<float>(x0 - 1.0), static_cast<float>(band.y),
                         static_cast<float>(x1 - x0 + 2.0), static_cast<float>(band.h));
-        text(canvas, run.text.substr(begin, end - begin), x0, run.baselineY,
-             selectedStyle(run.size));
+        text(canvas, run.text.substr(begin, end - begin), x0, run.baselineY, selectedStyle(run.size));
     }
 }
 

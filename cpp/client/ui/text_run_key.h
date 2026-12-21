@@ -36,14 +36,14 @@ constexpr double kMaxDeviceSize = 220.0;
 
 struct Key {
     std::string text;
-    std::int32_t sizeQ = 0;         // device size, sixteenths of a pixel
+    std::int32_t sizeQ = 0; // device size, sixteenths of a pixel
     // The size the run was ASKED for, sixteenths of a unit. The browser does
     // not draw 14px under a 2x transform the way it draws 28px under none, so
     // the atlas, which bakes through the caller's own transform, keeps the two
     // apart. The native rasterizer has no such difference and leaves it 0.
     std::int32_t userSizeQ = 0;
-    std::int32_t strokeQ = 0;       // device stroke width, sixteenths
-    std::int32_t angleQ = 0;        // rotation, in kAngleBuckets per radian
+    std::int32_t strokeQ = 0; // device stroke width, sixteenths
+    std::int32_t angleQ = 0;  // rotation, in kAngleBuckets per radian
     std::uint32_t fill = 0, stroke = 0;
     std::int16_t fillAlphaQ = 0, strokeAlphaQ = 0;
     // The canvas's globalAlpha, which the atlas bakes INTO the run: each pass
@@ -56,12 +56,11 @@ struct Key {
 
     bool operator==(const Key& other) const {
         return text == other.text && sizeQ == other.sizeQ && userSizeQ == other.userSizeQ &&
-               strokeQ == other.strokeQ &&
-               angleQ == other.angleQ && fill == other.fill && stroke == other.stroke &&
-               fillAlphaQ == other.fillAlphaQ && strokeAlphaQ == other.strokeAlphaQ &&
-               ambientAlphaQ == other.ambientAlphaQ &&
-               bucketX == other.bucketX && bucketY == other.bucketY &&
-               roundJoin == other.roundJoin && fillFirst == other.fillFirst;
+               strokeQ == other.strokeQ && angleQ == other.angleQ && fill == other.fill &&
+               stroke == other.stroke && fillAlphaQ == other.fillAlphaQ &&
+               strokeAlphaQ == other.strokeAlphaQ && ambientAlphaQ == other.ambientAlphaQ &&
+               bucketX == other.bucketX && bucketY == other.bucketY && roundJoin == other.roundJoin &&
+               fillFirst == other.fillFirst;
     }
 };
 
@@ -147,8 +146,7 @@ inline bool place(const std::array<float, 6>& m, double penX, double baseline, d
 // an over-estimate and never a crop. Returns false for any command the glyph
 // decoder does not emit, so an unexpected path falls back to direct drawing
 // rather than being baked against bounds this does not actually know.
-inline bool glyphBounds(const Path2D& path, double& minX, double& minY, double& maxX,
-                        double& maxY) {
+inline bool glyphBounds(const Path2D& path, double& minX, double& minY, double& maxX, double& maxY) {
     minX = minY = 1e30;
     maxX = maxY = -1e30;
     bool any = false;
@@ -156,11 +154,20 @@ inline bool glyphBounds(const Path2D& path, double& minX, double& minY, double& 
         int points = 0;
         switch (segment.command) {
             case Path2D::Command::Move:
-            case Path2D::Command::Line: points = 1; break;
-            case Path2D::Command::Quadratic: points = 2; break;
-            case Path2D::Command::Bezier: points = 3; break;
-            case Path2D::Command::Close: points = 0; break;
-            default: return false;
+            case Path2D::Command::Line:
+                points = 1;
+                break;
+            case Path2D::Command::Quadratic:
+                points = 2;
+                break;
+            case Path2D::Command::Bezier:
+                points = 3;
+                break;
+            case Path2D::Command::Close:
+                points = 0;
+                break;
+            default:
+                return false;
         }
         for (int i = 0; i < points; ++i) {
             const double x = segment.v[2 * i], y = segment.v[2 * i + 1];
@@ -191,7 +198,10 @@ inline void rotateBounds(double angle, double& minX, double& minY, double& maxX,
         rMinY = std::min(rMinY, ry);
         rMaxY = std::max(rMaxY, ry);
     }
-    minX = rMinX; maxX = rMaxX; minY = rMinY; maxY = rMaxY;
+    minX = rMinX;
+    maxX = rMaxX;
+    minY = rMinY;
+    maxY = rMaxY;
 }
 
 } // namespace flix::ui::textrun

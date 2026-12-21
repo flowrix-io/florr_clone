@@ -1,0 +1,17 @@
+BasedOnStyle: LLVM
+Standard: c++17
+IndentWidth: 4
+ContinuationIndentWidth: 4
+ColumnLimit: 104
+PointerAlignment: Left
+SortIncludes: Never
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortFunctionsOnASingleLine: InlineOnly
+AllowShortLoopsOnASingleLine: false
+ReflowComments: false
+IndentCaseLabels: true
+NamespaceIndentation: None
+FixNamespaceComments: false
+BreakStringLiterals: false
+MaxEmptyLinesToKeep: 1
+BreakTemplateDeclarations: Yes

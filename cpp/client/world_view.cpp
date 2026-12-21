@@ -43,8 +43,7 @@ void MobPlateEase::snap(double targetHealth, double targetShield, bool visible) 
     opacity = visible ? 1.0 : 0.0;
 }
 
-void MobPlateEase::step(double targetHealth, double targetShield, bool visible,
-                        double dtSeconds) {
+void MobPlateEase::step(double targetHealth, double targetShield, bool visible, double dtSeconds) {
     easeToward(opacity, visible ? 1.0 : 0.0, kPlateEaseSeconds, dtSeconds);
     easeToward(health, targetHealth, kPlateEaseSeconds, dtSeconds);
     easeToward(shield, targetShield, kPlateEaseSeconds, dtSeconds);
@@ -55,8 +54,8 @@ void MobPlateEase::step(double targetHealth, double targetShield, bool visible,
 
 bool WorldView::plateShows(const RemoteEntity& e) const {
     if (e.healthFraction <= 0.0) return false;
-    const bool labelled = content_ == nullptr || e.kind != net::EntityKind::Mob ||
-                          !content_->mob(e.typeIndex).chainBody;
+    const bool labelled =
+        content_ == nullptr || e.kind != net::EntityKind::Mob || !content_->mob(e.typeIndex).chainBody;
     return labelled || e.healthFraction < 1.0 || e.shieldFraction > kPlateShieldShows;
 }
 
@@ -76,8 +75,7 @@ void HealthBarEase::snap(double targetHealth, double targetShield) {
     primed_ = true;
 }
 
-void HealthBarEase::step(double targetHealth, double targetShield, double nowMillis,
-                         double dtSeconds) {
+void HealthBarEase::step(double targetHealth, double targetShield, double nowMillis, double dtSeconds) {
     if (!primed_) {
         snap(targetHealth, targetShield);
         return;
@@ -125,9 +123,10 @@ void WorldView::setRealm(Realm realm) {
             entry.second.universalSpawnedAtMillis = 0;
             entry.second.universalPhaseStartedAtMillis = 0;
         }
-        events_.erase(std::remove_if(events_.begin(), events_.end(), [](const ViewEvent& e) {
-            return e.kind == net::EventKind::UniversalPhase;
-        }), events_.end());
+        events_.erase(
+            std::remove_if(events_.begin(), events_.end(),
+                           [](const ViewEvent& e) { return e.kind == net::EventKind::UniversalPhase; }),
+            events_.end());
     }
     realm_ = realm;
 }
@@ -191,12 +190,11 @@ void pushSample(std::vector<RemoteEntity::Sample>& samples, double timeMillis, V
 /// The sample of anything that eases after its history. A history that cannot be glided along is dropped first:
 /// one from before the clock was re-anchored, or the far side of a teleport,
 /// which easePosition cuts across rather than glides.
-void pushChasedSample(std::vector<RemoteEntity::Sample>& samples, double timeMillis,
-                      Vec2 position, double angle) {
-    if (!samples.empty() &&
-        (samples.back().timeMillis >= timeMillis ||
-         (position - samples.back().position).lengthSq() >
-             kTeleportSnapDistance * kTeleportSnapDistance)) {
+void pushChasedSample(std::vector<RemoteEntity::Sample>& samples, double timeMillis, Vec2 position,
+                      double angle) {
+    if (!samples.empty() && (samples.back().timeMillis >= timeMillis ||
+                             (position - samples.back().position).lengthSq() >
+                                 kTeleportSnapDistance * kTeleportSnapDistance)) {
         samples.clear();
     }
     pushSample(samples, timeMillis, position, angle);
@@ -382,8 +380,7 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         }
         if (u.mask & net::FieldAngle) u.angle = reader.angle();
         if (u.mask & net::FieldHealth) {
-            u.healthFraction =
-                net::readHealthFraction(reader, (u.mask & net::FieldHealthWide) != 0);
+            u.healthFraction = net::readHealthFraction(reader, (u.mask & net::FieldHealthWide) != 0);
         }
         if (u.mask & net::FieldState) u.state = reader.u8();
         if (u.mask & net::FieldSize) u.radius = reader.f32();
@@ -409,7 +406,8 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     std::vector<std::uint32_t> removals;
     removals.reserve(removalCount);
     previousId = 0;
-    for (std::uint16_t i = 0; i < removalCount; ++i) removals.push_back(previousId += reader.varU32());
+    for (std::uint16_t i = 0; i < removalCount; ++i)
+        removals.push_back(previousId += reader.varU32());
     if (!reader.ok()) return false;
 
     const std::uint16_t eventCount = reader.u16();
@@ -432,7 +430,8 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         if (e.kind == net::EventKind::Lightning) {
             const std::uint8_t targets = reader.u8();
             e.points.reserve(targets);
-            for (std::uint8_t t = 0; t < targets; ++t) e.points.push_back(reader.position());
+            for (std::uint8_t t = 0; t < targets; ++t)
+                e.points.push_back(reader.position());
         }
         events.push_back(std::move(e));
     }
@@ -450,10 +449,9 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     universals.reserve(universalCount);
     for (std::uint16_t i = 0; i < universalCount; ++i) {
         UniversalVisual visual{reader.u32(), reader.u8(), reader.f64(), reader.f64()};
-        if (visual.phase < 1 || visual.phase > 4 ||
-            !std::isfinite(visual.spawnedAtMillis) ||
-            !std::isfinite(visual.phaseStartedAtMillis) ||
-            visual.spawnedAtMillis < 0 || visual.phaseStartedAtMillis < visual.spawnedAtMillis)
+        if (visual.phase < 1 || visual.phase > 4 || !std::isfinite(visual.spawnedAtMillis) ||
+            !std::isfinite(visual.phaseStartedAtMillis) || visual.spawnedAtMillis < 0 ||
+            visual.phaseStartedAtMillis < visual.spawnedAtMillis)
             return false;
         universals.push_back(visual);
     }
@@ -567,8 +565,8 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
         // Most of these simply left view and are never asked for. A flower
         // that teleports drops its whole screen at once, so the pile is
         // bounded in case nothing drains it.
-        const bool petal = it->second.kind == net::EntityKind::Petal ||
-                           it->second.kind == net::EntityKind::Projectile;
+        const bool petal =
+            it->second.kind == net::EntityKind::Petal || it->second.kind == net::EntityKind::Projectile;
         if (petal && removedPetals_.size() < kMaxRemovedPetals) {
             removedPetals_.push_back(std::move(it->second));
         }
@@ -605,15 +603,14 @@ bool WorldView::applySnapshot(ByteReader& reader, double arrivedMillis) {
     for (const auto& visual : universals) {
         const auto it = entities_.find(visual.netId);
         if (it == entities_.end() || it->second.kind != net::EntityKind::Mob ||
-            it->second.rarity != Rarity::Universal ||
-            (it->second.spawnFlags & net::SpawnIsPet)) continue;
+            it->second.rarity != Rarity::Universal || (it->second.spawnFlags & net::SpawnIsPet))
+            continue;
         it->second.universalPhase = visual.phase;
         it->second.universalSpawnedAtMillis = visual.spawnedAtMillis;
         it->second.universalPhaseStartedAtMillis = visual.phaseStartedAtMillis;
     }
     for (const auto& event : events) {
-        if (event.kind == net::EventKind::UniversalPhase &&
-            (event.flag == 0 || event.flag == 3)) {
+        if (event.kind == net::EventKind::UniversalPhase && (event.flag == 0 || event.flag == 3)) {
             universalCue_.phase = event.flag;
             ++universalCue_.sequence;
         }
@@ -630,13 +627,13 @@ namespace {
 /// which case the caller falls back to the plain ease -- freezing on the
 /// newest sample instead would stall every mob for the first playback delay
 /// after it comes into view.
-bool playBack(const std::vector<RemoteEntity::Sample>& samples, double renderMillis,
-              Vec2& out) {
+bool playBack(const std::vector<RemoteEntity::Sample>& samples, double renderMillis, Vec2& out) {
     if (samples.size() < 2) return false;
 
     // Walk back from the newest pair to the one bracketing renderMillis.
     std::size_t b = samples.size() - 1;
-    while (b > 1 && samples[b - 1].timeMillis > renderMillis) --b;
+    while (b > 1 && samples[b - 1].timeMillis > renderMillis)
+        --b;
     const RemoteEntity::Sample& before = samples[b - 1];
     const RemoteEntity::Sample& after = samples[b];
     const double span = after.timeMillis - before.timeMillis;
@@ -666,13 +663,14 @@ bool playBack(const std::vector<RemoteEntity::Sample>& samples, double renderMil
 /// toward. Held at the newest sample when starved, never extrapolated: a
 /// flower stops and turns on a keypress, and an overshoot would be drawn as
 /// the whole world springing back.
-RemoteEntity::Sample chasePoint(const std::vector<RemoteEntity::Sample>& samples,
-                                double renderMillis, Vec2 newest, double newestAngle) {
+RemoteEntity::Sample chasePoint(const std::vector<RemoteEntity::Sample>& samples, double renderMillis,
+                                Vec2 newest, double newestAngle) {
     if (samples.empty() || samples.back().timeMillis <= renderMillis) {
         return {renderMillis, newest, newestAngle};
     }
     std::size_t b = samples.size() - 1;
-    while (b > 0 && samples[b - 1].timeMillis > renderMillis) --b;
+    while (b > 0 && samples[b - 1].timeMillis > renderMillis)
+        --b;
     if (b == 0) return samples.front();
     const RemoteEntity::Sample& before = samples[b - 1];
     const RemoteEntity::Sample& after = samples[b];
@@ -760,14 +758,13 @@ void WorldView::interpolate(double nowMillis, double dtSeconds) {
         selfSnapPending_ = false;
     } else {
         easePosition(selfDrawnPosition_,
-                     chasePoint(selfSamples_, chaseMillis, self_.position, 0.0).position, chaseT,
-                     true);
+                     chasePoint(selfSamples_, chaseMillis, self_.position, 0.0).position, chaseT, true);
     }
 
     // --- everything that is not a petal -----------------------------------
     for (auto& entry : entities_) {
         RemoteEntity& e = entry.second;
-        if (e.kind == net::EntityKind::Petal) continue;   // second pass, below
+        if (e.kind == net::EntityKind::Petal) continue; // second pass, below
         const bool isFlower = e.kind == net::EntityKind::Player;
 
         if (e.needsSnap) {
@@ -826,9 +823,8 @@ void WorldView::interpolate(double nowMillis, double dtSeconds) {
     // The HUD's bar reads SelfState's exact figures rather than the body's
     // quantised fraction; only the shield is the body's, as it is nowhere else.
     {
-        const double health = self_.maxHealth > 0
-                                  ? clamp(std::max(0.0, self_.health) / self_.maxHealth, 0.0, 1.0)
-                                  : 0.0;
+        const double health =
+            self_.maxHealth > 0 ? clamp(std::max(0.0, self_.health) / self_.maxHealth, 0.0, 1.0) : 0.0;
         const double shield =
             self != entities_.end() ? clamp(self->second.shieldFraction, 0.0, 1.0) : 0.0;
         if (selfJoined) {
@@ -849,7 +845,7 @@ void WorldView::interpolate(double nowMillis, double dtSeconds) {
         if (e.kind != net::EntityKind::Petal) continue;
 
         const auto owner = entities_.find(e.ownerNetId);
-        if (owner != entities_.end() && !e.isLoosePetal()) continue;   // second pass
+        if (owner != entities_.end() && !e.isLoosePetal()) continue; // second pass
         if (e.isLoosePetal() && content_ != nullptr && !e.dead() &&
             petalAnchorsRing(content_->petal(e.typeIndex))) {
             ringAnchors_[e.ownerNetId] = e.netId;
@@ -877,7 +873,7 @@ void WorldView::interpolate(double nowMillis, double dtSeconds) {
         RemoteEntity& e = entry.second;
         if (e.kind != net::EntityKind::Petal || e.isLoosePetal()) continue;
         const auto owner = entities_.find(e.ownerNetId);
-        if (owner == entities_.end()) continue;   // first pass
+        if (owner == entities_.end()) continue; // first pass
 
         // The frame the ring is laid out in: the owner's moon while one is
         // out, the owner otherwise -- and the owner always for a petal worn

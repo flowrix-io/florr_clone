@@ -84,7 +84,7 @@ void GameServer::serviceAdminPhase() {
         Session& session = entry.second;
         const auto* input = world_.tryGet<PlayerInput>(session.entity);
         const bool enabled = session.playing() && effectiveAdmin(session) && input &&
-            input->adminPhase && !world_.has<Dead>(session.entity);
+                             input->adminPhase && !world_.has<Dead>(session.entity);
         setAdminPhase(session, enabled);
     }
 }
@@ -101,7 +101,8 @@ void GameServer::serviceAdminCursorActions() {
         const bool pressedTeleport = teleportDown && !session.adminTeleportHeld;
         session.adminKillHeld = down;
         session.adminTeleportHeld = teleportDown;
-        const bool transitioned = session.adminKillBody != NULL_ENTITY &&
+        const bool transitioned =
+            session.adminKillBody != NULL_ENTITY &&
             (session.adminKillBody != owner || !origin || session.adminKillRealm != origin->realm);
         session.adminKillBody = origin ? owner : NULL_ENTITY;
         if (origin) session.adminKillRealm = origin->realm;
@@ -109,20 +110,22 @@ void GameServer::serviceAdminCursorActions() {
         // Reuse the Cursor's existing admin tier and equipment requirements.
         // A held key, promotion or realm transition cannot repeatedly kill.
         if ((!pressedKill && !pressedTeleport) || transitioned || !origin || !cursor ||
-            !adminMay(session, AdminPower::SpawnMobs) ||
-            world_.has<Dead>(owner) || session.controlledBy || session.controlling ||
-            clockMillis_ < session.adminKillReadyAtMillis) continue;
+            !adminMay(session, AdminPower::SpawnMobs) || world_.has<Dead>(owner) ||
+            session.controlledBy || session.controlling ||
+            clockMillis_ < session.adminKillReadyAtMillis)
+            continue;
         session.adminKillReadyAtMillis = clockMillis_ + 250.0;
         const Vec2 pointer = cursorPointer(world_, owner, *input, *origin);
         if (pressedTeleport) {
             const auto* body = world_.tryGet<Body>(owner);
             const double radius = body ? body->radius : kPlayerBaseRadius;
             const Vec2 destination = input->adminPhase
-                ? terrain_->clampInside(pointer, radius, origin->realm)
-                : terrain_->resolveCircle(pointer, radius, origin->realm);
+                                         ? terrain_->clampInside(pointer, radius, origin->realm)
+                                         : terrain_->resolveCircle(pointer, radius, origin->realm);
             if (!std::isfinite(destination.x) || !std::isfinite(destination.y) ||
                 terrain_->outside(destination, origin->realm) ||
-                (!input->adminPhase && terrain_->blocked(destination, origin->realm))) continue;
+                (!input->adminPhase && terrain_->blocked(destination, origin->realm)))
+                continue;
             // Release an existing drag and latch its held button so arriving
             // cannot silently grab another target at the translated pointer.
             latchCursor(session, owner, origin->realm, input->current.flags);
@@ -131,8 +134,9 @@ void GameServer::serviceAdminCursorActions() {
         }
         const auto valid = [&](Entity entity) {
             const auto* at = world_.tryGet<Transform>(entity);
-            if (!at || at->realm != origin->realm || entity == owner ||
-                world_.has<NpcTag>(entity) || world_.has<Dead>(entity)) return false;
+            if (!at || at->realm != origin->realm || entity == owner || world_.has<NpcTag>(entity) ||
+                world_.has<Dead>(entity))
+                return false;
             if (world_.has<PlayerTag>(entity)) {
                 const auto* account = world_.tryGet<PlayerAccount>(entity);
                 if (!account || account->admin) return false;
@@ -149,7 +153,8 @@ void GameServer::serviceAdminCursorActions() {
             if (!valid(entity)) return;
             const double radius = std::max(20.0, body.radius);
             const double score = distanceSq(pointer, at.position) / (radius * radius);
-            if (score > best || (score == best && selected != NULL_ENTITY && entity >= selected)) return;
+            if (score > best || (score == best && selected != NULL_ENTITY && entity >= selected))
+                return;
             if (const auto* segment = world_.tryGet<BodySegment>(entity)) {
                 if (!valid(segment->chainHead)) return;
                 entity = segment->chainHead;
@@ -159,19 +164,22 @@ void GameServer::serviceAdminCursorActions() {
         });
         if (selected == NULL_ENTITY) continue;
         if (!world_.has<Pet>(selected)) {
-            if (const auto* type = world_.tryGet<MobType>(selected)) announceBossDefeat(selected, *type, {});
+            if (const auto* type = world_.tryGet<MobType>(selected))
+                announceBossDefeat(selected, *type, {});
         }
         // Wild mobs/pets are removed without a reward ledger. Players take
         // the normal corpse/respawn path, with no killer credited.
         if (world_.has<PlayerTag>(selected)) {
             if (auto* health = world_.tryGet<Health>(selected)) health->current = 0;
             world_.add<Dead>(selected);
-        } else commands_.destroy(selected);
+        } else
+            commands_.destroy(selected);
         Query<BodySegment> segments{world_};
         segments.each([&](Entity entity, BodySegment& segment) {
             if (segment.chainHead == selected) commands_.destroy(entity);
         });
-        std::printf("[admin] %s removed hovered target %u\n", session.username.c_str(), unsigned(selected));
+        std::printf("[admin] %s removed hovered target %u\n", session.username.c_str(),
+                    unsigned(selected));
     }
 }
 
@@ -194,7 +202,8 @@ void GameServer::serviceAdminCursor() {
         bool heldByOwner = false;
         for (const auto& other : sessions_) {
             if (other.first != session.connection && other.second.cursorDragged == owner &&
-                adminTier(other.second) == kOwnerAdminTier) heldByOwner = true;
+                adminTier(other.second) == kOwnerAdminTier)
+                heldByOwner = true;
         }
         if (heldByOwner) {
             latchCursor(session, owner, origin->realm, input->current.flags);
@@ -220,7 +229,8 @@ void GameServer::serviceAdminCursor() {
             // for mobs/NPCs as well as players, independent of session order.
             for (const auto& other : sessions_) {
                 if (other.first != session.connection && other.second.cursorDragged == entity &&
-                    (!ownerPriority || adminTier(other.second) == kOwnerAdminTier)) return false;
+                    (!ownerPriority || adminTier(other.second) == kOwnerAdminTier))
+                    return false;
             }
             if (player) {
                 const auto* account = world_.tryGet<PlayerAccount>(entity);
@@ -228,9 +238,12 @@ void GameServer::serviceAdminCursor() {
                 if (Session* target = sessionFor(account->connection)) {
                     if (!target->playing() || target->entity != entity) return false;
                     if (effectiveAdmin(*target) &&
-                        (!ownerPriority || adminTier(*target) == kOwnerAdminTier)) return false;
-                    if (!ownerPriority && (target->controlledBy != 0 || target->controlling != 0)) return false;
-                } else if (account->connection != 0) return false;
+                        (!ownerPriority || adminTier(*target) == kOwnerAdminTier))
+                        return false;
+                    if (!ownerPriority && (target->controlledBy != 0 || target->controlling != 0))
+                        return false;
+                } else if (account->connection != 0)
+                    return false;
                 return true;
             }
             return world_.has<MobTag>(entity) || world_.has<NpcTag>(entity);
@@ -248,8 +261,9 @@ void GameServer::serviceAdminCursor() {
                 // Pick the closest body relative to its size.
                 const double score = d / (radius * radius);
                 const bool player = world_.has<PlayerTag>(e);
-                if (score <= 1.0 && (selected == NULL_ENTITY || (player && !selectedPlayer) ||
-                    (player == selectedPlayer && (score < best || (score == best && e < selected))))) {
+                if (score <= 1.0 &&
+                    (selected == NULL_ENTITY || (player && !selectedPlayer) ||
+                     (player == selectedPlayer && (score < best || (score == best && e < selected))))) {
                     best = score;
                     selected = e;
                     selectedPlayer = player;
@@ -259,13 +273,16 @@ void GameServer::serviceAdminCursor() {
             });
             return selected;
         };
-        if (!drag) session.cursorDragged = NULL_ENTITY;
+        if (!drag)
+            session.cursorDragged = NULL_ENTITY;
         else if (!(session.cursorButtons & net::InputAdminDrag)) {
             session.cursorDragged = pick();
             if (ownerPriority && session.cursorDragged != NULL_ENTITY) {
                 // Apply the takeover only after selection, never while scanning.
                 for (auto& other : sessions_) {
-                    if (other.first == session.connection || other.second.cursorDragged != session.cursorDragged) continue;
+                    if (other.first == session.connection ||
+                        other.second.cursorDragged != session.cursorDragged)
+                        continue;
                     other.second.cursorDragged = NULL_ENTITY;
                     if (const auto* previous = world_.tryGet<PlayerInput>(other.second.entity))
                         other.second.cursorButtons = previous->current.flags;
@@ -279,25 +296,28 @@ void GameServer::serviceAdminCursor() {
             }
         }
         if (session.cursorDragged != NULL_ENTITY) {
-            if (!valid(session.cursorDragged)) session.cursorDragged = NULL_ENTITY;
+            if (!valid(session.cursorDragged))
+                session.cursorDragged = NULL_ENTITY;
             else {
                 Vec2 destination = pointer;
                 if (world_.has<PlayerTag>(session.cursorDragged)) {
                     const auto* body = world_.tryGet<Body>(session.cursorDragged);
                     // Dragged players may cross walls, but never map bounds.
                     // Normal collision rescues a release inside solid terrain.
-                    destination = terrain_->clampInside(pointer, body ? body->radius : kPlayerBaseRadius, realm);
+                    destination =
+                        terrain_->clampInside(pointer, body ? body->radius : kPlayerBaseRadius, realm);
                     if (auto* health = world_.tryGet<Health>(session.cursorDragged)) {
                         // No infinity and no overwritten god/spawn protection.
                         // Refreshed while held, then expires three seconds after
                         // release/disconnect. Refused hits earn no kill credit.
-                        health->invulnerableUntilMillis = std::max(health->invulnerableUntilMillis,
-                                                                   clockMillis_ + 3000.0);
+                        health->invulnerableUntilMillis =
+                            std::max(health->invulnerableUntilMillis, clockMillis_ + 3000.0);
                     }
                 }
                 world_.get<Transform>(session.cursorDragged).position = destination;
                 if (auto* npc = world_.tryGet<Npc>(session.cursorDragged)) npc->home = pointer;
-                if (auto* motion = world_.tryGet<Motion>(session.cursorDragged)) motion->velocity = Vec2{};
+                if (auto* motion = world_.tryGet<Motion>(session.cursorDragged))
+                    motion->velocity = Vec2{};
             }
         }
         session.cursorButtons = buttons;

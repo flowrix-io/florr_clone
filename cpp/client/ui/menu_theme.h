@@ -23,10 +23,8 @@ struct PanelSkin {
     std::uint32_t accent = kPanelDark;
 
     constexpr PanelSkin() = default;
-    constexpr explicit PanelSkin(std::uint32_t f)
-        : fill(f), border(borderOf(f)), accent(borderOf(f)) {}
-    constexpr PanelSkin(std::uint32_t f, std::uint32_t a)
-        : fill(f), border(borderOf(f)), accent(a) {}
+    constexpr explicit PanelSkin(std::uint32_t f) : fill(f), border(borderOf(f)), accent(borderOf(f)) {}
+    constexpr PanelSkin(std::uint32_t f, std::uint32_t a) : fill(f), border(borderOf(f)), accent(a) {}
 };
 
 /// The close button's face and rim, shared by EVERY panel rather than carried
@@ -140,7 +138,6 @@ inline constexpr double kMenuSubtitleDrop = 43.0;
 
 /// The square close button in every panel's top-right corner.
 inline constexpr double kCloseSize = 29.0;
-
 
 /// One inventory/shop/gallery cell. Five of them plus their gaps is what sets
 /// the inventory panel's width, so these two are load-bearing.

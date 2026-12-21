@@ -1390,3 +1390,16 @@ TEST(endless_ground_is_walkable_wherever_the_generator_joins_it) {
     CHECK_EQ(broken, 0);
     CHECK_EQ(stranded, 0);
 }
+
+TEST(biome_only_lookups_match_every_cell_of_the_full_chunk) {
+    for (const auto seed : {"infinite-640", "seams", "garden"}) {
+        worldgen::Generator generator(seed);
+        for (int y = -4; y <= 4; ++y) {
+            for (int x = -4; x <= 4; ++x) {
+                const auto biomes = generator.chunkBiomes(x, y);
+                const auto chunk = generator.chunk(x, y);
+                CHECK(biomes == chunk.biome);
+            }
+        }
+    }
+}

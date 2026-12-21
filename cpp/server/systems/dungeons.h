@@ -54,7 +54,7 @@ inline constexpr double kDungeonAbandonMillis = 60000.0;
 inline constexpr double kDungeonExitGap = 80.0;
 
 class DungeonSystem {
-public:
+  public:
     /// The staged maps. Null leaves the system idle: no copies to claim.
     const WorldMaps* worldMaps = nullptr;
     /// Carries a player into another realm -- GameServer::moveEntityToRealm.
@@ -79,7 +79,7 @@ public:
     /// not a copy, or a copy nobody's nest has claimed.
     bool rarityOf(Realm realm, Rarity& out) const;
 
-private:
+  private:
     struct Instance {
         Realm realm = Realm::Overworld;
         std::string mapId;

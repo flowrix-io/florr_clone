@@ -106,7 +106,9 @@ inline constexpr double kRandomDifficulty = -1.0;
 
 /// True when this difficulty is the sentinel above rather than a point on the
 /// curve.
-constexpr bool isRandomDifficulty(double difficulty) { return difficulty < 0.0; }
+constexpr bool isRandomDifficulty(double difficulty) {
+    return difficulty < 0.0;
+}
 
 /// THE NATURAL SPREAD: how often each tier comes up on random ground.
 ///
@@ -117,16 +119,16 @@ constexpr bool isRandomDifficulty(double difficulty) { return difficulty < 0.0; 
 /// event a band asks for by difficulty, never something random ground hands
 /// out.
 inline constexpr std::array<double, kLadderRarityCount> kNaturalRaritySpread = {{
-    0.39,  // common   (gave mythic its extra point)
-    0.30,  // uncommon
-    0.15,  // rare
-    0.10,  // epic
-    0.04,  // legendary
-    0.02,  // mythic   (twice the reference's 1%)
-    0.0,   // ultra
-    0.0,   // super
-    0.0,   // eternal
-    0.0,   // apex
+    0.39, // common   (gave mythic its extra point)
+    0.30, // uncommon
+    0.15, // rare
+    0.10, // epic
+    0.04, // legendary
+    0.02, // mythic   (twice the reference's 1%)
+    0.0,  // ultra
+    0.0,  // super
+    0.0,  // eternal
+    0.0,  // apex
 }};
 
 /// The hardest tier the natural spread can actually produce -- mythic on these
@@ -333,8 +335,7 @@ inline Rarity rollSpawnRarity(double difficulty, double luck, Rng& rng) {
     // Random ground is not a point on the curve: it rolls the whole spread, so
     // a common and a mythic can stand next to each other in one band.
     if (isRandomDifficulty(difficulty)) return rollNaturalRarity(luck, rng);
-    return rollTierMix(tierMixForTierValue(tierValueForDifficulty(difficulty) +
-                                          luckTierDrift(luck)),
+    return rollTierMix(tierMixForTierValue(tierValueForDifficulty(difficulty) + luckTierDrift(luck)),
                        rng);
 }
 

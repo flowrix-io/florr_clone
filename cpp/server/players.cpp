@@ -77,8 +77,9 @@ void GameServer::handleJoin(Session& session, net::Connection& connection, ByteR
     if (helConfinementRemaining(session) > 0.0) {
         where.clear();
         wantsPrestige = false;
-        sendNotice(connection, net::NoticeSeverity::Warning,
-                   "Dark Mark binds you to Hel for five minutes. You will return to Hel until it expires.");
+        sendNotice(
+            connection, net::NoticeSeverity::Warning,
+            "Dark Mark binds you to Hel for five minutes. You will return to Hel until it expires.");
     }
 
     // The nameplate, not the account. Kept on the session so a respawn keeps
@@ -113,10 +114,11 @@ void GameServer::handleJoin(Session& session, net::Connection& connection, ByteR
             return;
         }
         char* end = nullptr;
-        const long requested = std::strtol(where.c_str() + std::char_traits<char>::length(kTrialsSpawnChoice) + 1,
-                                           &end, 10);
+        const long requested = std::strtol(
+            where.c_str() + std::char_traits<char>::length(kTrialsSpawnChoice) + 1, &end, 10);
         if (end == nullptr || *end != '\0' || requested < 1 || requested > kTrialFloorCount) {
-            sendNotice(connection, net::NoticeSeverity::Bad, "That Trial Grounds floor does not exist.");
+            sendNotice(connection, net::NoticeSeverity::Bad,
+                       "That Trial Grounds floor does not exist.");
             return;
         }
         // The gateway holds no chambers; the server the run is sent to finds
@@ -145,7 +147,8 @@ void GameServer::handleJoin(Session& session, net::Connection& connection, ByteR
         session.spawnChoice = kTrialsSpawnChoice;
     } else if (where == kAdminArenaSpawnChoice) {
         if (!effectiveAdmin(session)) {
-            sendNotice(connection, net::NoticeSeverity::Bad, "Only admins may select the hosted arena. A host can bring you in.");
+            sendNotice(connection, net::NoticeSeverity::Bad,
+                       "Only admins may select the hosted arena. A host can bring you in.");
             return;
         }
         session.spawnChoice = where;
@@ -201,8 +204,9 @@ void GameServer::handleJoin(Session& session, net::Connection& connection, ByteR
     // arena and the maze have no twin, so the flag means nothing there and is
     // dropped rather than refused: the picker hides both while it is set.
     session.prestige = false;
-    if (wantsPrestige && session.trialFloor == 0 && session.spawnChoice != kAdminArenaSpawnChoice && session.spawnChoice != kArenaSpawnChoice &&
-        session.spawnChoice != kMazeSpawnChoice && session.spawnChoice != kCustomSpawnChoice) {
+    if (wantsPrestige && session.trialFloor == 0 && session.spawnChoice != kAdminArenaSpawnChoice &&
+        session.spawnChoice != kArenaSpawnChoice && session.spawnChoice != kMazeSpawnChoice &&
+        session.spawnChoice != kCustomSpawnChoice) {
         if (database_.progress(session.userId).skills.prestigeUnlocked()) {
             session.prestige = true;
         } else {
@@ -305,9 +309,9 @@ void GameServer::handleInput(Session& session, ByteReader& reader) {
     if (PlayerInput* state = world_.tryGet<PlayerInput>(steered)) state->current = input;
     // What the other half of a split flower holds: the player's idle stance,
     // which the splitter reconcile writes onto it every tick.
-    session.parkedInputFlags = static_cast<std::uint8_t>(
-        ((input.flags & net::InputInvertAttack) != 0 ? net::InputAttack : 0) |
-        ((input.flags & net::InputInvertDefend) != 0 ? net::InputDefend : 0));
+    session.parkedInputFlags =
+        static_cast<std::uint8_t>(((input.flags & net::InputInvertAttack) != 0 ? net::InputAttack : 0) |
+                                  ((input.flags & net::InputInvertDefend) != 0 ? net::InputDefend : 0));
 
     // The window the client is drawing rides every input packet, so a resize or
     // a zoom widens what is replicated on the next tick rather than at the next
@@ -322,8 +326,8 @@ void GameServer::handleInput(Session& session, ByteReader& reader) {
     if (input.viewportWidth > 0 && input.viewportHeight > 0) {
         // Clamped against the loadout as it stands NOW, every frame, so taking
         // the antennae off shrinks the claim on the next packet.
-        const Vec2 viewport = claimableViewport(world_, session.entity, content(),
-                                                input.viewportWidth, input.viewportHeight);
+        const Vec2 viewport = claimableViewport(world_, session.entity, content(), input.viewportWidth,
+                                                input.viewportHeight);
         if (PlayerLocation* location = world_.tryGet<PlayerLocation>(session.entity)) {
             location->viewport = viewport;
         }
@@ -344,7 +348,7 @@ void GameServer::handleRespawn(Session& session) {
     Realm corpseRealm = Realm::Overworld;
     if (session.playing() && world_.isAlive(session.entity)) {
         Health* health = world_.tryGet<Health>(session.entity);
-        if (health && health->alive()) return;   // not actually dead
+        if (health && health->alive()) return; // not actually dead
         if (const Transform* corpse = world_.tryGet<Transform>(session.entity)) {
             corpseRealmKnown = true;
             corpseRealm = corpse->realm;
@@ -410,7 +414,7 @@ void GameServer::onPlayerRevived(Entity revived, Entity reviver) {
 }
 
 Entity GameServer::spawnPlayer(Session& session) {
-    session.marketAccess=false;
+    session.marketAccess = false;
     // A fresh body is a new life; a shard Walk restores the same life instead.
     clearHelCorruption(session);
     // Never on top of a body the session still holds. Both callers arrive
@@ -456,8 +460,8 @@ Entity GameServer::spawnPlayer(Session& session) {
         const LogoutSpot held = database_.takeLogoutSpot(session.userId);
         bool found = false;
         const Realm heldRealm = held.held() ? worldMaps_.realmOfId(held.map, found) : Realm::Overworld;
-        if (found && resumableRealm(realm) && resumableRealm(heldRealm) &&
-            session.trialFloor == 0 && helConfinementRemaining(session) <= 0) {
+        if (found && resumableRealm(realm) && resumableRealm(heldRealm) && session.trialFloor == 0 &&
+            helConfinementRemaining(session) <= 0) {
             resume = held;
             realm = heldRealm;
         }
@@ -510,8 +514,12 @@ Entity GameServer::spawnPlayer(Session& session) {
         session.arena = takeCustomRun(session);
         session.customRun = true;
     }
-    if (realm == kAdminArenaRealm) applyHostedKit(session);
-    else { session.eventKit.reset(); session.eventRestricted.reset(); }
+    if (realm == kAdminArenaRealm)
+        applyHostedKit(session);
+    else {
+        session.eventKit.reset();
+        session.eventRestricted.reset();
+    }
 
     const Entity entity = createPlayerBody(session, realm, spawn);
 
@@ -562,8 +570,10 @@ Entity GameServer::createPlayerBody(Session& session, Realm realm, Vec2 spawn) {
     world_.add<Knockback>(entity);
     // In the ring players are hostile to each other; everywhere else they are
     // not. Petals and pets copy this Faction, so the whole kit follows.
-    world_.add<Faction>(entity, Faction{Team::Players, realm == Realm::Arena || realm == kCustomRealm || (realm == kAdminArenaRealm && hostedArenaPvp_)});
-    if(realm==kAdminArenaRealm)world_.get<Faction>(entity).hostedTeam=hostedTeamFor(session);
+    world_.add<Faction>(entity,
+                        Faction{Team::Players, realm == Realm::Arena || realm == kCustomRealm ||
+                                                   (realm == kAdminArenaRealm && hostedArenaPvp_)});
+    if (realm == kAdminArenaRealm) world_.get<Faction>(entity).hostedTeam = hostedTeamFor(session);
     if (realm == Realm::Arena) world_.add<ArenaScore>(entity);
     world_.add<PlayerInput>(entity);
     world_.add<PlayerLocation>(entity);
@@ -582,9 +592,8 @@ Entity GameServer::createPlayerBody(Session& session, Realm realm, Vec2 spawn) {
     // The nameplate carries the flower's name, which is what the title screen
     // asked for; the account name stays on the session for chat and for saves.
     world_.add<PlayerAccount>(entity,
-                              PlayerAccount{session.userId, session.nameplate(),
-                                            session.connection, session.admin,
-                                            session.username});
+                              PlayerAccount{session.userId, session.nameplate(), session.connection,
+                                            session.admin, session.username});
 
     const PlayerRecord& record = liveRecord(session);
     applyAccountToEntity(record, entity);
@@ -612,8 +621,9 @@ void GameServer::applyAccountToEntity(const PlayerRecord& record, Entity entity)
     const bool maze = realm == Realm::Maze;
     // No tree at all where talents do not count (the Custom mode).
     static const SkillSet kNoSkills{};
-    const SkillSet& skills =
-        !talentsCountIn(realm) ? kNoSkills : maze ? record.mazeSkills : record.skills;
+    const SkillSet& skills = !talentsCountIn(realm) ? kNoSkills
+                             : maze                 ? record.mazeSkills
+                                                    : record.skills;
 
     // XP is seeded from the account ONCE, when the body is built. After that
     // the body is the authority: kills pay the live component, and the record
@@ -746,7 +756,7 @@ void GameServer::persistPlayer(const Session& session) {
 }
 
 void GameServer::despawnPlayer(Session& session, bool persist) {
-    session.marketAccess=false;
+    session.marketAccess = false;
     if (session.entity == NULL_ENTITY) return;
     // Control needs a flower at both ends, so the body going is the end of
     // any this session is part of: whoever was steering it is put back on
@@ -806,11 +816,13 @@ void GameServer::destroyBody(Entity body) {
     // so nothing raises a death event or drops anything. A handle the world
     // already reaped is harmless: handles are generational.
     if (const Loadout* loadout = world_.tryGet<Loadout>(body)) {
-        for (const Entity petal : loadout->spawned) commands_.destroy(petal);
+        for (const Entity petal : loadout->spawned)
+            commands_.destroy(petal);
     }
     if (const PetalSlotState* state = world_.tryGet<PetalSlotState>(body)) {
         for (const PetalSlotState::Slot& slot : state->slots) {
-            for (const Entity pet : slot.pets) commands_.destroy(pet);
+            for (const Entity pet : slot.pets)
+                commands_.destroy(pet);
         }
     }
     // And whatever it owns by the time the queue is flushed. The body is only
@@ -848,16 +860,12 @@ void GameServer::destroyBody(Entity body) {
 void GameServer::handOverCredit(Entity from, Entity to) {
     if (from == NULL_ENTITY || to == NULL_ENTITY || from == to) return;
     Query<Bounty> ledgers{world_};
-    ledgers.each([&](Entity, Bounty& bounty) {
-        Bounty::handOver(bounty.contributors, from, to);
-    });
+    ledgers.each([&](Entity, Bounty& bounty) { bounty.transferCredit(from, to); });
     // The snapshot a wave nest weighs its ledger against moves with it, or the
     // whole inherited row reads as damage landed this tick and the next wave
     // turns on a flower that has not touched the nest.
     Query<NestWaves> nests{world_};
-    nests.each([&](Entity, NestWaves& waves) {
-        Bounty::handOver(waves.ledgerSeen, from, to);
-    });
+    nests.each([&](Entity, NestWaves& waves) { Bounty::handOver(waves.ledgerSeen, from, to); });
 }
 
 } // namespace flix

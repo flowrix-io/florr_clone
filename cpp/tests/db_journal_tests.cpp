@@ -1004,3 +1004,33 @@ TEST(a_whole_save_replaces_a_background_one_in_flight) {
     CHECK(reloaded.load(copy, error));
     CHECK(sameContent(db, reloaded));
 }
+
+TEST(streamed_snapshots_match_compact_saves_and_pretty_backups_across_chunks) {
+    const auto directory = tempDir("snapshot-stream-" + std::to_string(::getpid()));
+    const auto nested = directory + "/data";
+    ::mkdir(nested.c_str(), 0755);
+    const auto path = nested + "/inventory.json";
+    JournalFiles files{{path}};
+    Database db;
+    std::string error;
+    CHECK(testsupport::writeText(path, R"({"guilds":{},"sessions":{},"players":{},"users":{}})"));
+    CHECK(db.load(path, error));
+    // Enough player rows to cross the write boundary several times.
+    for (int i = 0; i < 2000; ++i) {
+        auto& row = db.progress("id\"" + std::to_string(i));
+        row.totalXp = i;
+        row.addItem(Rarity::Rare, "petal_rose", i + 1);
+    }
+    db.rawTable("guilds")["line\nbreak"] = Json(std::string(70000, 'x'));
+    const auto expected = db.toJson();
+    CHECK(expected["players"].dump().size() > 2 * 65536);
+    CHECK(db.serialise() == expected.dump());
+    CHECK(db.save());
+    CHECK(withoutJournalId(readAll(path)) == expected.dump());
+
+    Database::BackupInfo backup;
+    CHECK(db.backup("stream", backup, error));
+    CHECK_EQ(backup.bytes, expected.dump(2).size());
+    CHECK(readAll(backup.file) == expected.dump(2));
+    std::remove(backup.file.c_str());
+}

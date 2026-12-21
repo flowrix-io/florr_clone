@@ -1,22 +1,10 @@
 #pragma once
-// Mob intent: what every wild mob and every summoned pet decides to do this
-// tick.
+// Choose velocity and facing here. Movement applies knockback, integrates
+// velocity and resolves walls. Pursuit sets speed directly, and idle hops
+// already carry friction in PassiveMotion. Smoothing either again shortens
+// the distance a mob covers.
 //
-// The system belongs to the INTENT phase and writes the mob's velocity for
-// this tick (Motion::velocity) and where it points (Transform::angle).
-// Positions belong to the movement phase, which integrates that velocity as it
-// stands, applies knockback and pushes the body out of walls. The few this
-// file writes directly -- a sandstorm's drag on a flower, a volley's recoil, a
-// pet popped back to its owner, a chain's trailing segments and a ring's seeds
-// -- are each explained where they happen.
-//
-// The velocity is published RAW rather than eased toward, because the
-// reference server has no acceleration model for a mob: a chase is a fixed
-// step at the mob's speed, and an idle mob runs the gardn stop-and-go machine,
-// which carries its own friction, its own clamp and its own drift store
-// (PassiveMotion::velocity). Easing either of those a second time is an
-// invented acceleration that shortens every hop and every pursuit. A mob whose
-// config opts into gardn's motion (`gardn_ai`, see "gardn motion" below) is
+// A mob whose config opts into gardn's motion (`gardn_ai`, see "gardn motion" below) is
 // the exception by design: it carries its velocity between ticks under gardn's
 // friction, because that inertia is the feel being asked for. There is one
 // other deliberate exception, at placeFollower(): a centipede's trailing segment
@@ -656,7 +644,7 @@ bool shotCanReach(double gap, double shotReach, double targetRadius);
 // ---------------------------------------------------------------------------
 
 class MobAiSystem {
-public:
+  public:
     /// Queries are built once against `world` and reused every tick; run() must
     /// be handed that same World. `seed` fixes the AI's own rolls -- the
     /// wanders, a storm's headings, a web's angle -- so a test gets the same
@@ -682,8 +670,7 @@ public:
     /// A volley, a web and a dropped shot all land as deferred commands:
     /// nothing this pass creates exists until `commands` is flushed.
     void run(World& world, const Terrain& terrain, const SpatialGrid& grid,
-             const std::vector<ViewBox>& views,
-             double nowMillis, double dt, CommandBuffer& commands);
+             const std::vector<ViewBox>& views, double nowMillis, double dt, CommandBuffer& commands);
 
     /// Carries a mob's ring seeds on their seats, retires the ones that have
     /// been broken, and pays off the seeds it owes.
@@ -712,21 +699,20 @@ public:
     /// head is unseen is not placed.
     void placeChains(World& world, const Terrain& terrain, const std::vector<ViewBox>& views);
 
-
     /// Per-run counters. Reset at the top of every run(), so they describe the
     /// last tick and nothing else. `targetScans` is the one that matters: it is
     /// the number of broadphase queries the AI spent, and it is what tells a
     /// test that target caching is actually caching.
     struct Stats {
-        std::uint64_t considered = 0;    ///< mobs the query produced
-        std::uint64_t skipped = 0;       ///< mobs held still because nobody saw them
-        std::uint64_t targetScans = 0;   ///< broadphase acquisitions run
-        std::uint64_t attacks = 0;       ///< contact attacks intended
-        std::uint64_t promotions = 0;    ///< segments promoted to chain heads
+        std::uint64_t considered = 0;  ///< mobs the query produced
+        std::uint64_t skipped = 0;     ///< mobs held still because nobody saw them
+        std::uint64_t targetScans = 0; ///< broadphase acquisitions run
+        std::uint64_t attacks = 0;     ///< contact attacks intended
+        std::uint64_t promotions = 0;  ///< segments promoted to chain heads
     };
     const Stats& stats() const { return stats_; }
 
-private:
+  private:
     /// The per-tier numbers the AI needs, flattened out of the content tables.
     ///
     /// Memoised by (config, rarity): mobStats() is a dozen multiplies and two
@@ -811,7 +797,7 @@ private:
     struct Candidate {
         Entity entity = NULL_ENTITY;
         Vec2 position;
-        double score = 0;   ///< distance past the player's notice circle; <= 0 is seen
+        double score = 0; ///< distance past the player's notice circle; <= 0 is seen
         Realm realm = Realm::Overworld;
     };
 
@@ -859,10 +845,9 @@ private:
     /// carry on along that heading.
     void holdUnseen(World& world, Entity self);
 
-    void steerMob(World& world, const Terrain& terrain, const SpatialGrid& grid,
-                  Entity self, Transform& transform, Motion& motion, const Body& body,
-                  const MobType& type, MobAi& ai, const Drive& drive,
-                  double nowMillis, double dt, CommandBuffer& commands);
+    void steerMob(World& world, const Terrain& terrain, const SpatialGrid& grid, Entity self,
+                  Transform& transform, Motion& motion, const Body& body, const MobType& type,
+                  MobAi& ai, const Drive& drive, double nowMillis, double dt, CommandBuffer& commands);
 
     /// The idle branch. Writes the velocity itself -- the drift machine owns
     /// its own store and its own friction -- and returns the heading facing
@@ -900,8 +885,8 @@ private:
     /// True when the mob spent this tick walking back to whatever spawned it,
     /// with `desired` holding that walk. Crossing the retreat radius is also
     /// what makes it drop the target it was dragged out on.
-    bool walkHome(World& world, Entity self, const Transform& transform, MobAi& ai,
-                  double chaseSpeed, double nowMillis, Vec2& desired, CommandBuffer& commands);
+    bool walkHome(World& world, Entity self, const Transform& transform, MobAi& ai, double chaseSpeed,
+                  double nowMillis, Vec2& desired, CommandBuffer& commands);
     /// True when the mob has something to chase, with `desired` holding this
     /// tick's pursuit velocity. Lets the mob's volley go on the way in.
     ///
@@ -909,11 +894,10 @@ private:
     /// every mob but a stinger shooter -- that one turns its back on its
     /// target to shoot, and retraces the swing afterwards. It arrives already
     /// stepped for this tick, which is why this branch needs `dt`.
-    bool steerAggressive(World& world, const Terrain& terrain, const SpatialGrid& grid,
-                         Entity self, const MobType& type, const Transform& transform,
-                         const Body& body, MobAi& ai, const Drive& drive, double chaseSpeed,
-                         double nowMillis, double dt, Vec2& desired, Vec2& facing,
-                         CommandBuffer& commands);
+    bool steerAggressive(World& world, const Terrain& terrain, const SpatialGrid& grid, Entity self,
+                         const MobType& type, const Transform& transform, const Body& body, MobAi& ai,
+                         const Drive& drive, double chaseSpeed, double nowMillis, double dt,
+                         Vec2& desired, Vec2& facing, CommandBuffer& commands);
     /// A mending mob's answer to `ai.target`: straight away from it at
     /// `chaseSpeed`, with no attack. Reports `desired` as steerAggressive does;
     /// false when the target has no position, with the target cleared.
@@ -932,9 +916,9 @@ private:
     /// `bearing`, wild or on a leash: winds the rear round while a volley is
     /// due, fires once it has come round, and recovers otherwise. Returns
     /// where to point this tick. `travel` is what fireVolley hands the shot.
-    Vec2 stingerVolley(World& world, Entity self, const MobType& type, MobAi& ai,
-                       const Drive& drive, const Transform& transform, double bearing,
-                       Vec2 travel, double nowMillis, double dt, CommandBuffer& commands);
+    Vec2 stingerVolley(World& world, Entity self, const MobType& type, MobAi& ai, const Drive& drive,
+                       const Transform& transform, double bearing, Vec2 travel, double nowMillis,
+                       double dt, CommandBuffer& commands);
 
     /// `range` is measured from the mob's centre -- the point it meets the
     /// world with -- and a flower's poo shrinks all of it. `raisedOnly` is a
@@ -943,9 +927,8 @@ private:
     /// kind, above its tier; PlayerVisuals::fools) is seen by that hostile mob
     /// only as a neutral one would see it: when its aggro is raised. Null
     /// `selfType` is a scan nothing fools.
-    Entity acquireTarget(World& world, const Terrain& terrain,
-                         Entity self, Vec2 from, Realm realm, double range,
-                         bool raisedOnly = false, const MobType* selfType = nullptr);
+    Entity acquireTarget(World& world, const Terrain& terrain, Entity self, Vec2 from, Realm realm,
+                         double range, bool raisedOnly = false, const MobType* selfType = nullptr);
     /// Whether a hostile mob `self` of `selfType` must let go of `target`
     /// because the target's disguise fools it: true unless the flower provoked
     /// it (is on `self`'s chain's damage ledger) or glows (a bulb), the two
@@ -958,21 +941,19 @@ private:
     /// broadphase: a player fields one or two summons, so the list is shorter
     /// than a single grid cell, and a world with no pets in it must not cost a
     /// query per hostile mob per tick.
-    Entity acquirePetTarget(const Terrain& terrain, Entity self, Vec2 from, Realm realm,
-                            double range);
+    Entity acquirePetTarget(const Terrain& terrain, Entity self, Vec2 from, Realm realm, double range);
     /// The nearest contributor on `self`'s bounty ledger standing in `realm`
     /// within `radius` of `from`. The ledger outlives a teleport, so a
     /// contributor who left for another map is skipped however close its
     /// numbers look.
-    Entity nearestAttacker(World& world, Entity self, Vec2 from, Realm realm,
-                           double radius) const;
+    Entity nearestAttacker(World& world, Entity self, Vec2 from, Realm realm, double radius) const;
     /// Whether `ai.target` is still worth chasing: gardn's lose clause. A
     /// NEUTRAL mob keeps what it has until it dies (or walks five viewports
     /// off); a HOSTILE one lets go past kMobTargetLeashScale times the circle
     /// it noticed the target in, or after kMobSightGraceMillis behind a wall.
     /// Writes the wall clock into `ai`, hence not const on it.
-    bool holdTarget(World& world, const Terrain& terrain, Entity self, Vec2 from, Realm realm, MobAi& ai,
-                    double range, double nowMillis) const;
+    bool holdTarget(World& world, const Terrain& terrain, Entity self, Vec2 from, Realm realm,
+                    MobAi& ai, double range, double nowMillis) const;
 
     /// The player a mob turns on this tick, or NULL_ENTITY. Neutral and
     /// hostile alike, as gardn's damage handler provokes both.
@@ -996,41 +977,40 @@ private:
     /// `desired` vector and only writes it to Motion after this returns, so
     /// reading Motion here would inherit the PREVIOUS tick's travel -- and on
     /// the tick a mob acquires a target and fires, that is zero.
-    void fireVolley(World& world, Entity shooter, const MobType& type, MobAi& ai,
-                    const Drive& drive, Vec2 from, double aimAngle, Vec2 shooterVelocity,
-                    double nowMillis, CommandBuffer& commands);
+    void fireVolley(World& world, Entity shooter, const MobType& type, MobAi& ai, const Drive& drive,
+                    Vec2 from, double aimAngle, Vec2 shooterVelocity, double nowMillis,
+                    CommandBuffer& commands);
 
     // -- pets ---------------------------------------------------------------
 
-    void steerPets(World& world, const Terrain& terrain, const SpatialGrid& grid,
-                   double nowMillis, double dt, CommandBuffer& commands);
+    void steerPets(World& world, const Terrain& terrain, const SpatialGrid& grid, double nowMillis,
+                   double dt, CommandBuffer& commands);
     /// A sandstorm pet's leash: shadows the owner and comes home past
     /// kSandstormPetLeash. Its own rules, apart from every other pet's.
-    Vec2 steerSandstormPet(World& world, const Terrain& terrain, Transform& transform,
-                           MobAi& ai, Entity owner, Vec2 ownerPosition, double speed,
-                           double slow);
+    Vec2 steerSandstormPet(World& world, const Terrain& terrain, Transform& transform, MobAi& ai,
+                           Entity owner, Vec2 ownerPosition, double speed, double slow);
     /// True while a pet is off its owner's screen and walking back, with
     /// `desired` holding the walk. Also where a trapped pet is flagged.
-    bool walkToOwner(World& world, const Terrain& terrain, Entity self,
-                     const Transform& transform, MobAi& ai, Vec2 ownerPosition,
-                     double returnSpeed, double nowMillis, Vec2& desired);
+    bool walkToOwner(World& world, const Terrain& terrain, Entity self, const Transform& transform,
+                     MobAi& ai, Vec2 ownerPosition, double returnSpeed, double nowMillis,
+                     Vec2& desired);
     /// A pet's volley at `ai.target` from where it stands, without closing on
     /// it: the ownerless pet's and the cursor-driven one's. Returns where a
     /// stinger shooter has to point this tick, or zero to face its travel.
-    Vec2 volleyInPlace(World& world, Entity self, const MobType& type, MobAi& ai,
-                       const Drive& drive, const Transform& transform, Vec2 travel,
-                       double nowMillis, double dt, CommandBuffer& commands);
+    Vec2 volleyInPlace(World& world, Entity self, const MobType& type, MobAi& ai, const Drive& drive,
+                       const Transform& transform, Vec2 travel, double nowMillis, double dt,
+                       CommandBuffer& commands);
     void steerPet(World& world, const Terrain& terrain, const SpatialGrid& grid, Entity self,
                   Transform& transform, Motion& motion, const Body& body, const MobType& type,
-                  MobAi& ai, Entity owner, bool ownerAlive, const Drive& drive,
-                  double nowMillis, double dt, CommandBuffer& commands);
+                  MobAi& ai, Entity owner, bool ownerAlive, const Drive& drive, double nowMillis,
+                  double dt, CommandBuffer& commands);
     /// The wild mob a pet is fighting: of those on the OWNER's screen and in
     /// the pet's sight, the one nearest the owner -- the one it holds winning
     /// ties within kPetRetargetMargin. Ownerless, the nearest to the pet
     /// within `range`.
-    Entity acquirePetPrey(World& world, const Terrain& terrain, const SpatialGrid& grid,
-                          Entity self, Vec2 from, Realm realm, MobAi& ai, bool hasOwner,
-                          Vec2 ownerPosition, double range);
+    Entity acquirePetPrey(World& world, const Terrain& terrain, const SpatialGrid& grid, Entity self,
+                          Vec2 from, Realm realm, MobAi& ai, bool hasOwner, Vec2 ownerPosition,
+                          double range);
     /// Pops a sandstorm pet onto a clear, visible ring position around its
     /// owner. False when nothing was clear and the pet stayed where it was.
     bool teleportPetToOwner(const Terrain& terrain, Transform& transform, Vec2 ownerPosition);
@@ -1087,7 +1067,7 @@ private:
 
     std::vector<Drive> drives_;
     std::uint32_t drivesHash_ = 0;
-    std::uint32_t drivesRevision_ = 0;   ///< ContentRegistry::creationRevision()
+    std::uint32_t drivesRevision_ = 0; ///< ContentRegistry::creationRevision()
 
     /// Damage recorded against each animal the last time it thought, keyed by
     /// the entity that steers it. Provocation is a CHANGE in this rather than
@@ -1105,9 +1085,9 @@ private:
         Entity entity = NULL_ENTITY;
         Vec2 position;
         Realm realm = Realm::Overworld;
-        bool raised = false;        ///< aggroRaised(): what a neutral mob can see
-        double aggroBonus = 0.0;    ///< PlayerModifiers::aggroRadiusBonus
-        double aggroScale = 1.0;    ///< PlayerModifiers::aggroRangeScale
+        bool raised = false;     ///< aggroRaised(): what a neutral mob can see
+        double aggroBonus = 0.0; ///< PlayerModifiers::aggroRadiusBonus
+        double aggroScale = 1.0; ///< PlayerModifiers::aggroRangeScale
         /// PlayerVisuals' disguise: the mob kind this flower passes for
         /// (kNoDisguise for none), and the tier of the petal doing it.
         std::uint16_t disguiseMob = PlayerVisuals::kNoDisguise;

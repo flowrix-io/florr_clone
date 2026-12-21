@@ -39,7 +39,9 @@ struct GameServer::Gateway {
     struct Door : net::TransportHandler {
         explicit Door(GameServer& server) : owner(server) {}
         void onConnect(net::Connection& c) override { owner.gwDoorOpened(c); }
-        void onMessage(net::Connection& c, ByteReader& reader) override { owner.gwDoorFrame(c, reader); }
+        void onMessage(net::Connection& c, ByteReader& reader) override {
+            owner.gwDoorFrame(c, reader);
+        }
         void onDisconnect(net::Connection& c, const std::string& reason) override {
             owner.gwDoorClosed(c, reason);
         }
@@ -48,11 +50,11 @@ struct GameServer::Gateway {
 
     /// Whether a server's domain reaches it, as the gateway last found.
     enum class Reach : std::uint8_t {
-        None,        ///< it has no domain
-        Checking,    ///< not yet known: being found out
-        Answers,     ///< a WebSocket there, through the proxy, reached this very server
-        Silent,      ///< nothing there answered as it
-        Unchecked,   ///< this build cannot dial it (TLS, natively): believed
+        None,      ///< it has no domain
+        Checking,  ///< not yet known: being found out
+        Answers,   ///< a WebSocket there, through the proxy, reached this very server
+        Silent,    ///< nothing there answered as it
+        Unchecked, ///< this build cannot dial it (TLS, natively): believed
     };
 
     /// One look at a domain: a WebSocket to it at /reach, as a player's page

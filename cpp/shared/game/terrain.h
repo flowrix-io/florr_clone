@@ -71,7 +71,7 @@ class GeneratedWorld;
 /// section it borrows (world_renderer_terrain.cpp); /biome names the sections.
 struct Biome {
     const char* name;
-    std::uint32_t ground;   ///< 0xRRGGBB
+    std::uint32_t ground; ///< 0xRRGGBB
 };
 
 /// Row-major, matching sectionAt(): top-left is 0, centre is 4.
@@ -147,7 +147,7 @@ inline constexpr std::array<const char*, 3> kMazeBiomeGroups = {{"garden", "dese
 /// The same value drives collision and rendering, so what is drawn is what is
 /// collided with.
 class Maze {
-public:
+  public:
     explicit Maze(std::int64_t dayNumber = 0) { setDay(dayNumber); }
 
     /// Rebuilds for a UTC day number. Cheap enough to call per join; the day
@@ -168,8 +168,8 @@ public:
     /// True when a maze-space point lies inside the maze's square at all.
     bool contains(Vec2 p) const {
         const double span = worldSize();
-        return p.x >= kMazeOriginX && p.x < kMazeOriginX + span &&
-               p.y >= kMazeOriginY && p.y < kMazeOriginY + span;
+        return p.x >= kMazeOriginX && p.x < kMazeOriginX + span && p.y >= kMazeOriginY &&
+               p.y < kMazeOriginY + span;
     }
 
     /// Cell value at grid coordinates; outside the grid reads as solid void.
@@ -203,7 +203,7 @@ public:
     /// rescued to, the way the tile map rescues to its nearest open tile.
     Vec2 nearestFloor(Vec2 p) const;
 
-private:
+  private:
     /// One push-out pass. False when the circle is already clear.
     bool resolveOnce(Vec2 position, double radius, Vec2& out) const;
     bool cellBlocksPoint(int gx, int gy, Vec2 world) const;
@@ -283,7 +283,7 @@ struct CollisionShape {
 /// point rather than rebuilding a ring.
 struct CollisionShapeSet {
     std::vector<CollisionShape> shapes;
-    Rect bounds;   ///< the union of the shapes' boxes, cell-local
+    Rect bounds; ///< the union of the shapes' boxes, cell-local
 };
 
 // ---------------------------------------------------------------------------
@@ -291,7 +291,7 @@ struct CollisionShapeSet {
 // ---------------------------------------------------------------------------
 
 class Terrain {
-public:
+  public:
     /// What the admin arena's map is built from (shared/game/admin_arena.h):
     /// set by the server, carried by writeMapGrid, rebuilt by the client.
     AdminArenaLayout adminArena;
@@ -359,8 +359,7 @@ public:
     /// otherwise have to be drawn inside a 200-square sheet of wall.
     ///
     /// WorldMaps::load calls it once per realm the manifest names.
-    bool loadTiledMap(const std::string& path, std::string& errorOut,
-                      Realm realm = Realm::Overworld);
+    bool loadTiledMap(const std::string& path, std::string& errorOut, Realm realm = Realm::Overworld);
     /// The same, from a map already read. WorldMaps::load reads each file once
     /// and hands it to this and to MapData::loadTiled both; `path` only names
     /// the map in errors and in the load report.
@@ -439,8 +438,7 @@ public:
     /// For DRAWING and for inspection. Nothing in the collision path calls it:
     /// the queries walk the refs in place, and an out-parameter vector has no
     /// business in a per-tick test.
-    void collisionRingsAt(int tx, int ty, Realm realm,
-                          std::vector<CellCollisionRing>& out) const;
+    void collisionRingsAt(int tx, int ty, Realm realm, std::vector<CellCollisionRing>& out) const;
 
     /// The furthest any of a realm's shapes reaches outside the cell it was
     /// painted in, in world units. Zero for a tileset whose shapes were all
@@ -565,9 +563,9 @@ public:
     /// What one wall resolution did, field for field with the reference's
     /// resolveEntityWallCollisions return value.
     struct WallResolution {
-        Vec2 position;             ///< the corrected centre
-        bool collided = false;     ///< at least one pass had to push
-        bool unresolved = false;   ///< four passes ended still overlapping
+        Vec2 position;           ///< the corrected centre
+        bool collided = false;   ///< at least one pass had to push
+        bool unresolved = false; ///< four passes ended still overlapping
     };
 
     /// The reference's resolveEntityWallCollisions, exactly: four push-out
@@ -721,9 +719,7 @@ public:
         return static_cast<int>(t);
     }
 
-    static Vec2 tileCenter(int tx, int ty) {
-        return {(tx + 0.5) * kTileSize, (ty + 0.5) * kTileSize};
-    }
+    static Vec2 tileCenter(int tx, int ty) { return {(tx + 0.5) * kTileSize, (ty + 0.5) * kTileSize}; }
 
     static Rect tileRect(int tx, int ty) {
         return {tx * kTileSize, ty * kTileSize, kTileSize, kTileSize};
@@ -731,14 +727,10 @@ public:
 
     /// Raw row-major grid, one byte per tile, for the renderer and for the
     /// wire. `tileCols`/`tileRows` above say how to read it.
-    const std::uint8_t* tiles(Realm realm = Realm::Overworld) const {
-        return grid(realm).tiles.data();
-    }
-    std::size_t tileCount(Realm realm = Realm::Overworld) const {
-        return grid(realm).tiles.size();
-    }
+    const std::uint8_t* tiles(Realm realm = Realm::Overworld) const { return grid(realm).tiles.data(); }
+    std::size_t tileCount(Realm realm = Realm::Overworld) const { return grid(realm).tiles.size(); }
 
-private:
+  private:
     // Wide enough for an endless realm's (shared/game/generated_map.h).
     static constexpr int kTileCoordLimit = 1 << 30;
 
@@ -855,7 +847,8 @@ private:
         int x0 = 0;
         int y0 = 0;
         bool contains(int tx, int ty) const {
-            return static_cast<std::int64_t>(tx) - x0 >= 0 && static_cast<std::int64_t>(tx) - x0 < cols &&
+            return static_cast<std::int64_t>(tx) - x0 >= 0 &&
+                   static_cast<std::int64_t>(tx) - x0 < cols &&
                    static_cast<std::int64_t>(ty) - y0 >= 0 && static_cast<std::int64_t>(ty) - y0 < rows;
         }
         std::vector<std::uint8_t> tiles;

@@ -145,15 +145,18 @@ void replaceAll(std::string& text, const std::string& from, const std::string& t
 /// Wall-probe offsets, in order: straight on first, then progressively wider
 /// to either side.
 constexpr double kSteerOffsets[] = {
-    0.0,        kPi / 6.0,  -kPi / 6.0,        kPi / 3.0,        -kPi / 3.0,
-    kPi / 2.0,  -kPi / 2.0, 2.0 * kPi / 3.0,   -2.0 * kPi / 3.0,
+    0.0,       kPi / 6.0,  -kPi / 6.0,      kPi / 3.0,        -kPi / 3.0,
+    kPi / 2.0, -kPi / 2.0, 2.0 * kPi / 3.0, -2.0 * kPi / 3.0,
 };
 
 /// 8-connected A* neighbourhood: orthogonal costs 1, diagonal costs root two.
 constexpr double kSqrt2 = 1.41421356237309504880;
-struct Neighbour { int dx, dy; double cost; };
+struct Neighbour {
+    int dx, dy;
+    double cost;
+};
 constexpr Neighbour kAStarNeighbours[] = {
-    {1, 0, 1.0},  {-1, 0, 1.0},  {0, 1, 1.0},  {0, -1, 1.0},
+    {1, 0, 1.0},    {-1, 0, 1.0},    {0, 1, 1.0},     {0, -1, 1.0},
     {1, 1, kSqrt2}, {1, -1, kSqrt2}, {-1, 1, kSqrt2}, {-1, -1, kSqrt2},
 };
 
@@ -179,8 +182,7 @@ std::uint64_t raidBucketKey(Vec2 anchor) {
 /// number every tick, which does not read as a living thing: it reads as
 /// vibration. A slow continuous wobble reads as a hand on a mouse.
 double botNoise(double nowMillis, double phase) {
-    return 0.6 * std::sin(nowMillis / 1300.0 + phase) +
-           0.4 * std::sin(nowMillis / 431.0 + phase * 2.7);
+    return 0.6 * std::sin(nowMillis / 1300.0 + phase) + 0.4 * std::sin(nowMillis / 431.0 + phase * 2.7);
 }
 
 /// How much a bot wants to fight a mob of this tier, in the same units the
@@ -194,13 +196,20 @@ double tierAppetite(Rarity rarity) {
 
 const char* botActivityName(BotActivity activity) {
     switch (activity) {
-        case BotActivity::Roam: return "roam";
-        case BotActivity::Travel: return "travel";
-        case BotActivity::Hunt: return "hunt";
-        case BotActivity::Fight: return "fight";
-        case BotActivity::Loot: return "loot";
-        case BotActivity::Retreat: return "retreat";
-        case BotActivity::Revive: return "revive";
+        case BotActivity::Roam:
+            return "roam";
+        case BotActivity::Travel:
+            return "travel";
+        case BotActivity::Hunt:
+            return "hunt";
+        case BotActivity::Fight:
+            return "fight";
+        case BotActivity::Loot:
+            return "loot";
+        case BotActivity::Retreat:
+            return "retreat";
+        case BotActivity::Revive:
+            return "revive";
     }
     return "?";
 }
@@ -237,9 +246,9 @@ void GameServer::maintainBots(double nowMillis) {
     // otherwise set a count, watch nothing happen, and have no way to tell why.
     if (playerCount() > 0) {
         lastHumanSeenMillis_ = nowMillis;
-    } else if (botCountOverride_ < 0 &&
-               nowMillis - lastHumanSeenMillis_ >= kBotIdleTimeoutMillis) {
-        for (Bot& bot : bots_) destroyBot(bot);
+    } else if (botCountOverride_ < 0 && nowMillis - lastHumanSeenMillis_ >= kBotIdleTimeoutMillis) {
+        for (Bot& bot : bots_)
+            destroyBot(bot);
         bots_.clear();
         return;
     }
@@ -259,8 +268,7 @@ void GameServer::maintainBots(double nowMillis) {
     {
         Query<MobTag, Transform, Body> mobs{world_};
         mobs.each([&](Entity, MobTag&, Transform& transform, Body& body) {
-            blockersByRealm[realmIndex(transform.realm)].push_back({transform.position,
-                                                                    body.radius});
+            blockersByRealm[realmIndex(transform.realm)].push_back({transform.position, body.radius});
         });
     }
 
@@ -338,13 +346,10 @@ void GameServer::maintainBots(double nowMillis) {
     const bool overridden = botCountOverride_ >= 0;
     // Nowhere here for one to live: not even the jitter's one.
     const bool nowhere = !hosted_.all && botBiomes().empty();
-    const int desired =
-        nowhere
-            ? 0
-        : overridden
-            ? std::min(kMaxBots, botOverrideShare())
-            : std::min(kMaxBots,
-                       std::max(0, population - humans + botCountJitter_));
+    const int desired = nowhere ? 0
+                        : overridden
+                            ? std::min(kMaxBots, botOverrideShare())
+                            : std::min(kMaxBots, std::max(0, population - humans + botCountJitter_));
     const int current = static_cast<int>(bots_.size());
 
     if (current < desired) {
@@ -402,8 +407,10 @@ void GameServer::maintainBots(double nowMillis) {
         std::vector<Bot> kept;
         kept.reserve(bots_.size() - excess);
         for (std::size_t i = 0; i < bots_.size(); ++i) {
-            if (doomed[i]) destroyBot(bots_[i]);
-            else kept.push_back(std::move(bots_[i]));
+            if (doomed[i])
+                destroyBot(bots_[i]);
+            else
+                kept.push_back(std::move(bots_[i]));
         }
         bots_ = std::move(kept);
     }
@@ -466,7 +473,7 @@ bool GameServer::realmHoldsBots(Realm realm) const {
     if (map == nullptr || map->endless() != nullptr) return false;
     for (const MapElement& element : map->elements()) {
         if (!element.isSpawnBand()) continue;
-        if (element.isSingularBand()) continue;   // one creature's range, not ground
+        if (element.isSingularBand()) continue; // one creature's range, not ground
         if (isDangerousGround(element.difficulty)) continue;
         return true;
     }
@@ -515,13 +522,18 @@ int GameServer::botShareOf(int total) const {
     return static_cast<int>(std::lround(total * share));
 }
 
-int GameServer::botPopulationTarget() const { return botShareOf(kBotTargetTotalPlayers); }
+int GameServer::botPopulationTarget() const {
+    return botShareOf(kBotTargetTotalPlayers);
+}
 
-int GameServer::botOverrideShare() const { return botShareOf(botCountOverride_); }
+int GameServer::botOverrideShare() const {
+    return botShareOf(botCountOverride_);
+}
 
 std::vector<std::string> GameServer::botBiomeNames() const {
     std::vector<std::string> out;
-    for (const BotBiome& biome : botBiomes()) out.push_back(biome.name);
+    for (const BotBiome& biome : botBiomes())
+        out.push_back(biome.name);
     return out;
 }
 
@@ -538,12 +550,13 @@ std::size_t GameServer::botBiomeBucket(Realm realm) const {
 
 void GameServer::countBotsPerBiome(std::vector<int>& out) const {
     out.assign(botBiomes().size() + 1, 0);
-    for (const Bot& bot : bots_) ++out[botBiomeBucket(bot.realm)];
+    for (const Bot& bot : bots_)
+        ++out[botBiomeBucket(bot.realm)];
 }
 
 Realm GameServer::pickBotRealm() {
     const std::vector<BotBiome>& biomes = botBiomes();
-    if (biomes.empty()) return Realm::Overworld;   // an in-memory world with no doors
+    if (biomes.empty()) return Realm::Overworld; // an in-memory world with no doors
     countBotsPerBiome(botBiomeCounts_);
 
     // The thinnest biome, with the tie broken at random rather than by order:
@@ -585,7 +598,8 @@ Vec2 GameServer::pickBotSpawn(Realm realm, const std::vector<MobDisc>& blockers)
     const MapData* map = worldMaps_.forRealm(realm);
     std::vector<const MapElement*> anchors;
     if (map != nullptr) {
-        for (const MapElement* point : map->playerSpawns()) anchors.push_back(point);
+        for (const MapElement* point : map->playerSpawns())
+            anchors.push_back(point);
         for (const MapElement& element : map->elements()) {
             if (element.bounds.w <= 0 || element.bounds.h <= 0) continue;
             if (!element.isSpawnBand()) continue;
@@ -602,8 +616,7 @@ Vec2 GameServer::pickBotSpawn(Realm realm, const std::vector<MobDisc>& blockers)
     const int tries = std::min<int>(8, static_cast<int>(anchors.size()));
     Vec2 spawn;
     for (int i = 0; i < tries; ++i) {
-        const MapElement* anchor =
-            anchors[botRng_.below(static_cast<std::uint32_t>(anchors.size()))];
+        const MapElement* anchor = anchors[botRng_.below(static_cast<std::uint32_t>(anchors.size()))];
         if (map != nullptr && map->spawnInElement(*anchor, botRng_, *terrain_, spawn, &blockers)) {
             return spawn;
         }
@@ -613,8 +626,7 @@ Vec2 GameServer::pickBotSpawn(Realm realm, const std::vector<MobDisc>& blockers)
         // that is more than half solid. findOpenSpawn samples a disc around the
         // centre and then rings of tiles outward, so a bot is never born inside
         // a block the movement step cannot push it out of.
-        const MapElement& area =
-            *anchors[botRng_.below(static_cast<std::uint32_t>(anchors.size()))];
+        const MapElement& area = *anchors[botRng_.below(static_cast<std::uint32_t>(anchors.size()))];
         const double reach = std::max(area.bounds.w, area.bounds.h) * 0.5;
         return terrain_->findOpenSpawn(botRng_, area.centre(), reach, realm);
     }
@@ -655,7 +667,8 @@ Entity GameServer::createBotBody(const std::string& name, Realm realm, Vec2 spaw
 
     PlayerProgress progress;
     progress.level = level;
-    for (int l = 1; l < level; ++l) progress.totalXp += xpForNextLevel(l);
+    for (int l = 1; l < level; ++l)
+        progress.totalXp += xpForNextLevel(l);
     world_.add<PlayerProgress>(entity, progress);
 
     Body body;
@@ -762,8 +775,8 @@ double GameServer::botPetalReach(const Bot& bot, double ringGap) const {
         if (config.noPhysics) continue;
         const PetalStats stats = content().petalStats(slot.configIndex, slot.rarity);
 
-        double radius = (config.defendOnly ? defendOnlyBase : base) *
-                        (config.range > 0.0 ? config.range : 1.0);
+        double radius =
+            (config.defendOnly ? defendOnlyBase : base) * (config.range > 0.0 ? config.range : 1.0);
         // A clumped petal's grains fan out around their shared ring place, and
         // one of them points outward on every revolution.
         // The copies the ring actually fields, Duplicator's included.
@@ -778,8 +791,8 @@ double GameServer::botPetalReach(const Bot& bot, double ringGap) const {
                 double far = 0;
                 for (int k = 0; k < copies; ++k) {
                     const double turn = kPi + kTau * k / copies;
-                    far = std::max(far, std::hypot(hub + spacing * std::cos(turn),
-                                                   spacing * std::sin(turn)));
+                    far = std::max(
+                        far, std::hypot(hub + spacing * std::cos(turn), spacing * std::sin(turn)));
                 }
                 radius = far;
             } else {
@@ -916,8 +929,7 @@ void GameServer::botSetPetals(Bot& bot, bool out, double nowMillis, bool defendi
         ai.petalsOut = out;
         ai.petalsFlippedMillis = nowMillis;
     }
-    input->current.flags =
-        ai.petalsOut ? static_cast<std::uint8_t>(net::InputAttack) : std::uint8_t{0};
+    input->current.flags = ai.petalsOut ? static_cast<std::uint8_t>(net::InputAttack) : std::uint8_t{0};
 }
 
 void GameServer::botHold(Bot& bot) {
@@ -966,8 +978,10 @@ void GameServer::botDrive(Bot& bot, Vec2 direction, double speedMultiplier, doub
     out += Vec2{-direction.y, direction.x} * weave;
 
     const double magnitude = out.length();
-    if (magnitude > 0.0) out = out / magnitude;
-    else out = direction;
+    if (magnitude > 0.0)
+        out = out / magnitude;
+    else
+        out = direction;
 
     // Turn-rate limiting. The AI can request any direction on any tick; a real
     // player's hand cannot. Easing the heading toward the request does two
@@ -1016,8 +1030,10 @@ bool GameServer::botHandleStuck(Bot& bot, double nowMillis) {
     const Motion* motion = world_.tryGet<Motion>(bot.entity);
     const bool asked = input != nullptr && input->current.moveStrength > 0.05;
     const double speed = motion != nullptr ? motion->velocity.length() : 0.0;
-    if (asked && speed < kBotStuckSpeed) ai.stuckMillis += net::kTickMillis;
-    else ai.stuckMillis = 0;
+    if (asked && speed < kBotStuckSpeed)
+        ai.stuckMillis += net::kTickMillis;
+    else
+        ai.stuckMillis = 0;
     if (ai.stuckMillis < kBotStuckTripMillis) return false;
     ai.stuckMillis = 0;
 
@@ -1029,18 +1045,21 @@ bool GameServer::botHandleStuck(Bot& bot, double nowMillis) {
     const double base = std::atan2(ai.heading.y, ai.heading.x);
     const double side = botRng_.chance(0.5) ? 1.0 : -1.0;
     const double offsets[] = {
-        (kPi / 2.0) * side,       -(kPi / 2.0) * side,
-        (2.0 * kPi / 3.0) * side, -(2.0 * kPi / 3.0) * side,
+        (kPi / 2.0) * side,
+        -(kPi / 2.0) * side,
+        (2.0 * kPi / 3.0) * side,
+        -(2.0 * kPi / 3.0) * side,
         kPi,
-        (kPi / 3.0) * side,       -(kPi / 3.0) * side,
+        (kPi / 3.0) * side,
+        -(kPi / 3.0) * side,
     };
     Vec2 escape = Vec2::fromAngle(base + kPi);
     // Full probe distance first, then progressively shorter: in a corner every
     // direction is blocked at the full distance, and the smaller question the
     // bot can actually act on is "which way is there any room at all?".
     bool found = false;
-    for (const double probe : {kBotStuckProbeDist, kBotStuckProbeDist / 2.0,
-                               kBotStuckProbeDist / 4.0}) {
+    for (const double probe :
+         {kBotStuckProbeDist, kBotStuckProbeDist / 2.0, kBotStuckProbeDist / 4.0}) {
         for (const double offset : offsets) {
             const Vec2 direction = Vec2::fromAngle(base + offset);
             if (botRayHitsWall(bot.realm, at, at + direction * probe)) continue;
@@ -1098,7 +1117,7 @@ void GameServer::botBuildWalkGrid(Realm realm, BotPathScratch& scratch) const {
     }
     // Each pair once, from the side that comes first; the step back is the
     // same straight line.
-    constexpr std::size_t kForward[] = {0, 2, 4, 5};   // +x, +y, +x+y, +x-y
+    constexpr std::size_t kForward[] = {0, 2, 4, 5}; // +x, +y, +x+y, +x-y
     constexpr std::size_t kBack[] = {1, 3, 7, 6};
     for (int ty = 0; ty < rows; ++ty) {
         for (int tx = 0; tx < cols; ++tx) {
@@ -1127,7 +1146,7 @@ void GameServer::botBuildWalkGrid(Realm realm, BotPathScratch& scratch) const {
     std::uint16_t next = 0;
     for (std::size_t seed = 0; seed < scratch.region.size(); ++seed) {
         if (!scratch.open[seed] || scratch.region[seed] != 0) continue;
-        if (next == 0xFFFF) break;   // a map cannot have this many; stop numbering
+        if (next == 0xFFFF) break; // a map cannot have this many; stop numbering
         ++next;
         scratch.region[seed] = next;
         pending.push_back(seed);
@@ -1402,14 +1421,13 @@ bool GameServer::botFollowPath(Bot& bot, double nowMillis, Vec2 goal, double spe
     // so the search it is there to save ran again every tick; back when nearly
     // every search failed, those reruns were most of what the bots cost the
     // server.
-    const bool exhausted =
-        ai.hasPath && !ai.pathNodes.empty() && ai.pathIndex >= ai.pathNodes.size();
+    const bool exhausted = ai.hasPath && !ai.pathNodes.empty() && ai.pathIndex >= ai.pathNodes.size();
     const bool goalMoved = !ai.hasPathGoal ||
                            std::abs(ai.pathGoalTileX - goalTx) > kBotPathGoalInvalidateTiles ||
                            std::abs(ai.pathGoalTileY - goalTy) > kBotPathGoalInvalidateTiles;
 
-    bool stale = !ai.hasPath || nowMillis - ai.pathCreatedMillis > kBotPathStaleMillis ||
-                 exhausted || goalMoved;
+    bool stale =
+        !ai.hasPath || nowMillis - ai.pathCreatedMillis > kBotPathStaleMillis || exhausted || goalMoved;
 
     // Staleness may not force a recompute more often than the repath floor:
     // the bot keeps following a slightly stale path meanwhile. A bot with NO
@@ -1576,7 +1594,7 @@ void GameServer::rebuildBotMobHeat() {
     Query<MobTag, MobType, Transform> mobs{world_};
     mobs.each([&](Entity e, MobTag&, MobType& type, Transform& transform) {
         BotHeatGrid& grid = botMobHeat_[realmIndex(transform.realm)];
-        if (grid.cells.empty()) return;   // no bot works this realm
+        if (grid.cells.empty()) return; // no bot works this realm
         if (world_.has<Dead>(e) || world_.has<Pet>(e)) return;
         if (excludedMobType(type.configIndex)) return;
         // A mob a person is standing next to is not one a bot may take
@@ -1649,8 +1667,7 @@ void GameServer::computeBotRaidSlots(double nowMillis) {
         std::sort(members.begin(), members.end(),
                   [&](std::size_t a, std::size_t b) { return bots_[a].id < bots_[b].id; });
         const double count = static_cast<double>(members.size());
-        const double crowd =
-            std::max(kBotRaidRingMin, count * kBotRaidRingPerRaider);
+        const double crowd = std::max(kBotRaidRingMin, count * kBotRaidRingPerRaider);
         for (std::size_t i = 0; i < members.size(); ++i) {
             botRaidSlots_[bots_[members[i]].entity] =
                 BotRaidSlot{(static_cast<double>(i) / count) * kTau, crowd};
@@ -1698,8 +1715,7 @@ Entity GameServer::bestRaidBoss(std::optional<Realm> realm, std::optional<Vec2> 
         if (realm && bossAt->realm != *realm) continue;
         // Gated BEFORE the preference below: an eternal out of reach must not
         // discard the supers that are in it.
-        if (within && distanceSq(bossAt->position, *within) >
-                          kBotBossRallyRange * kBotBossRallyRange) {
+        if (within && distanceSq(bossAt->position, *within) > kBotBossRallyRange * kBotBossRallyRange) {
             continue;
         }
         // An eternal outranks every super outright: the first one seen discards
@@ -1720,9 +1736,8 @@ Entity GameServer::bestRaidBoss(std::optional<Realm> realm, std::optional<Vec2> 
         // Only walked when it can decide something: it is a pass over every
         // session per candidate.
         const double humanDistSq =
-            humanTieBreak
-                ? distSqToNearestHuman(world_, sessions_, {bossAt->position, bossAt->realm})
-                : 0.0;
+            humanTieBreak ? distSqToNearestHuman(world_, sessions_, {bossAt->position, bossAt->realm})
+                          : 0.0;
         if (best == NULL_ENTITY || seen > bestSeen ||
             (humanTieBreak && seen == bestSeen && humanDistSq < bestHumanDistSq)) {
             best = boss;
@@ -1811,7 +1826,8 @@ void GameServer::announceNewBosses(double nowMillis) {
     // controller came up, so a restart does not produce a burst of callouts
     // for the whole standing wave.
     if (!botBossAnnounceReady_) {
-        for (const Entity boss : botBosses_) botAnnouncedBosses_[boss] = true;
+        for (const Entity boss : botBosses_)
+            botAnnouncedBosses_[boss] = true;
         botBossAnnounceReady_ = true;
         // A full cooldown before the very first real announcement, too.
         botNextBossAnnounceMillis_ =
@@ -1834,8 +1850,7 @@ void GameServer::announceNewBosses(double nowMillis) {
     if (nowMillis < botNextBossAnnounceMillis_) return;
 
     botCalloutQueue_.clear();
-    botCalloutQueue_.insert(botCalloutQueue_.end(), botBossAlerts_.begin(),
-                            botBossAlerts_.end());
+    botCalloutQueue_.insert(botCalloutQueue_.end(), botBossAlerts_.begin(), botBossAlerts_.end());
     botCalloutQueue_.insert(botCalloutQueue_.end(), botBosses_.begin(), botBosses_.end());
 
     for (const Entity boss : botCalloutQueue_) {
@@ -1902,7 +1917,7 @@ void GameServer::announceNewBosses(double nowMillis) {
         // line the server emitted itself. Not for an apex: apex never
         // rallies anybody, and the raid would land on some other boss.
         if (type->rarity != Rarity::Apex) triggerBotRaid(nowMillis);
-        return;  // One announcement per pass.
+        return; // One announcement per pass.
     }
 }
 
@@ -1928,11 +1943,10 @@ void GameServer::updateBotSquads(double nowMillis) {
         // party HUD of a squad whose bot is three biomes away shows a dot
         // nobody can walk to.
         std::vector<const Squad*> open = squads_.publicSquads();
-        open.erase(std::remove_if(open.begin(), open.end(),
-                                  [&](const Squad* squad) {
-                                      return !squadAcceptsBiome(*squad, member);
-                                  }),
-                   open.end());
+        open.erase(
+            std::remove_if(open.begin(), open.end(),
+                           [&](const Squad* squad) { return !squadAcceptsBiome(*squad, member); }),
+            open.end());
         if (!open.empty() && botRng_.chance(kBotSquadJoinChance)) {
             const std::string id = open[botRng_.below(static_cast<std::uint32_t>(open.size()))]->id;
             if (squads_.addBot(id, member).empty()) {
@@ -2109,8 +2123,8 @@ void GameServer::botSense(Bot& bot, double nowMillis, BotSenses& out) {
             // timer itself, so a mob chewing on a bot cannot make it stutter.
             if (botRng_.chance(0.3) && nowMillis + 900.0 < ai.strafeFlipMillis) {
                 ai.strafeDir = -ai.strafeDir;
-                ai.strafeFlipMillis = nowMillis + botRng_.range(kBotStrafeFlipMinMillis,
-                                                                kBotStrafeFlipMaxMillis);
+                ai.strafeFlipMillis =
+                    nowMillis + botRng_.range(kBotStrafeFlipMinMillis, kBotStrafeFlipMaxMillis);
             }
         }
         ai.lastHealth = health->current;
@@ -2162,9 +2176,8 @@ void GameServer::botSense(Bot& bot, double nowMillis, BotSenses& out) {
             // Only chase what this bot actually earned: a drop with a
             // reservation list is reserved.
             if (!drop->eligible.empty() && !claimed(drop->eligible, bot.entity, 0)) continue;
-            const double scored =
-                (candidate == ai.pickup ? dist - kBotPickupStickiness : dist) /
-                std::max(0.35, ai.persona.greed);
+            const double scored = (candidate == ai.pickup ? dist - kBotPickupStickiness : dist) /
+                                  std::max(0.35, ai.persona.greed);
             if (scored < bestPickupScore) {
                 bestPickupScore = scored;
                 out.pickup = candidate;
@@ -2208,8 +2221,7 @@ void GameServer::botSense(Bot& bot, double nowMillis, BotSenses& out) {
         if (!forced && !boss && rarityIndex(type->rarity) < gearIndex - kBotTierFloorBelowGear) {
             continue;
         }
-        if (!forced && !boss && ai.hasHome &&
-            distanceSq(ai.home, other->position) > leashSq) {
+        if (!forced && !boss && ai.hasHome && distanceSq(ai.home, other->position) > leashSq) {
             continue;
         }
 
@@ -2310,9 +2322,8 @@ bool GameServer::botPickHuntingGround(const Bot& bot, Vec2& out) {
         // bot's own roll breaking the tie. A strict "closest tier wins" pick
         // gives every bot on the server the same answer, which is how the old
         // controller marched the whole population onto one coordinate.
-        const double wanted =
-            std::min(static_cast<double>(rarityIndex(Rarity::Ultra)),
-                     static_cast<double>(botMaxRarityIndex(bot)) + 1.0);
+        const double wanted = std::min(static_cast<double>(rarityIndex(Rarity::Ultra)),
+                                       static_cast<double>(botMaxRarityIndex(bot)) + 1.0);
         double total = 0;
         std::vector<double> weights;
         weights.reserve(pool.size());
@@ -2327,7 +2338,10 @@ bool GameServer::botPickHuntingGround(const Bot& bot, Vec2& out) {
         double roll = botRng_.unit() * total;
         for (std::size_t i = 0; i < pool.size(); ++i) {
             roll -= weights[i];
-            if (roll <= 0.0) { band = pool[i]; break; }
+            if (roll <= 0.0) {
+                band = pool[i];
+                break;
+            }
         }
         if (band == nullptr) band = pool.back();
     }
@@ -2353,12 +2367,11 @@ bool GameServer::botPickHuntingGround(const Bot& bot, Vec2& out) {
     // field and concluding the server is dead, and one that all crowds the
     // door starves.
     const BotPersona& persona = bot.ai.persona;
-    const double pull = persona.temper == BotTemper::Hunter     ? 1.0
+    const double pull = persona.temper == BotTemper::Hunter       ? 1.0
                         : persona.temper == BotTemper::Skirmisher ? 0.75
                         : persona.temper == BotTemper::Forager    ? 0.5
                                                                   : 0.22;
-    const double span = std::max(kBotHumanOrbitMax,
-                                 0.55 * std::max(band->bounds.w, band->bounds.h));
+    const double span = std::max(kBotHumanOrbitMax, 0.55 * std::max(band->bounds.w, band->bounds.h));
     const double preferred =
         kBotHumanOrbitMin + (span - kBotHumanOrbitMin) * pull * std::sqrt(botRng_.unit());
 
@@ -2567,7 +2580,7 @@ void GameServer::botFight(Bot& bot, const BotSenses& senses, double nowMillis) {
         // proportional to how far off the ring the bot is and passes smoothly
         // through zero at the ring itself, so there is nothing to flip
         // between.
-        const double error = dist - standoff;   // positive = too far out
+        const double error = dist - standoff; // positive = too far out
         const double radial = clamp(error / kBotOrbitRadialGain, -1.0, 1.0);
         // Circle hardest when settled on the ring, less while correcting.
         const double tangential = 1.0 - 0.55 * std::min(1.0, std::fabs(radial));
@@ -2618,11 +2631,11 @@ void GameServer::botHunt(Bot& bot, const BotSenses& senses, double nowMillis) {
     const double ramp = clamp((dist - approach) / kBotHuntAvoidRampDistance, 0.0, 1.0);
     const double avoid =
         kBotAvoidStrengthFight + (kBotAvoidStrengthTravel - kBotAvoidStrengthFight) * ramp;
-    if (dist > kTileSize * 2.0 &&
-        botFollowPath(bot, nowMillis, targetAt, 0.95, avoid, senses.target)) {
+    if (dist > kTileSize * 2.0 && botFollowPath(bot, nowMillis, targetAt, 0.95, avoid, senses.target)) {
         return;
     }
-    botDrive(bot, botSteerAroundWalls(bot.realm, senses.at, toward / dist), 0.95, avoid, 1.0, senses.target);
+    botDrive(bot, botSteerAroundWalls(bot.realm, senses.at, toward / dist), 0.95, avoid, 1.0,
+             senses.target);
 }
 
 void GameServer::botLoot(Bot& bot, const BotSenses& senses, double nowMillis) {
@@ -2637,8 +2650,8 @@ void GameServer::botLoot(Bot& bot, const BotSenses& senses, double nowMillis) {
     botSetPetals(bot, false, nowMillis);
     // Only steer around walls when the drop is far enough that one could
     // genuinely be in the way; close-range pickup does not need it.
-    botDrive(bot, dist > kTileSize ? botSteerAroundWalls(bot.realm, senses.at, direction) : direction, 0.9,
-             kBotAvoidStrengthTravel);
+    botDrive(bot, dist > kTileSize ? botSteerAroundWalls(bot.realm, senses.at, direction) : direction,
+             0.9, kBotAvoidStrengthTravel);
 }
 
 void GameServer::botRetreat(Bot& bot, const BotSenses& senses, double nowMillis) {
@@ -2689,7 +2702,8 @@ void GameServer::botTravel(Bot& bot, const BotSenses& senses, double nowMillis, 
     input->current.aimAngle = std::atan2(toward.y, toward.x);
 
     if (botFollowPath(bot, nowMillis, goal, 1.0, kBotAvoidStrengthTravel)) return;
-    botDrive(bot, botSteerAroundWalls(bot.realm, senses.at, toward / dist), 1.0, kBotAvoidStrengthTravel);
+    botDrive(bot, botSteerAroundWalls(bot.realm, senses.at, toward / dist), 1.0,
+             kBotAvoidStrengthTravel);
 }
 
 void GameServer::botRoam(Bot& bot, const BotSenses& senses, double nowMillis) {
@@ -2704,8 +2718,7 @@ void GameServer::botRoam(Bot& bot, const BotSenses& senses, double nowMillis) {
     // means "how often does this bot pause" rather than "what fraction of
     // ticks is it frozen".
     if (nowMillis >= ai.roamPauseCheckMillis) {
-        ai.roamPauseCheckMillis =
-            nowMillis + kBotRoamPauseCheckMillis * botRng_.range(0.6, 1.6);
+        ai.roamPauseCheckMillis = nowMillis + kBotRoamPauseCheckMillis * botRng_.range(0.6, 1.6);
         if (botRng_.chance(persona.stillness)) {
             ai.idleUntilMillis =
                 nowMillis + botRng_.range(kBotRoamPauseMinMillis, kBotRoamPauseMaxMillis);
@@ -2719,9 +2732,9 @@ void GameServer::botRoam(Bot& bot, const BotSenses& senses, double nowMillis) {
         // welded to the last heading.
         // 0.06 rad per 20 Hz tick, so 1.2 rad a second at the noise's peak
         // whatever the tick rate.
-        input->current.aimAngle = wrapAngle(input->current.aimAngle +
-                                            botNoise(nowMillis, persona.noisePhase) * 1.2 *
-                                                net::kTickSeconds);
+        input->current.aimAngle =
+            wrapAngle(input->current.aimAngle +
+                      botNoise(nowMillis, persona.noisePhase) * 1.2 * net::kTickSeconds);
         return;
     }
     ai.idleUntilMillis = 0;
@@ -2754,8 +2767,7 @@ void GameServer::botRoam(Bot& bot, const BotSenses& senses, double nowMillis) {
             const double over =
                 clamp((distance - edge) / std::max(1.0, ai.homeRadius - edge), 0.0, 1.0);
             const double inward = std::atan2(-offset.y, -offset.x);
-            ai.roamAngle =
-                lerpAngle(ai.roamAngle, inward, std::min(1.0, over * kBotRoamHomePull * dt));
+            ai.roamAngle = lerpAngle(ai.roamAngle, inward, std::min(1.0, over * kBotRoamHomePull * dt));
         }
     }
 
@@ -2782,7 +2794,8 @@ void GameServer::botRevive(Bot& bot, const BotSenses& senses, double nowMillis, 
     const double dist = std::max(1e-6, toward.length());
     input->current.aimAngle = std::atan2(toward.y, toward.x);
     botSetPetals(bot, true, nowMillis);
-    botDrive(bot, botSteerAroundWalls(bot.realm, senses.at, toward / dist), 0.95, kBotAvoidStrengthFight);
+    botDrive(bot, botSteerAroundWalls(bot.realm, senses.at, toward / dist), 0.95,
+             kBotAvoidStrengthFight);
 }
 
 // ---------------------------------------------------------------------------
@@ -2842,9 +2855,9 @@ void GameServer::stepOneBot(Bot& bot, double nowMillis) {
                                             : BotTemper::Drifter;
         ai.persona.bias = Vec2::fromAngle(rng.unit() * kTau);
         ai.persona.noisePhase = rng.unit() * kTau;
-        ai.persona.standoffBias = -(2.0 + rng.unit() * 38.0);   // 2-40 units inside max reach
+        ai.persona.standoffBias = -(2.0 + rng.unit() * 38.0); // 2-40 units inside max reach
         ai.persona.reactionMillis = 110.0 + rng.unit() * 300.0;
-        ai.persona.turnRate = 0.26 + rng.unit() * 0.22;         // rad per 30 Hz tick
+        ai.persona.turnRate = 0.26 + rng.unit() * 0.22; // rad per 30 Hz tick
         ai.persona.cruise = 0.42 + rng.unit() * 0.32;
         ai.persona.aggression = 0.85 + rng.unit() * 0.30;
         ai.persona.restlessness = 0.7 + rng.unit() * 0.6;
@@ -2860,7 +2873,7 @@ void GameServer::stepOneBot(Bot& bot, double nowMillis) {
                 ai.persona.restlessness *= 0.8;
                 break;
             case BotTemper::Skirmisher:
-                ai.persona.standoffBias *= 0.4;   // fights at arm's length
+                ai.persona.standoffBias *= 0.4; // fights at arm's length
                 ai.persona.aggression *= 0.75;
                 break;
             case BotTemper::Forager:
@@ -2912,8 +2925,10 @@ void GameServer::stepOneBot(Bot& bot, double nowMillis) {
     // Traversal gear. Powder only while genuinely crossing ground: a bot that
     // wears it in a fight moves at double speed through its own standoff ring
     // and cannot hold an orbit.
-    if (ai.hasHome && homeDist > kBotPowderEquipDist) botEquipPowder(bot);
-    else if (!ai.hasHome || homeDist < kBotPowderUnequipDist) botUnequipPowder(bot);
+    if (ai.hasHome && homeDist > kBotPowderEquipDist)
+        botEquipPowder(bot);
+    else if (!ai.hasHome || homeDist < kBotPowderUnequipDist)
+        botUnequipPowder(bot);
 
     // Yggdrasil buddy swap: when another bot is close enough that it could
     // plausibly need a revive, slot 1 becomes a yggdrasil. Dropped at a WIDER
@@ -2966,15 +2981,15 @@ void GameServer::stepOneBot(Bot& bot, double nowMillis) {
     // than a filter on the last one, and whatever it picks is held for a dwell
     // period so a reason that is momentarily true cannot make the bot twitch.
     const double engageBand = senses.reach + senses.targetRadius + kBotEngageSlack;
-    const double pursue = (senses.targetIsBoss ? kBotBossPursueRange : kBotPursueRange) *
-                          persona.aggression;
+    const double pursue =
+        (senses.targetIsBoss ? kBotBossPursueRange : kBotPursueRange) * persona.aggression;
 
     // "Under attack" includes being shot by something the senses never found:
     // a projectile from off-screen takes health off a bot whose threat and
     // target are both empty, and a bot that answered that by carrying on
     // wandering would be a flower being whittled down in plain sight.
-    const bool underAttack = senses.threat != NULL_ENTITY || target != NULL_ENTITY ||
-                             nowMillis < ai.hurtUntilMillis;
+    const bool underAttack =
+        senses.threat != NULL_ENTITY || target != NULL_ENTITY || nowMillis < ai.hurtUntilMillis;
 
     BotActivity want;
     if (fleeing && underAttack) {
@@ -3005,20 +3020,28 @@ void GameServer::stepOneBot(Bot& bot, double nowMillis) {
         case BotActivity::Hunt:
             valid = target != NULL_ENTITY && senses.targetDist <= pursue;
             break;
-        case BotActivity::Loot: valid = senses.pickup != NULL_ENTITY; break;
+        case BotActivity::Loot:
+            valid = senses.pickup != NULL_ENTITY;
+            break;
         case BotActivity::Revive:
             valid = downed != NULL_ENTITY && senses.blocker == NULL_ENTITY;
             break;
-        case BotActivity::Retreat: valid = fleeing; break;
+        case BotActivity::Retreat:
+            valid = fleeing;
+            break;
         // The trip runs until the bot is actually HOME, not until it is back
         // inside the radius that started it: equal thresholds either side of a
         // decision are a decision that flips.
-        case BotActivity::Travel: valid = ai.hasHome && homeDist > ai.homeRadius; break;
-        case BotActivity::Roam: valid = true; break;
+        case BotActivity::Travel:
+            valid = ai.hasHome && homeDist > ai.homeRadius;
+            break;
+        case BotActivity::Roam:
+            valid = true;
+            break;
     }
     // Emergencies pre-empt the dwell; everything else waits its turn.
-    const bool urgent = want == BotActivity::Retreat || want == BotActivity::Fight ||
-                        want == BotActivity::Revive;
+    const bool urgent =
+        want == BotActivity::Retreat || want == BotActivity::Fight || want == BotActivity::Revive;
     if (want != ai.activity &&
         (urgent || !valid || nowMillis - ai.activitySinceMillis >= kBotActivityDwellMillis)) {
         botEnter(bot, want, nowMillis);
@@ -3029,19 +3052,35 @@ void GameServer::stepOneBot(Bot& bot, double nowMillis) {
     // would be shoving it out of a fight it is winning.
     const bool fightingClose = ai.activity == BotActivity::Fight && target != NULL_ENTITY &&
                                senses.targetDist < senses.reach + senses.targetRadius;
-    if (fightingClose) ai.stuckMillis = 0;
-    else if (botHandleStuck(bot, nowMillis)) return;
+    if (fightingClose)
+        ai.stuckMillis = 0;
+    else if (botHandleStuck(bot, nowMillis))
+        return;
 
     ai.pickup = senses.pickup;
 
     switch (ai.activity) {
-        case BotActivity::Fight: botFight(bot, senses, nowMillis); break;
-        case BotActivity::Hunt: botHunt(bot, senses, nowMillis); break;
-        case BotActivity::Loot: botLoot(bot, senses, nowMillis); break;
-        case BotActivity::Retreat: botRetreat(bot, senses, nowMillis); break;
-        case BotActivity::Revive: botRevive(bot, senses, nowMillis, downed); break;
-        case BotActivity::Travel: botTravel(bot, senses, nowMillis, ai.home); break;
-        case BotActivity::Roam: botRoam(bot, senses, nowMillis); break;
+        case BotActivity::Fight:
+            botFight(bot, senses, nowMillis);
+            break;
+        case BotActivity::Hunt:
+            botHunt(bot, senses, nowMillis);
+            break;
+        case BotActivity::Loot:
+            botLoot(bot, senses, nowMillis);
+            break;
+        case BotActivity::Retreat:
+            botRetreat(bot, senses, nowMillis);
+            break;
+        case BotActivity::Revive:
+            botRevive(bot, senses, nowMillis, downed);
+            break;
+        case BotActivity::Travel:
+            botTravel(bot, senses, nowMillis, ai.home);
+            break;
+        case BotActivity::Roam:
+            botRoam(bot, senses, nowMillis);
+            break;
     }
 }
 

@@ -1,0 +1,317 @@
+#include "client/net_client.h"
+
+#include <algorithm>
+#include <utility>
+
+#include "shared/game/absorb.h"
+#include "shared/game/achievements.h"
+
+namespace flix {
+
+void NetClient::setLoadoutSlot(int slot, std::uint16_t petalIndex, Rarity rarity) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::SetLoadout);
+    w.u8(static_cast<std::uint8_t>(slot));
+    w.u16(petalIndex);
+    w.u8(static_cast<std::uint8_t>(rarity));
+    send(w);
+}
+
+void NetClient::swapLoadoutSlots(int a, int b) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::SwapLoadout);
+    w.u8(static_cast<std::uint8_t>(a));
+    w.u8(static_cast<std::uint8_t>(b));
+    send(w);
+}
+
+void NetClient::swapLoadoutRows() {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::SwapLoadoutRows);
+    send(w);
+}
+
+void NetClient::saveLoadoutPreset(int preset) {
+    if (preset < 0 || preset >= kLoadoutPresetCount) return;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::SaveLoadoutPreset);
+    w.u8(static_cast<std::uint8_t>(preset));
+    send(w);
+}
+
+void NetClient::loadLoadoutPreset(int preset, bool autoSave) {
+    if (preset < 0 || preset >= kLoadoutPresetCount) return;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::LoadLoadoutPreset);
+    w.u8(static_cast<std::uint8_t>(preset));
+    w.u8(autoSave ? net::kLoadPresetAutoSave : 0u);
+    send(w);
+}
+
+void NetClient::usePetal(int slot) {
+    if (slot < 0 || slot >= kLoadoutActiveSlots) return;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::UsePetal);
+    w.u8(static_cast<std::uint8_t>(slot));
+    send(w);
+}
+
+void NetClient::requestCraft(std::uint16_t petalIndex, Rarity rarity, int count) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::Craft);
+    w.u16(petalIndex);
+    w.u8(static_cast<std::uint8_t>(rarity));
+    w.u32(static_cast<std::uint32_t>(std::max(0, count)));
+    send(w);
+}
+
+void NetClient::requestOracleCraft(std::uint16_t petalIndex, Rarity rarity) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::OracleCraft);
+    w.u16(petalIndex);
+    w.u8(static_cast<std::uint8_t>(rarity));
+    send(w);
+}
+
+double NetClient::oracleCooldownRemainingMillis() const {
+    return std::max(0.0, oracleReadyAtMillis_ - renderClockMillis());
+}
+
+void NetClient::requestTrade(std::uint16_t petalIndex, Rarity rarity) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::Trade);
+    w.u16(petalIndex);
+    w.u8(static_cast<std::uint8_t>(rarity));
+    send(w);
+}
+
+double NetClient::traderCooldownRemainingMillis() const {
+    return std::max(0.0, traderReadyAtMillis_ - renderClockMillis());
+}
+
+void NetClient::requestAssemble(Rarity rarity, std::uint8_t recipe, std::uint16_t count) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::Assemble);
+    w.u8(static_cast<std::uint8_t>(rarity));
+    w.u8(recipe);
+    w.u16(count);
+    send(w);
+}
+
+void NetClient::requestAbsorb(const std::vector<AbsorbStack>& stacks) {
+    if (stacks.empty()) return;
+    const std::size_t count = std::min<std::size_t>(stacks.size(), kMaxAbsorbStacks);
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::Absorb);
+    w.u16(static_cast<std::uint16_t>(count));
+    for (std::size_t i = 0; i < count; ++i) {
+        w.u16(stacks[i].petalIndex);
+        w.u8(static_cast<std::uint8_t>(stacks[i].rarity));
+        w.u32(stacks[i].count);
+    }
+    send(w);
+}
+
+void NetClient::requestTitanForge(std::uint16_t petalIndex) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::TitanForge);
+    w.u16(petalIndex);
+    send(w);
+}
+
+void NetClient::requestTitanHolder(std::uint16_t petalIndex) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::TitanHolder);
+    w.u16(petalIndex);
+    send(w);
+}
+
+const std::string* NetClient::titanHolder(std::uint16_t petalIndex) const {
+    const auto found = titanHolders_.find(petalIndex);
+    return found == titanHolders_.end() ? nullptr : &found->second;
+}
+
+void NetClient::requestUpgradeSkill(SkillId skill, int tier) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::UpgradeSkill);
+    w.u8(static_cast<std::uint8_t>(skill));
+    w.u8(static_cast<std::uint8_t>(tier));
+    send(w);
+}
+
+void NetClient::requestResetSkills() {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::ResetSkills);
+    send(w);
+}
+
+void NetClient::requestBuyPetal(std::uint16_t petalIndex, Rarity rarity, int offerSlot) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::BuyPetal);
+    w.u16(petalIndex);
+    w.u8(static_cast<std::uint8_t>(rarity));
+    w.u8(offerSlot >= 0 && offerSlot < net::kNoShopOffer ? static_cast<std::uint8_t>(offerSlot)
+                                                         : net::kNoShopOffer);
+    send(w);
+}
+
+void NetClient::requestRollKillCoins() {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::RollKillCoins);
+    send(w);
+}
+
+void NetClient::requestRedeemCode(const std::string& code) {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::RedeemCode);
+    w.str(code);
+    send(w);
+}
+
+void NetClient::handleCraftResult(ByteReader& reader) {
+    CraftOutcome outcome;
+    outcome.success = reader.boolean();
+    outcome.petalIndex = reader.u16();
+    outcome.rarity = clampRarity(reader.u8());
+    // At most a fifth of a kMaxStackCount pool, so always inside an int.
+    outcome.crafted = static_cast<int>(
+        std::min<std::uint32_t>(reader.u32(), static_cast<std::uint32_t>(kMaxStackCount)));
+    outcome.petalsReturned = reader.u8();
+    outcome.reason = reader.str();
+    if (!reader.ok()) return;
+    outcome.pending = true;
+    craftOutcome_ = std::move(outcome);
+}
+
+void NetClient::handleOracleResult(ByteReader& reader) {
+    OracleOutcome outcome;
+    outcome.success = reader.boolean();
+    outcome.petalIndex = reader.u16();
+    outcome.rarity = clampRarity(reader.u8());
+    outcome.crafted = reader.u16();
+    outcome.spent = reader.u32();
+    outcome.reason = reader.str();
+    if (!reader.ok()) return;
+    outcome.pending = true;
+    oracleOutcome_ = std::move(outcome);
+}
+
+void NetClient::handleTradeResult(ByteReader& reader) {
+    TradeOutcome outcome;
+    outcome.success = reader.boolean();
+    outcome.petalIndex = reader.u16();
+    outcome.rarity = clampRarity(reader.u8());
+    outcome.receivedIndex = reader.u16();
+    outcome.reason = reader.str();
+    if (!reader.ok()) return;
+    outcome.pending = true;
+    tradeOutcome_ = std::move(outcome);
+}
+
+void NetClient::handleTitanForgeResult(ByteReader& reader) {
+    TitanForgeOutcome outcome;
+    outcome.success = reader.boolean();
+    outcome.petalIndex = reader.u16();
+    outcome.reason = reader.str();
+    if (!reader.ok()) return;
+    outcome.pending = true;
+    titanForgeOutcome_ = std::move(outcome);
+}
+
+void NetClient::handleAssembleResult(ByteReader& reader) {
+    AssembleOutcome outcome;
+    outcome.success = reader.boolean();
+    outcome.rarity = clampRarity(reader.u8());
+    outcome.recipe = reader.u8();
+    outcome.made = reader.u16();
+    outcome.reason = reader.str();
+    if (!reader.ok()) return;
+    outcome.pending = true;
+    assembleOutcome_ = std::move(outcome);
+}
+
+void NetClient::handleAbsorbResult(ByteReader& reader) {
+    AbsorbOutcome outcome;
+    outcome.success = reader.boolean();
+    outcome.xpGained = reader.f64();
+    outcome.absorbed = reader.u32();
+    outcome.reason = reader.str();
+    if (!reader.ok()) return;
+    outcome.pending = true;
+    absorbOutcome_ = std::move(outcome);
+}
+
+void NetClient::handleTitanHolder(ByteReader& reader) {
+    const std::uint16_t petalIndex = reader.u16();
+    std::string holder = reader.str();
+    if (!reader.ok()) return;
+    titanHolders_[petalIndex] = std::move(holder);
+}
+
+void NetClient::handleShopResult(ByteReader& reader) {
+    ShopOutcome outcome;
+    const auto kind = static_cast<net::ShopResultKind>(reader.u8());
+    outcome.redeem = kind == net::ShopResultKind::Redeem;
+    outcome.killCoinRoll = kind == net::ShopResultKind::KillCoinRoll;
+    outcome.ok = reader.boolean();
+    outcome.stars = reader.f64();
+    outcome.message = reader.str();
+    outcome.petalIndex = reader.u16();
+    outcome.rarity = clampRarity(reader.u8());
+    if (!reader.ok()) return;
+    outcome.pending = true;
+    shopOutcome_ = std::move(outcome);
+}
+
+void NetClient::handleAchievements(ByteReader& reader) {
+    const std::uint16_t count = reader.u16();
+    std::vector<AchievementState> next(static_cast<std::size_t>(kAchievementCount));
+    for (std::uint16_t i = 0; i < count; ++i) {
+        const std::uint8_t flags = reader.u8();
+        const double progress = reader.f64();
+        if (!reader.ok()) return;
+        // Rows past this build's table are a newer server's; the handshake
+        // keeps that from happening, and they are skipped if it ever does.
+        if (i >= kAchievementCount) continue;
+        AchievementState& state = next[i];
+        state.claimed = (flags & net::kAchievementClaimed) != 0;
+        state.styleWorn = (flags & net::kAchievementStyleWorn) != 0;
+        state.progress = std::isfinite(progress) && progress > 0 ? progress : 0.0;
+    }
+    if (!reader.ok()) return;
+    achievements_ = std::move(next);
+}
+
+int NetClient::claimableAchievements() const {
+    int count = 0;
+    const std::size_t rows =
+        std::min(achievements_.size(), static_cast<std::size_t>(kAchievementCount));
+    for (std::size_t i = 0; i < rows; ++i) {
+        if (!achievements_[i].claimed && achievements_[i].progress >= kAchievements[i].target) ++count;
+    }
+    return count;
+}
+
+void NetClient::requestAchievements() {
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::RequestAchievements);
+    send(w);
+}
+
+void NetClient::claimAchievement(int index) {
+    if (index < 0 || index >= kAchievementCount) return;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::ClaimAchievement);
+    w.u16(static_cast<std::uint16_t>(index));
+    send(w);
+}
+
+void NetClient::setNameStyle(int index) {
+    if (index >= kAchievementCount) return;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::SetNameStyle);
+    w.u16(index < 0 ? std::uint16_t{0xFFFF} : static_cast<std::uint16_t>(index));
+    send(w);
+}
+
+} // namespace flix

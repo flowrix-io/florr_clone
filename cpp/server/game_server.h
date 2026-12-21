@@ -1,11 +1,7 @@
 #pragma once
-// The authoritative game server: one world, one fixed-rate tick, N clients.
-//
-// Everything the simulation needs is owned here and passed down. Systems hold
-// no global state and no references to each other -- they are given the world
-// and whatever read-only services they need, and they communicate through
-// components and the command buffer. That is what makes them testable in
-// isolation and what keeps the tick order legible in one function.
+// GameServer owns the world, connections and systems. Follow the fixed-rate
+// tick in game_server.cpp for the order of simulation, rewards and snapshots.
+// Systems share state through components and queue structural changes.
 
 #include <array>
 #include <atomic>
@@ -25,6 +21,7 @@
 #include "server/bot_ai.h"
 #include "server/cluster/membership.h"
 #include "server/db.h"
+#include "server/farming_boost.h"
 #include "server/replication.h"
 #include "server/session.h"
 #include "server/squads.h"
@@ -224,7 +221,7 @@ struct ServerConfig {
 };
 
 class GameServer : public net::TransportHandler {
-public:
+  public:
     GameServer();
     ~GameServer() override;
 
@@ -279,8 +276,7 @@ public:
     ///
     /// Deliberately not reachable from a socket: no message carries it and no
     /// chat command calls it.
-    bool grantAdmin(const std::string& sessionToken,
-                    const std::string& requiredUsername = {});
+    bool grantAdmin(const std::string& sessionToken, const std::string& requiredUsername = {});
     /// Offline-build hook: changes only the account identified by the
     /// server-issued session token. The embedded page is its sole caller; no
     /// client message exposes this method in a network build.
@@ -291,8 +287,8 @@ public:
     /// gives a petal designed in the skin studio just before it reloads with
     /// that petal added (offline/main.cpp) -- so it is checked for shape only.
     /// No message reaches it.
-    bool grantLocalPetal(const std::string& sessionToken, const std::string& petalId,
-                         Rarity rarity, int count);
+    bool grantLocalPetal(const std::string& sessionToken, const std::string& petalId, Rarity rarity,
+                         int count);
 
     /// Safe to call from a signal handler: it only stores to an atomic flag,
     /// and the shutdown work itself happens on the main thread.
@@ -402,7 +398,7 @@ public:
     void onMessage(net::Connection& c, ByteReader& reader) override;
     void onDisconnect(net::Connection& c, const std::string& reason) override;
 
-private:
+  private:
     // -- sharding: the gateway (server/cluster/gateway.cpp) ------------------
 
     struct Gateway;
@@ -625,8 +621,7 @@ private:
     void shHostedChanged();
     void shSendChat(net::ChatChannel, const std::string& author, const std::string& text,
                     std::uint32_t speakerNetId, const std::vector<net::ConnectionId>& recipients);
-    void shNotify(const std::string& type, const std::string& message,
-                  const std::string& subject);
+    void shNotify(const std::string& type, const std::string& message, const std::string& subject);
     void shTitanForged(const Session&, std::uint16_t petalIndex);
     void shUniversalFound(const Session&, std::uint16_t petalIndex);
     void shAskTitanHolder(const Session&, std::uint16_t petalIndex);
@@ -923,7 +918,7 @@ private:
         std::string id, question, author;
         std::vector<std::string> options;
         std::vector<int> counts;
-        std::unordered_map<std::string,int> votes;
+        std::unordered_map<std::string, int> votes;
         double endsAtMillis = 0;
         bool active = false;
     } poll_;
@@ -934,7 +929,7 @@ private:
     void broadcastPollState(const std::string& voter = {});
     void runPollRequest(Session&, net::Connection&, const Json&);
     void expirePoll();
-    void runMarket(Session&,net::Connection&,const Json&);
+    void runMarket(Session&, net::Connection&, const Json&);
     /// The shop's Lock button (server/shop.cpp): kind "shop" on the same JSON
     /// channel as the market.
     void runShopLock(Session&, net::Connection&, const Json&);
@@ -944,9 +939,10 @@ private:
     void expireMarketListings();
     void syncCommerceAccount(const std::string&);
     std::vector<int> collectionRanks_;
-    double nextMarketGiftCheckMillis_=0,nextMarketExpiryCheckMillis_=0;
+    double nextMarketGiftCheckMillis_ = 0, nextMarketExpiryCheckMillis_ = 0;
     void handleAdminTools(Session&, net::Connection&, ByteReader&);
-    void sendAdminTools(Session&, net::Connection&, const std::string&, bool, const std::string&, const Json& = Json::object());
+    void sendAdminTools(Session&, net::Connection&, const std::string&, bool, const std::string&,
+                        const Json& = Json::object());
     /// Writes one `/admin` line to the admin log (server/admin_log.h): who,
     /// at what standing, and the command with its secrets blanked. A no-op
     /// on a shard, whose gateway writes it.
@@ -954,8 +950,7 @@ private:
     /// One page of the admin log, newest first, for the `/admin history`
     /// menu: `offset` records in, those matching `filter` (a username or any
     /// part of a command, case ignored). `open` tells the client to show it.
-    void sendAdminHistory(Session&, net::Connection&, int offset, const std::string& filter,
-                          bool open);
+    void sendAdminHistory(Session&, net::Connection&, int offset, const std::string& filter, bool open);
     void handlePublishSkin(Session&, net::Connection&, ByteReader&);
     void handleEditSkin(Session&, net::Connection&, ByteReader&);
     void handleEquipSkin(Session&, net::Connection&, ByteReader&);
@@ -992,8 +987,7 @@ private:
                            bool gone, const std::string& message);
     /// One node of an account's document or of a table, or false when the
     /// document or the path no longer exists.
-    bool sendAdminDbAccount(net::Connection&, const std::string& username,
-                            const net::AdminDbPath&);
+    bool sendAdminDbAccount(net::Connection&, const std::string& username, const net::AdminDbPath&);
     bool sendAdminDbTable(net::Connection&, const std::string& table, const net::AdminDbPath&);
     std::uint8_t adminDbAccountFlags(const Account&) const;
     void adminDbList(net::Connection&, const std::string& search, std::uint32_t offset);
@@ -1042,8 +1036,8 @@ private:
     /// -- what `give` writes -- and never from an arena run's scratch kit.
     /// Answered as gone unless `target` still holds `username`, the account
     /// the panel picked it as.
-    void sendDashboardInventory(net::Connection&, net::ConnectionId target,
-                                const std::string& username, std::uint32_t offset);
+    void sendDashboardInventory(net::Connection&, net::ConnectionId target, const std::string& username,
+                                std::uint32_t offset);
     /// How a Control or Release request went, for the panel's status line.
     void sendDashboardResult(net::Connection&, bool ok, const std::string& message);
     /// Tells `controller`'s client whose flower it is steering now, if anybody's.
@@ -1099,6 +1093,7 @@ private:
     /// Builds the arena's Tiled map from `layout` (shared/game/admin_arena.h)
     /// and installs it. False, with nothing changed, when the result would
     /// leave nowhere to stand.
+    void syncKitPvp(Entity player, bool enabled);
     bool installHostedArena(AdminArenaLayout layout, std::string& errorOut);
     void saveHostedArena();
     void refreshHostedArena(bool reset);
@@ -1191,8 +1186,7 @@ private:
     /// Spawns the chamber's next wave. `resume`, when given, is the part of
     /// that wave still standing when a run was parked: those mobs only, at
     /// their spots, instead of the whole wave on its ring.
-    void spawnTrialWave(TrialRun&, double nowMillis,
-                        const std::vector<TrialMobSpot>* resume = nullptr);
+    void spawnTrialWave(TrialRun&, double nowMillis, const std::vector<TrialMobSpot>* resume = nullptr);
     /// A restart or an update would otherwise end every trial in progress.
     /// Called first thing in shutdown(): each run still being played is
     /// written onto its owner's account (`trialRun`) -- floor, chamber, wave,
@@ -1485,47 +1479,31 @@ private:
     bool squadAcceptsBiome(const Squad&, SquadMemberId who) const;
     /// The line refusing them, or empty when squadAcceptsBiome() says yes --
     /// `whoLabel` is how it names them ("You are", "bob is").
-    std::string squadBiomeRefusal(const Squad&, SquadMemberId who,
-                                  const std::string& whoLabel) const;
+    std::string squadBiomeRefusal(const Squad&, SquadMemberId who, const std::string& whoLabel) const;
     /// Takes a member out of their squad when they have just arrived in a
     /// biome the rest of it is not in. Called from the two places a flower
     /// changes realm: a fresh body, and a pad.
     void enforceSquadBiome(SquadMemberId);
 
-    // -- chat commands -----------------------------------------------------
-    //
-    // Implemented in server/chat_commands.cpp. A chat line beginning with '/'
-    // never reaches the global channel: it is answered, refused, or reported
-    // unknown, which is the difference between a command surface and a player
-    // typing "/help" at everyone.
-
-    /// True when `message` was a command -- handled, refused or unknown -- and
-    /// must not be broadcast. False means an ordinary chat line.
+    // Slash commands are private, even when the verb is unknown.
     bool handleChatCommand(Session&, net::Connection&, const std::string& message);
-
-    /// One `/squad ...` line, already split into its subcommand and first
-    /// argument. Both spellings the reference accepts -- `/squad invite x` and
-    /// `/squad-invite x` -- are rewritten into this one shape before they get
-    /// here, so the two cannot drift apart.
+    bool handleChannelCommand(Session&, net::Connection&, const std::string& verb,
+                              const std::string& argument);
+    void runGuildCommand(Session&, net::Connection&, const std::string& verb,
+                         const std::string& argument);
+    bool handleInfoCommand(Session&, net::Connection&, const std::string& verb,
+                           const std::string& argument);
     void runSquadCommand(Session&, net::Connection&, const std::string& sub,
                          const std::string& argument);
+    std::string commandHelp(const Session&) const;
+    void sendSystem(net::Connection&, const std::string& text);
 
-    /// One `/admin` (or `/cmd`) body, already stripped of its prefix. The
-    /// caller has checked that this session may run it.
+    // Check access before dispatching to any of these handlers.
+    class AdminCommand;
     void runAdminCommand(Session&, net::Connection&, const std::string& command);
-    /// `/mod`: what a chat moderator does -- mute, unmute, the muted list and
-    /// the chat filter's terms. Admins reach it too (chatModerates).
     void runModCommand(Session&, net::Connection&, const std::string& command);
-    /// `/mod terms ...`, for runModCommand.
     void runChatTermsCommand(Session&, net::Connection&, const std::vector<std::string>& words,
                              const std::string& rest);
-
-    /// One System line to one connection. Console output is one line per
-    /// message rather than one message with embedded newlines, where the
-    /// browser build joined its lines with `<br/>`; the client parses that
-    /// markup as well (shared/game/markup.cpp), so a reply may be either, and
-    /// /help and /guild-info are one message joined with `<br/>`.
-    void sendSystem(net::Connection&, const std::string& text);
 
     // -- scheduled restart -------------------------------------------------
     //
@@ -1605,8 +1583,7 @@ private:
     /// admin, and a moderator who holds no admin console reaches neither
     /// another moderator nor one of them.
     /// True when the account's flag changed.
-    bool setMuted(const Session& session, const std::string& username, bool muting,
-                  std::string& said);
+    bool setMuted(const Session& session, const std::string& username, bool muting, std::string& said);
     /// The accounts a console account command (clear_skin_votes, mute,
     /// grant_mod, block_guests, ...) was given in `words[from...]`: usernames,
     /// each an account exactly, or -- once any word holds a search's `:`, `<`,
@@ -1622,8 +1599,8 @@ private:
     };
     /// False, with a sentence in `error`, for a name no account has, a search
     /// that does not parse, or a search that finds nobody.
-    bool commandAccounts(const std::vector<std::string>& words, std::size_t from,
-                         CommandAccounts& out, std::string& error);
+    bool commandAccounts(const std::vector<std::string>& words, std::size_t from, CommandAccounts& out,
+                         std::string& error);
     /// What `session` mutes and unmutes as, for the server log and the
     /// account's mute history: "the server owner", "tier 2", "tier 3, lent by
     /// X" for a temporary grant, or "chat moderator".
@@ -1637,7 +1614,7 @@ private:
     /// command exists for -- so the session is optional and the entity is not.
     struct CommandTarget {
         Entity entity = NULL_ENTITY;
-        Session* session = nullptr;   ///< null for a bot
+        Session* session = nullptr; ///< null for a bot
         /// For output: the account name, or a bot's nameplate, since a bot
         /// owns no account. Never a person's nameplate, so a confirmation
         /// names who was actually acted on.
@@ -1721,7 +1698,13 @@ private:
     /// top damage shares on the mob it last hit. Called once per snapshot for
     /// each playing session; sends at most every 250 ms, and a clear when the
     /// fight ends.
-    void sendMobDamageBoard(Session&, net::Connection&, double nowMillis);
+    // Every viewer in a replication pass sees the same damage rankings.
+    struct BoardResult {
+        std::vector<Entity> recipients;
+        bool hasContributors = false;
+    };
+    using BoardResults = std::unordered_map<Entity, BoardResult>;
+    void sendMobDamageBoard(Session&, net::Connection&, double nowMillis, BoardResults&);
     /// The shop's own reply channel. A refused purchase or code is a modal on
     /// the shop card in the reference, not a line in the chat, so it cannot
     /// travel as a Notice.
@@ -1763,8 +1746,7 @@ private:
                         const std::string& to, std::string& text);
     /// A Local line, to every player in the speaker's realm whose viewport has
     /// the speaker's flower on it, the speaker included.
-    void sendLocalChat(const Session& speaker, const std::string& text,
-                       std::uint32_t speakerNetId);
+    void sendLocalChat(const Session& speaker, const std::string& text, std::uint32_t speakerNetId);
     /// The backlog broadcastChat keeps, as one ChatHistory message. Sent once
     /// per authentication, which is the moment broadcastChat starts including
     /// this connection -- so the backlog and the live stream meet exactly.
@@ -2078,8 +2060,7 @@ private:
     /// and customRuns_), never an account's. A forge or a find there takes
     /// it from every other run, as takeUniversals does from accounts, and an
     /// admin's is outside the rule as there (tracksUniversals).
-    int takeCustomUniversals(std::uint16_t petalIndex, const std::string& keeperId,
-                             UniversalTaken how);
+    int takeCustomUniversals(std::uint16_t petalIndex, const std::string& keeperId, UniversalTaken how);
     /// Who holds `petalIndex` at universal in the Custom mode, for its titan
     /// to name; empty when nobody does.
     std::string customUniversalHolderName(std::uint16_t petalIndex) const;
@@ -2140,8 +2121,7 @@ private:
     /// same damage-sorted ledger bankKills() paid the bounty out of; with no
     /// player to credit the line is just "has been defeated!". A summon (Pet)
     /// is never announced.
-    void announceBossDefeat(Entity mob, const MobType&,
-                            const std::vector<Bounty::Share>& ranked);
+    void announceBossDefeat(Entity mob, const MobType&, const std::vector<Bounty::Share>& ranked);
     /// Whether a dying mob counts as a BOSS for chat: super or above, and not
     /// one whose spawn went unannounced -- a prestige twin's super, a wave's
     /// below eternal, a QuietBoss -- nor a summon or a centipede's bead.
@@ -2455,8 +2435,7 @@ private:
     Vec2 botSteerAroundWalls(Realm, Vec2 from, Vec2 direction,
                              double probeDistance = kTileSize * 1.2) const;
     /// A steering bias away from every nearby mob except the one being fought.
-    Vec2 botAvoidMobs(Realm, Vec2 at, Entity except, Vec2 heading,
-                      double sidePreference = 1.0);
+    Vec2 botAvoidMobs(Realm, Vec2 at, Entity except, Vec2 heading, double sidePreference = 1.0);
     /// Watches for the one unambiguous fault: a bot asking to move and not
     /// moving. Returns true while an escape manoeuvre is running.
     bool botHandleStuck(Bot&, double nowMillis);
@@ -2464,8 +2443,8 @@ private:
     /// Follows a cached A* path toward `goal`, recomputing when it goes stale
     /// and smoothing it against line of sight. False when there is no usable
     /// path, which is the caller's cue to steer directly.
-    bool botFollowPath(Bot&, double nowMillis, Vec2 goal, double speedMultiplier,
-                       double avoidStrength, Entity engaging = NULL_ENTITY);
+    bool botFollowPath(Bot&, double nowMillis, Vec2 goal, double speedMultiplier, double avoidStrength,
+                       Entity engaging = NULL_ENTITY);
     bool botFindPath(Realm, Vec2 start, Vec2 goal, std::vector<Vec2>& out);
     /// Fills `scratch`'s walk grid for `realm`: see BotPathScratch::open.
     void botBuildWalkGrid(Realm, BotPathScratch& scratch) const;
@@ -2590,6 +2569,8 @@ private:
     int botCountOverride_ = -1;
 
     std::unordered_map<net::ConnectionId, Session> sessions_;
+    // Reconnecting to this server keeps the account's boost and leftover loot.
+    std::unordered_map<std::string, farm_boost::State> farmingBoosts_;
     std::unordered_map<net::ConnectionId, ClientView> views_;
     /// Each backed-up client's own pickup cues from the snapshots it was not
     /// sent, carried to the next one that goes (Replicator::Frame::heldEvents).
@@ -2929,7 +2910,7 @@ private:
         net::ChatChannel channel = net::ChatChannel::Global;
         std::string author;
         std::string text;
-        std::int64_t sentAtMillis = 0;   ///< Unix time, Database::nowMillis
+        std::int64_t sentAtMillis = 0; ///< Unix time, Database::nowMillis
         std::uint64_t messageId = 0;
     };
     /// The last lines said to everyone, oldest first. Only broadcastChat

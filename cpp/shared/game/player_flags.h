@@ -12,26 +12,26 @@
 namespace flix {
 
 enum FaceFlag : std::uint8_t {
-    FaceNone          = 0,
-    FacePoisoned      = 1 << 0,
-    FaceDandelioned   = 1 << 1,
-    FaceDeadEyes      = 1 << 2,
-    FaceSquareEyes    = 1 << 3,
-    FaceAttacking     = 1 << 4,
-    FaceDefending     = 1 << 5,
+    FaceNone = 0,
+    FacePoisoned = 1 << 0,
+    FaceDandelioned = 1 << 1,
+    FaceDeadEyes = 1 << 2,
+    FaceSquareEyes = 1 << 3,
+    FaceAttacking = 1 << 4,
+    FaceDefending = 1 << 5,
     FaceHasCorruption = 1 << 6,
     /// A worn bandage is holding the flower up past a killing blow (florr's
     /// Undead): drawn in the undead green, wrapped in the bandage.
-    FaceUndead        = 1 << 7,
+    FaceUndead = 1 << 7,
 };
 
 enum EquipFlag : std::uint16_t {
-    EquipNone     = 0,
-    EquipCutter   = 1 << 0,
+    EquipNone = 0,
+    EquipCutter = 1 << 0,
     EquipThirdEye = 1 << 1,
     EquipObserver = 1 << 2,
     EquipAntennae = 1 << 3,
-    EquipTest1    = 1 << 4,
+    EquipTest1 = 1 << 4,
     /// Set alongside EquipCutter for the lightning cutter, so the client can
     /// paint its cyan blade. Derived in the content loader from the petal id --
     /// see parsePetal() for why it is not written in petals.json.
@@ -53,8 +53,8 @@ enum EquipFlag : std::uint16_t {
 };
 
 enum PlayerRenderFlag : std::uint32_t {
-    PlayerRenderNone    = 0,
-    PlayerRenderGlitch  = 1 << 2,
+    PlayerRenderNone = 0,
+    PlayerRenderGlitch = 1 << 2,
 };
 
 /// Bits 0 and 1 were the Pumpkin and Robot skins, removed 2026-11-02. The

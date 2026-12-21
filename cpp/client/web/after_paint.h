@@ -13,8 +13,8 @@ namespace flix::web {
 inline void afterPaint(void (*run)()) {
     static void (*pending)() = nullptr;
     pending = run;
-    emscripten_async_call(
-        [](void*) { emscripten_async_call([](void*) { pending(); }, nullptr, -1); }, nullptr, -1);
+    emscripten_async_call([](void*) { emscripten_async_call([](void*) { pending(); }, nullptr, -1); },
+                          nullptr, -1);
 }
 
 } // namespace flix::web

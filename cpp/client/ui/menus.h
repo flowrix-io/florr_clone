@@ -1,18 +1,9 @@
 #pragma once
-// The game's menus: inventory, crafting, talents, bestiary, shop, skins,
-// leaderboard and settings.
+// Panels share the same screen space. Opening one closes the previous
+// panel so a drag can only land on a visible target.
 //
-// One menu is open at a time. That is a deliberate rule rather than a
-// limitation: every panel is anchored to the same place, they overlap, and a
-// stack of them would leave the player dragging petals into a panel they
-// cannot see. Opening one closes whatever was open, exactly as pressing its
-// key again closes it.
-//
-// The panels are immediate-mode. Each one lays itself out, hit-tests, acts and
-// draws in a single pass, so there is no retained widget tree to leave stale
-// and no second copy of the layout for the input pass to drift away from. What
-// they DO keep between frames is genuinely stateful: a scroll offset, what is
-// being dragged, how far an animation has run.
+// Each panel lays out its controls, handles input and draws in one pass.
+// Only ongoing interactions, scroll offsets and animations survive a frame.
 
 #include <array>
 #include <cstdint>
@@ -165,15 +156,14 @@ bool boundKeyDown(const Window& window, Key key);
 bool boundKeyPressed(const Window& window, Key key);
 
 enum class AdminCursorChord { None, Kill, Teleport };
-inline AdminCursorChord adminCursorChord(bool enabled, bool minus, bool backspace,
-                                         bool shift, bool equals, bool ctrl) {
+inline AdminCursorChord adminCursorChord(bool enabled, bool minus, bool backspace, bool shift,
+                                         bool equals, bool ctrl) {
     if (!enabled || ctrl) return AdminCursorChord::None;
     if (shift && equals) return AdminCursorChord::Teleport;
     if (minus && backspace) return AdminCursorChord::Kill;
     return AdminCursorChord::None;
 }
 AdminCursorChord adminCursorChord(const Window&, bool enabled);
-
 
 /// The loadout the bar draws: ten primary slots, ten secondary slots under
 /// them, and a trash slot at the end of the second row.
@@ -310,7 +300,7 @@ struct ClientSettings {
     /// Shows the grey bug button in the top strip, which is the only way into
     /// the debug panel. Off by default, exactly as `debugMenuEnabled` was.
     bool showDebugButton = false;
-    int marketListingSort=1,marketOrderSort=1;
+    int marketListingSort = 1, marketOrderSort = 1;
     std::string marketRarityFilter;
     /// Asks the leaderboard to rank admin accounts too, which the server
     /// otherwise leaves off. Off by default; the TypeScript client kept the
@@ -440,7 +430,7 @@ struct DragState {
     Source source = Source::None;
     std::uint16_t petalIndex = kNoPetal;
     Rarity rarity = Rarity::Common;
-    int slot = -1;              ///< the loadout slot a LoadoutSlot drag left
+    int slot = -1; ///< the loadout slot a LoadoutSlot drag left
     bool active() const { return source != Source::None; }
     void clear() { *this = DragState{}; }
 };
@@ -558,7 +548,7 @@ struct MenuContext {
 
 /// The petal inventory: every stack the account owns, grouped by tier.
 class InventoryPanel {
-public:
+  public:
     /// Returns false when the panel asked to be closed.
     bool render(MenuContext&);
     void reset();
@@ -573,8 +563,7 @@ public:
     /// kNoPetal.
     std::uint16_t hoveredPetal() const { return hoveredPetal_; }
 
-private:
-
+  private:
     ui::Scroller scroll_;
     std::uint16_t hoveredPetal_ = kNoPetal;
     /// One slot per item TYPE at its best tier, instead of one per tier.
@@ -650,8 +639,8 @@ void fillQuadRound(Canvas&, Rect, double radius, std::uint32_t rgb);
 /// is `rect` shrunk by border/2 and rounded `radius`. Hovered the face goes
 /// c * 0.9 + 25.5 a channel, pressed (held, or forced -- an open tab) c * 0.9;
 /// the rim never changes.
-void drawFlorrButton(Canvas&, Rect rect, std::uint32_t face, double border, double radius,
-                     bool hovered, bool pressed);
+void drawFlorrButton(Canvas&, Rect rect, std::uint32_t face, double border, double radius, bool hovered,
+                     bool pressed);
 /// florr's close button in the 25-square `square`: a b4 r4 button of
 /// #BB5555 on its borderOf rim with a #CCCCCC cross.
 void drawFlorrClose(Canvas&, Rect square, bool hovered, bool pressed);
@@ -710,8 +699,8 @@ void drawSlotTile(Canvas&, const SpriteCache&, Vec2 centre, double side, double 
 /// `tint` -- a rarity's colour -- once it can. Only a usable button answers
 /// the cursor, florr's way: hovered, its face is 10% toward white; pressed,
 /// 10% toward black. The rim is borderOf(face) either way.
-void drawSlotButton(Canvas&, Rect, const char* label, std::optional<std::uint32_t> tint,
-                    bool hovered, bool pressed = false);
+void drawSlotButton(Canvas&, Rect, const char* label, std::optional<std::uint32_t> tint, bool hovered,
+                    bool pressed = false);
 /// The odds under the button.
 void drawSlotChance(Canvas&, const SlotCardLayout&, const std::string& text);
 /// The line of text, in the labels' white or in `ink`; `second` is the
@@ -739,7 +728,7 @@ struct SlotCell {
 /// every tier, whether or not the account holds one, so the grid says what the
 /// card is for on a fresh account too.
 class SlotGrid {
-public:
+  public:
     struct Pick {
         std::uint16_t petalIndex = kNoPetal;
         Rarity rarity = Rarity::Common;
@@ -753,12 +742,12 @@ public:
     /// it clickable -- held, and not greyed.
     /// `shown`, when given, is the profile the grid reads in place of the
     /// live one -- a craft holds the bag as it was until its outcome shows.
-    std::optional<Pick> render(
-        MenuContext&, const SlotCardLayout&, const ui::PanelSkin&, bool withApex,
-        const std::function<SlotCell(std::uint16_t petalIndex, Rarity, std::uint32_t owned)>& look,
-        const Profile* shown = nullptr);
+    std::optional<Pick>
+    render(MenuContext&, const SlotCardLayout&, const ui::PanelSkin&, bool withApex,
+           const std::function<SlotCell(std::uint16_t petalIndex, Rarity, std::uint32_t owned)>& look,
+           const Profile* shown = nullptr);
 
-private:
+  private:
     ui::Scroller scroll_;
 };
 
@@ -768,7 +757,7 @@ private:
 /// scrolling a row at a time from `top` (measured from the card's top) to the
 /// card's bottom border.
 class SlotTierGrid {
-public:
+  public:
     /// The held cell under the cursor. A greyed one is reported too -- the
     /// titan still names who holds it -- but it is never drawn hovered.
     struct Pick {
@@ -780,12 +769,12 @@ public:
     /// How many rows the account's petals at `tier` make, `columns` to a row.
     static std::size_t rows(const Profile&, Rarity tier, std::size_t columns);
     /// Scrolls, draws, and returns the held cell under the cursor, if any.
-    std::optional<Pick> render(
-        MenuContext&, const SlotCardLayout&, const ui::PanelSkin&, Rarity tier,
-        std::size_t columns, double top,
-        const std::function<SlotCell(std::uint16_t petalIndex, std::uint32_t owned)>& look);
+    std::optional<Pick>
+    render(MenuContext&, const SlotCardLayout&, const ui::PanelSkin&, Rarity tier, std::size_t columns,
+           double top,
+           const std::function<SlotCell(std::uint16_t petalIndex, std::uint32_t owned)>& look);
 
-private:
+  private:
     ui::Scroller scroll_;
 };
 
@@ -810,7 +799,7 @@ struct SlotBurstShape {
 };
 
 class SlotMotion {
-public:
+  public:
     void clear();
 
     /// Steps the roll: `spin` eases to `spinTarget` rad/s while `rolling`
@@ -839,8 +828,7 @@ public:
     void vanish(Vec2 centre, double side, const ui::ItemTile& tile);
     /// A burst of `count` grains of `rarity`'s colour from `at`, each also
     /// carrying `carry` (the velocity of whatever threw them).
-    void burst(Vec2 at, Rarity rarity, int count, const SlotBurstShape& shape = {},
-               Vec2 carry = {});
+    void burst(Vec2 at, Rarity rarity, int count, const SlotBurstShape& shape = {}, Vec2 carry = {});
     /// The same, in `color` rather than a rarity's.
     void burst(Vec2 at, std::uint32_t color, int count, const SlotBurstShape& shape = {},
                Vec2 carry = {});
@@ -855,14 +843,14 @@ public:
     /// caller's, on the tiles it passes.
     void drawSlotScene(Canvas&, const SpriteCache&, const SlotCardLayout&, const ui::PanelSkin&,
                        double sinceClickMs, double dtMs, const ui::ItemTile* shown,
-                       std::uint32_t shownKey, const ui::ItemTile* result,
-                       std::uint32_t resultKey, const SlotBurstShape& shape);
+                       std::uint32_t shownKey, const ui::ItemTile* result, std::uint32_t resultKey,
+                       const SlotBurstShape& shape);
     /// Steps and draws the grains, then the vanishing tiles (call where
     /// each belongs in the paint order).
     void drawGrains(Canvas&, double dtMs);
     void drawVanishing(Canvas&, const SpriteCache&, double dtMs);
 
-private:
+  private:
     struct Grain {
         Vec2 position;
         Vec2 velocity;
@@ -903,7 +891,7 @@ int slotBurstGrains(Rarity rarity);
 /// the server rolls; a success shrinks the ring away and grows the upgrade in
 /// its middle. See menu_crafting.cpp.
 class CraftingPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     /// The window's width and height for this account: the grid's columns
@@ -913,7 +901,7 @@ public:
     /// system turns the window over to Absorb.
     bool takeSwitch() { return std::exchange(switchPressed_, false); }
 
-private:
+  private:
     enum class Phase : std::uint8_t { Idle, Spinning, Result };
 
     /// Adds up to one more batch of this petal to the staging area.
@@ -1003,7 +991,7 @@ private:
 /// throws a row of sparks off it. Every motion is florr's own, read out of
 /// that client (see menu_absorb.cpp).
 class AbsorbPanel {
-public:
+  public:
     bool render(MenuContext&);
     /// Empties the slot. The bar keeps what it has shown: like florr's, it
     /// carries on from where it was the last time the window was open.
@@ -1014,7 +1002,7 @@ public:
     /// system turns the window back over to Craft.
     bool takeSwitch() { return std::exchange(switchPressed_, false); }
 
-private:
+  private:
     /// What is in the slot, in the order it was picked: the first stands at
     /// the ring's three o'clock and the rest go round from there.
     struct Staged {
@@ -1095,14 +1083,14 @@ private:
 /// account waits, the line counts the minutes down in red and nothing can be
 /// staged. See menu_oracle.cpp.
 class OraclePanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     /// The window's width and height for this account: the grid's columns
     /// set the one and its rows the other.
     static Vec2 size(const Profile&);
 
-private:
+  private:
     enum class Phase : std::uint8_t { Idle, Pulsing, Result };
 
     /// Puts one upgrade's price of this petal in the slot, replacing whatever
@@ -1146,14 +1134,14 @@ private:
 /// while the account waits, the line counts the hours down in red and every
 /// stack sits on grey. See menu_trade.cpp.
 class TradePanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     /// The window's width and height for this account: the grid's columns
     /// set the one and its rows the other.
     static Vec2 size(const Profile&);
 
-private:
+  private:
     /// Trading: the petal has gone to the server and the slot is spinning it
     /// until the answer comes back.
     enum class Phase : std::uint8_t { Idle, Trading, Result };
@@ -1191,14 +1179,14 @@ private:
 /// roll: the forge spins the slot and the universal pops in with a burst.
 /// See menu_titan.cpp.
 class TitanPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     /// The window's width and height for this account: the grid's columns
     /// set the one and its rows the other.
     static Vec2 size(const Profile&);
 
-private:
+  private:
     /// Forging: the five have gone to the server and the ring is closing on
     /// them until the answer comes back.
     enum class Phase : std::uint8_t { Idle, Forging, Result };
@@ -1239,7 +1227,7 @@ private:
 /// off and one that adds one. A row of recipe choices adds any alternatives
 /// this station offers at its tier and map. See menu_assembler.cpp.
 class AssemblerPanel {
-public:
+  public:
     /// `mobIndex`, `tier` and `recipe` are the assembler the flower is
     /// standing at: whose recipes, at what tier, and which one it makes.
     bool render(MenuContext&, std::uint16_t mobIndex, Rarity tier, std::uint8_t recipe);
@@ -1247,7 +1235,7 @@ public:
     /// The card's body and its recipe-choice row, with no inventory grid.
     static Vec2 size();
 
-private:
+  private:
     enum class Phase : std::uint8_t { Idle, Assembling, Result };
 
     SlotMotion motion_;
@@ -1284,8 +1272,8 @@ private:
     double seatShow_ = 1.0;
     /// The same for each product, and each one's pop.
     static_assert(kAssemblerMaxOutputs == 5, "one initialiser per product");
-    std::array<std::uint32_t, kAssemblerMaxOutputs> resultKey_{
-        0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+    std::array<std::uint32_t, kAssemblerMaxOutputs> resultKey_{0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                                               0xFFFFFFFFu, 0xFFFFFFFFu};
     std::array<ui::ItemTile, kAssemblerMaxOutputs> resultTile_{};
     std::array<SlotMotion, kAssemblerMaxOutputs> pops_{};
 };
@@ -1307,16 +1295,16 @@ double galleryMobDiameter(const ContentRegistry& content, const SpriteCache& spr
 /// through `renderer`, and a centipede, its head on the plate's centre and
 /// one body segment behind, clipped to the plate.
 void drawGalleryMob(Canvas& canvas, const ContentRegistry& content, const SpriteCache& sprites,
-                    const WorldRenderer& renderer, std::uint16_t mobIndex, Rarity rarity,
-                    Rect plate, double timeSeconds);
+                    const WorldRenderer& renderer, std::uint16_t mobIndex, Rarity rarity, Rect plate,
+                    double timeSeconds);
 
 /// The Mob Gallery's card for mob `mob` at `rarity`: its name, tier, stats
 /// and drop table, beside `cellOnScreen` (the cell it describes, in screen
 /// coordinates), kept on screen and no higher than `minTop`. Painted at
 /// `opacity`, through `layer` while it is below one.
-void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds,
-                  std::uint16_t mob, Rarity rarity, Rect cellOnScreen, double minTop,
-                  double opacity, std::unique_ptr<Canvas>& layer);
+void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds, std::uint16_t mob,
+                  Rarity rarity, Rect cellOnScreen, double minTop, double opacity,
+                  std::unique_ptr<Canvas>& layer);
 
 /// Every mob in the bestiary's row order: mobs.json's own order, not the
 /// registry's sorted one. The profile card's gallery reads the same rows.
@@ -1325,14 +1313,14 @@ const std::vector<std::uint16_t>& galleryMobOrder();
 /// The bestiary: every mob at every tier it can appear at, and what the
 /// account has actually killed.
 class GalleryPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     static double preferredWidth();
     static double preferredHeight();
     static Rect bounds(int viewWidth, int viewHeight);
 
-private:
+  private:
     ui::Scroller scroll_;
 };
 
@@ -1343,7 +1331,7 @@ private:
 /// florr's grid, dragged sideways to scroll, and a node is bought by holding
 /// it down.
 class TalentsPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     /// The window's open progress (0 = 50 below the view, 1 = seated), which
@@ -1355,7 +1343,7 @@ public:
     }
     static Rect bounds(int viewWidth, int viewHeight);
 
-private:
+  private:
     struct Node {
         SkillId skill = SkillId::Damage;
         int tier = 0;
@@ -1419,10 +1407,13 @@ private:
 /// kill-coin roll (NpcService::KillCoins), which is not one of the shop's own
 /// tabs.
 class ShopPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
-    void openMarket(bool orders=false){mode_=Mode::Market;tab_=orders?Tab::Orders:Tab::Market;}
+    void openMarket(bool orders = false) {
+        mode_ = Mode::Market;
+        tab_ = orders ? Tab::Orders : Tab::Market;
+    }
     /// The Bounty Keeper's window: the kill-coin roll and nothing else.
     void openKillCoins() {
         mode_ = Mode::KillCoins;
@@ -1442,7 +1433,7 @@ public:
         closing_ = closing;
     }
 
-private:
+  private:
     /// Grouped by the window that shows them: the shop's three, Mr. Bee's
     /// two, the Bounty Keeper's one.
     enum class Tab : std::uint8_t { Offers, Challenges, Bonus, Market, Orders, KillCoins };
@@ -1455,7 +1446,7 @@ private:
 
 /// Cosmetic flower skins.
 class SkinsPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     /// Puts back the skin being made when the last page went away, and names
@@ -1475,13 +1466,13 @@ public:
 /// Account rankings, straight from the server, and for an admin the poll
 /// history beside them.
 class LeaderboardPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     static double preferredWidth();
     static Rect bounds(int viewWidth, int viewHeight);
 
-private:
+  private:
     ui::Scroller scroll_;
     bool requested_ = false;
     /// The admin-only Polls tab (renderPollResults) rather than the board.
@@ -1491,7 +1482,7 @@ private:
 
 /// Display switches, camera zoom and the menu keys.
 class SettingsPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     static double preferredWidth();
@@ -1501,7 +1492,7 @@ public:
     /// keystroke as a hotkey.
     bool capturingKey() const { return rebinding_ >= 0; }
 
-private:
+  private:
     ui::Scroller scroll_;
     int rebinding_ = -1;
 };
@@ -1510,27 +1501,27 @@ private:
 /// pick, the password, signing in to a different account, and Log Out. Pinned
 /// under the top icon row like the other corner cards.
 class AccountPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     static double preferredWidth();
     static double preferredHeight();
     static Rect bounds(int viewWidth, int viewHeight);
 
-private:
+  private:
     ui::Scroller scroll_;
 };
 
 /// The release notes, newest first. Pinned under the top icon row rather than
 /// beside the bottom column: it is an overlay, not one of the tall lists.
 class ChangelogPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     static double preferredWidth();
     static Rect bounds(int viewWidth, int viewHeight);
 
-private:
+  private:
     ui::Scroller scroll_;
 };
 
@@ -1540,13 +1531,13 @@ int changelogReleaseCount();
 
 /// Server notices, invites and rewards.
 class NotificationsPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     static double preferredWidth();
     static Rect bounds(int viewWidth, int viewHeight);
 
-private:
+  private:
     ui::Scroller scroll_;
 };
 
@@ -1566,34 +1557,34 @@ inline constexpr int kNotificationPage = 50;
 
 /// The player's guild: its roster, and the join/create form when they have none.
 class GuildPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     static Rect bounds(int viewWidth, int viewHeight);
 
-private:
+  private:
     ui::Scroller scroll_;
 };
 
 /// The admin's poll form, opened only by /admin createpoll. Results are on the
 /// leaderboard's Polls tab (renderPollResults).
 class PollCreatorPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
-    static Rect bounds(int w,int h);
+    static Rect bounds(int w, int h);
 };
 
 /// The admin log, opened only by `/admin history`: every `/admin` command the
 /// server has a record of, newest first, a page at a time, with a filter on
 /// who ran it or what it said. Full admins only, as the server checks.
 class AdminHistoryPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     static Rect bounds(int viewWidth, int viewHeight);
 
-private:
+  private:
     ui::Scroller scroll_;
     std::string filter_;
     ui::TextFieldState filterState_;
@@ -1612,7 +1603,7 @@ private:
 /// NetClient::playerProfileView() holds, so closing and reopening it does not
 /// ask the server again. Opened centred, like the poll creator.
 class PlayerProfilePanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     static double preferredWidth();
@@ -1622,7 +1613,7 @@ public:
     /// and the bag (Overview), and the kill index.
     enum class Tab { Overview, Index };
 
-private:
+  private:
     ui::Scroller scroll_;
     /// The card the scroll position belongs to: a new answer starts at the top.
     std::string shownName_;
@@ -1637,7 +1628,7 @@ private:
 /// on each one that is complete. Asks the server for progress on opening and
 /// every few seconds while it stays open.
 class AchievementsPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     static double preferredWidth();
@@ -1645,7 +1636,7 @@ public:
     static double preferredHeight(int viewHeight);
     static Rect bounds(int viewWidth, int viewHeight);
 
-private:
+  private:
     ui::Scroller scroll_;
     /// When the panel last asked for progress (MenuContext::timeSeconds), or
     /// negative to ask on the next frame.
@@ -1665,7 +1656,7 @@ private:
 /// broken down, and where the server's tick time goes. Reachable only while
 /// the settings switch that puts the bug button in the strip is on.
 class DebugPanel {
-public:
+  public:
     /// Which part of the panel is showing. Graphs are the history of a few
     /// whole-system numbers; Profiling is this frame's drawing broken down;
     /// Server is the last second of the server's tick, phase by phase.
@@ -1684,7 +1675,7 @@ public:
     /// two minutes of history the moment the panel is opened.
     void recordFrame(double dtSeconds, NetClient&);
 
-private:
+  private:
     /// One sample per second, so a graph holds about two minutes -- the same
     /// window the browser panel keeps.
     static constexpr int kHistory = 120;
@@ -1734,9 +1725,8 @@ private:
     /// drawn on a shared auto-scaled axis with the newest sample against the
     /// right edge, and the LAST of them tints the value text -- which is what
     /// lets a two-line graph read without a legend.
-    static void drawGraph(Canvas&, Rect plot, const std::string& label,
-                          const std::string& value, const std::vector<Series>& lines,
-                          const char* unit);
+    static void drawGraph(Canvas&, Rect plot, const std::string& label, const std::string& value,
+                          const std::vector<Series>& lines, const char* unit);
 };
 
 /// The asset browser: the files this client can reach -- the content embedded
@@ -1747,7 +1737,7 @@ private:
 /// on the same switch. Its state lives in menu_assets.cpp, at file scope, as
 /// the database editor's does; reopening it keeps the open file and its edits.
 class AssetsPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     static double preferredWidth();
@@ -1767,7 +1757,7 @@ public:
 /// request again. Its state lives in menu_admin_db.cpp, at file scope, as the
 /// guild panel's form does.
 class AdminDbPanel {
-public:
+  public:
     bool render(MenuContext&);
     void reset();
     static double preferredWidth();
@@ -1782,7 +1772,7 @@ public:
 /// Its state lives in menu_admin_dashboard.cpp, at file scope, as the database
 /// editor's does, and opening the panel starts it over.
 class AdminDashboardPanel {
-public:
+  public:
     bool render(MenuContext&);
     void showArena();
     static bool expanded();
@@ -1797,7 +1787,7 @@ public:
 // ---------------------------------------------------------------------------
 
 class MenuSystem {
-public:
+  public:
     /// Handles the menu hotkeys, Escape among them. Returns true when the key
     /// was consumed, so the game does not also act on it.
     bool handleKeys(Window&, bool adminCursorEnabled = false);
@@ -1911,7 +1901,7 @@ public:
     std::uint16_t inventoryPetalUnderPointer() const {
         return open_ == MenuId::Inventory ? inventory_.hoveredPetal() : kNoPetal;
     }
-    bool pollCapturesMouse(Vec2 mouse) const { return pollRect_.w>0 && pollRect_.contains(mouse); }
+    bool pollCapturesMouse(Vec2 mouse) const { return pollRect_.w > 0 && pollRect_.contains(mouse); }
 
     /// How far in from the left edge something hung under the top icon row
     /// has to start to clear the bottom column: that column's width as last
@@ -1947,9 +1937,7 @@ public:
 
     /// Feeds the debug panel one frame of samples. See DebugPanel::recordFrame
     /// for why this is not done inside render().
-    void recordDebugSample(double dtSeconds, NetClient& net) {
-        debug_.recordFrame(dtSeconds, net);
-    }
+    void recordDebugSample(double dtSeconds, NetClient& net) { debug_.recordFrame(dtSeconds, net); }
 
     ClientSettings& settings() { return settings_; }
     const ClientSettings& settings() const { return settings_; }
@@ -1991,7 +1979,7 @@ public:
     void loadSkinDraft(const std::string& path) { SkinsPanel::loadDraft(path); }
     void saveSkinDraft() { SkinsPanel::saveDraft(); }
 
-private:
+  private:
     const ProfilingStats* profiling_ = nullptr;
     static int canvasOpsMark();
     int opsStrip_ = 0;
@@ -2007,7 +1995,7 @@ private:
         StripAction action;
         const char* icon;
         bool topRow;
-        std::uint32_t fill;   ///< its border is borderOf(fill)
+        std::uint32_t fill; ///< its border is borderOf(fill)
     };
 
     /// The strip's slots, in the browser build's order. That order is at once
@@ -2035,8 +2023,8 @@ private:
     /// title screen gives it a fixed 900x210 region below centre; in game it
     /// owns the whole viewport at three-quarter scale. `renderer` is where the
     /// tiles' hit flashes come from (WorldRenderer::slotHitTint).
-    void drawLoadoutBar(Canvas&, Window&, NetClient&, const SpriteCache&,
-                        const WorldRenderer& renderer, double timeSeconds);
+    void drawLoadoutBar(Canvas&, Window&, NetClient&, const SpriteCache&, const WorldRenderer& renderer,
+                        double timeSeconds);
     /// Pick-up and drop, run AFTER the open panel has had the same click. The
     /// bar is painted under the panel and so must not answer for a press the
     /// panel is standing on top of.

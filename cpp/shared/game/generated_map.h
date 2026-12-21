@@ -80,6 +80,8 @@
 // origin, where the difficulty field is eased down to common.
 
 #include <cstdint>
+
+#include "shared/game/section_key.h"
 #include <list>
 #include <memory>
 #include <string>
@@ -100,8 +102,8 @@ struct Chunk;
 } // namespace worldgen
 
 struct GeneratedMapSpec {
-    std::string id;      ///< the entry's `generated` value; the realm's id
-    std::string seed;    ///< the generator's seed text
+    std::string id;   ///< the entry's `generated` value; the realm's id
+    std::string seed; ///< the generator's seed text
 };
 
 /// Reads a manifest entry. False, with the reason, for an entry that is not a
@@ -132,9 +134,13 @@ static_assert(kEndlessReachTiles <= (1 << 30) && kEndlessTiles > 0);
 inline constexpr int endlessChunkOf(int tile) {
     return tile >= 0 ? tile / kEndlessChunkTiles : -((-tile - 1) / kEndlessChunkTiles) - 1;
 }
-inline constexpr int endlessInChunk(int tile) { return tile - endlessChunkOf(tile) * kEndlessChunkTiles; }
+inline constexpr int endlessInChunk(int tile) {
+    return tile - endlessChunkOf(tile) * kEndlessChunkTiles;
+}
 /// Whether chunk index `c` (on either axis) is inside the realm.
-inline constexpr bool endlessChunkInRealm(int c) { return c >= -kEndlessReachChunks && c < kEndlessReachChunks; }
+inline constexpr bool endlessChunkInRealm(int c) {
+    return c >= -kEndlessReachChunks && c < kEndlessReachChunks;
+}
 static_assert(endlessChunkOf(-1) == -1 && endlessInChunk(-1) == kEndlessChunkTiles - 1 &&
               endlessChunkOf(-kEndlessChunkTiles) == -1 && endlessChunkOf(47) == 0);
 
@@ -143,39 +149,39 @@ static_assert(endlessChunkOf(-1) == -1 && endlessInChunk(-1) == kEndlessChunkTil
 /// water it crosses, with planks over it (the page's "a bridge over water").
 /// The other bits describe the TILE whose top-left corner this is.
 inline constexpr std::uint8_t kBridgeCorner = 1;
-inline constexpr std::uint8_t kBridgeTile = 2;       ///< planks on this tile
-inline constexpr std::uint8_t kBridgeVertical = 4;   ///< running top to bottom
-inline constexpr std::uint8_t kBridgeStart = 8;      ///< its left (or top) end
-inline constexpr std::uint8_t kBridgeEnd = 16;       ///< its right (or bottom) end
+inline constexpr std::uint8_t kBridgeTile = 2;     ///< planks on this tile
+inline constexpr std::uint8_t kBridgeVertical = 4; ///< running top to bottom
+inline constexpr std::uint8_t kBridgeStart = 8;    ///< its left (or top) end
+inline constexpr std::uint8_t kBridgeEnd = 16;     ///< its right (or bottom) end
 
 /// The ground a chunk is baked from: its 49 x 49 corners, after the opposite
 /// diagonals are opened. What bakeChunk paints, exposed for the tests.
 struct GeneratedCorners {
-    int x0 = 0;                         ///< the first corner, in generator cells
+    int x0 = 0; ///< the first corner, in generator cells
     int y0 = 0;
     int side = 0;
-    std::vector<std::uint8_t> open;     ///< 1 where the corner is open ground
-    std::vector<std::uint8_t> biome;    ///< worldgen::Biome
-    std::vector<std::uint8_t> kind;     ///< worldgen::Kind, on walls
-    std::vector<std::uint8_t> bridge;   ///< kBridge* bits
+    std::vector<std::uint8_t> open;   ///< 1 where the corner is open ground
+    std::vector<std::uint8_t> biome;  ///< worldgen::Biome
+    std::vector<std::uint8_t> kind;   ///< worldgen::Kind, on walls
+    std::vector<std::uint8_t> bridge; ///< kBridge* bits
 
     std::size_t at(int x, int y) const { return static_cast<std::size_t>(y) * side + x; }
 };
 
 /// One section: a biome inside one zone, and the band it is.
 struct GeneratedSection {
-    std::uint64_t key = 0;   ///< stable across bakes: the zone and the biome; never 0
-    int biome = 0;           ///< worldgen::Biome
-    int tier = 0;            ///< rarityIndex of the tier its difficulty mostly spawns
-    double difficulty = 0;   ///< difficultyForTierValue(tier)
+    std::uint64_t key = 0; ///< stable across bakes: the zone and the biome; never 0
+    int biome = 0;         ///< worldgen::Biome
+    int tier = 0;          ///< rarityIndex of the tier its difficulty mostly spawns
+    double difficulty = 0; ///< difficultyForTierValue(tier)
     /// How thick its mobs stand: a multiplier on the ordinary density, 0.8
     /// to 2, read off the realm's second smooth field (zoneDensity). Mostly
     /// about 1.1; 2 only on the rare peaks.
     double density = 1.0;
-    std::string name;        ///< the area's own name, made from its key ("Verdant Glade")
-    std::string mobs;        ///< the band's `mobs` distribution
-    bool noRareMobs = false; ///< worldgen::BiomeInfo::noRareMobs
-    std::vector<Vec2> polygon;   ///< realm coordinates; holes joined by bridges
+    std::string name;          ///< the area's own name, made from its key ("Verdant Glade")
+    std::string mobs;          ///< the band's `mobs` distribution
+    bool noRareMobs = false;   ///< worldgen::BiomeInfo::noRareMobs
+    std::vector<Vec2> polygon; ///< realm coordinates; holes joined by bridges
     Rect bounds;
     /// Where its name goes on a map: the middle of the section's own block
     /// nearest the middle of all of them, so it is always inside the
@@ -188,22 +194,10 @@ struct GeneratedSection {
 /// and a block (4 tiles) round it. What a map culls zones by.
 inline constexpr int kSectionZoneTiles = 32;
 
-/// The zone a section key (GeneratedSection::key) was cut from. Keys hold
-/// each zone axis in 28 bits, signed; see sectionKey in generated_map.cpp.
-inline void sectionKeyZone(std::uint64_t key, int& i, int& j) {
-    const auto axis = [](std::uint64_t bits) {
-        std::int32_t v = static_cast<std::int32_t>(bits & 0xfffffffu);
-        if ((v & 0x8000000) != 0) v -= 0x10000000;
-        return static_cast<int>(v);
-    };
-    i = axis(key >> 36);
-    j = axis(key >> 8);
-}
-
 /// A least-recently-used cache by 64-bit key.
 template <typename T>
 class GeneratedLru {
-public:
+  public:
     T* find(std::uint64_t key) {
         const auto it = map_.find(key);
         if (it == map_.end()) return nullptr;
@@ -227,20 +221,20 @@ public:
     }
     std::size_t size() const { return map_.size(); }
 
-private:
+  private:
     std::unordered_map<std::uint64_t, std::pair<T, std::list<std::uint64_t>::iterator>> map_;
-    std::list<std::uint64_t> order_;   // most recent first
+    std::list<std::uint64_t> order_; // most recent first
 };
 
 /// One endless realm's world. Bakes on demand and keeps what it baked until
 /// trimmed; single-threaded, as the server's tick and the client's frame are.
 class GeneratedWorld {
-public:
+  public:
     /// Reads the tileset from `dataDir` and finds the door. Null, with the
     /// reason, when the tileset lacks a tile the world paints with or the seed
     /// leaves no open ground near its origin.
-    static std::shared_ptr<GeneratedWorld> create(const GeneratedMapSpec& spec, const std::string& dataDir,
-                                                  std::string& errorOut);
+    static std::shared_ptr<GeneratedWorld> create(const GeneratedMapSpec& spec,
+                                                  const std::string& dataDir, std::string& errorOut);
     ~GeneratedWorld();
     GeneratedWorld(const GeneratedWorld&) = delete;
     GeneratedWorld& operator=(const GeneratedWorld&) = delete;
@@ -276,9 +270,9 @@ public:
     /// What a map's overview is painted from: no art, no corners, just the
     /// generator's own chunks, which the sections read anyway.
     struct Ground {
-        std::uint8_t cell = 0;    ///< worldgen::Cell
-        std::uint8_t biome = 0;   ///< worldgen::Biome
-        std::uint8_t kind = 0;    ///< worldgen::Kind; meaningful on walls
+        std::uint8_t cell = 0;  ///< worldgen::Cell
+        std::uint8_t biome = 0; ///< worldgen::Biome
+        std::uint8_t kind = 0;  ///< worldgen::Kind; meaningful on walls
     };
     void ground(int x0, int y0, int w, int h, std::vector<Ground>& out);
 
@@ -287,7 +281,7 @@ public:
     void trim(std::size_t keepChunks);
     std::size_t bakedChunkCount() const { return baked_.size(); }
 
-private:
+  private:
     GeneratedWorld();
     struct Palette;
     struct Cell {
@@ -315,16 +309,17 @@ private:
     std::string dataDir_;
     std::unique_ptr<worldgen::Generator> gen_;
     std::unique_ptr<Palette> palette_;
-    Json tilesetRef_;       ///< the tileset, embedded in every chunk's document
+    Json tilesetRef_; ///< the tileset, embedded in every chunk's document
     Vec2 door_;
     int doorZoneI_ = 0, doorZoneJ_ = 0;
-    std::uint32_t variantSeed_ = 0, zoneSeed_ = 0, zoneJitter_ = 0, raritySeed_ = 0, difficultySeed_ = 0;
+    std::uint32_t variantSeed_ = 0, zoneSeed_ = 0, zoneJitter_ = 0, raritySeed_ = 0,
+                  difficultySeed_ = 0;
     std::uint32_t densitySeed_ = 0;
 
     GeneratedLru<std::shared_ptr<const TiledMap>> baked_;
     GeneratedLru<std::shared_ptr<const worldgen::Chunk>> genChunks_;
     GeneratedLru<std::vector<GeneratedSection>> zones_;
-    GeneratedLru<std::uint8_t> blockBiomes_;
+    GeneratedLru<std::vector<std::uint8_t>> blockBiomes_;
 };
 
 } // namespace flix

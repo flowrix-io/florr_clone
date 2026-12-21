@@ -282,7 +282,9 @@ TEST(elemental_reassigned_petals_use_the_new_types_on_their_actual_hit_paths) {
     ShootingBench iris(0);
     iris.equip(0, "blue_iris", Rarity::Common);
     iris.run(ticksFor(5), true);
-    CHECK(iris.times(Element::Cryo) > 0);
+    // Repeated Cryo applications from the same petal trigger Extreme Cold.
+    CHECK(iris.times(Element::ExtremeCold) > 0);
+    CHECK(iris.damage() > 0);
     CHECK_EQ(iris.times(Element::Toxo), 0);
 
     ShootingBench leaf(0);

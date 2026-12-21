@@ -24,6 +24,7 @@ constexpr int kTextCapacity = 8192;
 // The whole install, as one Node job. It is asynchronous because the download
 // is, and the server must go on ticking while it runs -- players are still in
 // the world until the restart at the end of it.
+// clang-format off
 EM_JS(void, flix_update_start, (const char* urlPtr), {
   const url = UTF8ToString(urlPtr);
   const state = (Module.flixUpdate = {
@@ -208,11 +209,13 @@ EM_JS(void, flix_update_start, (const char* urlPtr), {
     }
   })();
 });
+// clang-format on
 
 // The other half of the held-back client: run by the server that starts
 // next, before its listener opens, so the first page it serves is the one
 // built with it. Returns how many files it moved into place; -1 when the
 // pending client belongs to another server build and was thrown away.
+// clang-format off
 EM_JS(int, flix_update_install_pending_client, (), {
   if (typeof process === 'undefined' || !process.versions || !process.versions.node) return 0;
   const fs = require('fs');
@@ -248,6 +251,7 @@ EM_JS(int, flix_update_install_pending_client, (), {
     return 0;
   }
 });
+// clang-format on
 
 // Whether this module runs under Node, which is the only runtime with a
 // filesystem to install into. The same wasm can also be the single-file
@@ -255,26 +259,35 @@ EM_JS(int, flix_update_install_pending_client, (), {
 // there, no `process`, and nothing an update could overlay, so every entry
 // point below answers for that case too rather than throwing on the first
 // `process` it touches.
+// clang-format off
 EM_JS(int, flix_update_host_is_node, (), {
   return typeof process !== 'undefined' && process.versions && process.versions.node ? 1 : 0;
 });
+// clang-format on
 
+// clang-format off
 EM_JS(int, flix_update_running, (), {
   return Module.flixUpdate && Module.flixUpdate.running ? 1 : 0;
 });
+// clang-format on
 
+// clang-format off
 EM_JS(int, flix_update_take_outcome, (), {
   if (!Module.flixUpdate) return 0;
   const outcome = Module.flixUpdate.outcome;
   Module.flixUpdate.outcome = 0;
   return outcome;
 });
+// clang-format on
 
+// clang-format off
 EM_JS(void, flix_update_drain, (char* out, int capacity), {
   const lines = Module.flixUpdate ? Module.flixUpdate.log.splice(0) : [];
   stringToUTF8(lines.join('\n'), out, capacity);
 });
+// clang-format on
 
+// clang-format off
 EM_JS(void, flix_update_status, (char* out, int capacity), {
   const node = typeof process !== 'undefined' && process.versions && process.versions.node;
   const status = Module.flixUpdate ? Module.flixUpdate.status
@@ -284,7 +297,9 @@ EM_JS(void, flix_update_status, (char* out, int capacity), {
                    : 'No update has been run since this server started.';
   stringToUTF8(status, out, capacity);
 });
+// clang-format on
 
+// clang-format off
 EM_JS(void, flix_update_default_url, (char* out, int capacity), {
   const env = (typeof process !== 'undefined' && process.env) || {};
   const repo = env.FLORR_UPDATE_REPO || 'flowrix-io/florr_clone';
@@ -293,10 +308,17 @@ EM_JS(void, flix_update_default_url, (char* out, int capacity), {
               ('https://codeload.github.com/' + repo + '/zip/refs/heads/' + branch);
   stringToUTF8(url, out, capacity);
 });
+// clang-format on
 
-bool supported() { return flix_update_host_is_node() != 0; }
-int installPendingClient() { return flix_update_install_pending_client(); }
-bool inProgress() { return flix_update_running() != 0; }
+bool supported() {
+    return flix_update_host_is_node() != 0;
+}
+int installPendingClient() {
+    return flix_update_install_pending_client();
+}
+bool inProgress() {
+    return flix_update_running() != 0;
+}
 
 std::string lastStatus() {
     std::vector<char> buffer(kTextCapacity, 0);
@@ -333,9 +355,12 @@ std::vector<std::string> drainLog() {
 
 Outcome takeOutcome() {
     switch (flix_update_take_outcome()) {
-        case 1: return Outcome::Installed;
-        case 2: return Outcome::Failed;
-        default: return Outcome::None;
+        case 1:
+            return Outcome::Installed;
+        case 2:
+            return Outcome::Failed;
+        default:
+            return Outcome::None;
     }
 }
 
@@ -345,8 +370,12 @@ Outcome takeOutcome() {
 // zipball carries a JavaScript build, and there is no version of "install it"
 // that produces a native binary.
 
-bool supported() { return false; }
-bool inProgress() { return false; }
+bool supported() {
+    return false;
+}
+bool inProgress() {
+    return false;
+}
 
 std::string lastStatus() {
     return "This server was not installed from a build archive, so it cannot update itself.";
@@ -357,10 +386,18 @@ std::string defaultUrl() {
     return "https://codeload.github.com/flowrix-io/florr_clone/zip/refs/heads/web";
 }
 
-bool start(const std::string&) { return false; }
-int installPendingClient() { return 0; }
-std::vector<std::string> drainLog() { return {}; }
-Outcome takeOutcome() { return Outcome::None; }
+bool start(const std::string&) {
+    return false;
+}
+int installPendingClient() {
+    return 0;
+}
+std::vector<std::string> drainLog() {
+    return {};
+}
+Outcome takeOutcome() {
+    return Outcome::None;
+}
 
 #endif
 

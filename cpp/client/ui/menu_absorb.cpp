@@ -153,13 +153,20 @@ std::uint32_t stackKey(std::uint16_t petalIndex, Rarity rarity) {
 /// "1.0k", "51.5k", "514k", "50m".
 std::string florrShort(double value) {
     char buffer[32];
-    if (value < 1e3) std::snprintf(buffer, sizeof buffer, "%.0f", value);
-    else if (value < 1e5) std::snprintf(buffer, sizeof buffer, "%.1fk", value / 1e3);
-    else if (value < 1e6) std::snprintf(buffer, sizeof buffer, "%.0fk", value / 1e3);
-    else if (value < 1e7) std::snprintf(buffer, sizeof buffer, "%.1fm", value / 1e6);
-    else if (value < 1e9) std::snprintf(buffer, sizeof buffer, "%.0fm", value / 1e6);
-    else if (value < 1e10) std::snprintf(buffer, sizeof buffer, "%.1fb", value / 1e9);
-    else std::snprintf(buffer, sizeof buffer, "%.0fb", value / 1e9);
+    if (value < 1e3)
+        std::snprintf(buffer, sizeof buffer, "%.0f", value);
+    else if (value < 1e5)
+        std::snprintf(buffer, sizeof buffer, "%.1fk", value / 1e3);
+    else if (value < 1e6)
+        std::snprintf(buffer, sizeof buffer, "%.0fk", value / 1e3);
+    else if (value < 1e7)
+        std::snprintf(buffer, sizeof buffer, "%.1fm", value / 1e6);
+    else if (value < 1e9)
+        std::snprintf(buffer, sizeof buffer, "%.0fm", value / 1e6);
+    else if (value < 1e10)
+        std::snprintf(buffer, sizeof buffer, "%.1fb", value / 1e9);
+    else
+        std::snprintf(buffer, sizeof buffer, "%.0fb", value / 1e9);
     return buffer;
 }
 
@@ -242,8 +249,10 @@ void AbsorbPanel::stage(const Profile& profile, std::uint16_t petalIndex, Rarity
     const std::uint32_t have = it != staged_.end() ? it->count : 0;
     if (owned <= have) return;
     const std::uint32_t add = std::min(count, owned - have);
-    if (it != staged_.end()) it->count += add;
-    else staged_.push_back({petalIndex, rarity, add});
+    if (it != staged_.end())
+        it->count += add;
+    else
+        staged_.push_back({petalIndex, rarity, add});
 }
 
 void AbsorbPanel::stepBar(const std::string& account, double totalXp, double dtMs, Vec2 barLeft) {
@@ -354,8 +363,8 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     }
     for (const Staged& s : staged_) {
         const std::uint32_t key = stackKey(s.petalIndex, s.rarity);
-        const bool shown = std::any_of(ring_.begin(), ring_.end(),
-                                       [&](const RingTile& t) { return t.key == key; });
+        const bool shown =
+            std::any_of(ring_.begin(), ring_.end(), [&](const RingTile& t) { return t.key == key; });
         if (shown) continue;
         RingTile tile;
         tile.key = key;
@@ -365,9 +374,12 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     }
 
     disc_ += ((staged_.size() > 1 ? 1.0 : 0.0) - disc_) * settle(0.8, dtMs);
-    if (waiting_) shudder_ = std::fmod(shudder_ + dtMs / 1000.0, 1.0);
-    else if (staged_.empty()) shudder_ = 0.0;
-    else shudder_ -= shudder_ * settle(0.7, dtMs);
+    if (waiting_)
+        shudder_ = std::fmod(shudder_ + dtMs / 1000.0, 1.0);
+    else if (staged_.empty())
+        shudder_ = 0.0;
+    else
+        shudder_ -= shudder_ * settle(0.7, dtMs);
 
     // The slot's square, giving way to the disc as the ring forms.
     if (disc_ < 0.9999) {
@@ -390,8 +402,8 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     const double grow = settle(0.7, dtMs);
     const double shrink = 1.0 - kRingShrink * disc_;
     const double swell = 1.0 + kShudderDepth * std::sin(shudder_ * kShudderSwells * kTau);
-    const Vec2 shudder = Vec2::fromAngle(shudder_ * kShudderTurns * kTau,
-                                         kShudderRadius * std::sin(kPi * shudder_));
+    const Vec2 shudder =
+        Vec2::fromAngle(shudder_ * kShudderTurns * kTau, kShudderRadius * std::sin(kPi * shudder_));
     std::optional<std::uint32_t> overTile;
     for (std::size_t i = 0; i < count; ++i) {
         RingTile& t = ring_[i];
@@ -399,10 +411,10 @@ bool AbsorbPanel::render(MenuContext& ctx) {
         // out, so nothing slides about under the shudder.
         Vec2 target{0.0, 0.0};
         if (count > 1) {
-            target = waiting_ ? t.at
-                              : Vec2::fromAngle(kTau * static_cast<double>(i) /
-                                                    static_cast<double>(count),
-                                                kRingRadius);
+            target = waiting_
+                         ? t.at
+                         : Vec2::fromAngle(kTau * static_cast<double>(i) / static_cast<double>(count),
+                                           kRingRadius);
         }
         t.at += (target - t.at) * place;
         t.grow += (1.0 - t.grow) * grow;
@@ -448,14 +460,15 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     const double barY = panel.y + kBarY;
     // The maze keeps a level of its own: a different track, not a level-up.
     const bool mazeTrack = live && ctx.net.view().realm() == Realm::Maze;
-    stepBar(profile.username + (mazeTrack ? "#maze" : ""), live ? self.totalXp : profile.totalXp,
-            dtMs, {barLeft, barY});
+    stepBar(profile.username + (mazeTrack ? "#maze" : ""), live ? self.totalXp : profile.totalXp, dtMs,
+            {barLeft, barY});
     const double need = std::max(1.0, xpForNextLevel(barLevel_));
 
     // What the staged petals would grant, priced exactly as the server will
     // price it, and eased in from the fill and back out to it.
     double units = 0.0;
-    for (const Staged& s : staged_) units += static_cast<double>(s.count) * absorbUnits(s.rarity);
+    for (const Staged& s : staged_)
+        units += static_cast<double>(s.count) * absorbUnits(s.rarity);
     if (!staged_.empty()) {
         const double target = absorbXpTotal(units, profile.skills) / need + barFill_;
         if (previewShown_) {
@@ -465,8 +478,10 @@ bool AbsorbPanel::render(MenuContext& ctx) {
             preview_ = barFill_;
         }
     } else if (previewShown_) {
-        if (preview_ < barFill_ + 0.001) previewShown_ = false;
-        else preview_ -= preview_ * settle(0.8, dtMs);
+        if (preview_ < barFill_ + 0.001)
+            previewShown_ = false;
+        else
+            preview_ -= preview_ * settle(0.8, dtMs);
     }
 
     const double length = barRight - barLeft;
@@ -475,14 +490,14 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     if (previewShown_) {
         const double reach = clamp(preview_, 0.0, 1.0);
         const double ramp = clamp(reach * kBarRamp, 0.0, 1.0);
-        barStroke(canvas, barLeft, barLeft + reach * length, barY, ramp * kBarPreviewWidth,
-                  kBarPreview, ramp);
+        barStroke(canvas, barLeft, barLeft + reach * length, barY, ramp * kBarPreviewWidth, kBarPreview,
+                  ramp);
         plus = (preview_ - barFill_) * need;
     }
     if (barFlash_) {
         // The level just filled: the whole bar, swelling as it fades.
-        barStroke(canvas, barLeft, barRight, barY,
-                  kBarFillWidth + kBarFlashSwell * (1.0 - barFill_), kBarFill, barFill_);
+        barStroke(canvas, barLeft, barRight, barY, kBarFillWidth + kBarFlashSwell * (1.0 - barFill_),
+                  kBarFill, barFill_);
     } else {
         const double reach = clamp(barFill_, 0.0, 1.0);
         barStroke(canvas, barLeft, barLeft + reach * length, barY,
@@ -509,8 +524,7 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     const bool refused = !refusal_.empty() && nowMs < refusalUntil_;
     TextStyle second = panelLabel(kLineSize, Align::Centre, Baseline::Middle);
     if (refused) second.fill = kSlotCardRefusalInk;
-    outlinedText(canvas,
-                 refused ? refusal_ : "WARNING: The petals will be destroyed in the process",
+    outlinedText(canvas, refused ? refusal_ : "WARNING: The petals will be destroyed in the process",
                  centreX, panel.y + kLine2Y, second, 1.0);
 
     // --- the grid ----------------------------------------------------------------
@@ -526,8 +540,7 @@ bool AbsorbPanel::render(MenuContext& ctx) {
             // What is staged has left the stack as far as the player can see.
             const std::uint32_t inSlot = staged(petalIndex, rarity);
             cell.count = owned > inSlot ? owned - inSlot : 0;
-            cell.greyed =
-                !knownPetal(petalIndex) || !absorbable(content().petal(petalIndex), rarity);
+            cell.greyed = !knownPetal(petalIndex) || !absorbable(content().petal(petalIndex), rarity);
             if (cell.count > 1) cell.badge = "x" + stackCountText(cell.count);
             return cell;
         });
@@ -536,15 +549,15 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     // A cell held down keeps staging, faster and faster, for as long as the
     // press stays on it.
     if (heldPetal_ != kNoPetal) {
-        const bool still = mouseDown && hovered && hovered->petalIndex == heldPetal_ &&
-                           hovered->rarity == heldRarity_;
+        const bool still =
+            mouseDown && hovered && hovered->petalIndex == heldPetal_ && hovered->rarity == heldRarity_;
         if (!still) {
             heldPetal_ = kNoPetal;
         } else if (!waiting_ && nowMs >= heldNextMs_) {
             stage(profile, heldPetal_, heldRarity_, heldStep_);
             const double next = std::floor(static_cast<double>(heldStep_) * kHoldGrowth + 1.0);
-            heldStep_ = static_cast<std::uint32_t>(
-                std::clamp(next, 1.0, static_cast<double>(kHoldMaxStep)));
+            heldStep_ =
+                static_cast<std::uint32_t>(std::clamp(next, 1.0, static_cast<double>(kHoldMaxStep)));
             heldNextMs_ = nowMs + kHoldRepeatMs;
         }
     }
@@ -561,7 +574,8 @@ bool AbsorbPanel::render(MenuContext& ctx) {
     if (overButton) {
         std::vector<NetClient::AbsorbStack> stacks;
         stacks.reserve(staged_.size());
-        for (const Staged& s : staged_) stacks.push_back({s.petalIndex, s.rarity, s.count});
+        for (const Staged& s : staged_)
+            stacks.push_back({s.petalIndex, s.rarity, s.count});
         ctx.net.requestAbsorb(stacks);
         waiting_ = true;
         waitStarted_ = nowMs;
@@ -578,8 +592,7 @@ bool AbsorbPanel::render(MenuContext& ctx) {
         return true;
     }
     if (hovered) {
-        stage(profile, hovered->petalIndex, hovered->rarity,
-              ctx.window.shiftHeld() ? UINT32_MAX : 1u);
+        stage(profile, hovered->petalIndex, hovered->rarity, ctx.window.shiftHeld() ? UINT32_MAX : 1u);
         heldPetal_ = hovered->petalIndex;
         heldRarity_ = hovered->rarity;
         heldNextMs_ = nowMs + kHoldDelayMs;

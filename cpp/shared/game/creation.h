@@ -37,8 +37,8 @@ std::string creationColor(const std::vector<SkinShape>& shapes);
 
 /// The entry itself, without its key. `kind` must be Petal or Mob; `stats`
 /// is sanitised for it here, so any caller's numbers come out in range.
-Json creationEntry(SkinKind kind, const std::string& name,
-                   const std::vector<SkinShape>& shapes, const CreationStats& stats);
+Json creationEntry(SkinKind kind, const std::string& name, const std::vector<SkinShape>& shapes,
+                   const CreationStats& stats);
 
 /// A mob design's drop rows as the data/mob_drops.json entry they would be:
 /// `{"drops": [{"type": "petal", "itemType": id, "rarity": "common",
@@ -85,8 +85,7 @@ inline constexpr const char* kCreationDropsKey = "studio_drops";
 /// `"<id>": { ... }` -- what Export copies, ready to paste between two
 /// entries of the file (a comma after the one before it is the paster's).
 std::string creationExportText(SkinKind kind, const std::string& name,
-                               const std::vector<SkinShape>& shapes,
-                               const CreationStats& stats);
+                               const std::vector<SkinShape>& shapes, const CreationStats& stats);
 
 /// Why `id` cannot be added to a game as a new `kind`, or "" when it can.
 /// The loader reads meaning into some ids -- `<mob>_egg` is generated for
@@ -113,7 +112,6 @@ struct CreationStore {
 /// before the content is loaded, so every table either half builds from it
 /// counts the designs as it counts anything else. False, with `errorOut`, when
 /// a file cannot be read, parsed or written; the files are then as they were.
-bool mergeCreations(const std::string& dataDir, const CreationStore& store,
-                    std::string& errorOut);
+bool mergeCreations(const std::string& dataDir, const CreationStore& store, std::string& errorOut);
 
 } // namespace flix

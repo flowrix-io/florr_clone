@@ -266,7 +266,7 @@ void GameServer::enforceSquadBiome(SquadMemberId member) {
         if (other == member) continue;
         const std::string biome = biomeOfEntity(squadEntityOf(other));
         if (biome.empty()) continue;
-        if (biome == theirs) return;   // somebody is still here: this is not the one who left
+        if (biome == theirs) return; // somebody is still here: this is not the one who left
         if (elsewhere.empty()) elsewhere = biome;
     }
     // Read before the departure: leaving can disband the squad outright, and
@@ -325,10 +325,9 @@ void GameServer::rebuildSquadIndex() {
             if (!member.bot()) {
                 const auto found = sessions_.find(member.connection);
                 if (found != sessions_.end() && found->second.split()) {
-                    const PlayerAccount* other =
-                        world_.tryGet<PlayerAccount>(found->second.splitOther);
-                    bodies.push_back(SquadBody{found->second.splitOther,
-                                               other != nullptr ? other->connection : 0});
+                    const PlayerAccount* other = world_.tryGet<PlayerAccount>(found->second.splitOther);
+                    bodies.push_back(
+                        SquadBody{found->second.splitOther, other != nullptr ? other->connection : 0});
                 }
             }
             // BOTS INCLUDED. A bot is a member like any other here: its
@@ -348,7 +347,8 @@ void GameServer::rebuildSquadIndex() {
         // -- ranking exactly as a solo player does.
         if (bodies.size() < 2) continue;
         const std::size_t group = squadIndex_.groups.size();
-        for (const SquadBody& member : bodies) squadIndex_.group[member.body] = group;
+        for (const SquadBody& member : bodies)
+            squadIndex_.group[member.body] = group;
         squadIndex_.groups.push_back(std::move(bodies));
     }
 }

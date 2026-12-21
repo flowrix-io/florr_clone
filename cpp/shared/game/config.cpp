@@ -1,4 +1,5 @@
 #include "shared/game/config.h"
+#include "shared/game/stats.h"
 #include "shared/game/petal_effects.h"
 
 #include <algorithm>
@@ -23,10 +24,8 @@ namespace {
 // Sanitisation limits
 // ---------------------------------------------------------------------------
 //
-// The shipped JSON is hand-maintained. Non-finite values must not reach the
-// simulation, but finite values retain TypeScript semantics even when they are
-// unusual (zero-sized placeholder mobs, negative glitch damage, and sparkle's
-// deliberately enormous damage are all observable game content).
+// Reject non-finite values before they reach the simulation. Leave room for
+// intentional extremes like negative Glitch damage and Sparkle's huge hit.
 
 /// Still far below the point where rarity multiplication threatens a double,
 /// while admitting sparkle's authored 9,999,999,999 exactly.
@@ -73,24 +72,6 @@ constexpr double kMaxWaveAmplitude = 100.0;
 /// report for a human, and a human stops reading long before this.
 constexpr std::size_t kMaxWarnings = 512;
 
-/// A mob's `speed` is in flower top speeds: 1 moves as fast as a player can,
-/// 0.5 at half that. (The TypeScript unit was 60 u/s, a fifth of this, and
-/// mobs.json was rescaled by 1/5 when it changed.)
-constexpr double kMobSpeedUnitsPerSecond = kPlayerMaxSpeed;
-
-/// Config `size` to a petal's own hit radius, in world units.
-///
-/// The same number the client draws a petal at (ui::kPetalArtSize is 20 units
-/// of DIAMETER per size unit), because a petal hits exactly what it looks like
-/// it hits -- which is how gardn states a petal too: one `radius` field, used
-/// for the body and for the artwork alike.
-///
-/// It was 20 here, twice the drawn radius, and a basic petal damaged mobs a
-/// full body-width past its own edge. Mobs and flowers are unaffected: they
-/// keep kMobBaseRadius / kPlayerBaseRadius, and only the petal was ever drawn
-/// at a different scale from the thing it collides with.
-constexpr double kPetalRadiusPerSize = 10.0;
-
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
@@ -105,12 +86,18 @@ std::string num(double v) {
 
 const char* typeName(const Json& v) {
     switch (v.type()) {
-        case Json::Type::Null:   return "null";
-        case Json::Type::Bool:   return "a boolean";
-        case Json::Type::Number: return "a number";
-        case Json::Type::String: return "a string";
-        case Json::Type::Array:  return "an array";
-        case Json::Type::Object: return "an object";
+        case Json::Type::Null:
+            return "null";
+        case Json::Type::Bool:
+            return "a boolean";
+        case Json::Type::Number:
+            return "a number";
+        case Json::Type::String:
+            return "a string";
+        case Json::Type::Array:
+            return "an array";
+        case Json::Type::Object:
+            return "an object";
     }
     return "unknown";
 }
@@ -155,8 +142,7 @@ struct Ctx {
         }
         const double v = node.asDouble();
         if (!std::isfinite(v) || v < lo || v > hi) {
-            fail(std::string(key) + " is " + num(v) + ", outside [" + num(lo) + ", " + num(hi) +
-                 "]");
+            fail(std::string(key) + " is " + num(v) + ", outside [" + num(lo) + ", " + num(hi) + "]");
             return lo;
         }
         return v;
@@ -193,8 +179,8 @@ struct Ctx {
     }
 
     int integer(const Json& obj, const char* key, int fallback, int lo, int hi) {
-        const double v = range(obj, key, static_cast<double>(fallback),
-                               static_cast<double>(lo), static_cast<double>(hi));
+        const double v = range(obj, key, static_cast<double>(fallback), static_cast<double>(lo),
+                               static_cast<double>(hi));
         return static_cast<int>(std::lround(v));
     }
 
@@ -224,8 +210,7 @@ struct Ctx {
     double speed(const Json& obj, const char* key) {
         double v = range(obj, key, 0.0, -kMaxSpeedUnits, kMaxSpeedUnits);
         if (v < 0.0) {
-            warn(std::string(key) + " is " + num(v) +
-                 "; a speed is a magnitude, so using " + num(-v));
+            warn(std::string(key) + " is " + num(v) + "; a speed is a magnitude, so using " + num(-v));
             v = -v;
         }
         return v;
@@ -282,8 +267,8 @@ bool parseColor(const std::string& in, Rgba& out) {
             const std::uint32_t r = static_cast<std::uint32_t>(d[0] * 16 + d[1]);
             const std::uint32_t g = static_cast<std::uint32_t>(d[2] * 16 + d[3]);
             const std::uint32_t b = static_cast<std::uint32_t>(d[4] * 16 + d[5]);
-            const std::uint32_t a = body.size() == 8
-                ? static_cast<std::uint32_t>(d[6] * 16 + d[7]) : 0xFFu;
+            const std::uint32_t a =
+                body.size() == 8 ? static_cast<std::uint32_t>(d[6] * 16 + d[7]) : 0xFFu;
             out = (r << 24) | (g << 16) | (b << 8) | a;
         }
         return true;
@@ -308,8 +293,8 @@ bool parseColor(const std::string& in, Rgba& out) {
     const auto byte = [](double v, double scale) {
         return static_cast<std::uint32_t>(clamp(v * scale, 0.0, 255.0) + 0.5);
     };
-    out = (byte(parts[0], 1.0) << 24) | (byte(parts[1], 1.0) << 16) |
-          (byte(parts[2], 1.0) << 8) | byte(parts[3], 255.0);
+    out = (byte(parts[0], 1.0) << 24) | (byte(parts[1], 1.0) << 16) | (byte(parts[2], 1.0) << 8) |
+          byte(parts[3], 255.0);
     return true;
 }
 
@@ -360,17 +345,14 @@ ProjectileReflectionSpec parseProjectileReflection(Ctx& ctx, const Json& owner) 
     if (!owner.contains("projectileReflection")) return spec;
     const Json& node = owner["projectileReflection"];
     if (!node.isObject()) {
-        ctx.warn(std::string("projectileReflection is ") + typeName(node) +
-                 ", not an object; ignored");
+        ctx.warn(std::string("projectileReflection is ") + typeName(node) + ", not an object; ignored");
         return spec;
     }
     spec.present = true;
     spec.speedMultiplier = ctx.range(node, "speedMultiplier", 1.5, 1.0, 10.0);
-    spec.speedMultiplierPerRarity =
-        ctx.range(node, "speedMultiplierPerRarity", 0.25, 0.0, 1.0);
+    spec.speedMultiplierPerRarity = ctx.range(node, "speedMultiplierPerRarity", 0.25, 0.0, 1.0);
     spec.damageMultiplier = ctx.range(node, "damageMultiplier", 0.1, 0.0, 1.0);
-    spec.damageMultiplierPerRarity =
-        ctx.range(node, "damageMultiplierPerRarity", 0.1, 0.0, 1.0);
+    spec.damageMultiplierPerRarity = ctx.range(node, "damageMultiplierPerRarity", 0.1, 0.0, 1.0);
     spec.damageCap = ctx.range(node, "damageCap", 0.0, 0.0, kMaxBaseStat);
     if (node.contains("damageMultiplierByRarity")) {
         const Json& shares = node["damageMultiplierByRarity"];
@@ -381,8 +363,8 @@ ProjectileReflectionSpec parseProjectileReflection(Ctx& ctx, const Json& owner) 
             for (int tier = 0; tier < kLadderRarityCount; ++tier) {
                 const char* name = kRarityNames[static_cast<std::size_t>(tier)];
                 if (!shares.contains(name)) continue;
-                const double fallback = std::min(1.0, spec.damageMultiplier +
-                                                       spec.damageMultiplierPerRarity * tier);
+                const double fallback =
+                    std::min(1.0, spec.damageMultiplier + spec.damageMultiplierPerRarity * tier);
                 spec.damageMultiplierByRarity[static_cast<std::size_t>(tier)] =
                     ctx.range(shares, name, fallback, 0.0, kMaxReflectionDamageMultiplier);
             }
@@ -402,8 +384,7 @@ ProjectileReflectionSpec parseProjectileReflection(Ctx& ctx, const Json& owner) 
             }
         }
     }
-    spec.reloadDivisorPerRarity =
-        ctx.range(node, "reloadDivisorPerRarity", 1.35, 1.0, 2.0);
+    spec.reloadDivisorPerRarity = ctx.range(node, "reloadDivisorPerRarity", 1.35, 1.0, 2.0);
     if (node.contains("reloadReductionMillisByRarity")) {
         const Json& reductions = node["reloadReductionMillisByRarity"];
         if (!reductions.isObject()) {
@@ -470,9 +451,8 @@ ProjectileSpec parseProjectile(Ctx& ctx, const Json& owner,
     if (mobIds != nullptr) {
         spec.summonMobId = ctx.text(node, "summonMobType");
         spec.summonMobIndex = ctx.link(*mobIds, spec.summonMobId, "projectile summonMobType");
-        spec.summonMax = spec.summonMobIndex != kInvalidIndex
-                             ? ctx.integer(node, "summonMax", 1, 1, 64)
-                             : 0;
+        spec.summonMax =
+            spec.summonMobIndex != kInvalidIndex ? ctx.integer(node, "summonMax", 1, 1, 64) : 0;
     }
     return spec;
 }
@@ -554,14 +534,14 @@ PeriodicSpawnSpec parsePeriodicSpawn(Ctx& ctx, const Json& owner,
                                     kMinSpawnIntervalMillis, kMaxDurationMillis);
     spec.lifetimeMillis = ctx.range(node, "lifetimeMs", 0.0, 0.0, kMaxDurationMillis);
     spec.maxAlive = ctx.integer(node, "maxAlive", 0, 0, 1000);
-    spec.rarityOffset = ctx.integer(node, "spawnRarityOffset", 0,
-                                    -(kLadderRarityCount - 1), kLadderRarityCount - 1);
+    spec.rarityOffset =
+        ctx.integer(node, "spawnRarityOffset", 0, -(kLadderRarityCount - 1), kLadderRarityCount - 1);
     spec.present = spec.mobIndex != kInvalidIndex && spec.maxAlive > 0;
     return spec;
 }
 
 DeathSpawnSpec parseDeathSpawn(Ctx& ctx, const Json& owner,
-                              const std::unordered_map<std::string, std::uint16_t>& mobIds) {
+                               const std::unordered_map<std::string, std::uint16_t>& mobIds) {
     DeathSpawnSpec spec;
     if (!owner.contains("death_spawn")) return spec;
     const Json& node = owner["death_spawn"];
@@ -593,8 +573,8 @@ AmbushSpec parseAmbush(Ctx& ctx, const Json& owner,
     spec.mobId = ctx.text(node, "mobType");
     spec.mobIndex = ctx.link(mobIds, spec.mobId, "ambush mobType");
     spec.count = ctx.integer(node, "count", 0, 0, 1000);
-    spec.triggerRadiusScale = ctx.range(node, "triggerRadiusScale", 0.0, 0.0,
-                                        kMaxAmbushTriggerRadiusScale);
+    spec.triggerRadiusScale =
+        ctx.range(node, "triggerRadiusScale", 0.0, 0.0, kMaxAmbushTriggerRadiusScale);
     spec.present = spec.mobIndex != kInvalidIndex && spec.count > 0;
     return spec;
 }
@@ -620,7 +600,8 @@ DungeonSpec parseDungeon(Ctx& ctx, const Json& owner,
     }
     for (const Json& row : brood.items()) {
         if (!row.isObject()) {
-            ctx.warn(std::string("a dungeon brood row is ") + typeName(row) + ", not an object; ignored");
+            ctx.warn(std::string("a dungeon brood row is ") + typeName(row) +
+                     ", not an object; ignored");
             continue;
         }
         DungeonSpec::Entry entry;
@@ -651,8 +632,7 @@ LightningSpec parseLightning(Ctx& ctx, const Json& owner) {
     // author instead of two that have to be kept in step -- UNLESS the mob
     // already named a trigger. A firefly writes `onContact` and nothing else
     // and means exactly that: it shocks what touches it and never reaches out.
-    spec.strikeRange = ctx.range(node, "range", spec.onContact ? 0.0 : spec.radius,
-                                 0.0, kWorldSize);
+    spec.strikeRange = ctx.range(node, "range", spec.onContact ? 0.0 : spec.radius, 0.0, kWorldSize);
     spec.cooldownMillis = ctx.range(node, "cooldownMs", 0.0, 0.0, kMaxDurationMillis);
     // A strike with no reach is not a strike. Both triggers measure from the
     // bolt outwards, so a zero radius would land on nobody however it fired.
@@ -672,8 +652,8 @@ WebSpec parseWeb(Ctx& ctx, const Json& owner) {
         ctx.warn(std::string("web is ") + typeName(node) + ", not an object; ignored");
         return spec;
     }
-    spec.intervalMillis = ctx.range(node, "intervalMs", 1000.0, kMinSpawnIntervalMillis,
-                                    kMaxDurationMillis);
+    spec.intervalMillis =
+        ctx.range(node, "intervalMs", 1000.0, kMinSpawnIntervalMillis, kMaxDurationMillis);
     spec.lifetimeMillis = ctx.range(node, "lifetimeMs", 10000.0, 0.0, kMaxDurationMillis);
     spec.radiusScale = ctx.range(node, "radiusScale", 0.0, 0.0, kMaxWebRadiusScale);
     spec.slowFactor = ctx.range(node, "slowFactor", 0.5, 0.0, 1.0);
@@ -696,8 +676,8 @@ DropProjectileSpec parseDropProjectile(Ctx& ctx, const Json& owner,
     spec.petalId = ctx.text(node, "petalType");
     spec.petalIndex = ctx.link(petalIds, spec.petalId, "dropProjectile petalType");
     // Defaults are the bumble bee's pollen: one a second, each lying three.
-    spec.intervalMillis = ctx.range(node, "intervalMs", 1000.0, kMinSpawnIntervalMillis,
-                                    kMaxDurationMillis);
+    spec.intervalMillis =
+        ctx.range(node, "intervalMs", 1000.0, kMinSpawnIntervalMillis, kMaxDurationMillis);
     spec.lifetimeMillis = ctx.range(node, "lifetimeMs", 3000.0, 0.0, kMaxDurationMillis);
     // Nothing to drop, or a drop that is gone the tick it lands, is refused
     // here so the AI never lays one.
@@ -784,33 +764,45 @@ PetalModifiers parseModifiers(Ctx& ctx, const Json& owner) {
     }
     // Multipliers may be negative on purpose: a -1 rotationSpeed reverses the
     // ring rather than slowing it.
-    mods.maxHealth     = ctx.range(node, "maxHealth", 1.0, -100.0, 100.0);
-    mods.speed         = ctx.range(node, "speed", 1.0, -100.0, 100.0);
+    mods.maxHealth = ctx.range(node, "maxHealth", 1.0, -100.0, 100.0);
+    mods.speed = ctx.range(node, "speed", 1.0, -100.0, 100.0);
     mods.rotationSpeed = ctx.range(node, "rotationSpeed", 1.0, -100.0, 100.0);
-    mods.playerRadius  = ctx.range(node, "playerRadius", 1.0, -100.0, 100.0);
-    mods.damage        = ctx.range(node, "damage", 1.0, -100.0, 100.0);
+    mods.playerRadius = ctx.range(node, "playerRadius", 1.0, -100.0, 100.0);
+    mods.damage = ctx.range(node, "damage", 1.0, -100.0, 100.0);
     // Not signed like the others: a negative notice range means nothing.
     // Below 1 it hides the flower (poo), above 1 it draws mobs in (bulb); mob
     // AI widens its broadphase query by the largest one worn.
-    mods.aggroRange    = ctx.range(node, "aggroRange", 1.0, 0.0, 10.0);
+    mods.aggroRange = ctx.range(node, "aggroRange", 1.0, 0.0, 10.0);
 
-    mods.attackRange           = ctx.range(node, "attackRange", 0.0, 0.0, kWorldSize);
-    mods.luck                  = ctx.range(node, "luck", 0.0, -100.0, 100.0);
-    mods.magnetism             = ctx.range(node, "magnetism", 0.0, 0.0, kWorldSize);
-    mods.aggroRadius           = ctx.range(node, "aggroRadius", 0.0, -kWorldSize, kWorldSize);
+    mods.attackRange = ctx.range(node, "attackRange", 0.0, 0.0, kWorldSize);
+    mods.luck = ctx.range(node, "luck", 0.0, -100.0, 100.0);
+    mods.magnetism = ctx.range(node, "magnetism", 0.0, 0.0, kWorldSize);
+    mods.aggroRadius = ctx.range(node, "aggroRadius", 0.0, -kWorldSize, kWorldSize);
     mods.petalAttractionRadius = ctx.range(node, "petalAttractionRadius", 0.0, 0.0, kWorldSize);
-    mods.poisonArmor           = ctx.range(node, "poisonArmor", 0.0, 0.0, kMaxBaseStat);
-    mods.evasion               = ctx.range(node, "evasion", 0.0, 0.0, 1.0);
-    mods.damageReflection      = ctx.range(node, "damageReflection", 0.0, 0.0, 1.0);
+    mods.poisonArmor = ctx.range(node, "poisonArmor", 0.0, 0.0, kMaxBaseStat);
+    mods.evasion = ctx.range(node, "evasion", 0.0, 0.0, 1.0);
+    mods.damageReflection = ctx.range(node, "damageReflection", 0.0, 0.0, 1.0);
 
     for (const std::string& key : node.keys()) {
         static const char* kKnown[] = {
-            "maxHealth", "speed", "attackRange", "rotationSpeed", "playerRadius", "damage",
-            "aggroRange", "luck", "magnetism", "aggroRadius", "petalAttractionRadius",
-            "poisonArmor", "evasion", "damageReflection",
+            "maxHealth",
+            "speed",
+            "attackRange",
+            "rotationSpeed",
+            "playerRadius",
+            "damage",
+            "aggroRange",
+            "luck",
+            "magnetism",
+            "aggroRadius",
+            "petalAttractionRadius",
+            "poisonArmor",
+            "evasion",
+            "damageReflection",
         };
         bool known = false;
-        for (const char* k : kKnown) known = known || key == k;
+        for (const char* k : kKnown)
+            known = known || key == k;
         if (!known) ctx.warn("playerModifiers has an unknown key '" + key + "'; ignored");
     }
     return mods;
@@ -875,14 +867,17 @@ void parseMobGroups(Ctx& ctx, MobConfig& m, std::uint16_t mobIndex, const Json& 
     };
 
     if (node.isArray()) {
-        for (const Json& entry : node.items()) add(entry.asString(), m.spawnWeight);
+        for (const Json& entry : node.items())
+            add(entry.asString(), m.spawnWeight);
         return;
     }
     if (node.isObject()) {
-        for (const std::string& name : node.keys()) add(name, node[name].asDouble(m.spawnWeight));
+        for (const std::string& name : node.keys())
+            add(name, node[name].asDouble(m.spawnWeight));
         return;
     }
-    ctx.warn(std::string("groups is ") + typeName(node) + ", not a list or an object; the mob will not spawn");
+    ctx.warn(std::string("groups is ") + typeName(node) +
+             ", not a list or an object; the mob will not spawn");
 }
 
 /// The mandatory `xp` table: what killing this mob is worth, per tier.
@@ -985,8 +980,10 @@ std::vector<std::string> parseReplaceBiomes(Ctx& ctx, const Json& src) {
         return biomes;
     }
     for (const Json& entry : node.items()) {
-        if (entry.isString()) biomes.push_back(entry.asString());
-        else ctx.warn(std::string("replace_biomes holds a ") + typeName(entry) + "; ignored");
+        if (entry.isString())
+            biomes.push_back(entry.asString());
+        else
+            ctx.warn(std::string("replace_biomes holds a ") + typeName(entry) + "; ignored");
     }
     return biomes;
 }
@@ -1014,11 +1011,15 @@ NpcSpec parseNpcSpec(Ctx& ctx, const Json& owner,
         ctx.warn("npc service '" + service + "' is not one this build offers; it offers nothing");
     }
     const std::string team = ctx.text(node, "team", "players");
-    if (team == "players") spec.team = Team::Players;
-    else if (team == "hostile") spec.team = Team::Hostiles;
-    else if (team == "neutral") spec.team = Team::Neutral;
+    if (team == "players")
+        spec.team = Team::Players;
+    else if (team == "hostile")
+        spec.team = Team::Hostiles;
+    else if (team == "neutral")
+        spec.team = Team::Neutral;
     else {
-        ctx.warn("npc team '" + team + "' is not players, hostile or neutral; it stands with the "
+        ctx.warn("npc team '" + team +
+                 "' is not players, hostile or neutral; it stands with the "
                  "players");
     }
     // The ring: a list of petal ids, one loadout slot each, worn at one tier.
@@ -1102,12 +1103,14 @@ NpcSpec parseNpcSpec(Ctx& ctx, const Json& owner,
                 const auto readTier = [&](const char* key, Rarity& out) {
                     if (!entry.contains(key)) return true;
                     if (entry[key].isString() && tryParseRarity(entry[key].stringRef(), out) &&
-                        rarityIndex(out) < kLadderRarityCount) return true;
+                        rarityIndex(out) < kLadderRarityCount)
+                        return true;
                     ctx.warn(where + " " + key + " is not a ladder rarity; dropped");
                     return false;
                 };
                 if (!readTier("minRarity", recipe.minRarity) ||
-                    !readTier("maxRarity", recipe.maxRarity)) continue;
+                    !readTier("maxRarity", recipe.maxRarity))
+                    continue;
                 if (rarityIndex(recipe.minRarity) > rarityIndex(recipe.maxRarity)) {
                     ctx.warn(where + " minRarity exceeds maxRarity; dropped");
                     continue;
@@ -1144,14 +1147,14 @@ NpcSpec parseNpcSpec(Ctx& ctx, const Json& owner,
                 }
                 if (recipe.inputs.empty() || recipe.inputs.size() > kAssemblerMaxInputs) {
                     ctx.warn(where + " takes " + std::to_string(recipe.inputs.size()) +
-                             " petals; a recipe takes 1 to " +
-                             std::to_string(kAssemblerMaxInputs) + "; dropped");
+                             " petals; a recipe takes 1 to " + std::to_string(kAssemblerMaxInputs) +
+                             "; dropped");
                     continue;
                 }
                 if (recipe.outputs.empty() || recipe.outputs.size() > kAssemblerMaxOutputs) {
                     ctx.warn(where + " makes " + std::to_string(recipe.outputs.size()) +
-                             " petals; a recipe makes 1 to " +
-                             std::to_string(kAssemblerMaxOutputs) + "; dropped");
+                             " petals; a recipe makes 1 to " + std::to_string(kAssemblerMaxOutputs) +
+                             "; dropped");
                     continue;
                 }
                 if (!whole) {
@@ -1194,10 +1197,8 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
     m.cooldownMillis = ctx.range(src, "cooldown", 0.0, 0.0, kMaxDurationMillis);
     m.range = ctx.range(src, "range", 0.0, 0.0, kWorldSize);
     m.visualScale = ctx.range(src, "visual_scale", 1.0, 0.0, kMaxSize);
-    m.visualOffsetX = ctx.range(src, "visualOffsetX", 0.0, -kMaxMobVisualOffset,
-                                kMaxMobVisualOffset);
-    m.visualOffsetY = ctx.range(src, "visualOffsetY", 0.0, -kMaxMobVisualOffset,
-                                kMaxMobVisualOffset);
+    m.visualOffsetX = ctx.range(src, "visualOffsetX", 0.0, -kMaxMobVisualOffset, kMaxMobVisualOffset);
+    m.visualOffsetY = ctx.range(src, "visualOffsetY", 0.0, -kMaxMobVisualOffset, kMaxMobVisualOffset);
 
     m.ai = parseAi(ctx, ctx.text(src, "ai_type", "neutral"));
 
@@ -1213,8 +1214,8 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
     }
     {
         const auto found = mobIds.find(id);
-        parseMobGroups(ctx, m, found == mobIds.end() ? std::uint16_t{0} : found->second, src,
-                       groups, groupIds);
+        parseMobGroups(ctx, m, found == mobIds.end() ? std::uint16_t{0} : found->second, src, groups,
+                       groupIds);
     }
 
     m.npc = parseNpcSpec(ctx, src, petalIds);
@@ -1263,8 +1264,8 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
         m.petHealthScale *= 0.5;
         m.petDamageScale *= 0.5;
     }
-    if (id == "centipede" || id == "desert_centipede" || id == "evil_centipede" || id == "hel_centipede" ||
-        id == "leech") {
+    if (id == "centipede" || id == "desert_centipede" || id == "evil_centipede" ||
+        id == "hel_centipede" || id == "leech") {
         m.segmentBodyIndex = ctx.link(mobIds, id + "_body", "body segment");
         m.segmentCount = m.segmentBodyIndex != kInvalidIndex ? kCentipedeSegmentCount : 0;
     }
@@ -1280,14 +1281,15 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
 
     if (src.contains("random_size")) {
         const Json& jitter = src["random_size"];
-        if (!jitter.isArray() || jitter.size() != 2 ||
-            !jitter[std::size_t(0)].isNumber() || !jitter[std::size_t(1)].isNumber()) {
+        if (!jitter.isArray() || jitter.size() != 2 || !jitter[std::size_t(0)].isNumber() ||
+            !jitter[std::size_t(1)].isNumber()) {
             ctx.warn("random_size is not a [min, max] pair; the mob spawns at its base size");
         } else {
             double lo = jitter[std::size_t(0)].asDouble();
             double hi = jitter[std::size_t(1)].asDouble();
             if (!std::isfinite(lo) || !std::isfinite(hi) || lo <= 0.0 || hi <= 0.0) {
-                ctx.warn("random_size [" + num(lo) + ", " + num(hi) + "] is not a usable range; ignored");
+                ctx.warn("random_size [" + num(lo) + ", " + num(hi) +
+                         "] is not a usable range; ignored");
             } else {
                 if (lo > hi) std::swap(lo, hi);
                 m.randomSizeMin = clamp(lo, kMinSize, kMaxSize);
@@ -1299,7 +1301,8 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
     const auto readMobList = [&](const Json& list, std::vector<std::uint16_t>& out) {
         for (const Json& entry : list.items()) {
             if (!entry.isString()) {
-                ctx.warn(std::string("a spawn list holds ") + typeName(entry) + " where a mob id belongs; ignored");
+                ctx.warn(std::string("a spawn list holds ") + typeName(entry) +
+                         " where a mob id belongs; ignored");
                 continue;
             }
             const std::uint16_t index = ctx.link(mobIds, entry.asString(), "spawned mob");
@@ -1309,8 +1312,10 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
 
     if (src.contains("initial_spawns")) {
         const Json& list = src["initial_spawns"];
-        if (!list.isArray()) ctx.warn(std::string("initial_spawns is ") + typeName(list) + ", not a list; ignored");
-        else readMobList(list, m.initialSpawns);
+        if (!list.isArray())
+            ctx.warn(std::string("initial_spawns is ") + typeName(list) + ", not a list; ignored");
+        else
+            readMobList(list, m.initialSpawns);
     }
     if (src.contains("spawn_waves")) {
         const Json& waves = src["spawn_waves"];
@@ -1319,7 +1324,8 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
         } else {
             for (const Json& wave : waves.items()) {
                 if (!wave.isArray()) {
-                    ctx.warn(std::string("a spawn wave is ") + typeName(wave) + ", not a list; ignored");
+                    ctx.warn(std::string("a spawn wave is ") + typeName(wave) +
+                             ", not a list; ignored");
                     continue;
                 }
                 std::vector<std::uint16_t> members;
@@ -1331,8 +1337,10 @@ MobConfig parseMob(Ctx& ctx, const std::string& id, const Json& src,
 
     if (src.contains("queen")) {
         const Json& queen = src["queen"];
-        if (!queen.isString()) ctx.warn(std::string("queen is ") + typeName(queen) + ", not a mob id; ignored");
-        else m.queenIndex = ctx.link(mobIds, queen.asString(), "queen");
+        if (!queen.isString())
+            ctx.warn(std::string("queen is ") + typeName(queen) + ", not a mob id; ignored");
+        else
+            m.queenIndex = ctx.link(mobIds, queen.asString(), "queen");
     }
 
     m.projectile = parseProjectile(ctx, src, &petalIds);
@@ -1400,8 +1408,7 @@ std::vector<PetalConfig::RarityFill> parseRarityFills(Ctx& ctx, const Json& src)
         }
         fills.push_back(std::move(fill));
     }
-    std::sort(fills.begin(), fills.end(),
-              [](const auto& a, const auto& b) { return a.from < b.from; });
+    std::sort(fills.begin(), fills.end(), [](const auto& a, const auto& b) { return a.from < b.from; });
     return fills;
 }
 
@@ -1447,8 +1454,8 @@ std::vector<PetalConfig::RarityBuff> parseRarityBuffs(Ctx& ctx, const Json& src)
         return buffs;
     }
     static const char* const kFields[] = {
-        "damage", "health", "critDamage", "heal", "poisonArmor", "attractionRange",
-        "reloadMs", "extraPets", "healsOwnPets",
+        "damage",          "health",   "critDamage", "heal",         "poisonArmor",
+        "attractionRange", "reloadMs", "extraPets",  "healsOwnPets",
     };
     for (const std::string& key : node.keys()) {
         Rarity tier = Rarity::Common;
@@ -1462,9 +1469,8 @@ std::vector<PetalConfig::RarityBuff> parseRarityBuffs(Ctx& ctx, const Json& src)
             continue;
         }
         for (const std::string& field : entry.keys()) {
-            if (std::find_if(std::begin(kFields), std::end(kFields), [&](const char* known) {
-                    return field == known;
-                }) == std::end(kFields)) {
+            if (std::find_if(std::begin(kFields), std::end(kFields),
+                             [&](const char* known) { return field == known; }) == std::end(kFields)) {
                 ctx.warn("rarityBuffs." + key + " has an unknown field '" + field + "'; ignored");
             }
         }
@@ -1481,8 +1487,7 @@ std::vector<PetalConfig::RarityBuff> parseRarityBuffs(Ctx& ctx, const Json& src)
         buff.healsOwnPets = ctx.boolean(entry, "healsOwnPets");
         buffs.push_back(buff);
     }
-    std::sort(buffs.begin(), buffs.end(),
-              [](const auto& a, const auto& b) { return a.from < b.from; });
+    std::sort(buffs.begin(), buffs.end(), [](const auto& a, const auto& b) { return a.from < b.from; });
     return buffs;
 }
 
@@ -1639,8 +1644,8 @@ PetalConfig parsePetal(Ctx& ctx, const std::string& id, const Json& src,
         }
     }
 
-    p.damageIntervalMillis = ctx.range(src, "damageCooldown", kPetalHitIntervalMillis,
-                                       0.0, kMaxDurationMillis);
+    p.damageIntervalMillis =
+        ctx.range(src, "damageCooldown", kPetalHitIntervalMillis, 0.0, kMaxDurationMillis);
     p.damageCooldownPerMob = ctx.boolean(src, "damageCooldownPerMob");
     p.cameraZoom = ctx.range(src, "cameraZoom", 1.0, 0.1, 10.0);
     p.lightRadius = ctx.range(src, "lightRadius", 0.0, 0.0, kWorldSize);
@@ -1785,17 +1790,6 @@ PetalConfig eggPetal(const std::string& mobId, const MobConfig& mob,
     return p;
 }
 
-/// Multiplicative modifier scaled for a tier.
-///
-/// The bonus is the distance from 1.0, so a +10% at common is +40% at eternal.
-/// A multiplier at or below zero is a sign flip or an off switch and is left
-/// alone -- yin_yang reverses the ring with -1, and scaling that would spin
-/// the ring at -4x by eternal.
-double scaledMultiplier(double value, double scale) {
-    if (value <= 0.0) return value;
-    return 1.0 + (value - 1.0) * scale;
-}
-
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -1869,7 +1863,7 @@ void ContentRegistry::foldMapsIntoHash(const std::string& dataDir) {
         if (!Json::parse(mapText, map, mapError)) continue;
         for (const Json& tileset : map["tilesets"].items()) {
             const std::string source = tileset["source"].asString();
-            if (source.empty()) continue;   // an embedded palette is in the map's own bytes
+            if (source.empty()) continue; // an embedded palette is in the map's own bytes
             std::string tilesetText;
             readFile(joinPath(dataDir, fileNameOf(source).c_str()), tilesetText);
             hash_ = net::contentHash(tilesetText, hash_);
@@ -1878,11 +1872,6 @@ void ContentRegistry::foldMapsIntoHash(const std::string& dataDir) {
 }
 
 namespace {
-/// What petal `c` fields at `r`, and mob `c`. Defined beside petalStats() and
-/// mobStats(), which read them out of the tables loadFiles() fills with them.
-PetalStats buildPetalStats(const PetalConfig& c, Rarity r,
-                           StatScaling scaling = StatScaling::Normal);
-MobStats buildMobStats(const MobConfig& c, Rarity r, StatScaling scaling = StatScaling::Normal);
 /// One petal's or mob's stats at every tier, on one set of ladders.
 std::array<PetalStats, kRarityCount> petalPage(const PetalConfig& c, StatScaling scaling) {
     std::array<PetalStats, kRarityCount> page;
@@ -1924,8 +1913,14 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
         errorOut = petalsPath + ": " + parseError;
         return false;
     }
-    if (!mobsDoc.isObject()) { errorOut = mobsPath + ": top level is not an object"; return false; }
-    if (!petalsDoc.isObject()) { errorOut = petalsPath + ": top level is not an object"; return false; }
+    if (!mobsDoc.isObject()) {
+        errorOut = mobsPath + ": top level is not an object";
+        return false;
+    }
+    if (!petalsDoc.isObject()) {
+        errorOut = petalsPath + ": top level is not an object";
+        return false;
+    }
 
     std::vector<std::string> warnings;
     std::vector<std::string> errors;
@@ -1938,8 +1933,14 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
 
     const KeySet mobKeys = usableKeys(mobsRoot, "mob", ctx);
     const KeySet petalKeys = usableKeys(petalsRoot, "petal", ctx);
-    if (mobKeys.sorted.empty()) { errorOut = mobsPath + ": no mob definitions"; return false; }
-    if (petalKeys.sorted.empty()) { errorOut = petalsPath + ": no petal definitions"; return false; }
+    if (mobKeys.sorted.empty()) {
+        errorOut = mobsPath + ": no mob definitions";
+        return false;
+    }
+    if (petalKeys.sorted.empty()) {
+        errorOut = petalsPath + ": no petal definitions";
+        return false;
+    }
 
     // The mobs whose egg petal has to be synthesised, in the mob file's own
     // order. A pet is not something that lays an egg, and a hand-written
@@ -1957,7 +1958,8 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
     // still assigned in sorted order so that both ends of the wire agree.
     std::vector<std::string> petalIdList = petalKeys.sorted;
     petalIdList.reserve(petalIdList.size() + eggMobIds.size());
-    for (const std::string& mobId : eggMobIds) petalIdList.push_back(mobId + "_egg");
+    for (const std::string& mobId : eggMobIds)
+        petalIdList.push_back(mobId + "_egg");
     std::sort(petalIdList.begin(), petalIdList.end());
 
     if (mobKeys.sorted.size() > kInvalidIndex || petalIdList.size() > kInvalidIndex) {
@@ -2032,8 +2034,10 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
     // BASE_PETAL_CONFIGS and therefore where Object.keys() reports them.
     std::vector<std::uint16_t> petalOrder;
     petalOrder.reserve(petalIdList.size());
-    for (const std::string& key : petalKeys.source) petalOrder.push_back(petalIds[key]);
-    for (const std::string& mobId : eggMobIds) petalOrder.push_back(petalIds[mobId + "_egg"]);
+    for (const std::string& key : petalKeys.source)
+        petalOrder.push_back(petalIds[key]);
+    for (const std::string& mobId : eggMobIds)
+        petalOrder.push_back(petalIds[mobId + "_egg"]);
 
     // The same mobs the drop tables hand an egg out for (DropTables), hatched
     // the way that egg hatches them: the sun's is its pet variant.
@@ -2149,8 +2153,8 @@ std::uint16_t ContentRegistry::mobGroupIndex(const std::string& id) const {
     return found == mobGroupIds_.end() ? kInvalidIndex : found->second;
 }
 
-std::unordered_map<std::string, std::uint16_t> ContentRegistry::creationLinkMobs(
-    const std::string& selfMob, std::uint16_t selfIndex) const {
+std::unordered_map<std::string, std::uint16_t>
+ContentRegistry::creationLinkMobs(const std::string& selfMob, std::uint16_t selfIndex) const {
     std::unordered_map<std::string, std::uint16_t> ids;
     for (const auto& [skinId, index] : creationMobIds_) {
         if (index < mobs_.size() && !mobs_[index].creationRetired) ids[creationMobId(skinId)] = index;
@@ -2159,8 +2163,8 @@ std::unordered_map<std::string, std::uint16_t> ContentRegistry::creationLinkMobs
     return ids;
 }
 
-std::unordered_map<std::string, std::uint16_t> ContentRegistry::creationLinkPetals(
-    const std::string& selfPetal, std::uint16_t selfIndex) const {
+std::unordered_map<std::string, std::uint16_t>
+ContentRegistry::creationLinkPetals(const std::string& selfPetal, std::uint16_t selfIndex) const {
     std::unordered_map<std::string, std::uint16_t> ids = petalIds_;
     for (const auto& [skinId, index] : creationPetalIds_) {
         if (index < petals_.size() && !petals_[index].creationRetired) {
@@ -2199,8 +2203,7 @@ bool ContentRegistry::parseCreationMob(std::uint16_t index, const std::string& s
 }
 
 bool ContentRegistry::parseCreationPetal(std::uint16_t index, const std::string& skinId,
-                                         const Json& entry, PetalConfig& out,
-                                         std::string& errorOut,
+                                         const Json& entry, PetalConfig& out, std::string& errorOut,
                                          std::vector<std::string>* warningsOut) const {
     std::vector<std::string> warnings, errors;
     Ctx ctx{warnings, errors, "design '" + skinId + "'"};
@@ -2256,8 +2259,8 @@ void ContentRegistry::relinkCreations(const std::string& id, std::uint16_t excep
 
 std::uint16_t ContentRegistry::putCreationMob(std::uint16_t index, const std::string& skinId,
                                               const Json& entry, bool retired,
-                                              std::vector<CreationDrop> drops,
-                                              std::string& errorOut, bool relocate) {
+                                              std::vector<CreationDrop> drops, std::string& errorOut,
+                                              bool relocate) {
     if (index != kInvalidIndex && index < fileMobCount_) {
         errorOut = "index " + std::to_string(index) + " is one of the file's mobs";
         return kInvalidIndex;
@@ -2330,8 +2333,8 @@ bool petalIsDesignDrop(const ContentRegistry& content, std::uint16_t index) {
 }
 
 std::uint16_t ContentRegistry::putCreationPetal(std::uint16_t index, const std::string& skinId,
-                                                const Json& entry, bool retired,
-                                                std::string& errorOut, bool relocate) {
+                                                const Json& entry, bool retired, std::string& errorOut,
+                                                bool relocate) {
     if (index != kInvalidIndex && index < filePetalCount_) {
         errorOut = "index " + std::to_string(index) + " is one of the file's petals";
         return kInvalidIndex;
@@ -2562,8 +2565,7 @@ const MobStats& ContentRegistry::mobStats(std::uint16_t index, Rarity r) const {
     return kMissing[tier];
 }
 
-const MobStats& ContentRegistry::mobStats(std::uint16_t index, Rarity r,
-                                          StatScaling scaling) const {
+const MobStats& ContentRegistry::mobStats(std::uint16_t index, Rarity r, StatScaling scaling) const {
     if (scaling != StatScaling::Rift || index >= riftMobStats_.size()) return mobStats(index, r);
     return riftMobStats_[index][static_cast<std::size_t>(rarityIndex(clampRarity(rarityIndex(r))))];
 }
@@ -2584,494 +2586,6 @@ MobStats ContentRegistry::universalMobStats(std::uint16_t index) const {
     stats.disguiseSpeed *= kUniversalMobSpeedScale;
     return stats;
 }
-
-namespace {
-
-MobStats buildMobStats(const MobConfig& c, Rarity r, StatScaling scaling) {
-    // No mob is universal; one asked for anyway is an apex.
-    const int tier = ladderIndex(clampRarity(rarityIndex(r)));
-    const std::size_t t = static_cast<std::size_t>(tier);
-    const bool rift = scaling == StatScaling::Rift;
-
-    MobStats s;
-    // `size` already carries the rarity step, so mass -- gardn's, off the
-    // radius -- gets the rarity growth for free and a mythic shrugs off more
-    // than a bee does, without becoming a wall.
-    const double scaledSize = c.size * kMobSizeScale[t];
-    // On the Rift every strength ladder is florr's gentle one, and health
-    // its cube; size, speed and the rest climb as anywhere.
-    s.health = c.health * (rift ? riftMobHealthScale(r) : kMobHealthScale[t]);
-    s.damage = c.damage * (rift ? riftScale(r) : kMobDamageScale[t]);
-    s.armor = c.armor * (rift ? riftScale(r) : kMobArmorScale[t]);
-    s.evasion = c.evasion;
-    s.radius = scaledSize * kMobBaseRadius;
-    s.mass = bodyMassForRadius(s.radius) * (c.speed == 0.0 ? kAnchoredMassScale : 1.0);
-    s.speed = c.speed * kMobSpeedUnitsPerSecond;
-    // gardn chases at its own factor of PLAYER_ACCELERATION, apart from the
-    // speed the mob drifts at -- every neutral at 0.975, a scorpion at 1.2 --
-    // so the pursuit speed is its own field (`chase_speed`). Folded into
-    // `speed`, an unprovoked bee would cruise at nearly a flower's pace.
-    s.chaseSpeed = c.chaseSpeed > 0.0 ? c.chaseSpeed * kMobSpeedUnitsPerSecond : s.speed;
-    s.cruiseSpeed = c.cruiseSpeed * kMobSpeedUnitsPerSecond;
-    s.disguiseSpeed = c.disguise.present ? c.disguise.speed * kMobSpeedUnitsPerSecond : 0.0;
-    s.xp = c.xp[t];
-    // `range` is what a COMMON mob notices, and every tier notices further on
-    // the same body-size ladder its body grows on -- the ladder a shooter's
-    // reach already rides (kProjectileReachReferenceScale), so a shooter that
-    // can reach what it aggroes at common can at every tier. It replaces the
-    // reference's RARITY_OVERRIDES table, which ramped a hand-picked list of
-    // ids and left every other mob seeing exactly as far at apex as at common.
-    s.aggroRange = c.range * kMobSizeScale[t] / kMobSizeScale[0];
-    s.attackCooldownMillis = c.cooldownMillis;
-    // Poison is damage, so it rides the damage ladder; otherwise an apex
-    // centipede's bite would tick for exactly what a common one's does.
-    s.poisonPerSecond = c.poisonPerSecond * (rift ? riftScale(r) : kMobDamageScale[t]);
-    s.poisonDurationMillis = c.poisonDurationMillis;
-    s.visualScale = c.visualScale;
-    s.spawnWeight = c.spawnWeight;
-    s.ai = c.ai;
-    if (c.id == "bee" && tier >= rarityIndex(Rarity::Rare)) s.ai = AiKind::Neutral;
-    // Apex included, for the same reason the ranges above run to the end of
-    // the ladder: a ladybug that is neutral from rare up has no reason to turn
-    // hostile again at the one tier the reference's override table never
-    // reached.
-    if (c.id == "ladybug" && tier >= rarityIndex(Rarity::Rare)) s.ai = AiKind::Neutral;
-    // The desert centipede needs no rung here: gardn's is neutral at every
-    // tier (tick_centipede_neutral), and its mobs.json says so.
-    if ((c.id == "centipede" || c.id == "centipede_body") &&
-        tier >= rarityIndex(Rarity::Epic)) {
-        s.ai = AiKind::Neutral;
-    }
-    s.gardnMotion = c.gardnMotion ||
-                    ((s.ai == AiKind::Neutral || s.ai == AiKind::Hostile) && c.speed != 0.0 &&
-                     c.segmentCount == 0 && !c.chainBody && !c.jump.present);
-    // min_rarity is enforced in exactly one place: below its tier the mob is
-    // not ambient, and every spawner already filters on that.
-    s.ambient = tier >= rarityIndex(c.minRarity) && !c.groups.empty() && !c.neverAmbient;
-    return s;
-}
-
-PetalStats buildPetalStats(const PetalConfig& c, Rarity r, StatScaling scaling) {
-    // Universal reads everything below at apex, `tier`, except health and
-    // damage, which take `strength` -- apex's times 3. Projectile
-    // reflection is an explicit exception: its curves use the actual rarity,
-    // with optional reload reductions for individually named tiers.
-    const Rarity graded = clampRarity(rarityIndex(r));
-    const Rarity tier = ladderRarity(graded);
-    // Admin starts from apex times kAdminStrengthBoost / 25 -- what universal
-    // was before it became 3x -- and the Admin block at the end multiplies
-    // its damage and health by 25, landing on kAdminStrengthBoost exactly.
-    //
-    // On the Rift (florr's Rift, the Custom mode) every one of these ladders
-    // is florr's gentle one: a tier of petal counts for far less there.
-    // Universal and Admin keep their boost over apex on it.
-    const bool rift = scaling == StatScaling::Rift;
-    const double rung = rift ? riftScale(tier) : petalStatScale(tier);
-    const double strength = graded == Rarity::Admin
-                                ? rung * (kAdminStrengthBoost / 25.0)
-                                : rung * strengthBoost(graded);
-    const double stat = rung;
-    const double heal = rift ? rung : petalHealScale(tier);
-    const double modifier = petalModifierScale(tier);
-    const double mana = rift ? rung : petalManaScale(tier);
-
-    PetalStats s;
-    s.damage = c.elementalDamage.value_or(c.damage) * strength;
-    s.health = c.health * strength;
-    // The plain 3x ladder, deliberately NOT kMobArmorScale: mob armour flattens
-    // above ultra and a bur that flattened with it would be dead weight at the
-    // three tiers where a raid actually needs one.
-    s.armorReduction = c.armorReduction * stat;
-    // Root's stack, on the same plain ladder and for the mirror of that
-    // reason: what a stack absorbs has to keep pace with what a mob of the
-    // same tier hits for, and mob damage is the 3x ladder all the way up.
-    s.armorPerStack = c.armorPerStack * stat;
-    // Petal armour -- bone's, icosahedron's -- climbs the full 3x ladder at
-    // every tier. It used to follow the mob armour ladder, which stops at
-    // ultra, so an ultra, super, eternal and apex bone all had the same 7290.
-    s.petalArmor = c.petalArmor * stat;
-    // A claw's bonus is damage, so it is on the damage ladder beside `damage`.
-    s.critDamage = c.clawCritDamage * strength;
-    // A fraction of the damage dealt, and that damage already climbs.
-    s.lifesteal = c.lifesteal;
-    s.reloadMillis = c.cooldownMillis;
-    if (c.projectileReflection.present) {
-        const double reflectionTier = rarityIndex(graded);
-        s.reflectionSpeedMultiplier = c.projectileReflection.speedMultiplier +
-            c.projectileReflection.speedMultiplierPerRarity * reflectionTier;
-        s.reflectionDamageMultiplier = std::min(1.0, c.projectileReflection.damageMultiplier +
-            c.projectileReflection.damageMultiplierPerRarity * ladderIndex(graded));
-        const auto& exactShare = c.projectileReflection.damageMultiplierByRarity[
-            static_cast<std::size_t>(ladderIndex(graded))];
-        if (exactShare) s.reflectionDamageMultiplier = *exactShare;
-        const auto& bodyShare = c.projectileReflection.bodyDamageMultiplierByRarity[
-            static_cast<std::size_t>(ladderIndex(graded))];
-        s.reflectionBodyMultiplier = bodyShare ? *bodyShare : s.reflectionDamageMultiplier;
-        s.reflectionDamageCap = c.projectileReflection.damageCap * strength;
-        s.reloadMillis /= std::pow(c.projectileReflection.reloadDivisorPerRarity,
-                                   reflectionTier);
-        const double reloadReduction = c.projectileReflection.reloadReductionMillisByRarity[
-            static_cast<std::size_t>(rarityIndex(graded))];
-        if (reloadReduction > 0.0) {
-            s.reloadMillis = std::max(1.0, s.reloadMillis - reloadReduction);
-        }
-    }
-    if (c.id == "yggdrasil") {
-        // TypeScript overrides every row: it is always a 1/1 petal and its
-        // cooldown halves at each rarity from 512 seconds.
-        s.damage = 1.0;
-        s.health = 1.0;
-        s.reloadMillis = 512000.0 / std::pow(2.0, rarityIndex(tier));
-    } else if (c.id == "glitch_lightning") {
-        // A flat pool; the lightning it copies climbs the ladder (florr's
-        // lightning is 20 health at common, tripling a tier).
-        s.health = 10.0;
-    } else if (c.id == "bubble" || c.id == "magic_bubble") {
-        // The magic bubble is a bubble with a mana price, and it pays the same
-        // shortening reload: two petals that pop the same way must not read as
-        // two different rules to the player wearing both.
-        s.reloadMillis *= std::pow(0.85, rarityIndex(tier));
-        s.reloadMillis = std::max(50.0, s.reloadMillis);
-    } else if (petalWardsHits(c)) {
-        // florr's slot 14: 60 s x 0.7^tier, its web build stopping the curve
-        // at tier 8.
-        s.reloadMillis *= std::pow(0.7, std::min(rarityIndex(tier), 8));
-    } else if (petalSpentOnHit(c)) {
-        // The privet's slot 14 is the nazar's curve from 4 s, and the reload
-        // is the only thing about it that climbs. Its pool stays the flat
-        // point PetalConfig gives it: florr's has none, so nothing a tier of
-        // it meets should be able to hit it and leave it standing.
-        s.reloadMillis *= std::pow(0.7, std::min(rarityIndex(tier), 8));
-        s.health = c.health;
-    } else if (petalBurrows(c)) {
-        // florr's shovel slot 14: a straight line from 15 s to 2 s over
-        // tiers 0..8, held at 2 s above.
-        s.reloadMillis = kShovelReloadMillis -
-                         kShovelReloadStepMillis * std::min(rarityIndex(tier), 8);
-    }
-    // The petal damage ladder, not the gentler passive-modifier curve: what a
-    // cutter grants IS damage, so it keeps pace with petal damage and with the
-    // mobs a tier of it is meant to fight. Authored at 10, it is worth exactly
-    // a basic petal's hit at every tier -- one petal's damage, moved onto the
-    // flower's body.
-    s.bodyDamage = c.bodyDamage * strength;
-    s.poisonPerSecond = c.poisonPerSecond * strength;
-    s.poisonDurationMillis = c.poisonDurationMillis;
-    // Climbs by tier: gently through super, then big at eternal and apex.
-    s.extraPoisonMillis = c.extraPoisonMillis * extraPoisonTierScale(tier);
-    // Flat, on purpose: gardn's dandelion locks healing for ten seconds at
-    // every tier. See PetalConfig::noHealDurationMillis.
-    s.noHealDurationMillis = c.noHealDurationMillis;
-    // Flat: florr's secondary figure is 2 s at every tier.
-    s.burrowMillis = c.burrowMillis;
-    s.heal = c.burstHeal * heal;
-    s.healChargeMillis = c.burstHealChargeMillis;
-    s.passiveHealPerSecond = c.passiveHeal * heal;
-    // Totem: florr's table is this same heal ladder exactly (243 at mythic,
-    // 420.9 at ultra), and its Duration is one flat figure at every tier.
-    s.killHealPerSecond = c.killHeal * heal;
-    s.killHealDurationMillis = c.killHealDurationMillis;
-    // One ladder for the whole resource, doubling per tier -- see
-    // petalManaScale. The cost of a spawn is on it too, a few lines down, which
-    // is what keeps an all-one-tier magic kit reloading at the rate it
-    // reloaded at the tier below.
-    s.maxMana = c.baseMaxMana * mana;
-    s.mana = c.burstMana * mana;
-    s.manaChargeMillis = c.burstManaChargeMillis;
-    s.passiveManaPerSecond = c.passiveMana * mana;
-    s.requiredMana = c.requiredMana * mana;
-    s.petManaCost = c.petManaCost * mana;
-    // TypeScript keeps ordinary petal knockback flat across rarities. Jelly is
-    // the one intentional exception: its per-rarity values are literal
-    // overrides in petals.ts, not another copy of the damage multiplier.
-    // 70% of those figures: jelly's shove was cut by 30% at every tier.
-    s.knockback = c.knockback;
-    if (c.id == "jelly") {
-        static constexpr std::array<double, kLadderRarityCount> kJellyKnockback = {
-            10.5, 35.0, 70.0, 175.0, 350.0,
-            1260.0, 7000.0, 17500.0, 35000.0, 70000.0,
-        };
-        s.knockback = kJellyKnockback[static_cast<std::size_t>(rarityIndex(tier))];
-    }
-    // Rubber: florr's Flower Knockback, +0.3 at common and +0.3 more a tier.
-    if (petalSoaksLightning(c)) s.flowerKnockback = 0.3 * (rarityIndex(tier) + 1);
-    // Amulet: florr's Overheal Conversion, 5% at common and 5% more a tier.
-    if (petalConvertsOverheal(c)) s.overhealShield = 0.05 * (rarityIndex(tier) + 1);
-    // Basil: florr's Heal Bonus, 20% at common and 5% more a tier -- 45% at
-    // mythic and 50% at ultra, the two tiers florr makes it at.
-    const double basilBonus = 0.2 + 0.05 * rarityIndex(tier);
-    if (petalBoostsHealing(c)) s.healBonus = basilBonus;
-    if (c.id == "magic_basil") s.manaRestoreBonus = basilBonus;
-    // Golden leaf: florr's Reload -2.5% at common and 2.5% more a tier.
-    if (petalCutsReload(c)) s.reloadCut = 0.025 * (rarityIndex(tier) + 1);
-    // Disc: florr's Collision Damage Resistance, 1 - 0.91^(tier+1) -- one more
-    // 0.91 of the hit kept back a tier, so no tier ever reaches immunity.
-    if (petalResistsCollisions(c)) s.collisionResist = 1.0 - std::pow(0.91, rarityIndex(tier) + 1);
-    // Bandage: florr's tooltip, read off its builder -- Undead 1500 ms x
-    // 1.4^tier, Unrevivable 30 s, Body Damage -75%. florr makes it only at
-    // mythic and ultra; here every tier is on the same curve.
-    if (petalDelaysDeath(c)) {
-        s.undeadMillis = 1500.0 * std::pow(1.4, rarityIndex(tier));
-        s.unrevivableMillis = 30000.0;
-        s.undeadBodyDamageCut = 0.75;
-    }
-    s.shield = c.burstShield * heal;
-    // A slow's rarity is spent on landing it at all (stallPower), not on
-    // making it deeper, so the factor and its duration are flat.
-    s.slowFactor = c.slowFactor;
-    s.slowDurationMillis = c.slowDurationMillis;
-    if (c.id == "pincer" || c.id == "honey") {
-        s.slowDurationMillis = c.slowDurationMillis * (1.0 + rarityIndex(tier) * 0.375);
-    }
-    s.webRadius = c.webRadius * (1.0 + (rarityIndex(tier) / 8.0) * 1.2);
-    // 3 s per rarity step off a 3000 ms base: Common spreads over 3 s, Mythic
-    // over 18 s, Apex over 30 s (3000 * (rarityIndex + 1)).
-    s.spongeDamageDurationMillis =
-        c.spongeDamageDurationMillis * (1.0 + rarityIndex(tier));
-    s.attractionForce = c.attractionForce;
-    s.radius = c.size * kPetalRadiusPerSize;
-    // The loose petals -- wax, the moon -- are the ones whose bodies grow with
-    // their tier, by a flat 30 a step rather than off `size`: 30 at common,
-    // 300 at apex.
-    if (petalIsLooseBody(c)) s.radius = kLoosePetalRadiusPerTier * (rarityIndex(tier) + 1);
-    s.size = c.size;
-    s.visualScale = c.visualScale;
-    s.damageIntervalMillis = c.damageIntervalMillis;
-    // `count` is flat for almost every petal, and the two exceptions are
-    // literal per-rarity overrides in the reference's RARITY_OVERRIDES table
-    // (src/petals.ts:307-334 and :699-726) rather than another scaling rule.
-    // They ride here rather than in petals.json because that file was shared
-    // verbatim with the TypeScript build, which read its overrides from
-    // TypeScript; they have stayed in code since.
-    s.count = c.count;
-    const bool lightCount = c.id == "light" || c.id == "glitch_light";
-    // A blood stinger is a stinger in every number but its reload.
-    const bool stingerCount = c.id == "stinger" || c.id == "blood_stinger";
-    if (lightCount || c.id == "pollen" || stingerCount) {
-        static constexpr std::array<int, kLadderRarityCount> kLightCount = {
-            1, 2, 2, 3, 3, 5, 5, 5, 5, 5,
-        };
-        // florr's pollen: one to rare, two at epic, three from legendary.
-        static constexpr std::array<int, kLadderRarityCount> kPollenCount = {
-            1, 1, 1, 2, 3, 3, 3, 3, 3, 3,
-        };
-        static constexpr std::array<int, kLadderRarityCount> kStingerCount = {
-            1, 1, 1, 1, 1, 3, 5, 5, 5, 7,
-        };
-        const auto t = static_cast<std::size_t>(rarityIndex(tier));
-        s.count = lightCount ? kLightCount[t] : c.id == "pollen" ? kPollenCount[t] : kStingerCount[t];
-    }
-    // An apex egg is five eggs; a universal one (apex here) is ten.
-    if (tier == Rarity::Apex && isEggPetalId(c.id)) s.count = apexEggCountFor(graded);
-    // A petal's own per-tier counts: the highest entry at or below the tier.
-    // `graded`, not the ladder rung, so an entry may name universal.
-    for (const PetalConfig::RarityCount& entry : c.rarityCounts) {
-        if (rarityIndex(graded) >= rarityIndex(entry.from)) s.count = entry.count;
-    }
-    // Every multi-piece petal SPLITS its slot's damage rather than multiplying
-    // it: petals.json's damage (and poison) is what the whole slot deals, on
-    // the plain ladder, shared evenly among however many pieces the tier
-    // fields. Four grains of sand authored at 5 hit for 1.25 each. A stinger
-    // going legendary -> mythic, one to three, holds each at 8100, and mythic
-    // -> ultra, three to five, takes each from 8100 to 14580. Duplicator's
-    // extra pieces (SkillSet::petalCopies) each hit for this same share, so
-    // they still add to the slot. Heals and the rest stay per piece.
-    //
-    // Health is per piece, as authored, but the pieces a tier ADDS share it,
-    // as florr's do: a light is 5 at common and 7.5 a piece at uncommon (15
-    // split two ways), where sand's four grains are four at every tier and
-    // keep their 1.25 each.
-    //
-    // `perPieceStats` turns all of that off: the authored figures are one
-    // piece's, and every piece -- the tier's extras and Duplicator's too --
-    // carries them whole.
-    if (s.count > 1 && !c.perPieceStats) {
-        s.damage /= s.count;
-        s.poisonPerSecond /= s.count;
-    }
-    const int authoredCount = std::max(1, c.count);
-    if (s.count > authoredCount && !c.perPieceStats) {
-        s.health *= static_cast<double>(authoredCount) / s.count;
-    }
-    // florr's Stinger, Fang, Coral and Bubble hold one health at every tier.
-    if (c.flatHealth) s.health = c.health;
-    s.breakable = c.breakable;
-    // Geometric, not the passive-modifier curve the rest of this block takes:
-    // see petalZoomScale.
-    s.cameraZoom = scaledMultiplier(c.cameraZoom, petalZoomScale(tier));
-
-    s.modifiers = c.modifiers;
-    s.modifiers.maxHealth = scaledMultiplier(c.modifiers.maxHealth, modifier);
-    // A petal with `maxHealthGrowth` multiplies its common extra health by it
-    // once a tier, uncapped: soil, cactus and poison cactus double, so super
-    // soil is +513% and a cactus half the soil of its tier (user's rule,
-    // 2026-12-04).
-    if (c.maxHealthGrowth > 0.0 && c.modifiers.maxHealth > 1.0) {
-        s.modifiers.maxHealth = 1.0 + (c.modifiers.maxHealth - 1.0) *
-                                          std::pow(c.maxHealthGrowth, rarityIndex(tier));
-    }
-    // Relic: florr's Flower Health, +10% a tier on a flat step (+20% at
-    // uncommon, florr's lowest, to +70% at ultra) rather than the passive
-    // curve above.
-    if (petalSharesFlowerDamage(c)) s.modifiers.maxHealth = 1.0 + 0.1 * (rarityIndex(tier) + 1);
-    s.modifiers.speed = scaledMultiplier(c.modifiers.speed, modifier);
-    s.modifiers.rotationSpeed = scaledMultiplier(c.modifiers.rotationSpeed, modifier);
-    s.modifiers.playerRadius = scaledMultiplier(c.modifiers.playerRadius, modifier);
-    s.modifiers.damage = scaledMultiplier(c.modifiers.damage, modifier);
-    s.modifiers.aggroRange = petalAggroRangeScale(c.modifiers.aggroRange, tier);
-    s.modifiers.attackRange = petalAttackRange(c.modifiers.attackRange, tier, c.minRarity);
-    s.modifiers.luck = c.modifiers.luck * modifier;
-    s.modifiers.magnetism = c.modifiers.magnetism * modifier;
-    s.modifiers.aggroRadius = c.modifiers.aggroRadius * modifier;
-    s.modifiers.petalAttractionRadius = c.modifiers.petalAttractionRadius * modifier;
-    s.modifiers.poisonArmor = c.modifiers.poisonArmor * modifier;
-    s.modifiers.evasion = petalEvasionScale(c.modifiers.evasion, tier);
-
-    const std::size_t ti = static_cast<std::size_t>(rarityIndex(tier));
-    if (c.id == "clover") {
-        static constexpr std::array<double, kLadderRarityCount> values = {
-            0.08, 0.12, 0.17, 0.24, 0.35, 0.5, 0.72, 1.04, 1.5, 2.0,
-        };
-        s.modifiers.luck = values[ti];
-    } else if (c.id == "faster") {
-        static constexpr std::array<double, kLadderRarityCount> values = {
-            1.1, 1.2, 1.3, 1.4, 1.6, 1.8, 2.1, 2.7, 3.5, 4.5,
-        };
-        s.modifiers.rotationSpeed = values[ti];
-    } else if (c.id == "powder") {
-        static constexpr std::array<double, kLadderRarityCount> values = {
-            1.1, 1.1, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8,
-        };
-        s.modifiers.speed = values[ti];
-    } else if (c.id == "soil") {
-        // Its health is the maxHealthGrowth rule above; the speed and size it
-        // costs stay a table.
-        static constexpr std::array<double, kLadderRarityCount> speed = {
-            0.95, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.6,
-        };
-        static constexpr std::array<double, kLadderRarityCount> radius = {
-            1.05, 1.05, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8,
-        };
-        s.modifiers.speed = speed[ti];
-        s.modifiers.playerRadius = radius[ti];
-    } else if (c.id == "air") {
-        static constexpr std::array<double, kLadderRarityCount> values = {
-            1.1, 1.2, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0,
-        };
-        s.modifiers.playerRadius = values[ti];
-    } else if (c.id == "lotus") {
-        s.modifiers.poisonArmor = 5.0 * stat;
-    } else if (c.id == "lentil") {
-        static constexpr std::array<double, kLadderRarityCount> radius = {
-            20, 29, 38, 47, 56, 64, 73, 82, 91, 100,
-        };
-        static constexpr std::array<double, kLadderRarityCount> force = {
-            2000, 2889, 3778, 4667, 5556, 6444, 7333, 8222, 9111, 10000,
-        };
-        s.modifiers.petalAttractionRadius = radius[ti];
-        s.attractionForce = force[ti];
-    }
-    if (c.id == "antennae" && rarityIndex(tier) >= rarityIndex(Rarity::Rare)) {
-        s.cameraZoom = 1.0 / antennaeVisionRangeScale(tier);
-    }
-    // Below apex no Reload talent can take a shovel's reload under the burrow
-    // plus kShovelSurfaceMillis. Golden leaves still cut it (ReloadScale).
-    if (petalBurrows(c)) {
-        if (rarityIndex(graded) < rarityIndex(Rarity::Apex)) {
-            s.minReloadMillis = s.burrowMillis + kShovelSurfaceMillis;
-        }
-    }
-    // petals.json's per-tier balance buffs, after every named rule above so
-    // each one multiplies the figure the tier would otherwise have.
-    for (const PetalConfig::RarityBuff& buff : c.rarityBuffs) {
-        if (rarityIndex(graded) < rarityIndex(buff.from)) break;
-        s.damage *= buff.damage;
-        s.health *= buff.health;
-        s.critDamage *= buff.critDamage;
-        s.heal *= buff.heal;
-        s.passiveHealPerSecond *= buff.heal;
-        s.modifiers.poisonArmor *= buff.poisonArmor;
-        s.modifiers.petalAttractionRadius *= buff.attractionRange;
-        if (buff.reloadMillis > 0.0) s.reloadMillis = buff.reloadMillis;
-        s.extraPets += buff.extraPets;
-        s.healsOwnPets = s.healsOwnPets || buff.healsOwnPets;
-    }
-    // Admin starts with its own combat strength (see `strength`) and apex
-    // utility, then boosts the useful effects. Apply AFTER all named-petal overrides so
-    // special petals receive the same treatment as ordinary ones.
-    if (graded == Rarity::Admin) {
-        constexpr double boost = 10.0;
-        s.damage *= 25.0;
-        s.health *= 25.0;
-        s.bodyDamage *= 25.0;
-        s.critDamage *= 25.0;
-        s.poisonPerSecond *= 25.0;
-        s.armorReduction *= boost;
-        s.armorPerStack *= boost;
-        s.petalArmor *= boost;
-        s.heal *= boost;
-        s.passiveHealPerSecond *= boost;
-        s.killHealPerSecond *= boost;
-        s.maxMana *= boost;
-        s.mana *= boost;
-        s.passiveManaPerSecond *= boost;
-        s.shield *= boost;
-        s.knockback *= boost;
-        s.webRadius *= boost;
-        s.attractionForce *= boost;
-        s.healBonus *= boost;
-        s.manaRestoreBonus *= boost;
-        s.overhealShield *= boost;
-        s.undeadMillis *= boost;
-        s.unrevivableMillis *= 0.5;
-        s.undeadBodyDamageCut /= boost;
-        s.reloadCut = std::min(0.5, s.reloadCut * boost);
-        s.collisionResist = std::min(0.95, s.collisionResist * boost);
-        s.lifesteal *= boost;
-        s.poisonDurationMillis *= boost;
-        s.extraPoisonMillis *= boost;
-        s.noHealDurationMillis *= boost;
-        s.burrowMillis *= boost;
-        s.killHealDurationMillis *= boost;
-        s.slowDurationMillis *= boost;
-        if (s.slowFactor < 1.0) s.slowFactor = std::min(0.05, s.slowFactor);
-        s.spongeDamageDurationMillis *= boost;
-        s.flowerKnockback *= boost;
-        s.damageIntervalMillis *= 0.5;
-        s.reloadMillis *= 0.5;
-        s.healChargeMillis *= 0.5;
-        s.manaChargeMillis *= 0.5;
-        s.requiredMana /= boost;
-        s.petManaCost /= boost;
-        s.cameraZoom = std::max(0.05, s.cameraZoom / (s.cameraZoom < 1.0 ? boost : 1.0));
-        auto& m = s.modifiers;
-        m.maxHealth = 1.0 + (m.maxHealth - 1.0) * boost;
-        m.damage = 1.0 + (m.damage - 1.0) * boost;
-        if (m.speed > 1.0) m.speed = std::min(20.0, 1.0 + (m.speed - 1.0) * boost);
-        if (m.playerRadius > 1.0) m.playerRadius = std::min(10.0, 1.0 + (m.playerRadius - 1.0) * boost);
-        m.rotationSpeed = std::clamp(1.0 + (m.rotationSpeed - 1.0) * boost, -6.0, 6.0);
-        if (m.aggroRange < 1.0) m.aggroRange /= boost;
-        else if (m.aggroRange > 1.0) m.aggroRange *= boost;
-        m.attackRange *= boost;
-        m.luck *= boost;
-        m.magnetism *= boost;
-        m.aggroRadius *= boost;
-        m.petalAttractionRadius *= boost;
-        m.poisonArmor *= boost;
-        m.evasion = std::min(0.95, m.evasion * boost);
-        m.damageReflection *= boost;
-        if (c.id == "lentil") m.petalAttractionRadius = kWorldSize * 0.2;
-        if (c.id == "sparkle") {
-            constexpr double sparklePower = 0x1p64; // Exactly 2^64 in double precision.
-            s.damage = sparklePower;
-            s.health = sparklePower;
-            s.petalArmor = sparklePower;
-        }
-    }
-    return s;
-}
-
-} // namespace
 
 const PetalStats& ContentRegistry::petalStats(std::uint16_t index, Rarity r) const {
     // Every tier past the ends reads as the end it is past, which is what
@@ -3095,8 +2609,7 @@ const PetalStats& ContentRegistry::petalStats(std::uint16_t index, Rarity r,
     if (scaling != StatScaling::Rift || index >= riftPetalStats_.size()) {
         return petalStats(index, r);
     }
-    return riftPetalStats_[index]
-                          [static_cast<std::size_t>(rarityIndex(clampRarity(rarityIndex(r))))];
+    return riftPetalStats_[index][static_cast<std::size_t>(rarityIndex(clampRarity(rarityIndex(r))))];
 }
 
 // ---------------------------------------------------------------------------
@@ -3119,8 +2632,12 @@ double petalCameraZoom(const ContentRegistry& registry, std::uint16_t petalIndex
     return registry.petal(petalIndex).id == "antennae" ? asked : std::max(kFloor, asked);
 }
 
-const ContentRegistry& content() { return registry(); }
-ContentRegistry& mutableContent() { return registry(); }
+const ContentRegistry& content() {
+    return registry();
+}
+ContentRegistry& mutableContent() {
+    return registry();
+}
 
 bool loadContent(const std::string& dataDir, std::string& errorOut) {
     return registry().load(dataDir, errorOut);

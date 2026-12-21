@@ -99,7 +99,7 @@ inline constexpr int kShopOfferColumns = 5;
 /// many of each tier there are. Cheap to dear, so the top row is the cheap
 /// one and the grid reads at a glance instead of as ten prices in no order.
 inline constexpr std::array<Rarity, kShopOfferCount> kShopOfferTiers = {
-    Rarity::Mythic, Rarity::Mythic, Rarity::Ultra, Rarity::Ultra,  Rarity::Super,
+    Rarity::Mythic, Rarity::Mythic, Rarity::Ultra, Rarity::Ultra,   Rarity::Super,
     Rarity::Super,  Rarity::Super,  Rarity::Super, Rarity::Eternal, Rarity::Eternal,
 };
 
@@ -116,7 +116,7 @@ inline std::int64_t shopClockNow() {
 inline std::int64_t shopRotation(std::int64_t unixSeconds) {
     const std::int64_t quotient = unixSeconds / kShopRotationSeconds;
     return (unixSeconds < 0 && quotient * kShopRotationSeconds != unixSeconds) ? quotient - 1
-                                                                              : quotient;
+                                                                               : quotient;
 }
 
 /// When that rotation ends, in the same seconds-since-epoch.
@@ -145,9 +145,8 @@ inline constexpr std::int64_t kAssemblerRotationGraceSeconds = 60;
 /// The ordinary recipe the assembler at `mapId`, `tier` offers in `rotation`
 /// (shopRotation): one of the recipes that are not shared extras and that it
 /// may make there at all (AssemblyRecipe::availableAt), uniformly.
-inline std::uint8_t assemblerRecipe(const std::vector<AssemblyRecipe>& recipes,
-                                    std::int64_t rotation, const std::string& mapId,
-                                    Rarity tier) {
+inline std::uint8_t assemblerRecipe(const std::vector<AssemblyRecipe>& recipes, std::int64_t rotation,
+                                    const std::string& mapId, Rarity tier) {
     std::vector<std::uint8_t> pool;
     for (std::size_t i = 0; i < recipes.size() && i < kNoAssemblerRecipe; ++i) {
         if (!recipes[i].availableAtEveryStation && recipes[i].availableAt(tier, mapId)) {
@@ -155,8 +154,9 @@ inline std::uint8_t assemblerRecipe(const std::vector<AssemblyRecipe>& recipes,
         }
     }
     if (pool.empty()) return kNoAssemblerRecipe;
-    std::uint64_t station = 1469598103934665603ull;   // FNV-1a over the map id
-    for (const unsigned char c : mapId) station = (station ^ c) * 1099511628211ull;
+    std::uint64_t station = 1469598103934665603ull; // FNV-1a over the map id
+    for (const unsigned char c : mapId)
+        station = (station ^ c) * 1099511628211ull;
     station ^= static_cast<std::uint64_t>(rarityIndex(tier) + 1) * 0xBF58476D1CE4E5B9ull;
     Rng rng(static_cast<std::uint64_t>(rotation) * 0x9E3779B97F4A7C15ull ^ station);
     return pool[rng.below(static_cast<std::uint32_t>(pool.size()))];
@@ -276,10 +276,10 @@ inline bool shopMayOffer(std::uint16_t petalIndex, int tier) {
 /// earliest one a watch has not looked at that offers what it wants. Only the
 /// rotations a lock would still be holding are looked at, so the answer is
 /// the same whether or not anybody was signed in when the petal appeared.
-inline std::int64_t watchedShopRotation(const std::vector<ShopWatch>& watches,
-                                        std::int64_t current) {
+inline std::int64_t watchedShopRotation(const std::vector<ShopWatch>& watches, std::int64_t current) {
     std::int64_t first = current + 1;
-    for (const ShopWatch& watch : watches) first = std::min(first, watch.since);
+    for (const ShopWatch& watch : watches)
+        first = std::min(first, watch.since);
     first = std::max(first, current - kShopLockRotations + 1);
     for (std::int64_t rotation = first; rotation <= current; ++rotation) {
         for (const ShopOffer& offer : shopOffers(rotation)) {
@@ -299,12 +299,18 @@ inline std::int64_t watchedShopRotation(const std::vector<ShopWatch>& watches,
 /// a kill is worth XP and loot only, which is what makes a star mean something.
 inline int starsForKill(Rarity mobRarity) {
     switch (mobRarity) {
-        case Rarity::Mythic: return 1;
-        case Rarity::Ultra:  return 5;
-        case Rarity::Super:  return 25;
-        case Rarity::Eternal: return 500;
-        case Rarity::Apex:   return 3000;
-        default: return 0;
+        case Rarity::Mythic:
+            return 1;
+        case Rarity::Ultra:
+            return 5;
+        case Rarity::Super:
+            return 25;
+        case Rarity::Eternal:
+            return 500;
+        case Rarity::Apex:
+            return 3000;
+        default:
+            return 0;
     }
 }
 
@@ -322,10 +328,14 @@ inline int starsForKill(Rarity mobRarity) {
 /// loot rights on it, as starsForKill is. Universal is the event boss.
 inline int killCoinsForKill(Rarity mobRarity) {
     switch (mobRarity) {
-        case Rarity::Eternal:   return 1;
-        case Rarity::Apex:      return 4;
-        case Rarity::Universal: return 10;
-        default: return 0;
+        case Rarity::Eternal:
+            return 1;
+        case Rarity::Apex:
+            return 4;
+        case Rarity::Universal:
+            return 10;
+        default:
+            return 0;
     }
 }
 
@@ -335,8 +345,8 @@ inline constexpr int kKillCoinRollCost = 5;
 /// The chance of each ladder tier on a roll, in percent, common to apex. Each
 /// is rarer than the one below it; they sum to 100. The panel prints these.
 inline constexpr std::array<double, kLadderRarityCount> kKillCoinRollOdds = {
-    28.0, 22.0, 17.0, 12.0, 8.0,   // common .. legendary
-    6.0,  4.0,  2.0,  0.8,  0.2,   // mythic .. apex
+    28.0, 22.0, 17.0, 12.0, 8.0, // common .. legendary
+    6.0,  4.0,  2.0,  0.8,  0.2, // mythic .. apex
 };
 
 struct KillCoinRoll {
@@ -349,7 +359,8 @@ struct KillCoinRoll {
 /// kNoPetal only when no petal may be rolled at all.
 inline KillCoinRoll rollKillCoinPetal(Rng& rng) {
     double total = 0.0;
-    for (const double odds : kKillCoinRollOdds) total += odds;
+    for (const double odds : kKillCoinRollOdds)
+        total += odds;
     double pick = rng.unit() * total;
     int tier = 0;
     for (; tier < kLadderRarityCount - 1; ++tier) {

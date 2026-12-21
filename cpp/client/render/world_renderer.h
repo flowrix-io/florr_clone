@@ -1,10 +1,7 @@
 #pragma once
-// Draws the world: terrain, entities, and the effects layered over them.
-//
-// Reads only from the WorldView -- it never simulates. Anything that needs to
-// persist between frames (a floating damage number, an explosion, a mob still
-// playing its death animation) lives in a pool here, seeded from the events
-// the server sent.
+// Read the current WorldView for positions and terrain. Keep effects such
+// as damage numbers and death animations here so they can finish after
+// the next snapshot removes their source.
 
 #include <array>
 #include <cstdint>
@@ -194,7 +191,7 @@ struct DyingPetal {
 };
 
 class WorldRenderer {
-public:
+  public:
     void setContent(const ContentRegistry* content) { content_ = content; }
     /// A dark map's lights (client/render/darkness.h), or null on a lit map.
     /// While set, nothing over the ground is drawn outside their outer discs:
@@ -269,14 +266,13 @@ public:
     /// being drawn this frame -- the same eased position the camera is pinned
     /// to, passed in rather than looked up so the body and the camera cannot
     /// disagree.
-    void draw(Canvas&, const EntityMap&, const Camera&, Vec2 selfDrawn,
-              double timeSeconds, double serverMillis = 0) const;
+    void draw(Canvas&, const EntityMap&, const Camera&, Vec2 selfDrawn, double timeSeconds,
+              double serverMillis = 0) const;
 
     /// The same, reading the entities out of a live view. Taking the map
     /// separately as well is what lets a tool or a replay render a scene it
     /// assembled itself, with no socket behind it.
-    void draw(Canvas&, const WorldView&, const Camera&, Vec2 selfDrawn,
-              double timeSeconds) const;
+    void draw(Canvas&, const WorldView&, const Camera&, Vec2 selfDrawn, double timeSeconds) const;
 
     /// Draws just the flower body, in the artwork's own local space (radius
     /// 25, centred on the origin, no rotation). Public for the HUD avatar
@@ -453,11 +449,11 @@ public:
     /// so this is what to read when a zoom stutters. Accumulated by draw(),
     /// taken and zeroed by the caller once a frame.
     struct TerrainFrameStats {
-        double millis = 0;      ///< drawing the ground, map elements and rift
-        int chunksBaked = 0;    ///< chunk bitmaps made
-        int cellsBaked = 0;     ///< cells those covered (ring included)
-        int holes = 0;          ///< chunks on screen with no bitmap yet
-        int straightCells = 0;  ///< cells painted straight into those holes
+        double millis = 0;     ///< drawing the ground, map elements and rift
+        int chunksBaked = 0;   ///< chunk bitmaps made
+        int cellsBaked = 0;    ///< cells those covered (ring included)
+        int holes = 0;         ///< chunks on screen with no bitmap yet
+        int straightCells = 0; ///< cells painted straight into those holes
     };
     TerrainFrameStats takeTerrainStats() const {
         const TerrainFrameStats taken = terrainStats_;
@@ -505,7 +501,7 @@ public:
     /// test can paint it alone onto a transparent canvas.
     void drawFlower(Canvas&, const RemoteEntity&, const Camera&, Vec2 at, double timeSeconds) const;
 
-private:
+  private:
     /// A world realm, painted from its map's tile LAYERS: the bottom layer
     /// across every visible cell, then the one above it, and so on, each
     /// cell's artwork fitted to its kTileSize square and turned by the flip
@@ -547,8 +543,8 @@ private:
         /// always.
         std::function<bool(int x0, int y0, int x1, int y1)> ready;
     };
-    bool drawTerrainChunks(Canvas&, const Camera&, const TerrainSource& source, int x0, int y0,
-                           int x1, int y1) const;
+    bool drawTerrainChunks(Canvas&, const Camera&, const TerrainSource& source, int x0, int y0, int x1,
+                           int y1) const;
     /// The annotations of a realm: its entry in the catalogue. Null for the
     /// arena, the maze, any realm nothing was staged for, and every realm
     /// while no catalogue is set.
@@ -611,8 +607,8 @@ private:
     /// still carries its resting tilt, seeded on its net id, and the shared
     /// idle pulse `timeSeconds` drives. The petal artwork itself stays frozen
     /// at frame zero, as the reference bakes it: only the plate breathes.
-    void drawDrop(Canvas&, const Camera&, Vec2 at, std::uint16_t typeIndex, Rarity,
-                  double rotation, double scale, double alpha, double timeSeconds) const;
+    void drawDrop(Canvas&, const Camera&, Vec2 at, std::uint16_t typeIndex, Rarity, double rotation,
+                  double scale, double alpha, double timeSeconds) const;
 
     /// Everything one mob body needs that does not come from its config. The
     /// death animation replays a mob the snapshot has already dropped, so this
@@ -683,9 +679,9 @@ private:
     /// its drawn `radius`; nothing for an ammunition ring.
     void drawDecorativeRing(Canvas&, const MobConfig&, Rarity rarity, double radius,
                             double timeSeconds) const;
-    void drawPetalRingMob(Canvas&, const MobConfig&, const MobDraw&, double radius,
-                          double rotation, bool mirrored, Vec2 bodyShift,
-                          double timeSeconds, const MobMotion* motion = nullptr) const;
+    void drawPetalRingMob(Canvas&, const MobConfig&, const MobDraw&, double radius, double rotation,
+                          bool mirrored, Vec2 bodyShift, double timeSeconds,
+                          const MobMotion* motion = nullptr) const;
     /// How drawMobBody will pose a mob this frame: its animation clock, drawn
     /// size and fade after any death pop, facing, mirroring and art offset.
     /// False when there is nothing to draw. Shared with the web build's glitch
@@ -699,16 +695,14 @@ private:
         bool mirrored = false;
         Vec2 bodyShift;
     };
-    bool poseMob(const MobDraw&, const MobConfig*, double zoom, double clockSeconds,
-                 MobPose&) const;
+    bool poseMob(const MobDraw&, const MobConfig*, double zoom, double clockSeconds, MobPose&) const;
     /// The radius a glitch flower's tear has to cover: the ring, not just the
     /// body.
     double glitchFlowerReach(const MobConfig&, const MobPose&) const;
     /// The garbage mob (mobs.json `$garbage`): paintGarbagePile's pile,
     /// seeded on its net id, built from droppablePetals() and drawn with this
     /// renderer's petal artwork.
-    void drawGarbagePile(Canvas&, std::uint32_t netId, double baseSize,
-                         double timeSeconds) const;
+    void drawGarbagePile(Canvas&, std::uint32_t netId, double baseSize, double timeSeconds) const;
     /// The eased eye offset a flower-shaped mob looks along. Keyed by netId so
     /// each mob eases on its own.
     ///
@@ -736,9 +730,8 @@ private:
     /// size the server will fire it, on the tail where the shot leaves from.
     /// Drawn under the body, which is what makes it read as coming out of it.
     /// `grown` is the death pop's scale, 1 for a live mob.
-    void drawLoadedSting(Canvas&, const MobConfig&, const MobDraw&, Vec2 screen,
-                         double rotation, double grown, double zoom,
-                         double clockSeconds) const;
+    void drawLoadedSting(Canvas&, const MobConfig&, const MobDraw&, Vec2 screen, double rotation,
+                         double grown, double zoom, double clockSeconds) const;
     /// The petal types a garbage pile may be built from: the same rule the
     /// server's drop roll uses, so both clients pick the same artwork.
     const std::vector<std::uint16_t>& droppablePetals() const;
@@ -754,9 +747,8 @@ private:
     /// The face, at an explicit mouth curve. A corpse is the one caller that
     /// needs a mouth the live attack/defend bits would never produce, and the
     /// digger the one that needs a body that is not flower yellow.
-    void drawFace(Canvas&, std::uint8_t faceFlags, std::uint16_t equipFlags, double eyeX,
-                  double eyeY, double mouth, double timeSeconds,
-                  std::uint32_t bodyColor = 0xFFE763u) const;
+    void drawFace(Canvas&, std::uint8_t faceFlags, std::uint16_t equipFlags, double eyeX, double eyeY,
+                  double mouth, double timeSeconds, std::uint32_t bodyColor = 0xFFE763u) const;
 
     /// Draws `body` (centred on the origin of the canvas it is handed) through
     /// the scanline tear. Shared by the Glitch cosmetic and the glitch flower.
@@ -772,8 +764,8 @@ private:
     void drawPlayerHandle(Canvas&, const RemoteEntity&, const Camera&, Vec2 at) const;
     /// A flower's health bar alone, at `opacity` of its usual strength: the
     /// plate's, and the one under the viewer's own flower.
-    void drawFlowerHealthBar(Canvas&, const RemoteEntity&, const Camera&, Vec2 at,
-                             double timeSeconds, double opacity) const;
+    void drawFlowerHealthBar(Canvas&, const RemoteEntity&, const Camera&, Vec2 at, double timeSeconds,
+                             double opacity) const;
     /// The viewer's own health bar, as far under the body as gardn hangs a
     /// flower's. Faded out while the flower is whole and unshielded.
     void drawSelfHealthBar(Canvas&, const RemoteEntity&, const Camera&, Vec2 at,
@@ -1080,21 +1072,19 @@ private:
         double scale = 1.0;
     };
     struct GlitchAtlas {
-        std::unique_ptr<Canvas> bodies;  ///< size x size
-        std::unique_ptr<Canvas> tints;   ///< 2*size x size: red copies, then cyan
+        std::unique_ptr<Canvas> bodies; ///< size x size
+        std::unique_ptr<Canvas> tints;  ///< 2*size x size: red copies, then cyan
         int size = 0;
-        bool overflowed = false;         ///< ran out of room last frame: grow
+        bool overflowed = false; ///< ran out of room last frame: grow
         std::uint64_t usedFrame = 0;
     };
     /// Lays down this frame's bursting bodies and their tints. `onScreen` is
     /// the entity pass's own cull, so only what will be drawn takes a cell.
-    void prepareGlitchAtlas(const EntityMap&, const Camera&, Vec2 selfDrawn,
-                            double timeSeconds,
+    void prepareGlitchAtlas(const EntityMap&, const Camera&, Vec2 selfDrawn, double timeSeconds,
                             const std::function<bool(Vec2, double)>& onScreen) const;
     /// Shelf-packs one body into the atlas and paints it there. False when the
     /// atlas is full, and the body then draws without the effect this frame.
-    bool placeGlitchBody(std::uint32_t seed, int side,
-                         const std::function<void(Canvas&)>& body) const;
+    bool placeGlitchBody(std::uint32_t seed, int side, const std::function<void(Canvas&)>& body) const;
     mutable GlitchAtlas glitchAtlas_;
     /// This frame's cells, by the seed drawGlitched is called with.
     mutable std::unordered_map<std::uint32_t, GlitchCell> glitchCells_;

@@ -9,8 +9,12 @@ namespace flix::cluster {
 
 namespace {
 
-void writeRealm(ByteWriter& w, Realm realm) { w.u8(static_cast<std::uint8_t>(realm)); }
-Realm readRealm(ByteReader& r) { return realmFromByte(r.u8()); }
+void writeRealm(ByteWriter& w, Realm realm) {
+    w.u8(static_cast<std::uint8_t>(realm));
+}
+Realm readRealm(ByteReader& r) {
+    return realmFromByte(r.u8());
+}
 
 /// A point that has to survive the trip exactly: position() is an f32 pair.
 void writePoint(ByteWriter& w, Vec2 p) {
@@ -48,7 +52,8 @@ void hmacSha256(const std::string& key, const std::string& message, std::uint8_t
 
 void frameNonce(std::uint64_t counter, std::uint8_t nonce[12]) {
     std::fill(nonce, nonce + 4, std::uint8_t{0});
-    for (int i = 0; i < 8; ++i) nonce[4 + i] = static_cast<std::uint8_t>(counter >> (8 * i));
+    for (int i = 0; i < 8; ++i)
+        nonce[4 + i] = static_cast<std::uint8_t>(counter >> (8 * i));
 }
 
 } // namespace
@@ -75,9 +80,8 @@ ByteWriter LinkCipher::seal(const ByteWriter& message) {
     frameNonce(sent_++, nonce);
     ByteWriter sealed(0);
     sealed.buffer().resize(message.size() + crypto::kAeadTagBytes);
-    crypto::aeadSeal(sendKey_, nonce, nullptr, 0,
-                     reinterpret_cast<const std::uint8_t*>(message.data()), message.size(),
-                     reinterpret_cast<std::uint8_t*>(sealed.buffer().data()));
+    crypto::aeadSeal(sendKey_, nonce, nullptr, 0, reinterpret_cast<const std::uint8_t*>(message.data()),
+                     message.size(), reinterpret_cast<std::uint8_t*>(sealed.buffer().data()));
     return sealed;
 }
 
@@ -90,9 +94,8 @@ bool LinkCipher::open(const std::byte* data, std::size_t size, std::vector<std::
     std::uint8_t nonce[12];
     frameNonce(received_, nonce);
     out.resize(size - crypto::kAeadTagBytes);
-    if (!crypto::aeadOpen(receiveKey_, nonce, nullptr, 0,
-                          reinterpret_cast<const std::uint8_t*>(data), size,
-                          reinterpret_cast<std::uint8_t*>(out.data()))) {
+    if (!crypto::aeadOpen(receiveKey_, nonce, nullptr, 0, reinterpret_cast<const std::uint8_t*>(data),
+                          size, reinterpret_cast<std::uint8_t*>(out.data()))) {
         return false;
     }
     ++received_;
@@ -272,7 +275,8 @@ void FlowerState::write(ByteWriter& w) const {
         w.f64(slot.reloadLeft);
         w.f64(slot.health);
         w.u8(static_cast<std::uint8_t>(std::min<std::size_t>(slot.grainsLeft.size(), 64)));
-        for (std::size_t i = 0; i < slot.grainsLeft.size() && i < 64; ++i) w.f32(slot.grainsLeft[i]);
+        for (std::size_t i = 0; i < slot.grainsLeft.size() && i < 64; ++i)
+            w.f32(slot.grainsLeft[i]);
         w.u8(slot.gamblingRoll);
     }
     w.u16(disguiseMob);
@@ -317,7 +321,8 @@ FlowerState FlowerState::read(ByteReader& r) {
         slot.reloadLeft = r.f64();
         slot.health = r.f64();
         const int grains = r.u8();
-        for (int g = 0; g < grains && r.ok(); ++g) slot.grainsLeft.push_back(r.f32());
+        for (int g = 0; g < grains && r.ok(); ++g)
+            slot.grainsLeft.push_back(r.f32());
         slot.gamblingRoll = r.u8();
         s.ring.push_back(std::move(slot));
     }
@@ -364,7 +369,8 @@ void SquadState::write(ByteWriter& w) const {
     w.boolean(isPublic);
     w.u32(leader);
     w.u8(static_cast<std::uint8_t>(members.size()));
-    for (const net::ConnectionId member : members) w.u32(member);
+    for (const net::ConnectionId member : members)
+        w.u32(member);
 }
 
 SquadState SquadState::read(ByteReader& r) {
@@ -373,7 +379,8 @@ SquadState SquadState::read(ByteReader& r) {
     s.isPublic = r.boolean();
     s.leader = r.u32();
     const int n = r.u8();
-    for (int i = 0; i < n && r.ok(); ++i) s.members.push_back(r.u32());
+    for (int i = 0; i < n && r.ok(); ++i)
+        s.members.push_back(r.u32());
     return s;
 }
 

@@ -1,22 +1,11 @@
 #pragma once
-// Mob and petal content: the JSON tables, loaded once, addressed by index.
+// The client and server assign indices in sorted key order and verify
+// their content hashes before play. Resolve references, colours and AI
+// names while loading so each tick can read ready-to-use values.
 //
-// Two things shape this file.
-//
-//  * The index is what crosses the wire. It is assigned in sorted-key order so
-//    that a server and a client reading the same files necessarily agree on
-//    what entry 17 is; contentHash() catches the case where they are not
-//    reading the same files at all.
-//
-//  * Everything the simulation reads per tick is a plain field on a struct in
-//    a contiguous vector. No map lookups and no string comparisons survive
-//    past load: ids are resolved to indices in a link pass, `ai_type` becomes
-//    an AiKind, and `#rrggbb` becomes a packed integer.
-//
-// The shipped data is dirty -- nulls, a negative damage, an angle in the wrong
-// unit, an offset of -1e100. Load sanitises every one of those, records a
-// human-readable line in warnings(), and guarantees that nothing non-finite
-// reaches the simulation.
+// Map and item files can contain missing fields, unexpected units and
+// non-finite numbers. Keep warnings useful to the author and substitute
+// safe defaults before a value reaches the simulation.
 
 #include <algorithm>
 #include <array>
@@ -109,13 +98,15 @@ struct AssemblyRecipe {
     /// How many of `petalIndex` one run of the recipe takes.
     std::int64_t takes(std::uint16_t petalIndex) const {
         std::int64_t n = 0;
-        for (const Stack& input : inputs) n += input.petal == petalIndex ? input.count : 0;
+        for (const Stack& input : inputs)
+            n += input.petal == petalIndex ? input.count : 0;
         return n;
     }
 
     std::int64_t makes(std::uint16_t petalIndex) const {
         std::int64_t n = 0;
-        for (const Stack& output : outputs) n += output.petal == petalIndex ? output.count : 0;
+        for (const Stack& output : outputs)
+            n += output.petal == petalIndex ? output.count : 0;
         return n;
     }
 };
@@ -158,7 +149,7 @@ inline constexpr double kDefaultProjectileArmMillis = 500.0;
 struct ProjectileSpec {
     bool present = false;
     int count = 1;
-    double distance = 0;      ///< units travelled before it expires
+    double distance = 0; ///< units travelled before it expires
     /// Units per second, AT EVERY CALIBRE. Nothing scales it: a shot twice the
     /// size flies at this number too, so a grown flower's pea is a stock pea
     /// drawn bigger rather than a different weapon, and this file is the only
@@ -179,7 +170,7 @@ struct ProjectileSpec {
         if (shotCount <= 1) return 0.0;
         return fanAngle ? *fanAngle / (shotCount - 1) : spreadAngle;
     }
-    double seekRange = 0;     ///< 0 for a projectile that does not home
+    double seekRange = 0; ///< 0 for a projectile that does not home
     /// Half-angle around the FIRING bearing that a seeking shot will re-aim
     /// within, radians. Applied once, at launch: the shot then flies straight,
     /// which is what keeps the client's dead reckoning exact.
@@ -456,7 +447,7 @@ struct PetalRingSpec {
     /// Units per second, at every tier -- nothing scales it, as with
     /// `ProjectileSpec::speed`. 0 falls back to the default.
     double shotSpeed = 0;
-    double shotDistance = 0;   ///< reach in world units, before the tier scale
+    double shotDistance = 0; ///< reach in world units, before the tier scale
 };
 
 /// A nest that keeps producing escorts.
@@ -465,7 +456,7 @@ struct PeriodicSpawnSpec {
     std::string mobId;
     std::uint16_t mobIndex = kInvalidIndex;
     double intervalMillis = 0;
-    double lifetimeMillis = 0;   ///< 0 = the escort never expires on its own
+    double lifetimeMillis = 0; ///< 0 = the escort never expires on its own
     int maxAlive = 0;
     /// Tiers relative to the parent, so a rare queen fields uncommon soldiers.
     int rarityOffset = 0;
@@ -535,9 +526,9 @@ struct AmbushSpec {
 /// net::StateUnloaded, which a shooter sets.
 struct DisguiseSpec {
     bool present = false;
-    std::string mobId;          ///< `as`
+    std::string mobId; ///< `as`
     std::uint16_t mobIndex = kInvalidIndex;
-    double speed = 0;           ///< config units, as MobConfig::speed
+    double speed = 0; ///< config units, as MobConfig::speed
     bool hideRotation = false;
 };
 
@@ -569,7 +560,7 @@ struct PetalModifiers {
     // Multiplicative, neutral at 1.0.
     double maxHealth = 1.0;
     double speed = 1.0;
-    double rotationSpeed = 1.0;  ///< ring spin; negative reverses it
+    double rotationSpeed = 1.0; ///< ring spin; negative reverses it
     double playerRadius = 1.0;
     double damage = 1.0;
     /// Multiplies how far a mob notices the holder from: below 1 it shrinks
@@ -586,10 +577,10 @@ struct PetalModifiers {
     /// there -- see petalAttackRange.
     double attackRange = 0.0;
     double luck = 0.0;
-    double magnetism = 0.0;              ///< extra pickup radius, units
-    double aggroRadius = 0.0;            ///< extra mob notice range, units
-    double petalAttractionRadius = 0.0;  ///< pulls loose petals in, units
-    double poisonArmor = 0.0;            ///< poison damage absorbed per second
+    double magnetism = 0.0;             ///< extra pickup radius, units
+    double aggroRadius = 0.0;           ///< extra mob notice range, units
+    double petalAttractionRadius = 0.0; ///< pulls loose petals in, units
+    double poisonArmor = 0.0;           ///< poison damage absorbed per second
     /// Chance, 0..1, that a direct hit on the holder misses. Grows by the
     /// authored figure every tier -- see petalEvasionScale.
     double evasion = 0.0;
@@ -610,8 +601,8 @@ struct PetalModifiers {
 /// and a MobGroup lists the mobs in it -- because a spawn rolls over a group
 /// and a tool asks about a mob.
 struct MobGroupMember {
-    std::uint16_t group = 0;   ///< index into ContentRegistry::mobGroups()
-    std::uint16_t mob = 0;     ///< index into ContentRegistry::mob()
+    std::uint16_t group = 0; ///< index into ContentRegistry::mobGroups()
+    std::uint16_t mob = 0;   ///< index into ContentRegistry::mob()
     double weight = 1.0;
 };
 
@@ -626,10 +617,10 @@ inline double petBodyScale(Rarity rarity) {
 }
 
 struct MobConfig {
-    std::string id;             ///< the JSON key, e.g. "soldier_ant"
+    std::string id; ///< the JSON key, e.g. "soldier_ant"
     std::string name;
     std::string description;
-    std::string color;          ///< as written, for tooling and tooltips
+    std::string color; ///< as written, for tooling and tooltips
     Rgba colorRgba = kOpaqueWhite;
     /// Inline SVG source; or `$name`, a painter in mob_art.h; or
     /// `$petal:<id>`, which draws the mob as petal <id> is drawn at the mob's
@@ -646,11 +637,11 @@ struct MobConfig {
     /// Chance, 0..1, that a direct hit on this mob misses. Flat across the
     /// tiers: the fly's 0.9 dodges nine hits in ten at common and at apex.
     double evasion = 0.0;
-    double size = 1;            ///< body diameter in "size units"; see mobStats()
-    double speed = 0;           ///< config units; mobStats() converts to units/s
-    double cooldownMillis = 0;  ///< gap between attacks
-    double range = 0;           ///< aggro range, world units
-    double visualScale = 1.0;   ///< art only; never touches the hitbox
+    double size = 1;           ///< body diameter in "size units"; see mobStats()
+    double speed = 0;          ///< config units; mobStats() converts to units/s
+    double cooldownMillis = 0; ///< gap between attacks
+    double range = 0;          ///< aggro range, world units
+    double visualScale = 1.0;  ///< art only; never touches the hitbox
     /// Slides the artwork off the body centre, art only like visualScale.
     /// Measured in the art's own frame (+X is the way the drawing faces) and
     /// in multiples of the DRAWN radius -- unlike a petal's, which is in world
@@ -706,7 +697,7 @@ struct MobConfig {
                std::find(replaceBiomes.begin(), replaceBiomes.end(), biome) != replaceBiomes.end();
     }
 
-    bool hideRotation = false;   ///< draw upright regardless of heading
+    bool hideRotation = false; ///< draw upright regardless of heading
     bool noEggDrop = false;
     /// A skin-studio mob design, added at run time rather than loaded from
     /// mobs.json (ContentRegistry::putCreationMob). Such a mob spawns only in
@@ -721,7 +712,7 @@ struct MobConfig {
     /// A design's drop table, a mob_drops.json row each (CreationDrop),
     /// resolved by the server's DropTables like the file's rows.
     std::vector<CreationDrop> creationDrops;
-    bool reversed = false;       ///< art is mirrored horizontally
+    bool reversed = false; ///< art is mirrored horizontally
     bool noMobCollision = false;
     /// Exception to noMobCollision (`collides_with_own_kind`): this mob still
     /// pushes and is pushed by other mobs of the same type on the same team,
@@ -1026,7 +1017,7 @@ struct PetalConfig {
         double poisonArmor = 1.0;     ///< the poisonArmor modifier (lotus)
         double attractionRange = 1.0; ///< the petalAttractionRadius modifier (lentil)
         double reloadMillis = 0.0;
-        int extraPets = 0;            ///< added to the squad after the tier's multiple
+        int extraPets = 0; ///< added to the squad after the tier's multiple
         /// Glitch: contact stops healing enemy mobs and heals the wearer's
         /// own pets instead.
         bool healsOwnPets = false;
@@ -1038,7 +1029,7 @@ struct PetalConfig {
     /// petal's fixed damage. Projectile reflection keeps its separate curve.
     bool damageFromMobBody = false;
     double health = 0;
-    double size = 1;            ///< diameter in "size units"; see petalStats()
+    double size = 1; ///< diameter in "size units"; see petalStats()
     /// Art only, exactly as MobConfig::visualScale is: it multiplies the drawn
     /// petal everywhere the world paints one, and never the `size` the
     /// simulation reaches, hits and orbits with.
@@ -1053,8 +1044,8 @@ struct PetalConfig {
     /// `icon_ring`: a multiplier on how far a multi-copy petal's icons sit
     /// from the middle of an item tile. Below 1 draws the copies closer.
     double iconRing = 1.0;
-    double cooldownMillis = kDefaultPetalReloadMillis;   ///< reload after breaking
-    int count = 1;              ///< petals spawned per equipped slot
+    double cooldownMillis = kDefaultPetalReloadMillis; ///< reload after breaking
+    int count = 1;                                     ///< petals spawned per equipped slot
 
     /// Stars for one at the COMMON tier -- shopPrice() in shop.h runs the
     /// rarity ladder up from here. Mandatory in petals.json; a generated
@@ -1088,7 +1079,7 @@ struct PetalConfig {
     double knockback = 5;
     ProjectileSpec projectile;
     ProjectileReflectionSpec projectileReflection;
-    double range = 0;           ///< reach for the petals that have one
+    double range = 0; ///< reach for the petals that have one
     /// Armour this petal STRIPS from what it touches, before rarity. Only bur
     /// has one. Stated at the common tier like every other petal stat.
     double armorReduction = 0;
@@ -1160,14 +1151,14 @@ struct PetalConfig {
     /// The petal pops on defend once it has been on the ring this long too.
     double burrowMillis = 0;
 
-    double speed = 0;           ///< orbit speed for the petals that override it
-    bool noPhysics = false;     ///< no body, no collision: a pure modifier
-    bool defendOnly = false;    ///< only acts while the ring is pulled in
+    double speed = 0;        ///< orbit speed for the petals that override it
+    bool noPhysics = false;  ///< no body, no collision: a pure modifier
+    bool defendOnly = false; ///< only acts while the ring is pulled in
     /// Nothing a mob does touches this petal -- its body, a seat on its ring,
     /// its shots, its fields -- and the petal touches none of them (basil's,
     /// user's rule). Flowers are not mobs: its PvP is untouched.
     bool ignoresMobs = false;
-    bool clumped = false;       ///< a count > 1 spawns as one cluster
+    bool clumped = false; ///< a count > 1 spawns as one cluster
     /// A clump's grains are drawn pointing at the clump's centre rather than
     /// spinning in step with the rest of the ring. Only means anything for a
     /// clumped petal at a count above 1; the stinger's triangles are the case.
@@ -1181,7 +1172,7 @@ struct PetalConfig {
     /// one clumpSpacing outside the orbit, so one grain rides the orbit itself
     /// and the rest fan out beyond it. World only, like clumpSpacing.
     bool clumpOutsideRing = false;
-    bool independentHealth = false;  ///< each petal of a cluster breaks alone
+    bool independentHealth = false; ///< each petal of a cluster breaks alone
     /// petals.json `perPieceStats`: for a petal that fields several pieces,
     /// `damage`, `poison` and `health` are what ONE piece has, not what the
     /// whole cluster shares. Nothing is divided by the count -- not the damage
@@ -1196,7 +1187,7 @@ struct PetalConfig {
 
     double burstHeal = 0;
     double burstHealChargeMillis = 0;
-    double passiveHeal = 0;     ///< per second, before rarity
+    double passiveHeal = 0; ///< per second, before rarity
     /// The passive heal counts only while the flower is actually blocking:
     /// defend held and attack not. Yucca's rule. Unlike `defendOnly` it moves
     /// nothing on the ring -- the petal still lunges with the rest of it.
@@ -1278,7 +1269,7 @@ struct PetalConfig {
     /// one hit a window however many mobs it is sitting on.
     bool damageCooldownPerMob = false;
 
-    double cameraZoom = 1.0;    ///< < 1 zooms out
+    double cameraZoom = 1.0; ///< < 1 zooms out
     double lightRadius = 0;
     std::string lightColor;
     Rgba lightColorRgba = kOpaqueWhite;
@@ -1327,7 +1318,7 @@ struct PetalConfig {
         return least + static_cast<int>(rng.below(static_cast<std::uint32_t>(most - least + 1)));
     }
 
-    double slowFactor = 1.0;    ///< multiplies the victim's speed; 1 = none
+    double slowFactor = 1.0; ///< multiplies the victim's speed; 1 = none
     double slowDurationMillis = 0;
 
     double spongeDamageDurationMillis = 0;
@@ -1388,10 +1379,10 @@ struct MobStats {
     /// Flat reduction applied to every direct hit this mob takes. Negative is
     /// legal and means the opposite -- see Armor in components.h.
     double armor = 0;
-    double evasion = 0;         ///< dodge chance, 0..1; see Evasion in components.h
-    double radius = 0;          ///< world units
-    double mass = 1;            ///< gardn's 1 + radius / 25; see bodyMassForRadius
-    double speed = 0;           ///< world units per second
+    double evasion = 0; ///< dodge chance, 0..1; see Evasion in components.h
+    double radius = 0;  ///< world units
+    double mass = 1;    ///< gardn's 1 + radius / 25; see bodyMassForRadius
+    double speed = 0;   ///< world units per second
     /// Speed used ONLY while pursuing a target: MobConfig::chaseSpeed, or
     /// `speed` when the config states none. The mob still WANDERS at its
     /// authored speed -- folding the chase into `speed` makes an idle bee cross
@@ -1474,7 +1465,7 @@ struct PetalStats {
     double noHealDurationMillis = 0;
     /// Flat across the ladder; see PetalConfig::burrowMillis.
     double burrowMillis = 0;
-    double heal = 0;                    ///< burst heal per charge
+    double heal = 0; ///< burst heal per charge
     double healChargeMillis = 0;
     double passiveHealPerSecond = 0;
     /// A totem's: what its flower heals per second, this tier, for
@@ -1484,7 +1475,7 @@ struct PetalStats {
     double killHealDurationMillis = 0;
     /// Mana added to the wearer's pool while this petal is worn, this tier.
     double maxMana = 0;
-    double mana = 0;                    ///< burst mana per charge
+    double mana = 0; ///< burst mana per charge
     double manaChargeMillis = 0;
     double passiveManaPerSecond = 0;
     /// What one spawn of this petal costs, this tier. See PetalConfig.
@@ -1530,22 +1521,22 @@ struct PetalStats {
     double shield = 0;
     double slowFactor = 1.0;
     double slowDurationMillis = 0;
-    double webRadius = 0;               ///< rarity-scaled field radius
+    double webRadius = 0; ///< rarity-scaled field radius
     double spongeDamageDurationMillis = 0;
     double attractionForce = 0;
-    double radius = 0;                  ///< world units
+    double radius = 0; ///< world units
     /// The petal's `size` stat as authored. Several derived reaches are stated
     /// against it rather than against `radius` -- a projectile is half the
     /// firing petal's radius, a pollen puff is 6 x size, a wall resolve uses
     /// 20 x size -- and deriving them by dividing `radius` back out is how the
     /// two halved by the wrong scale went unnoticed.
     double size = 1;
-    double visualScale = 1.0;           ///< art only; flat across rarities
+    double visualScale = 1.0; ///< art only; flat across rarities
     double damageIntervalMillis = kPetalHitIntervalMillis;
     int count = 1;
     bool breakable = true;
     double cameraZoom = 1.0;
-    PetalModifiers modifiers;           ///< already scaled for this tier
+    PetalModifiers modifiers; ///< already scaled for this tier
 };
 
 /// The petal that splits its wearer in two, by id.
@@ -1608,7 +1599,9 @@ inline bool petalIsLooseBody(const PetalConfig& config) {
 /// The highest tier among them is the one that comes out (the leftmost of
 /// equals) and the others hold nothing (liveMoonSlotOf in
 /// server/systems/petals.cpp).
-inline bool petalAnchorsRing(const PetalConfig& config) { return config.id == kMoonPetalId; }
+inline bool petalAnchorsRing(const PetalConfig& config) {
+    return config.id == kMoonPetalId;
+}
 
 /// Heaviest: the one petal a mob cannot push. Every other petal is drawn to a
 /// mob near its place on the ring and rides its edge (attraction), so a mob
@@ -1622,14 +1615,18 @@ inline constexpr const char* kHeaviestPetalId = "heaviest";
 /// "magic_eye", which petalIndex() still resolves (kLegacyMagicEyePetalId).
 inline constexpr const char* kMagicEyePetalId = "magic_third_eye";
 inline constexpr const char* kLegacyMagicEyePetalId = "magic_eye";
-inline bool petalShovesMobs(const PetalConfig& config) { return config.id == kHeaviestPetalId; }
+inline bool petalShovesMobs(const PetalConfig& config) {
+    return config.id == kHeaviestPetalId;
+}
 
 /// The petal that becomes whatever is equipped to its left, by id.
 inline constexpr const char* kMimicPetalId = "mimic";
 
 /// Whether this petal copies the slot to its left rather than being itself.
 /// By id for the reason petalIsClickToUse is.
-inline bool petalMimicsLeft(const PetalConfig& config) { return config.id == kMimicPetalId; }
+inline bool petalMimicsLeft(const PetalConfig& config) {
+    return config.id == kMimicPetalId;
+}
 
 /// RAM's secret use: a mimic copying it comes out as a sawblade.
 inline constexpr const char* kRamPetalId = "ram";
@@ -1648,7 +1645,9 @@ inline constexpr double kPlankShotDamageScale = 20.0;
 inline constexpr double kDiceChance = 0.05;
 inline constexpr double kDiceChancePerLuck = 0.04;
 inline constexpr double kDiceDamageScale = 35.0;
-inline bool petalRollsDice(const PetalConfig& config) { return config.id == "dice"; }
+inline bool petalRollsDice(const PetalConfig& config) {
+    return config.id == "dice";
+}
 
 /// florr's bean: "Deals more damage if there are no allied flowers around
 /// you." An allied flower is another player within your view distance (the
@@ -1659,13 +1658,19 @@ inline bool petalRollsDice(const PetalConfig& config) { return config.id == "dic
 /// not in its client (which gives the bean radius 7, health 12, a flat 2 s
 /// reload -- and a client-side damage of 0).
 inline constexpr double kBeanAloneDamageScale = 2.0;
-inline bool petalHitsHarderAlone(const PetalConfig& config) { return config.id == "bean"; }
+inline bool petalHitsHarderAlone(const PetalConfig& config) {
+    return config.id == "bean";
+}
 
-inline bool petalShredsShots(const PetalConfig& config) { return config.id == "plank"; }
+inline bool petalShredsShots(const PetalConfig& config) {
+    return config.id == "plank";
+}
 
 /// A carrot is a missile whose shot bounces off walls instead of flying over
 /// them.
-inline bool petalShotBounces(const PetalConfig& config) { return config.id == "carrot"; }
+inline bool petalShotBounces(const PetalConfig& config) {
+    return config.id == "carrot";
+}
 
 /// A tomato's hit grows the longer it has been out: florr's tooltip states it
 /// as a range, 5 ~ 70 at common (14x), and the class carries a one-second
@@ -1674,7 +1679,9 @@ inline bool petalShotBounces(const PetalConfig& config) { return config.id == "c
 inline constexpr double kTomatoGrowthStepMillis = 1000.0;
 inline constexpr double kTomatoMaxGrowth = 14.0;
 
-inline bool petalGrowsOverTime(const PetalConfig& config) { return config.id == "tomato"; }
+inline bool petalGrowsOverTime(const PetalConfig& config) {
+    return config.id == "tomato";
+}
 
 /// What a tomato `ageMillis` old hits for, as a multiple of its base damage.
 inline double tomatoGrowth(double ageMillis) {
@@ -1684,28 +1691,40 @@ inline double tomatoGrowth(double ageMillis) {
 }
 
 /// Rubber soaks the lightning aimed at its flower, as cotton soaks every hit.
-inline bool petalSoaksLightning(const PetalConfig& config) { return config.id == "rubber"; }
+inline bool petalSoaksLightning(const PetalConfig& config) {
+    return config.id == "rubber";
+}
 
 /// A relic's wearer shares the damage it takes with the other wearers in its
 /// squad.
-inline bool petalSharesFlowerDamage(const PetalConfig& config) { return config.id == "relic"; }
+inline bool petalSharesFlowerDamage(const PetalConfig& config) {
+    return config.id == "relic";
+}
 
 /// An amulet turns part of its flower's overheal into shield.
-inline bool petalConvertsOverheal(const PetalConfig& config) { return config.id == "amulet"; }
+inline bool petalConvertsOverheal(const PetalConfig& config) {
+    return config.id == "amulet";
+}
 
 /// A basil makes every heal its flower receives land bigger -- florr's
 /// "Increases all healing received".
-inline bool petalBoostsHealing(const PetalConfig& config) { return config.id == "basil"; }
+inline bool petalBoostsHealing(const PetalConfig& config) {
+    return config.id == "basil";
+}
 
 /// A golden leaf shortens the reload of every petal on its bar -- florr's
 /// "seems to allow you to use your other petals even more", and its tooltip's
 /// "Reload: -X%". Its own and other golden leaves' too (user's rule).
-inline bool petalCutsReload(const PetalConfig& config) { return config.id == "golden_leaf"; }
+inline bool petalCutsReload(const PetalConfig& config) {
+    return config.id == "golden_leaf";
+}
 
 /// A disc blunts the collisions its flower takes -- florr's "Reduces damage
 /// taken from collisions with mobs and flowers". Worn, never out: florr gives
 /// it no body on the ring, as it gives the relic none.
-inline bool petalResistsCollisions(const PetalConfig& config) { return config.id == "disc"; }
+inline bool petalResistsCollisions(const PetalConfig& config) {
+    return config.id == "disc";
+}
 
 /// How long a `rarity` mob of `config` stands Undead when struck down: a
 /// straight line through `undead_common_ms` at Common and `undead_ms` at
@@ -1718,7 +1737,9 @@ double mobUndeadMillis(const MobConfig& config, Rarity rarity);
 /// A bandage turns its flower Undead on a killing blow instead of letting it
 /// die -- florr's "Delays death until expiration". Worn, never out: florr
 /// gives it no body on the ring.
-inline bool petalDelaysDeath(const PetalConfig& config) { return config.id == "bandage"; }
+inline bool petalDelaysDeath(const PetalConfig& config) {
+    return config.id == "bandage";
+}
 
 /// Whether a petal is switched off while its flower is Undead (a bandage
 /// carrying it past a killing blow). The user's rule (2026-11-23, replacing
@@ -1737,7 +1758,9 @@ inline bool petalDisabledWhileUndead(const PetalConfig& config) {
 /// reload, and the last charge is what sends it there. It has no health pool
 /// and no damage (florr's tooltip hides both rows, slot 42), so charges are
 /// the only thing that ever retires one.
-inline bool petalWardsHits(const PetalConfig& config) { return config.id == "nazar"; }
+inline bool petalWardsHits(const PetalConfig& config) {
+    return config.id == "nazar";
+}
 
 /// A privet is spent by the hit it lands, whatever it hit: florr gives it
 /// no health pool and no damage (its object's +0x24/+0x28 are 0, and its
@@ -1745,7 +1768,9 @@ inline bool petalWardsHits(const PetalConfig& config) { return config.id == "naz
 /// the bubble's shape, a petal whose whole cost is its reload. Here it keeps
 /// a flat 1-point pool, so anything that touches it breaks it, and its
 /// landing charges it the rest (CombatSystem::resolveMelee).
-inline bool petalSpentOnHit(const PetalConfig& config) { return config.id == "privet"; }
+inline bool petalSpentOnHit(const PetalConfig& config) {
+    return config.id == "privet";
+}
 
 /// What a petal's extra poison (privet's "Extra Poison: 0.2s") is multiplied
 /// by at each tier, Common first. Gentle through super (+10% a rung, a little
@@ -1755,13 +1780,16 @@ inline constexpr double kExtraPoisonTierScale[] = {
     1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.65, 1.8, 3.0, 5.0,
 };
 inline double extraPoisonTierScale(Rarity tier) {
-    constexpr int n = static_cast<int>(sizeof(kExtraPoisonTierScale) / sizeof(kExtraPoisonTierScale[0]));
+    constexpr int n =
+        static_cast<int>(sizeof(kExtraPoisonTierScale) / sizeof(kExtraPoisonTierScale[0]));
     const int i = rarityIndex(tier);
     return kExtraPoisonTierScale[i < 0 ? 0 : (i >= n ? n - 1 : i)];
 }
 /// A shovel puts its flower underground (Burrowed) when popped. florr's
 /// slot 14 runs 15 s at common down to 2 s at tier 8, 1.625 s a tier.
-inline bool petalBurrows(const PetalConfig& config) { return config.burrowMillis > 0.0; }
+inline bool petalBurrows(const PetalConfig& config) {
+    return config.burrowMillis > 0.0;
+}
 inline constexpr double kShovelReloadMillis = 15000.0;
 inline constexpr double kShovelReloadStepMillis = 1625.0;
 /// The least a shovel below apex keeps its flower above ground between two
@@ -1775,19 +1803,25 @@ inline constexpr double kNazarHitScale = 0.02;
 
 /// A yin yang turns its flower's ring by how many of them are worn, not by a
 /// multiplier (PetalSystem::recomputeModifiers, after gardn's Flower.cc).
-inline bool petalCyclesRingSpin(const PetalConfig& config) { return config.id == "yin_yang"; }
+inline bool petalCyclesRingSpin(const PetalConfig& config) {
+    return config.id == "yin_yang";
+}
 
 /// A yin yang that lands on a C++ turns it into a C-- (user's rule,
 /// 2026-11-01). Combat sees the hit (CombatSystem::conversions); the spawner
 /// makes the swap (SpawnSystem::convertMob).
-inline bool petalInvertsCpp(const PetalConfig& config) { return config.id == "yin_yang"; }
+inline bool petalInvertsCpp(const PetalConfig& config) {
+    return config.id == "yin_yang";
+}
 inline constexpr const char* kCppMobId = "c++";
 inline constexpr const char* kCMinusMobId = "c--";
 
 /// A divider that lands on a mob splits it. Combat sees the hit
 /// (CombatSystem::divisions); the spawner makes the pieces
 /// (SpawnSystem::divideMob), and the petal breaks only if it made them.
-inline bool petalDividesMobs(const PetalConfig& config) { return config.id == "divider"; }
+inline bool petalDividesMobs(const PetalConfig& config) {
+    return config.id == "divider";
+}
 
 /// How many pieces a divider of this tier makes: "into two unless Apex rarity,
 /// which divides into four". The tier is the PETAL'S, and the tiers above apex
@@ -1805,7 +1839,9 @@ inline bool dividerReaches(Rarity petalTier, Rarity mobTier) {
 /// A compass's needle points at the nearest apex mob in its realm (a map is
 /// one biome, so that is the apex of the biome you are in), and holds still
 /// while there is none (PetalSystem::compassBearing).
-inline bool petalIsCompass(const PetalConfig& config) { return config.id == "compass"; }
+inline bool petalIsCompass(const PetalConfig& config) {
+    return config.id == "compass";
+}
 
 /// A glitch compass's needle points at the nearest Square in its realm, or
 /// failing that at the band whose roll runs luckiest. Each one worn also takes
@@ -1821,7 +1857,9 @@ inline bool petalAimsNeedle(const PetalConfig& config) {
 
 /// A cursor walks its flower's pets of its own tier or lower to the pointer instead of
 /// letting them fight on their own (MobAiSystem::steerPet).
-inline bool petalControlsPets(const PetalConfig& config) { return config.id == "cursor"; }
+inline bool petalControlsPets(const PetalConfig& config) {
+    return config.id == "cursor";
+}
 
 /// The disguise. Worn on the active bar, it makes its flower look like one mob
 /// rolled from the spawn band the flower stood in when the petal took effect
@@ -1832,7 +1870,9 @@ inline bool petalControlsPets(const PetalConfig& config) { return config.id == "
 /// through it (PlayerVisuals::fools). It takes effect once the petal has
 /// served the reload an equip starts: 20 s, down to 1 s at universal. The look stays until the petal leaves the active bar or the
 /// flower dies, wherever the flower goes in the meantime.
-inline bool petalDisguises(const PetalConfig& config) { return config.id == "disguise"; }
+inline bool petalDisguises(const PetalConfig& config) {
+    return config.id == "disguise";
+}
 
 /// The sacrifice: florr's "On death, summons a mob to fight again". Worn on
 /// the active bar, it is spent when its flower dies on ground rough enough to
@@ -1844,7 +1884,9 @@ inline bool petalDisguises(const PetalConfig& config) { return config.id == "dis
 /// never names it and the shop never sells it, because a sacrifice at a tier
 /// the market deals in would be a super boss for a handful of stars.
 inline constexpr const char* kSacrificePetalId = "sacrifice";
-inline bool petalIsSacrifice(const PetalConfig& config) { return config.id == kSacrificePetalId; }
+inline bool petalIsSacrifice(const PetalConfig& config) {
+    return config.id == kSacrificePetalId;
+}
 
 /// The Champion's Crown: florr's "Gives flowers around you a Super Basic. You
 /// receive credit for damage dealt using it." Worn on the head (EquipCrown),
@@ -1940,9 +1982,9 @@ inline bool petalComesAt(const PetalConfig& config, Rarity rarity) {
 ///
 /// By id for the reason petalIsClickToUse is.
 inline bool petalOnlyBestCopyCounts(const PetalConfig& config) {
-    return petalAnchorsRing(config) || petalResistsCollisions(config) ||
-           petalDelaysDeath(config) || petalLendsBasic(config) || config.id == "cutter" ||
-           config.id == "lightning_cutter" || config.id == "observer";
+    return petalAnchorsRing(config) || petalResistsCollisions(config) || petalDelaysDeath(config) ||
+           petalLendsBasic(config) || config.id == "cutter" || config.id == "lightning_cutter" ||
+           config.id == "observer";
 }
 
 // ---------------------------------------------------------------------------
@@ -1960,7 +2002,7 @@ struct MobGroup {
 };
 
 class ContentRegistry {
-public:
+  public:
     /// Loads `mobs.json` and `petals.json` from one directory, and folds the
     /// directory's `mob_drops.json` and its maps -- `maps.json` and every map
     /// it names -- into contentHash(), so a client whose staged drop table or
@@ -1982,8 +2024,7 @@ public:
     /// shop.h -- where an entry could simply be missing, and the fallback that
     /// covered for it (1 XP a tier, 10 stars) was indistinguishable from a
     /// number somebody chose.
-    bool loadFiles(const std::string& mobsPath, const std::string& petalsPath,
-                   std::string& errorOut);
+    bool loadFiles(const std::string& mobsPath, const std::string& petalsPath, std::string& errorOut);
 
     /// An out-of-range index yields a shared placeholder rather than undefined
     /// behaviour: these indices arrive from the wire, and a corrupt one must
@@ -2130,10 +2171,9 @@ public:
     /// one published later, a mob a petal names (petals are put first) -- is
     /// linked when it is: every live design whose entry names the one put is
     /// parsed again in place (relinkCreations), on both ends alike.
-    std::uint16_t putCreationMob(std::uint16_t index, const std::string& skinId,
-                                 const Json& entry, bool retired,
-                                 std::vector<CreationDrop> drops,
-                                 std::string& errorOut, bool relocate = false);
+    std::uint16_t putCreationMob(std::uint16_t index, const std::string& skinId, const Json& entry,
+                                 bool retired, std::vector<CreationDrop> drops, std::string& errorOut,
+                                 bool relocate = false);
     /// Marks the design at `index` retired, or brings it back.
     void retireCreationMob(std::uint16_t index, bool retired);
     /// The index design `skinId` is at, or kInvalidIndex.
@@ -2148,17 +2188,14 @@ public:
     std::uint32_t creationRevision() const { return creationRevision_; }
 
     /// The mob id a design is filed under: never one the files can use.
-    static std::string creationMobId(const std::string& skinId) {
-        return kCustomMobPrefix + skinId;
-    }
+    static std::string creationMobId(const std::string& skinId) { return kCustomMobPrefix + skinId; }
 
     /// putCreationMob's twin for a Petal design: the entry is creationEntry()'s
     /// petals.json shape, and the petal joins no catalogue order (see
     /// PetalConfig::creation). Same index rules, same refusals, same
     /// `relocate`; the table holds kMaxCreationPetals.
-    std::uint16_t putCreationPetal(std::uint16_t index, const std::string& skinId,
-                                   const Json& entry, bool retired, std::string& errorOut,
-                                   bool relocate = false);
+    std::uint16_t putCreationPetal(std::uint16_t index, const std::string& skinId, const Json& entry,
+                                   bool retired, std::string& errorOut, bool relocate = false);
     void retireCreationPetal(std::uint16_t index, bool retired);
     std::uint16_t creationPetalIndex(const std::string& skinId) const;
     /// How many petals came from the files (eggs included); designs are at
@@ -2179,7 +2216,7 @@ public:
     /// mob() yields a placeholder: these indices come out of map files.
     const MobGroup& mobGroup(std::uint16_t index) const;
 
-private:
+  private:
     std::vector<MobConfig> mobs_;
     std::vector<MobGroup> mobGroups_;
     std::unordered_map<std::string, std::uint16_t> mobGroupIds_;
@@ -2230,8 +2267,8 @@ private:
     /// `selfMob` / `selfIndex` add the design being put under its own id.
     std::unordered_map<std::string, std::uint16_t> creationLinkMobs(const std::string& selfMob,
                                                                     std::uint16_t selfIndex) const;
-    std::unordered_map<std::string, std::uint16_t> creationLinkPetals(
-        const std::string& selfPetal, std::uint16_t selfIndex) const;
+    std::unordered_map<std::string, std::uint16_t> creationLinkPetals(const std::string& selfPetal,
+                                                                      std::uint16_t selfIndex) const;
     /// A design's entry through the file's reader: false, with `errorOut`,
     /// for one that does not parse.
     bool parseCreationMob(std::uint16_t index, const std::string& skinId, const Json& entry,
@@ -2243,8 +2280,7 @@ private:
     std::vector<std::string> creationWarnings_;
     /// Parses again, in place, every live design other than `except` whose
     /// entry names `id`: see putCreationMob.
-    void relinkCreations(const std::string& id, std::uint16_t exceptMob,
-                         std::uint16_t exceptPetal);
+    void relinkCreations(const std::string& id, std::uint16_t exceptMob, std::uint16_t exceptPetal);
     /// The same for petals: see putCreationPetal.
     void padCreationPetalBlanks(std::size_t size);
 
@@ -2336,13 +2372,14 @@ EquippedPetal resolveEquippedPetal(const ContentRegistry& registry, int slot, Sl
 
 /// The triangle, which grows with every copy of itself on the active row
 /// (triangleStackScale). Asked by id, as the other one-petal quirks are.
-inline bool petalStacksWithCopies(const PetalConfig& config) { return config.id == "triangle"; }
+inline bool petalStacksWithCopies(const PetalConfig& config) {
+    return config.id == "triangle";
+}
 
 /// Slot `slot` of a flower's `loadout` as it is actually equipped. Every gameplay
 /// read of the bar goes through this, so a mimic is the petal it copies to the
 /// ring, the modifiers, the auras and the camera alike.
-inline EquippedPetal equippedPetal(const ContentRegistry& registry, const Loadout& loadout,
-                                   int slot) {
+inline EquippedPetal equippedPetal(const ContentRegistry& registry, const Loadout& loadout, int slot) {
     return resolveEquippedPetal(registry, slot, [&](int i) {
         if (i < 0 || i >= kLoadoutSlots) return EquippedPetal{};
         const LoadoutSlot& at = loadout.slots[static_cast<std::size_t>(i)];
@@ -2394,8 +2431,8 @@ double barReloadCut(const ContentRegistry& registry, EquippedAt&& equippedAt) {
         const EquippedPetal petal = equippedAt(i);
         if (petal.empty() || !petalCutsReload(registry.petal(petal.configIndex))) continue;
         adminLeaf = adminLeaf || petal.rarity == Rarity::Admin;
-        cut = 1.0 - (1.0 - cut) *
-                        (1.0 - registry.petalStats(petal.configIndex, petal.rarity).reloadCut);
+        cut =
+            1.0 - (1.0 - cut) * (1.0 - registry.petalStats(petal.configIndex, petal.rarity).reloadCut);
     }
     // Admin petals already reload twice as fast. Their leaves share a
     // ceiling so stacking them cannot erase the remaining cooldown.

@@ -1,9 +1,6 @@
 #pragma once
-// The client's connection to a server.
-//
-// Owns the socket, the handshake, and the mapping from server messages to
-// client state. Everything it learns lands in a WorldView or in one of the
-// fields below; nothing in the renderer talks to a socket.
+// NetClient handles the socket and handshake. The net_*.cpp handlers
+// turn messages into the profile, world view and other state the UI reads.
 
 #include <array>
 #include <cstdint>
@@ -16,6 +13,8 @@
 #include <vector>
 
 #include "client/chat_bubbles.h"
+#include "client/boost_view.h"
+#include "client/inventory.h"
 #include "client/world_view.h"
 #include "shared/game/checkpoints.h"
 #include "shared/game/config.h"
@@ -52,16 +51,12 @@ struct Profile {
     bool profileHidden = false;
     double totalXp = 0;
     int level = 1;
-    double stars = 0;   ///< see PlayerProgress::stars
+    double stars = 0; ///< see PlayerProgress::stars
     /// The shop's second currency (shared/game/shop.h killCoinsForKill).
     double killCoins = 0;
 
-    struct Stack {
-        std::uint16_t petalIndex = 0;
-        Rarity rarity = Rarity::Common;
-        std::uint32_t count = 0;
-    };
-    std::vector<Stack> inventory;
+    using Stack = Inventory::Stack;
+    Inventory inventory;
 
     struct Slot {
         std::uint16_t petalIndex = 0xFFFF;
@@ -108,10 +103,7 @@ struct Profile {
 
     /// How many of one petal at one tier the account holds.
     std::uint32_t stackCount(std::uint16_t petalIndex, Rarity rarity) const {
-        for (const Stack& stack : inventory) {
-            if (stack.petalIndex == petalIndex && stack.rarity == rarity) return stack.count;
-        }
-        return 0;
+        return inventory.count(petalIndex, rarity);
     }
 };
 
@@ -124,16 +116,16 @@ struct PlayerProfileView {
     /// How long ago the account was last on, as of this answer; 0 while it is
     /// online or when the server never recorded one.
     double lastSeenAgoMillis = 0;
-    std::string joined;     ///< "YYYY-MM-DD" (UTC), empty when unknown
+    std::string joined; ///< "YYYY-MM-DD" (UTC), empty when unknown
     double totalXp = 0;
     int level = 1;
     double stars = 0;
     double mobsKilled = 0;
     int streak = 0;
-    int mazeLevel = 0;      ///< 0 when the maze was never entered
-    std::string guild;      ///< the guild's tag, empty for none
+    int mazeLevel = 0; ///< 0 when the maze was never entered
+    std::string guild; ///< the guild's tag, empty for none
     std::vector<Profile::Slot> loadout;
-    std::vector<Profile::Stack> inventory;  ///< rarest first
+    std::vector<Profile::Stack> inventory; ///< rarest first
     /// The account's mob gallery, Profile::mobKills's shape: kills per mob
     /// and tier, flattened as `mobIndex * kRarityCount + tier`.
     std::vector<std::uint32_t> mobKills;
@@ -229,7 +221,8 @@ struct GuildState {
 
     std::size_t onlineCount() const {
         std::size_t count = 0;
-        for (const Member& member : members) count += member.online ? 1 : 0;
+        for (const Member& member : members)
+            count += member.online ? 1 : 0;
         return count;
     }
 };
@@ -242,8 +235,8 @@ struct GuildState {
 /// carries a zero, and both surfaces simply skip them.
 struct SquadState {
     struct Member {
-        std::string account;    ///< the account name, or a bot's nameplate
-        std::string name;       ///< what the flower is labelled
+        std::string account; ///< the account name, or a bot's nameplate
+        std::string name;    ///< what the flower is labelled
         std::uint32_t netId = 0;
         bool leader = false;
         bool bot = false;
@@ -335,7 +328,7 @@ struct GuildInvite {
 
 /// The outcome of the last craft, for the crafting panel's result animation.
 struct CraftOutcome {
-    bool pending = false;      ///< a result arrived that the panel has not read
+    bool pending = false; ///< a result arrived that the panel has not read
     bool success = false;
     std::uint16_t petalIndex = 0;
     Rarity rarity = Rarity::Common;
@@ -354,7 +347,7 @@ struct CraftOutcome {
 /// key and the card, and a result either could read would land in whichever
 /// one happened to be showing when it arrived.
 struct OracleOutcome {
-    bool pending = false;      ///< a result arrived that the panel has not read
+    bool pending = false; ///< a result arrived that the panel has not read
     bool success = false;
     std::uint16_t petalIndex = 0;
     /// The tier MADE on a success; the tier offered on a refusal.
@@ -369,7 +362,7 @@ struct OracleOutcome {
 /// The outcome of the last forge at a titan. Its own record for
 /// OracleOutcome's reason.
 struct TitanForgeOutcome {
-    bool pending = false;      ///< a result arrived that the panel has not read
+    bool pending = false; ///< a result arrived that the panel has not read
     bool success = false;
     /// The petal forged -- one universal of it -- or offered on a refusal.
     std::uint16_t petalIndex = 0;
@@ -379,7 +372,7 @@ struct TitanForgeOutcome {
 /// The outcome of the last Assemble, for the assemble panel's landing. Its
 /// own record for OracleOutcome's reason.
 struct AssembleOutcome {
-    bool pending = false;      ///< a result arrived that the panel has not read
+    bool pending = false; ///< a result arrived that the panel has not read
     bool success = false;
     /// What was asked: the assembler's tier and the recipe's place in its list.
     Rarity rarity = Rarity::Common;
@@ -393,17 +386,17 @@ struct AssembleOutcome {
 /// its staged ring bursts on a success and is handed back on a refusal. Its
 /// own record for OracleOutcome's reason.
 struct AbsorbOutcome {
-    bool pending = false;      ///< a result arrived that the panel has not read
+    bool pending = false; ///< a result arrived that the panel has not read
     bool success = false;
     double xpGained = 0;
-    std::uint32_t absorbed = 0;   ///< petals destroyed; 0 on a refusal
+    std::uint32_t absorbed = 0; ///< petals destroyed; 0 on a refusal
     std::string reason;
 };
 
 /// The outcome of the last trade, for the trade panel's landing. Its own
 /// record for OracleOutcome's reason.
 struct TradeOutcome {
-    bool pending = false;      ///< a result arrived that the panel has not read
+    bool pending = false; ///< a result arrived that the panel has not read
     bool success = false;
     /// The petal offered, and its tier -- which is also the coin's tier.
     std::uint16_t petalIndex = 0;
@@ -423,7 +416,7 @@ struct ShopOutcome {
     bool redeem = false;       ///< false for a purchase
     bool killCoinRoll = false; ///< a kill-coin roll's answer
     bool ok = false;
-    double stars = 0;          ///< what a redeemed code paid
+    double stars = 0; ///< what a redeemed code paid
     std::string message;
     /// What a kill-coin roll landed on; kNoPetal otherwise.
     std::uint16_t petalIndex = kNoPetal;
@@ -433,14 +426,14 @@ struct ShopOutcome {
 /// The Account panel's change-password reply, read the way ShopOutcome is:
 /// the answer belongs on the form that asked, and a chat line is not that.
 struct PasswordOutcome {
-    bool pending = false;   ///< a result arrived that the panel has not read
+    bool pending = false; ///< a result arrived that the panel has not read
     bool ok = false;
     std::string message;
 };
 
 /// The Account panel's set-username reply, read the way PasswordOutcome is.
 struct UsernameOutcome {
-    bool pending = false;   ///< a result arrived that the panel has not read
+    bool pending = false; ///< a result arrived that the panel has not read
     bool ok = false;
     std::string message;
 };
@@ -460,7 +453,7 @@ struct SwitchOutcome {
 struct AdminDbAccountRow {
     std::string username;
     std::uint16_t level = 0;
-    std::uint8_t flags = 0;   ///< net::AdminDbAccountFlags
+    std::uint8_t flags = 0; ///< net::AdminDbAccountFlags
     /// What a search by value found it by ("37", or "Mythic Rose 37, Level 80"
     /// for several counts); empty for a name.
     std::string note;
@@ -646,7 +639,7 @@ struct DailyStreak {
 };
 
 class NetClient : public net::TransportHandler {
-public:
+  public:
     enum class Status {
         Offline,
         Connecting,
@@ -753,9 +746,8 @@ public:
     /// `prestige` asks for the chosen door's prestige twin
     /// (shared/game/prestige.h); the server ignores it for a tree without
     /// the Prestige talent, and for the arena and the maze.
-    void joinGame(int viewportWidth, int viewportHeight,
-                  const std::string& spawnChoice = {}, const std::string& playerName = {},
-                  bool prestige = false);
+    void joinGame(int viewportWidth, int viewportHeight, const std::string& spawnChoice = {},
+                  const std::string& playerName = {}, bool prestige = false);
     /// True from joinGame() until the server answers it: with JoinAccepted,
     /// or with the Bad notice that is its only way of saying no. Only ever
     /// true while logged in -- a dropped socket takes the join with it, and a
@@ -887,10 +879,21 @@ public:
     /// the same check first only so a rejection is instant.
     void requestAdminTools(const Json&);
     double pollRemainingSeconds() const;
-    bool pollVisible() const { return adminTools("poll")["active"].asBool() && !adminTools("poll")["voted"].asBool() && pollRemainingSeconds()>0; }
-    bool takeMarketRequest(){bool r=marketRequested_;marketRequested_=false;return r;}
-    bool marketOrdersRequested()const{return marketOrders_;}
-    bool takePollCreatorRequest() { const bool result=pollCreatorRequested_;pollCreatorRequested_=false;return result; }
+    bool pollVisible() const {
+        return adminTools("poll")["active"].asBool() && !adminTools("poll")["voted"].asBool() &&
+               pollRemainingSeconds() > 0;
+    }
+    bool takeMarketRequest() {
+        bool r = marketRequested_;
+        marketRequested_ = false;
+        return r;
+    }
+    bool marketOrdersRequested() const { return marketOrders_; }
+    bool takePollCreatorRequest() {
+        const bool result = pollCreatorRequested_;
+        pollCreatorRequested_ = false;
+        return result;
+    }
     /// Whether `/admin history` was answered since the last call: what opens
     /// the admin log menu. Its pages are adminTools("admin_history").
     bool takeAdminHistoryRequest() {
@@ -902,7 +905,11 @@ public:
     /// it, so a panel that is closed and reopened shows the same one.
     const PlayerProfileView& playerProfileView() const { return playerProfileView_; }
     /// True once for each answer that arrived: the menus open the card on it.
-    bool takePlayerProfileRequest() { const bool result = playerProfileRequested_; playerProfileRequested_ = false; return result; }
+    bool takePlayerProfileRequest() {
+        const bool result = playerProfileRequested_;
+        playerProfileRequested_ = false;
+        return result;
+    }
     const Json& adminTools(const std::string& kind) const { return adminTools_[kind]; }
     /// A Petal or a Mob design (SkinKind) goes with its `stats`; a Skin's are
     /// not sent.
@@ -912,8 +919,8 @@ public:
     /// same terms: the catalog's copy changes when the server's SkinPublished
     /// for that id comes back, and not before. `stats` is kept only for a
     /// Petal or a Mob design: the server keeps the kind the skin has.
-    void editSkin(const std::string& id, const std::string& name,
-                  const std::vector<SkinShape>& shapes, const CreationStats& stats = {});
+    void editSkin(const std::string& id, const std::string& name, const std::vector<SkinShape>& shapes,
+                  const CreationStats& stats = {});
     /// Wears a published skin, or takes the current one off when `id` is empty.
     /// The local field moves immediately: the reference equips optimistically
     /// and the server's answer is the persistence, not the confirmation.
@@ -1079,6 +1086,8 @@ public:
     /// then arrival() is the only honest position for it.
     bool selfPlaced() const { return view_.self().netId != 0; }
     const Profile& profile() const { return profile_; }
+    BoostView& boost() { return boost_; }
+    const BoostView& boost() const { return boost_; }
     const std::string& sessionToken() const { return sessionToken_; }
     const std::vector<ChatLine>& chat() const { return chat_; }
     /// How many lines this transcript has ever taken, trimmed ones included.
@@ -1192,8 +1201,8 @@ public:
     ///
     /// Bytes are real framed sizes, not an estimate: both the send path and
     /// the dispatch have the encoded buffer in hand when they count it.
-    void takeWireStats(std::uint32_t& inBytes, std::uint32_t& outBytes,
-                       std::vector<WireEvent>& top, std::size_t topCount = 5);
+    void takeWireStats(std::uint32_t& inBytes, std::uint32_t& outBytes, std::vector<WireEvent>& top,
+                       std::size_t topCount = 5);
 
     /// The server's own memory and tick cost, from the last DebugStats.
     struct ServerDebugStats {
@@ -1421,7 +1430,7 @@ public:
     void onMessage(net::Connection&, ByteReader&) override;
     void onDisconnect(net::Connection&, const std::string& reason) override;
 
-private:
+  private:
     void send(ByteWriter&);
     void beginMessage(ByteWriter&, net::ClientMessage);
     /// The client half of a logout: drops every scrap of the account without
@@ -1593,6 +1602,7 @@ private:
     bool realmChanged_ = false;
     bool teleported_ = false;
     Profile profile_;
+    BoostView boost_;
     std::string sessionToken_;
     std::vector<ChatLine> chat_;
     std::uint64_t chatSeq_ = 0;
@@ -1603,7 +1613,7 @@ private:
     ChatBubbles chatBubbles_;
     DailyStreak dailyStreak_;
 
-    bool marketRequested_=false,marketOrders_=false;
+    bool marketRequested_ = false, marketOrders_ = false;
     bool pollCreatorRequested_ = false;
     bool adminHistoryRequested_ = false;
     double pollDeadlineMillis_ = 0;

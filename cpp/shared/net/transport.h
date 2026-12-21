@@ -42,7 +42,7 @@ namespace flix::net {
 
 /// One accepted socket and its buffers.
 class Connection {
-public:
+  public:
     Connection(int fd, ConnectionId id, std::string peer);
     ~Connection();
     Connection(const Connection&) = delete;
@@ -102,7 +102,7 @@ public:
     /// socket only knows when they were read, so there it is about zero.
     double frameAgeMillis() const;
 
-private:
+  private:
     friend class Listener;
     friend class Dialer;
 
@@ -218,7 +218,7 @@ struct TransportHandler {
 
 /// Accepts connections on a TCP port.
 class Listener {
-public:
+  public:
     Listener();
     ~Listener();
 
@@ -277,7 +277,7 @@ public:
 
     /// A connection queuing more than this is dropped: it has stopped reading,
     /// and buffering a snapshot stream for it costs the server unbounded memory.
-    std::size_t maxPendingBytes = 4u << 20;   // 4 MiB
+    std::size_t maxPendingBytes = 4u << 20; // 4 MiB
 
     /// Connection::maxFrameBytes of every connection accepted from here on.
     std::uint32_t maxFrameBytes = kMaxFrameBytes;
@@ -317,7 +317,7 @@ public:
     /// serves no files at all.
     std::string webRoot;
 
-private:
+  private:
     void acceptPending(TransportHandler& handler);
     void drop(Connection& c, TransportHandler& handler, const std::string& reason);
     /// Drops, through drop(), every connection a flush() found dead since the
@@ -337,8 +337,8 @@ private:
     /// connection is ready -- poll() revents against a JavaScript queue -- and
     /// in nothing else; a copy of these rules per backend is how they would
     /// come to differ in more.
-    bool service(Connection& c, bool readable, bool writable, TransportHandler& handler,
-                 int& delivered, std::string& error);
+    bool service(Connection& c, bool readable, bool writable, TransportHandler& handler, int& delivered,
+                 std::string& error);
 
     int listenFd_ = -1;
     ConnectionId nextId_ = 1;
@@ -348,7 +348,7 @@ private:
 
 /// The client end: one outgoing connection.
 class Dialer {
-public:
+  public:
     Dialer();
     ~Dialer();
 
@@ -396,7 +396,7 @@ public:
     /// by the next poll(), not dropped silently.
     void flush();
 
-private:
+  private:
     void fail(const std::string& reason, TransportHandler* handler);
     /// Fails the connection through the handler if a flush() found it dead.
     /// Returns whether it did. Run first thing in both backends' poll().

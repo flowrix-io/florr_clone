@@ -62,8 +62,8 @@ struct SkinShape {
     double r = 0, rx = 0, ry = 0;
     double x2 = 0, y2 = 0;
     double cx1 = 0, cy1 = 0, cx2 = 0, cy2 = 0;
-    std::vector<double> points;   ///< polygon: flat [x0,y0,x1,y1,...]
-    double rot = 0;               ///< degrees
+    std::vector<double> points; ///< polygon: flat [x0,y0,x1,y1,...]
+    double rot = 0;             ///< degrees
     std::string fill;
     std::string stroke;
     double sw = 0;
@@ -71,7 +71,7 @@ struct SkinShape {
     /// turns a gradient with either one missing back into a solid fill.
     SkinGradient grad = SkinGradient::None;
     std::string fill2;
-    double gangle = 0;            ///< degrees, Linear only: the direction fill -> fill2
+    double gangle = 0; ///< degrees, Linear only: the direction fill -> fill2
 };
 
 /// The colour halfway along a gradient, as #rrggbb: what a solid-colour
@@ -133,10 +133,9 @@ struct CreationDrop {
 
     bool operator==(const CreationDrop& o) const {
         return petal == o.petal && chance == o.chance && rarity == o.rarity &&
-               minQuantity == o.minQuantity && maxQuantity == o.maxQuantity &&
-               bonus == o.bonus && minMobRarity == o.minMobRarity &&
-               maxMobRarity == o.maxMobRarity && sameTier == o.sameTier &&
-               fixedRarity == o.fixedRarity;
+               minQuantity == o.minQuantity && maxQuantity == o.maxQuantity && bonus == o.bonus &&
+               minMobRarity == o.minMobRarity && maxMobRarity == o.maxMobRarity &&
+               sameTier == o.sameTier && fixedRarity == o.fixedRarity;
     }
     bool operator!=(const CreationDrop& o) const { return !(*this == o); }
 };
@@ -182,8 +181,8 @@ struct CreationStats {
     bool operator==(const CreationStats& o) const {
         return description == o.description && damage == o.damage && health == o.health &&
                size == o.size && reloadSeconds == o.reloadSeconds && count == o.count &&
-               speed == o.speed && ai == o.ai && xp == o.xp && group == o.group &&
-               drops == o.drops && entry == o.entry;
+               speed == o.speed && ai == o.ai && xp == o.xp && group == o.group && drops == o.drops &&
+               entry == o.entry;
     }
     bool operator!=(const CreationStats& o) const { return !(*this == o); }
 };
@@ -277,8 +276,7 @@ std::string skinSearchNeedle(const std::string& search);
 /// Whether a skin named `name` by `author` holds `needle` (a
 /// skinSearchNeedle) in either, in any case. Ids are not searched; players
 /// never see one.
-bool skinMatchesSearch(const std::string& name, const std::string& author,
-                       const std::string& needle);
+bool skinMatchesSearch(const std::string& name, const std::string& author, const std::string& needle);
 
 const char* skinShapeTypeName(SkinShapeType);
 bool parseSkinShapeType(const std::string& word, SkinShapeType& out);

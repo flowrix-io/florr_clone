@@ -110,8 +110,8 @@ Vec2 measureTooltip(const std::vector<TooltipLine>&, double minWidth = 0, double
 
 /// Paints the box with its top-left at (x, y) and returns the content rect, so
 /// a caller can draw a drop table into the space `extraHeight` reserved.
-Rect paintTooltip(Canvas&, double x, double y, const std::vector<TooltipLine>&,
-                  double minWidth = 0, double extraHeight = 0, bool alt = false);
+Rect paintTooltip(Canvas&, double x, double y, const std::vector<TooltipLine>&, double minWidth = 0,
+                  double extraHeight = 0, bool alt = false);
 
 /// Places a tooltip beside the CELL it describes, which is what the browser
 /// does: right of the anchor, flipped to its left when that would overflow,

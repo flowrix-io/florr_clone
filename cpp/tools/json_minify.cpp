@@ -100,7 +100,7 @@ std::string minify(const std::string& text) {
     return out;
 }
 
-}  // namespace
+} // namespace
 
 int main(int argc, char** argv) {
     if (argc < 3) return fail("usage: json_minify <out-dir> <file.json>...");

@@ -79,16 +79,65 @@ namespace flix {
 /// one gardn also draws is gardn's drawing now (the scorpion excepted: that
 /// stays florr's); see the notes above paintMobArt.
 enum class MobArt : std::uint8_t {
-    None, Rock, Cactus, Sandstorm, Scorpion, Crab, LeechHead, LeechBody, Spider, Oracle, Trader,
-    Ladybug, LadybugDark, LadybugShiny, Bee,
-    AntBaby, AntWorker, AntSoldier, AntQueen,
-    FireAntBaby, FireAntWorker, FireAntSoldier,
-    AntHole, FireAntBurrow, Beetle, BeetleHel, Hornet, Wasp,
-    Centipede, CentipedeBody, CentipedeEvil, CentipedeEvilBody, CentipedeDesert,
-    CentipedeDesertBody, Bubble, BumbleBee, Shell, Starfish, Jellyfish, Dandelion, Fly,
-    Leafbug, LeafbugShiny, Mantis, Bush, Roach, Moth, Firefly, FireflyMagic, Dummy, Titan,
-    TermiteBaby, TermiteWorker, TermiteSoldier, TermiteOvermind, TermiteMound, TermiteEgg,
-    AntEgg, FireAntEgg,
+    None,
+    Rock,
+    Cactus,
+    Sandstorm,
+    Scorpion,
+    Crab,
+    LeechHead,
+    LeechBody,
+    Spider,
+    Oracle,
+    Trader,
+    Ladybug,
+    LadybugDark,
+    LadybugShiny,
+    Bee,
+    AntBaby,
+    AntWorker,
+    AntSoldier,
+    AntQueen,
+    FireAntBaby,
+    FireAntWorker,
+    FireAntSoldier,
+    AntHole,
+    FireAntBurrow,
+    Beetle,
+    BeetleHel,
+    Hornet,
+    Wasp,
+    Centipede,
+    CentipedeBody,
+    CentipedeEvil,
+    CentipedeEvilBody,
+    CentipedeDesert,
+    CentipedeDesertBody,
+    Bubble,
+    BumbleBee,
+    Shell,
+    Starfish,
+    Jellyfish,
+    Dandelion,
+    Fly,
+    Leafbug,
+    LeafbugShiny,
+    Mantis,
+    Bush,
+    Roach,
+    Moth,
+    Firefly,
+    FireflyMagic,
+    Dummy,
+    Titan,
+    TermiteBaby,
+    TermiteWorker,
+    TermiteSoldier,
+    TermiteOvermind,
+    TermiteMound,
+    TermiteEgg,
+    AntEgg,
+    FireAntEgg,
     /// The one PETAL drawn by code (petals.json `$moon`): gardn's seeded
     /// crater scatter, clipped to the disc, magnified to the moon's radius.
     Moon,
@@ -104,7 +153,9 @@ enum class MobArt : std::uint8_t {
     Assembler,
     /// florr's pyramid: the mummy beetle, the pharaoh beetle (the same beetle
     /// in a headdress) and the tomb.
-    BeetleMummy, BeetlePharaoh, Tomb,
+    BeetleMummy,
+    BeetlePharaoh,
+    Tomb,
     /// florr's nazar beetle: a blue shell with the nazar petal's eye on it.
     BeetleNazar,
     MrBee, // Original Garden marketplace host.
@@ -120,7 +171,10 @@ enum class MobArt : std::uint8_t {
     /// petals to build one from, so this case paints nothing.
     Garbage,
     // florr's hel wasp, spider and centipede (head and body segment).
-    WaspHel, SpiderHel, CentipedeHel, CentipedeHelBody,
+    WaspHel,
+    SpiderHel,
+    CentipedeHel,
+    CentipedeHelBody,
 };
 
 /// How fast a walk cycle runs, in radians of phase per second.
@@ -233,10 +287,8 @@ struct MobArtAttributes {
 /// The time constants florr eases a mob's ground speed and its locked-on
 /// blend with -- MobArtAttributes::speed and ::aggro, kept by the world
 /// renderer. florr states them as rates per millisecond.
-inline constexpr double kMobSpeedEaseSeconds =
-    easeTimeConstantFromRatePerMs(0.030649537425959442);
-inline constexpr double kMobAggroEaseSeconds =
-    easeTimeConstantFromRatePerMs(0.021400496636323946);
+inline constexpr double kMobSpeedEaseSeconds = easeTimeConstantFromRatePerMs(0.030649537425959442);
+inline constexpr double kMobAggroEaseSeconds = easeTimeConstantFromRatePerMs(0.021400496636323946);
 
 /// The per-mob numbers above that only a creature walking through the world
 /// has, gathered once a frame by the world renderer. A call site with no
@@ -254,7 +306,9 @@ struct MobMotion {
 
 /// True for the arts whose picture the world renderer paints
 /// (SpriteCache::RendererPainter) rather than paintMobArt.
-inline bool rendererDrawn(MobArt art) { return art == MobArt::Flower || art == MobArt::Garbage; }
+inline bool rendererDrawn(MobArt art) {
+    return art == MobArt::Flower || art == MobArt::Garbage;
+}
 
 /// Paints `art` about the origin. `None` draws nothing.
 void paintMobArt(Canvas&, MobArt art, const MobArtAttributes&);
@@ -262,8 +316,8 @@ void paintMobArt(Canvas&, MobArt art, const MobArtAttributes&);
 /// Draws one petal of a garbage pile: petal type `petal`, centred on (x, y)
 /// and turned by `rotation`, `size` across for a petal whose own size and art
 /// scale are 1 -- the painter multiplies those in.
-using GarbagePetalPainter = std::function<void(Canvas&, std::uint16_t petal, double x, double y,
-                                               double size, double rotation)>;
+using GarbagePetalPainter =
+    std::function<void(Canvas&, std::uint16_t petal, double x, double y, double size, double rotation)>;
 
 /// florr's garbage (mobs.json `$garbage`): five to nine petals picked from
 /// `petals` and laid in a ring about the origin, `diameter` across in world
@@ -277,8 +331,7 @@ using GarbagePetalPainter = std::function<void(Canvas&, std::uint16_t petal, dou
 /// `petals` is the droppable-petal list (WorldRenderer::droppablePetals);
 /// empty draws nothing.
 void paintGarbagePile(Canvas&, std::uint32_t seed, double diameter,
-                      const std::vector<std::uint16_t>& petals,
-                      const GarbagePetalPainter& paintPetal);
+                      const std::vector<std::uint16_t>& petals, const GarbagePetalPainter& paintPetal);
 
 /// The outline every gardn body wears: its own fill at 0.8 HSV value, which
 /// for an opaque colour is the channels scaled. Also what a petal's

@@ -53,7 +53,7 @@ struct AdminLogEntry {
 std::string adminCommandForLog(const std::string& command);
 
 class AdminLog {
-public:
+  public:
     static constexpr const char* kFileName = "admin_log.bin";
     static constexpr std::uint16_t kVersion = 1;
     /// The newest this many are held in memory, which is what the menu
@@ -94,7 +94,7 @@ public:
     static std::string encodeRecord(const AdminLogEntry&);
     static std::string header();
 
-private:
+  private:
     void keep(AdminLogEntry entry);
 
     std::string path_;

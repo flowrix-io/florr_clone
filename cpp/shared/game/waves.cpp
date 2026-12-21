@@ -85,9 +85,7 @@ const std::array<std::vector<Rule>, kWaveBiomeCount>& rules() {
          {"fly", 2, 50, 1},
          {"spider", 3, 50, 1}},
         // Pyramid.
-        {{"tomb", 1, 3, 1},
-         {"mummy_beetle", 1, 50, 1},
-         {"pharaoh_beetle", 5, 1, kRarePoints}},
+        {{"tomb", 1, 3, 1}, {"mummy_beetle", 1, 50, 1}, {"pharaoh_beetle", 5, 1, kRarePoints}},
     }};
     return table;
 }
@@ -97,19 +95,9 @@ const std::array<std::vector<Rule>, kWaveBiomeCount>& rules() {
 using Group = std::vector<const char*>;
 const std::array<std::vector<Group>, kWaveBiomeCount>& specialGroups() {
     static const std::array<std::vector<Group>, kWaveBiomeCount> table{{
-        {{"baby_ant", "worker_ant", "soldier_ant"},
-         {"bee"},
-         {"hornet"},
-         {"hornet", "bee"},
-         {"spider"}},
+        {{"baby_ant", "worker_ant", "soldier_ant"}, {"bee"}, {"hornet"}, {"hornet", "bee"}, {"spider"}},
         {{"beetle"}, {"desert_centipede"}, {"sandstorm"}, {"scorpion"}},
-        {{"bubble"},
-         {"crab"},
-         {"jellyfish"},
-         {"leech"},
-         {"shell"},
-         {"shell", "sponge"},
-         {"starfish"}},
+        {{"bubble"}, {"crab"}, {"jellyfish"}, {"leech"}, {"shell"}, {"shell", "sponge"}, {"starfish"}},
         {{"mantis"},
          {"wasp"},
          {"leafbug", "golden_leafbug"},
@@ -167,7 +155,8 @@ bool isChain(const char* id) {
 
 int rollAmount(Rng& rng) {
     double total = 0.0;
-    for (const double weight : kAmountWeights) total += weight;
+    for (const double weight : kAmountWeights)
+        total += weight;
     double left = total * rng.unit();
     for (std::size_t i = 0; i < kAmountWeights.size(); ++i) {
         left -= kAmountWeights[i];
@@ -241,7 +230,8 @@ bool waveBiomeNamed(const std::string& word, WaveBiome& out) {
 
 std::vector<const char*> waveMobIds(WaveBiome biome) {
     std::vector<const char*> ids;
-    for (const Rule& rule : rulesOf(biome)) ids.push_back(rule.id);
+    for (const Rule& rule : rulesOf(biome))
+        ids.push_back(rule.id);
     return ids;
 }
 
@@ -256,7 +246,8 @@ double waveRadius(int wave) {
 
 Rarity rollWaveRarity(int wave, Rng& rng) {
     double total = 0.0;
-    for (const double weight : kRelativeRarity) total += weight;
+    for (const double weight : kRelativeRarity)
+        total += weight;
     // The best of 1.3^wave rolls, in closed form.
     const double value = std::pow(rng.unit(), 1.0 / std::pow(1.3, static_cast<double>(wave)));
     double floor = 1.0;
@@ -343,7 +334,8 @@ void WaveSpawner::step(WaveBiome biome, int wave, Rng& rng, std::vector<WaveMob>
         const WaveMob mob = queue_.front();
         queue_.pop_front();
         if (isChain(mob.id)) {
-            for (int eaten = 0; eaten < kChainBodies && !queue_.empty(); ++eaten) queue_.pop_front();
+            for (int eaten = 0; eaten < kChainBodies && !queue_.empty(); ++eaten)
+                queue_.pop_front();
         }
         out.push_back(mob);
     }

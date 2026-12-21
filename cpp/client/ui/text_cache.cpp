@@ -86,8 +86,8 @@ void evictIfNeeded() {
 } // namespace
 
 void paintRunDirect(Canvas& canvas, const std::string& s, double penX, double baseline,
-                    const TextStyle& style, double strokeWidth, double strokeAlpha,
-                    double fillAlpha, bool fillFirst) {
+                    const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
+                    bool fillFirst) {
     Path2D glyphs;
     appendGlyphs(glyphs, s, penX, baseline, style.size);
     if (glyphs.empty()) return;
@@ -108,12 +108,18 @@ void paintRunDirect(Canvas& canvas, const std::string& s, double penX, double ba
     };
     // Stroke first, then fill. The other order eats the glyph with its own
     // outline, which is what every hand-rolled attempt at this gets wrong.
-    if (fillFirst) { fillPass(); strokePass(); } else { strokePass(); fillPass(); }
+    if (fillFirst) {
+        fillPass();
+        strokePass();
+    } else {
+        strokePass();
+        fillPass();
+    }
 }
 
 bool paintRunCached(Canvas& canvas, const std::string& s, double penX, double baseline,
-                    const TextStyle& style, double strokeWidth, double strokeAlpha,
-                    double fillAlpha, bool fillFirst) {
+                    const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
+                    bool fillFirst) {
     const std::array<float, 6> m = canvas.currentTransform();
     textrun::Placement at;
     if (!textrun::place(m, penX, baseline, style.size, at)) return false;
@@ -149,7 +155,7 @@ bool paintRunCached(Canvas& canvas, const std::string& s, double penX, double ba
 
         Path2D measured;
         appendGlyphs(measured, s, 0.0, 0.0, bakedSize);
-        if (measured.empty()) return true;   // nothing to draw, and nothing to fall back to
+        if (measured.empty()) return true; // nothing to draw, and nothing to fall back to
         double minX = 0, minY = 0, maxX = 0, maxY = 0;
         if (!glyphBounds(measured, minX, minY, maxX, maxY)) return false;
         if (angleQ != 0) textrun::rotateBounds(angle, minX, minY, maxX, maxY);
@@ -160,10 +166,8 @@ bool paintRunCached(Canvas& canvas, const std::string& s, double penX, double ba
         const double margin = bakedStroke + 2.0;
         const int padLeft = static_cast<int>(std::ceil(margin - std::min(0.0, minX)));
         const int padTop = static_cast<int>(std::ceil(margin - std::min(0.0, minY)));
-        const int width =
-            padLeft + static_cast<int>(std::ceil(std::max(0.0, maxX) + margin + 1.0));
-        const int height =
-            padTop + static_cast<int>(std::ceil(std::max(0.0, maxY) + margin + 1.0));
+        const int width = padLeft + static_cast<int>(std::ceil(std::max(0.0, maxX) + margin + 1.0));
+        const int height = padTop + static_cast<int>(std::ceil(std::max(0.0, maxY) + margin + 1.0));
         if (width <= 0 || height <= 0) return true;
         if (static_cast<long long>(width) * height > kMaxEntryPixels) return false;
 
@@ -177,8 +181,7 @@ bool paintRunCached(Canvas& canvas, const std::string& s, double penX, double ba
             // the unrotated path.
             bake.translate(static_cast<float>(padLeft + subX), static_cast<float>(padTop + subY));
             bake.rotate(static_cast<float>(angle));
-            paintRunDirect(bake, s, 0.0, 0.0, baked, bakedStroke, strokeAlpha, fillAlpha,
-                           fillFirst);
+            paintRunDirect(bake, s, 0.0, 0.0, baked, bakedStroke, strokeAlpha, fillAlpha, fillFirst);
         } else {
             paintRunDirect(bake, s, padLeft + subX, padTop + subY, baked, bakedStroke, strokeAlpha,
                            fillAlpha, fillFirst);
@@ -230,4 +233,4 @@ void textCacheStats(std::size_t& entries, std::size_t& bytes) {
 
 } // namespace flix::ui
 
-#endif   // __EMSCRIPTEN__
+#endif // __EMSCRIPTEN__

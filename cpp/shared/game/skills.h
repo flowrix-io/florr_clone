@@ -56,13 +56,14 @@ inline constexpr int kSkillCount = static_cast<int>(SkillId::Count);
 /// reordering here cannot silently rename a saved branch out from under an
 /// account.
 inline constexpr std::array<const char*, kSkillCount> kSkillKeys = {
-    "damage", "petalHealth", "playerHealth", "healingMultiplier", "absorbing", "reload",
-    "secondChance", "petHealth", "duplicator", "magnetism", "prestige", "luck", "poison",
+    "damage",   "petalHealth",  "playerHealth", "healingMultiplier", "absorbing",
+    "reload",   "secondChance", "petHealth",    "duplicator",        "magnetism",
+    "prestige", "luck",         "poison",
 };
 
 inline constexpr std::array<const char*, kSkillCount> kSkillLabels = {
-    "Damage", "Petal Health", "Flower Health", "Healing", "Absorption", "Reload", "Second Chance",
-    "Pet Health", "Duplicator", "Magnetism", "Prestige", "Luck", "Poison",
+    "Damage",     "Petal Health", "Flower Health", "Healing",  "Absorption", "Reload", "Second Chance",
+    "Pet Health", "Duplicator",   "Magnetism",     "Prestige", "Luck",       "Poison",
 };
 
 /// How many tiers each branch has. Six of them stop short of the full
@@ -71,8 +72,18 @@ inline constexpr std::array<const char*, kSkillCount> kSkillLabels = {
 /// three tiers, and Prestige is a single node. None reaches past the ladder:
 /// universal is a petal tier, not a talent one.
 inline constexpr std::array<int, kSkillCount> kSkillTiers = {
-    kLadderRarityCount, kLadderRarityCount, kLadderRarityCount, 4, kLadderRarityCount,
-    rarityIndex(Rarity::Eternal) + 1, 2, kLadderRarityCount, 2, 3, 1, kLadderRarityCount,
+    kLadderRarityCount,
+    kLadderRarityCount,
+    kLadderRarityCount,
+    4,
+    kLadderRarityCount,
+    rarityIndex(Rarity::Eternal) + 1,
+    2,
+    kLadderRarityCount,
+    2,
+    3,
+    1,
+    kLadderRarityCount,
     kLadderRarityCount,
 };
 
@@ -233,8 +244,7 @@ inline constexpr std::array<double, kLadderRarityCount> kLuckSkillBonus = {
 /// curve, the one petal damage takes from the Damage branch: poison never
 /// carries that branch, so a poison build climbing this one keeps pace with a
 /// damage build climbing Damage, tier for tier.
-inline constexpr const std::array<double, kLadderRarityCount>& kPoisonSkillScale =
-    kEffectSkillScale;
+inline constexpr const std::array<double, kLadderRarityCount>& kPoisonSkillScale = kEffectSkillScale;
 
 /// `tier` is a rarity index, or -1 for a branch never touched. Out-of-range
 /// tiers read as neutral rather than clamping, because the only way to get one
@@ -372,7 +382,8 @@ inline std::vector<SkillStep> skillPurchasePath(const SkillSet& skills, SkillId 
             path.push_back({fork->parent, t});
         }
     }
-    for (int t = skills.level(id) + 1; t <= tier; ++t) path.push_back({id, t});
+    for (int t = skills.level(id) + 1; t <= tier; ++t)
+        path.push_back({id, t});
     return path;
 }
 

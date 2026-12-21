@@ -14,25 +14,23 @@ namespace {
 /// "eviltenor.com" is not "tenor.com".
 constexpr const char* kImageHosts[] = {
     // Moderated GIF & Reaction Keyboards (Built for Chat Apps)
-    "tenor.com",          // ://tenor.com, ://tenor.com
-    "giphy.com",          // ://giphy.com, ://giphy.com
-    "klipy.com",          // ://klipy.com, ://klipy.com, ://klipy.com
-    "heypster.com",       // Manually curated family-friendly GIFs
+    "tenor.com",    // ://tenor.com, ://tenor.com
+    "giphy.com",    // ://giphy.com, ://giphy.com
+    "klipy.com",    // ://klipy.com, ://klipy.com, ://klipy.com
+    "heypster.com", // Manually curated family-friendly GIFs
 
     // Pre-Approved Gaming & Stream Emote CDNs
-    "jtvnw.net",          // static-cdn.jtvnw.net (Twitch approved emotes)
-    "7tv.app",            // cdn.7tv.app (Moderated global/public emotes)
-    "betterttv.net",      // cdn.betterttv.net (Human-reviewed BTTV emotes)
-    "frankerfacez.com",   // ://frankerfacez.com (Human-reviewed FFZ emotes)
-    "steamstatic.com",    // Official Valve store/game assets (curated)
+    "jtvnw.net",        // static-cdn.jtvnw.net (Twitch approved emotes)
+    "7tv.app",          // cdn.7tv.app (Moderated global/public emotes)
+    "betterttv.net",    // cdn.betterttv.net (Human-reviewed BTTV emotes)
+    "frankerfacez.com", // ://frankerfacez.com (Human-reviewed FFZ emotes)
+    "steamstatic.com",  // Official Valve store/game assets (curated)
 
     // Strictly SFW Curated Stock Media (Zero Adult/Graphic Policy)
-    "unsplash.com",       // ://unsplash.com
-    "pexels.com",         // ://pexels.com
-    "pixabay.com",        // ://pixabay.com
+    "unsplash.com", // ://unsplash.com
+    "pexels.com",   // ://pexels.com
+    "pixabay.com",  // ://pixabay.com
 };
-
-
 
 bool hostListed(const std::string& host) {
     for (const char* entry : kImageHosts) {
@@ -54,24 +52,29 @@ bool nameChar(char c) {
 /// The src of the tag spanning [open, close), read the way the client's
 /// readTag reads attributes. Empty when there is none.
 std::string tagSource(const std::string& s, std::size_t open, std::size_t close) {
-    std::size_t i = open + 4;   // past "<img"
+    std::size_t i = open + 4; // past "<img"
     std::string src;
     while (i < close) {
-        while (i < close && (std::isspace(static_cast<unsigned char>(s[i])) != 0 || s[i] == '/')) ++i;
+        while (i < close && (std::isspace(static_cast<unsigned char>(s[i])) != 0 || s[i] == '/'))
+            ++i;
         std::string name;
-        while (i < close && nameChar(s[i])) name.push_back(lowerCase(s[i++]));
+        while (i < close && nameChar(s[i]))
+            name.push_back(lowerCase(s[i++]));
         if (name.empty()) {
             ++i;
             continue;
         }
-        while (i < close && std::isspace(static_cast<unsigned char>(s[i])) != 0) ++i;
+        while (i < close && std::isspace(static_cast<unsigned char>(s[i])) != 0)
+            ++i;
         std::string value;
         if (i < close && s[i] == '=') {
             ++i;
-            while (i < close && std::isspace(static_cast<unsigned char>(s[i])) != 0) ++i;
+            while (i < close && std::isspace(static_cast<unsigned char>(s[i])) != 0)
+                ++i;
             if (i < close && (s[i] == '"' || s[i] == '\'')) {
                 const char quote = s[i++];
-                while (i < close && s[i] != quote) value.push_back(s[i++]);
+                while (i < close && s[i] != quote)
+                    value.push_back(s[i++]);
                 if (i < close) ++i;
             } else {
                 while (i < close && std::isspace(static_cast<unsigned char>(s[i])) == 0) {
@@ -102,8 +105,8 @@ bool chatImageUrlAllowed(const std::string& url) {
     }
 
     const std::size_t end = url.find_first_of("/?#", kScheme.size());
-    std::string host = url.substr(kScheme.size(), end == std::string::npos ? std::string::npos
-                                                                         : end - kScheme.size());
+    std::string host =
+        url.substr(kScheme.size(), end == std::string::npos ? std::string::npos : end - kScheme.size());
     // user:password@ before the host is how a link shows one site's name and
     // goes to another's.
     if (host.find('@') != std::string::npos) return false;

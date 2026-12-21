@@ -1,16 +1,5 @@
-// Getting in: the connecting screen, and the auth form behind it.
-//
-// Two of App's screens, and really one surface. Connecting is a line of text
-// over the title backdrop while the socket finishes its handshake; Login is
-// the form that opens once it has, and the only screen that can talk to the
-// server without an account behind it. Both are drawn before there is
-// anything of the player's to show, which is why neither of them touches the
-// world, the HUD or the panels.
-//
-// The form is the browser build's canvas AuthForm, rectangle for rectangle:
-// see authLayout() for why its geometry is walked down rather than written
-// out, and authControlAt() for why one function answers hover, press and
-// activation.
+// The connection screen and login form share the title backdrop. Both must work before the
+// player has a profile or a flower.
 
 #include "client/app.h"
 
@@ -67,26 +56,23 @@ ReplacedLayout replacedLayout(int viewW, int viewH) {
     return layout;
 }
 
-/// Mirrors the canvas AuthForm's vertical rhythm in title_screen/auth_form.ts.
-/// Keeping the rectangles together prevents the interaction pass and the draw
-/// pass from drifting apart when this form changes again.
+// Drawing and hit testing use the same rectangles, including the extra fields shown during
+// registration.
 struct AuthLayout {
     Rect username;
     Rect password;
-    Rect confirmation;      ///< registering only
-    Rect advanced;          ///< the Advanced Settings disclosure
-    Rect serverIp;          ///< only while the disclosure is open
-    Rect action;            ///< Login, or Register while registering
-    Rect secondary;         ///< Register (switches mode), or Register Offline
-    Rect guest;             ///< login only
-    /// Register only: the "Already have an account? Login" band. Unbounded in
-    /// x, because the text it covers is centred and the browser's hit test
-    /// only looks at y.
+    Rect confirmation; ///< registering only
+    Rect advanced;     ///< the Advanced Settings disclosure
+    Rect serverIp;     ///< only while the disclosure is open
+    Rect action;       ///< Login, or Register while registering
+    Rect secondary;    ///< Register (switches mode), or Register Offline
+    Rect guest;        ///< login only
+    // The entire row is clickable, even to either side of the link.
     Rect modeLink;
     double headingY = 0;
     /// The guest hint in login mode, the mode link's text in register mode.
     double hintY = 0;
-    double bottomY = 0;     ///< below every control, for the message line
+    double bottomY = 0; ///< below every control, for the message line
 };
 
 AuthLayout authLayout(int viewW, int viewH, bool registering, bool advancedOpen) {
@@ -103,10 +89,6 @@ AuthLayout authLayout(int viewW, int viewH, bool registering, bool advancedOpen)
     double y = form.y + 30;
     layout.headingY = y;
     y += 50;
-    // The browser adds a "not secure" warning and 30px here when it is served
-    // over http:. This form never draws that warning -- natively a raw TCP
-    // socket has no scheme to be insecure about, and the web build leaves it
-    // out too -- so it is always laid out as the https path.
     y += 10;
 
     layout.username = {x, y, w, kFieldHeight};
@@ -146,9 +128,7 @@ AuthLayout authLayout(int viewW, int viewH, bool registering, bool advancedOpen)
     return layout;
 }
 
-/// The auth control under the pointer, by the browser build's own button ids.
-/// One function for hover, for the press latch and for activation, so the
-/// three can never disagree about which button is which.
+// Use one hit test for hover, press and release.
 std::string authControlAt(const AuthLayout& layout, bool registering, Vec2 mouse) {
     if (hit(layout.advanced, mouse)) return "toggleAdvanced";
     if (registering) {
@@ -222,14 +202,16 @@ void App::focusAuthField(int index) {
         authField_.blur();
         return;
     }
-    // Tabbing or clicking into a field takes its contents whole, which is what
-    // a browser does and what makes "tab, type" replace rather than append.
+    // Select the old value so the first keystroke replaces it.
     authField_.focus(*value, timeSeconds_);
 }
 
 void App::updateLogin(double dt) {
     (void)dt;
-    if (net_.status() == NetClient::Status::LoggedIn) { screen_ = Screen::Lobby; return; }
+    if (net_.status() == NetClient::Status::LoggedIn) {
+        screen_ = Screen::Lobby;
+        return;
+    }
     // Nothing on the form is drawn while an automatic sign-in is waiting, so
     // nothing on it can be used either. Once it stops waiting -- answered,
     // refused, or given up on -- the flag goes, so a later drop and redial
@@ -241,8 +223,7 @@ void App::updateLogin(double dt) {
         // A name already taken is the normal case on a second run against the
         // same database, so fall back to logging in exactly once. Anything
         // else is a real refusal and must not be retried in a loop.
-        if (autoLogin_ == AutoLogin::Registering &&
-            net_.authStatus != net::AuthStatus::Ok) {
+        if (autoLogin_ == AutoLogin::Registering && net_.authStatus != net::AuthStatus::Ok) {
             if (net_.authStatus == net::AuthStatus::UsernameTaken) {
                 autoLogin_ = AutoLogin::LoggingIn;
                 net_.requestLogin(config_.autoUsername, config_.autoPassword);
@@ -263,25 +244,22 @@ void App::updateLogin(double dt) {
         return;
     }
 
-    const AuthLayout layout = authLayout(window_.width(), window_.height(), registering_,
-                                         advancedOpen_);
+    const AuthLayout layout =
+        authLayout(window_.width(), window_.height(), registering_, advancedOpen_);
     const Vec2 mouse{window_.mouseX(), window_.mouseY()};
 
-    // Tab cycles the visible fields only, so it never parks the caret on a
-    // field the disclosure has folded away. With nothing focused it does
-    // nothing at all: the reference's handler opens `if (!this.focusedField)
-    // return false;` (auth_form.ts:389-390), so no key reaches the form until
-    // the player has clicked into it.
+    // Tab stays within the visible fields and leaves an unfocused form alone.
     const int fieldCount = (registering_ ? 3 : 2) + (advancedOpen_ ? 1 : 0);
     if (focusedField_ >= 0 && window_.keyPressed(Key::Tab)) {
         focusAuthField((focusedField_ + 1) % fieldCount);
     }
 
-    // The browser's per-field caps. A field the reference cuts at fifty must
-    // not accept sixty-four here and then be refused by the server.
+    // Keep the input limits in sync with the server.
     const int serverField = registering_ ? 3 : 2;
-    if (focusedField_ == 0) editText(usernameField_, 50, authField_);
-    else if (focusedField_ == 1) editText(passwordField_, 100, authField_, true);
+    if (focusedField_ == 0)
+        editText(usernameField_, 50, authField_);
+    else if (focusedField_ == 1)
+        editText(passwordField_, 100, authField_, true);
     else if (registering_ && focusedField_ == 2) {
         editText(confirmPasswordField_, 100, authField_, true);
     }
@@ -302,8 +280,7 @@ void App::updateLogin(double dt) {
                            timeSeconds_);
     }
 
-    // Enter submits only while a field has the caret: the browser's form is a
-    // set of inputs, and a key event never reaches it otherwise.
+    // Enter belongs to the form only while a field has focus.
     if (focusedField_ >= 0 && window_.keyPressed(Key::Enter)) {
         submitAuth(registering_ ? "register" : "login");
         return;
@@ -331,11 +308,16 @@ void App::updateLogin(double dt) {
 
     // Anything that is not a control and not a field blurs, which restores
     // both placeholders and takes the caret away.
-    if (hit(layout.username, mouse)) focusAuthField(0);
-    else if (hit(layout.password, mouse)) focusAuthField(1);
-    else if (registering_ && hit(layout.confirmation, mouse)) focusAuthField(2);
-    else if (advancedOpen_ && hit(layout.serverIp, mouse)) focusAuthField(serverField);
-    else focusAuthField(-1);
+    if (hit(layout.username, mouse))
+        focusAuthField(0);
+    else if (hit(layout.password, mouse))
+        focusAuthField(1);
+    else if (registering_ && hit(layout.confirmation, mouse))
+        focusAuthField(2);
+    else if (advancedOpen_ && hit(layout.serverIp, mouse))
+        focusAuthField(serverField);
+    else
+        focusAuthField(-1);
 }
 
 void App::submitAuth(const std::string& action) {
@@ -353,9 +335,7 @@ void App::submitAuth(const std::string& action) {
         return;
     }
     if (action == "offline") {
-        // There is no offline simulation to register against: this client is
-        // a network client and nothing else. The button is drawn because the
-        // reference draws it, and says so rather than doing nothing.
+        // The standalone client needs a server to create accounts.
         loginMessage_ = "Offline play is not available in this client";
         return;
     }
@@ -419,16 +399,14 @@ void App::drawConnectionState(Canvas& canvas, double time) {
 
     if (screen_ == Screen::Disconnected) {
         style.fill = kDanger;
-        text(canvas,
-             net_.lastError().empty() ? "Disconnected" : ("Disconnected: " + net_.lastError()),
+        text(canvas, net_.lastError().empty() ? "Disconnected" : ("Disconnected: " + net_.lastError()),
              canvas.width() * 0.5, canvas.height() * 0.5, style);
         // Said only while it is true. A handshake the server REFUSED is not
         // redialled -- see NetClient::handleWelcome -- and promising a
         // reconnection that is never coming is worse than the bare refusal.
         if (net_.reconnecting()) {
             style.size = 18.0;
-            text(canvas, "Reconnecting...", canvas.width() * 0.5, canvas.height() * 0.5 + 34.0,
-                 style);
+            text(canvas, "Reconnecting...", canvas.width() * 0.5, canvas.height() * 0.5 + 34.0, style);
         }
         return;
     }
@@ -438,9 +416,6 @@ void App::drawConnectionState(Canvas& canvas, double time) {
 }
 
 void App::drawTitleStatus(Canvas& canvas, const std::string& status) {
-    // The reference's connecting screen is the title with one static line
-    // under it -- deliberately not an animated ellipsis, which reads as a
-    // progress bar for something that has no progress to report.
     TextStyle title;
     title.size = 48.0;
     title.align = Align::Centre;
@@ -471,7 +446,7 @@ void App::updateSessionReplaced() {
 }
 
 void App::drawSessionReplaced(Canvas& canvas, double time) {
-    (void)time;   // static: the only thing that changes is the button's hover
+    (void)time; // static: the only thing that changes is the button's hover
     const ReplacedLayout layout = replacedLayout(canvas.width(), canvas.height());
     const double centreX = canvas.width() * 0.5;
     const Vec2 mouse{window_.mouseX(), window_.mouseY()};
@@ -488,8 +463,7 @@ void App::drawSessionReplaced(Canvas& canvas, double time) {
     reason.size = 24.0;
     reason.align = Align::Centre;
     text(canvas,
-         net_.lastError().empty() ? "You logged in from another tab or device."
-                                  : net_.lastError(),
+         net_.lastError().empty() ? "You logged in from another tab or device." : net_.lastError(),
          centreX, layout.reasonY, reason);
 
     TextStyle hint;
@@ -500,8 +474,8 @@ void App::drawSessionReplaced(Canvas& canvas, double time) {
     ButtonStyle play;
     play.fill = kAccent;
     play.textSize = 22.0;
-    button(canvas, layout.play, "Play on this tab", over,
-           over && window_.mouseDown(MouseButton::Left), play);
+    button(canvas, layout.play, "Play on this tab", over, over && window_.mouseDown(MouseButton::Left),
+           play);
 }
 
 void App::drawLogin(Canvas& canvas, double time) {
@@ -511,13 +485,10 @@ void App::drawLogin(Canvas& canvas, double time) {
         drawTitleStatus(canvas, "Connecting...");
         return;
     }
-    const AuthLayout layout = authLayout(canvas.width(), canvas.height(), registering_,
-                                         advancedOpen_);
+    const AuthLayout layout = authLayout(canvas.width(), canvas.height(), registering_, advancedOpen_);
     const double centreX = canvas.width() * 0.5;
     const Vec2 mouse{window_.mouseX(), window_.mouseY()};
-    // Nothing is hovered while the pointer is outside the window: the
-    // reference's `mouseleave` calls authForm.clearHover() and drops the
-    // latched press with it.
+    // Cancel a held press when the pointer leaves the window.
     const std::string hovered =
         pointerInWindow(window_) ? authControlAt(layout, registering_, mouse) : std::string{};
     const std::string pressed = pointerInWindow(window_) ? pressedControl_ : std::string{};
@@ -525,9 +496,7 @@ void App::drawLogin(Canvas& canvas, double time) {
     TextStyle title;
     title.size = 48;
     title.align = Align::Centre;
-    // Four hundred above centre, unclamped: on a short window the reference
-    // lets it run off the top, and pinning it to the edge instead would put a
-    // second heading beside the form's own.
+    // Let the title scroll off short screens so it never covers the form.
     text(canvas, "flowrix beta", centreX, canvas.height() * 0.5 - 400.0, title);
 
     TextStyle heading;
@@ -536,11 +505,9 @@ void App::drawLogin(Canvas& canvas, double time) {
     text(canvas, registering_ ? "Register" : "Login", centreX, layout.headingY, heading);
 
     const int serverField = registering_ ? 3 : 2;
-    // The four fields share one caret, so only the focused one is handed it:
-    // the bar and the highlight are drawn where editing puts them. The form
-    // keeps the browser build's green plates rather than the standard input.
-    const auto field = [&](Rect box, const std::string& value, const char* placeholder,
-                           int index, bool masked) {
+    // Only the focused field should draw the shared caret.
+    const auto field = [&](Rect box, const std::string& value, const char* placeholder, int index,
+                           bool masked) {
         inputField(canvas, box, value, placeholder, focusedField_ == index, time,
                    focusedField_ == index ? &authField_ : nullptr, masked, InputLook::Auth);
     };
@@ -556,12 +523,9 @@ void App::drawLogin(Canvas& canvas, double time) {
     advancedStyle.outlineWidth = 4.0;
     advancedStyle.radius = 5.0;
     advancedStyle.textSize = 14.0;
-    button(canvas, layout.advanced,
-           advancedOpen_ ? "Advanced Settings [^]" : "Advanced Settings [v]",
+    button(canvas, layout.advanced, advancedOpen_ ? "Advanced Settings [^]" : "Advanced Settings [v]",
            hovered == "toggleAdvanced", pressed == "toggleAdvanced", advancedStyle);
 
-    // No disabled state: the reference's buttons are full-colour with both
-    // fields empty, and the refusal comes from the server, not from the paint.
     ButtonStyle actionStyle;
     actionStyle.fill = 0x8A2BE2u;
     actionStyle.radius = 5.0;
@@ -570,10 +534,10 @@ void App::drawLogin(Canvas& canvas, double time) {
     quietStyle.fill = 0x6A1B9Au;
 
     if (registering_) {
-        button(canvas, layout.action, "Register", hovered == "register",
-               pressed == "register", actionStyle);
-        button(canvas, layout.secondary, "Register Offline", hovered == "offline",
-               pressed == "offline", quietStyle);
+        button(canvas, layout.action, "Register", hovered == "register", pressed == "register",
+               actionStyle);
+        button(canvas, layout.secondary, "Register Offline", hovered == "offline", pressed == "offline",
+               quietStyle);
 
         TextStyle link;
         link.size = 14.0;
@@ -582,25 +546,21 @@ void App::drawLogin(Canvas& canvas, double time) {
         link.fill = hovered == "showLogin" ? kPaper : 0xE0B0FFu;
         text(canvas, "Already have an account? Login", centreX, layout.hintY, link);
     } else {
-        button(canvas, layout.action, "Login", hovered == "login",
-               pressed == "login", actionStyle);
+        button(canvas, layout.action, "Login", hovered == "login", pressed == "login", actionStyle);
         button(canvas, layout.secondary, "Register", hovered == "showRegister",
                pressed == "showRegister", actionStyle);
-        button(canvas, layout.guest, "Guest", hovered == "guest",
-               pressed == "guest", quietStyle);
+        button(canvas, layout.guest, "Guest", hovered == "guest", pressed == "guest", quietStyle);
 
         TextStyle hint;
         hint.size = 11.0;
         hint.align = Align::Centre;
         hint.strokeWidth = 0;
         hint.fill = 0xFF9800u;
-        text(canvas, "Pick a username and password later, in the Account menu", centreX,
-             layout.hintY, hint);
+        text(canvas, "Pick a username and password later, in the Account menu", centreX, layout.hintY,
+             hint);
     }
 
-    // The reference raises its failures as browser dialogs, which this client
-    // has no equivalent of; the wording is the reference's so the two say the
-    // same thing, and the line sits below every control rather than over one.
+    // Keep errors below the buttons so the player can retry.
     if (!loginMessage_.empty()) {
         TextStyle error;
         error.size = 14;

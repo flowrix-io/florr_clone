@@ -1,31 +1,9 @@
-// The splitter petal: one connection, two flowers.
+// Equipping a splitter creates two flowers, one on each side of the seam
+// in the icon. Removing it merges them. Clicking a loaded splitter swaps
+// control and starts its cooldown.
 //
-// The browser build (src/petal_actions.ts) makes this a CONSUMABLE. You press
-// U with the slot's number to "use" the petal: the first use clones your
-// flower, every later one hands control to the other clone. That is three
-// things wrong at once -- nothing happens when you equip it, the chord is
-// undiscoverable, and the reload the tooltip advertises is never paid.
-//
-// Here the petal is worn, not used:
-//
-//   * EQUIPPING IT SPLITS YOU, at once and for nothing. The service below runs
-//     every tick and reconciles "is a splitter on the bar" against "does this
-//     session have two bodies", so the split follows the loadout rather than a
-//     message. Taking it off merges you back.
-//   * CLICKING THE LOADED PETAL swaps which half you are steering, and spends
-//     the slot. That is where the reload is paid, so switching is rationed and
-//     wearing it is not.
-//   * THE CUT IS THE PETAL'S OWN. Its artwork is a flower clipped along a
-//     jagged vertical line -- the left half of a face -- so the two bodies are
-//     placed on either side of that line: one left, one right, the flower
-//     opened along the seam the icon draws.
-//
-// Two bodies on one connection is the invariant everything here protects. They
-// share one account record (so there is no loadout to keep in step and no way
-// to duplicate one, which is what the browser build's per-body clone did),
-// they cannot hurt each other, they rank as ONE person for loot and XP, and
-// they are each other's only squadmates -- a split flower may not join anyone
-// else's squad while it is two flowers.
+// Both flowers share an account and loadout. They can't damage each other,
+// occupy one reward slot together and form a private squad until they merge.
 
 #include "server/game_server.h"
 
@@ -54,7 +32,9 @@ constexpr double kSplitSeparationRadii = 1.0;
 
 /// Whether this body is gone, or a corpse waiting on the reaper -- anything
 /// but a standing one (isStanding), NULL_ENTITY included.
-bool bodyFinished(const World& world, Entity body) { return !isStanding(world, body); }
+bool bodyFinished(const World& world, Entity body) {
+    return !isStanding(world, body);
+}
 
 } // namespace
 
@@ -108,8 +88,8 @@ void GameServer::armSplitterReload(const Session& session, double nowMillis) {
         petals_->spendSlot(world_, content(), body, static_cast<std::uint8_t>(slot), nowMillis);
         const Loadout* loadout = world_.tryGet<Loadout>(body);
         if (loadout != nullptr) {
-            deadline = std::max(deadline,
-                                loadout->slots[static_cast<std::size_t>(slot)].reloadReadyAtMillis);
+            deadline =
+                std::max(deadline, loadout->slots[static_cast<std::size_t>(slot)].reloadReadyAtMillis);
         }
     }
     if (deadline <= 0.0) return;
@@ -178,17 +158,17 @@ void GameServer::syncSplitProgress(const Session& session) {
     const int stat = at != nullptr ? statLevel(at->realm, level) : level;
     if (Health* health = world_.tryGet<Health>(body)) {
         const double fraction = health->max > 0 ? health->current / health->max : 1.0;
-        health->max = arena ? kArenaMaxHealth
-                            : maxHealthForLevel(stat) *
-                                  (tree != nullptr ? tree->skills.statScale(SkillId::PlayerHealth)
-                                                   : 1.0) *
-                                  (modifiers != nullptr ? modifiers->maxHealthScale : 1.0);
+        health->max =
+            arena ? kArenaMaxHealth
+                  : maxHealthForLevel(stat) *
+                        (tree != nullptr ? tree->skills.statScale(SkillId::PlayerHealth) : 1.0) *
+                        (modifiers != nullptr ? modifiers->maxHealthScale : 1.0);
         health->current = clamp(health->max * clamp(fraction, 0.0, 1.0), 0.0, health->max);
     }
     if (Body* shape = world_.tryGet<Body>(body)) shape->radius = playerRadiusForLevel(stat);
     if (ContactDamage* contact = world_.tryGet<ContactDamage>(body)) {
-        contact->amount = bodyDamageForLevel(stat) +
-                          (modifiers != nullptr ? modifiers->bodyDamageBonus : 0.0);
+        contact->amount =
+            bodyDamageForLevel(stat) + (modifiers != nullptr ? modifiers->bodyDamageBonus : 0.0);
     }
 }
 
@@ -217,8 +197,7 @@ bool GameServer::splitSession(Session& session) {
     // that slot -- which is how the second flower came out standing somewhere
     // nobody could see.
     const Body* shape = world_.tryGet<Body>(session.entity);
-    const double reach = (shape != nullptr ? shape->radius : kPlayerBaseRadius) *
-                         kSplitSeparationRadii;
+    const double reach = (shape != nullptr ? shape->radius : kPlayerBaseRadius) * kSplitSeparationRadii;
     const Realm realm = origin->realm;
     const Vec2 centre = origin->position;
     const double facing = origin->angle;

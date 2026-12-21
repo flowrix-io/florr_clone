@@ -45,7 +45,7 @@ struct CapturedRun {
 
 /// Where a selection starts or ends: which run, and a byte offset into it.
 struct TextPoint {
-    std::uint64_t run = 0;      ///< 0 is "nowhere"
+    std::uint64_t run = 0; ///< 0 is "nowhere"
     std::size_t offset = 0;
 
     bool valid() const { return run != 0; }
@@ -69,7 +69,7 @@ struct FocusedField {
 };
 
 class TextSelect {
-public:
+  public:
     static TextSelect& instance();
 
     /// Drops the previous frame's runs and the focused field. Called once, at
@@ -110,7 +110,7 @@ public:
     /// Whether a selection drag is under way.
     bool dragging() const { return dragging_; }
 
-private:
+  private:
     /// The run and offset nearest `point`, or an invalid point when nothing
     /// was captured at all.
     TextPoint resolve(Vec2 point) const;
@@ -142,7 +142,7 @@ struct TextCaptureScope {
     TextCaptureScope(const TextCaptureScope&) = delete;
     TextCaptureScope& operator=(const TextCaptureScope&) = delete;
 
-private:
+  private:
     bool was_;
 };
 

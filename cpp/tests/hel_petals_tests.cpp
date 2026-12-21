@@ -146,6 +146,24 @@ TEST(hel_corruption_carries_the_same_life_without_buying_new_grace_and_death_cle
     CHECK(!GameServerPeer::record(h.server, "alice").loadout[0]);
 }
 
+TEST(hel_dark_mark_stays_disabled_during_play) {
+    Harness h("hel-mark-disabled", {}, dataDir(), 0);
+    CHECK(h.ready);
+    if (!h.ready) return;
+    NetClient alice, bob;
+    CHECK(joinHelTest(h, alice, "alice"));
+    CHECK(joinHelTest(h, bob, "bob"));
+    const Entity owner = GameServerPeer::bodyOf(h.server, "alice");
+    const Entity target = GameServerPeer::bodyOf(h.server, "bob");
+    down(h, target);
+    const Entity source = markingPetal(h, owner, target, Rarity::Super);
+
+    GameServerPeer::serviceHel(h.server, h.clock);
+    CHECK(GameServerPeer::darkMarks(h.server).empty());
+    CHECK_EQ(h.server.world().get<Health>(source).current, 100);
+    CHECK(h.server.world().has<Dead>(target));
+}
+
 TEST(hel_dark_mark_waits_then_revives_in_hel_and_confinement_blocks_escape_and_respawn_choices) {
     Harness h("hel-mark-complete", {}, dataDir(), 0);
     CHECK(h.ready); if (!h.ready) return;

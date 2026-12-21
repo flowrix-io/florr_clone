@@ -34,12 +34,14 @@ namespace flix {
 using namespace flix::ui;
 
 #ifdef __EMSCRIPTEN__
+// clang-format off
 EM_JS(int, flix_open_external_link, (const char* url), {
     const opened = window.open(UTF8ToString(url), '_blank');
     if (!opened) return -1;
     opened.opener = null;
     return 0;
 });
+// clang-format on
 #endif
 
 bool openExternalLink(const std::string& url) {
@@ -63,7 +65,7 @@ struct MenuMeta {
 /// Indexed by MenuId. Only the label and the key live here: which strip a menu
 /// hangs off, and in what order, is the strip's business and not the enum's.
 const std::array<MenuMeta, kMenuCount> kMenus = {{
-    {"", Key::Unknown},                 // MenuId::None
+    {"", Key::Unknown}, // MenuId::None
     {"Inventory", Key::Z},
     {"Craft", Key::C},
     {"Talents", Key::X},
@@ -97,23 +99,23 @@ const std::array<MenuMeta, kMenuCount> kMenus = {{
 /// menu's key from kMenus rather than owning a second copy of it: the panel
 /// reads and writes those through ClientSettings::hotkeys.
 const std::array<ControlMeta, kControlCount> kControls = {{
-    {"Move up",               Key::W,          MenuId::None},
-    {"Move down",             Key::S,          MenuId::None},
-    {"Move left",             Key::A,          MenuId::None},
-    {"Move right",            Key::D,          MenuId::None},
-    {"Inventory",             Key::Z,          MenuId::Inventory},
-    {"Crafting",              Key::C,          MenuId::Crafting},
-    {"Skills",                Key::X,          MenuId::Talents},
-    {"Toggle mouse controls", Key::K,          MenuId::None},
-    {"Toggle hitboxes",       Key::H,          MenuId::None},
-    {"Toggle debug menu",     Key::J,          MenuId::Debug},
-    {"Zoom in",               Key::Equals,     MenuId::None},
-    {"Zoom out",              Key::Minus,      MenuId::None},
-    {"Chat",                  Key::Enter,      MenuId::None},
-    {"Extend petals",         Key::Space,      MenuId::None},
-    {"Retract petals",        Key::LeftShift,  MenuId::None},
-    {"Swap loadout rows",     Key::R,          MenuId::None},
-    {"Clear dummy DPS",       Key::Delete,     MenuId::None},
+    {"Move up", Key::W, MenuId::None},
+    {"Move down", Key::S, MenuId::None},
+    {"Move left", Key::A, MenuId::None},
+    {"Move right", Key::D, MenuId::None},
+    {"Inventory", Key::Z, MenuId::Inventory},
+    {"Crafting", Key::C, MenuId::Crafting},
+    {"Skills", Key::X, MenuId::Talents},
+    {"Toggle mouse controls", Key::K, MenuId::None},
+    {"Toggle hitboxes", Key::H, MenuId::None},
+    {"Toggle debug menu", Key::J, MenuId::Debug},
+    {"Zoom in", Key::Equals, MenuId::None},
+    {"Zoom out", Key::Minus, MenuId::None},
+    {"Chat", Key::Enter, MenuId::None},
+    {"Extend petals", Key::Space, MenuId::None},
+    {"Retract petals", Key::LeftShift, MenuId::None},
+    {"Swap loadout rows", Key::R, MenuId::None},
+    {"Clear dummy DPS", Key::Delete, MenuId::None},
 }};
 
 /// The two icon groups, which are NOT the same button at two positions.
@@ -132,10 +134,10 @@ const std::array<ControlMeta, kControlCount> kControls = {{
 struct IconStyle {
     double side;
     double gap;
-    double inset;   ///< from the edge it hangs off, on both axes
+    double inset; ///< from the edge it hangs off, on both axes
     double border;
     double radius;
-    double glyph;   ///< the artwork's fitted box, centred in the face
+    double glyph; ///< the artwork's fitted box, centred in the face
 };
 
 /// The unread badge hung off the notifications button: the browser's 20px
@@ -153,7 +155,9 @@ constexpr double kAchievementsPollSeconds = 20.0;
 constexpr IconStyle kTopIcon{48.0, 6.0, 9.0, 3.0, 6.0, 32.0};
 constexpr IconStyle kColumnIcon{64.0, 11.0, 9.0, 4.0, 8.0, 43.0};
 
-constexpr const IconStyle& iconStyle(bool topRow) { return topRow ? kTopIcon : kColumnIcon; }
+constexpr const IconStyle& iconStyle(bool topRow) {
+    return topRow ? kTopIcon : kColumnIcon;
+}
 
 /// The hotkey printed in the bottom-right corner of a column button, as the
 /// loadout bar prints its slot caps. Only the column wears one. Some top-row
@@ -179,7 +183,9 @@ constexpr double kReleaseChipTextSize = 13.0;
 /// Either side of its label.
 constexpr double kReleaseChipPadding = 12.0;
 
-int menuIndex(MenuId id) { return static_cast<int>(id); }
+int menuIndex(MenuId id) {
+    return static_cast<int>(id);
+}
 
 /// Whether a menu's hotkey can be changed, which is exactly whether the
 /// settings panel lists a row for it: `bindControl` is the only writer of
@@ -303,8 +309,7 @@ struct LoadoutLayout {
 /// simply runs off both edges.
 double loadoutFitScale(const LoadoutMetrics& metrics, double boxWidth, double scale) {
     const int cols = kLoadoutBarPrimary;
-    const double primaryRowW =
-        (cols * metrics.primarySize + (cols - 1) * metrics.primaryGap) * scale;
+    const double primaryRowW = (cols * metrics.primarySize + (cols - 1) * metrics.primaryGap) * scale;
     const double secondaryRowW =
         (cols * metrics.secondarySize + (cols - 1) * metrics.secondaryGap +
          (metrics.secondaryPicker ? metrics.secondaryGap + metrics.secondarySize : 0.0)) *
@@ -340,12 +345,12 @@ LoadoutLayout layoutLoadout(Rect box, const LoadoutMetrics& metrics, double scal
     for (int i = 0; i < cols; ++i) {
         out.slots[static_cast<std::size_t>(i)] = {primaryStartX + i * (primarySize + primaryGap),
                                                   primaryY, primarySize, primarySize};
-        out.slots[static_cast<std::size_t>(cols + i)] = {
-            secondaryStartX + i * (secondarySize + secondaryGap), secondaryY, secondarySize,
-            secondarySize};
+        out.slots[static_cast<std::size_t>(cols + i)] = {secondaryStartX +
+                                                             i * (secondarySize + secondaryGap),
+                                                         secondaryY, secondarySize, secondarySize};
     }
-    out.trash = {secondaryStartX + cols * (secondarySize + secondaryGap), secondaryY,
-                 secondarySize, secondarySize};
+    out.trash = {secondaryStartX + cols * (secondarySize + secondaryGap), secondaryY, secondarySize,
+                 secondarySize};
     return out;
 }
 
@@ -357,11 +362,10 @@ double inGameLoadoutBarHeight(bool classic, double viewWidth) {
     // whatever that scale had to give back to fit a narrow viewport, so this
     // stays the height of the bar actually drawn.
     const LoadoutMetrics& metrics = loadoutMetrics(classic);
-    const double scale =
-        metrics.inGameScale * loadoutFitScale(metrics, viewWidth, metrics.inGameScale);
+    const double scale = metrics.inGameScale * loadoutFitScale(metrics, viewWidth, metrics.inGameScale);
     return metrics.bottomPad + (metrics.secondaryMargin + metrics.secondarySize +
-                                metrics.secondaryMargin + metrics.primaryMargin +
-                                metrics.primarySize) * scale;
+                                metrics.secondaryMargin + metrics.primaryMargin + metrics.primarySize) *
+                                   scale;
 }
 
 double titleHintsOffsetY(bool classic) {
@@ -436,8 +440,7 @@ constexpr std::uint32_t kPresetNameFill = 0x9C9C9Cu;
 /// for a whole loadout, not for that one petal. A preset never saved is the
 /// name alone.
 void drawPresetSlot(Canvas& canvas, const SpriteCache& sprites, Rect r, const std::string& name,
-                    const std::vector<Profile::Slot>& preset, bool highlighted,
-                    double timeSeconds) {
+                    const std::vector<Profile::Slot>& preset, bool highlighted, double timeSeconds) {
     TextCaptureScope off(false);
     drawLoadoutSlot(canvas, r, kPresetSlotFill, highlighted);
     TextStyle style;
@@ -458,8 +461,8 @@ void drawPresetSlot(Canvas& canvas, const SpriteCache& sprites, Rect r, const st
     canvas.save();
     canvas.translate(static_cast<float>(r.x + r.w * 0.5), static_cast<float>(r.y + r.h * 0.5));
     canvas.scale(static_cast<float>(scale), static_cast<float>(scale));
-    drawPetalCluster(canvas, sprites, face->petalIndex, face->rarity, stats.size, 1, 0.0, 0.0,
-                     0.0, timeSeconds);
+    drawPetalCluster(canvas, sprites, face->petalIndex, face->rarity, stats.size, 1, 0.0, 0.0, 0.0,
+                     timeSeconds);
     canvas.restore();
 }
 
@@ -472,7 +475,9 @@ struct LayerKey {
         value ^= value >> 29;
     }
     template <typename T, typename = std::enable_if_t<std::is_integral_v<T>>>
-    void add(T v) { fold(static_cast<std::uint64_t>(static_cast<std::int64_t>(v))); }
+    void add(T v) {
+        fold(static_cast<std::uint64_t>(static_cast<std::int64_t>(v)));
+    }
     /// A real number, to 1/steps of a unit: an ease that creeps by a
     /// thousandth of a pixel forever must not repaint forever.
     void add(double v, double steps) { add(static_cast<std::int64_t>(std::llround(v * steps))); }
@@ -507,30 +512,124 @@ const char* menuLabel(MenuId id) {
 
 const char* keyName(Key key) {
     switch (key) {
-        case Key::A: return "A"; case Key::B: return "B"; case Key::C: return "C";
-        case Key::D: return "D"; case Key::E: return "E"; case Key::F: return "F";
-        case Key::G: return "G"; case Key::H: return "H"; case Key::I: return "I";
-        case Key::J: return "J"; case Key::K: return "K"; case Key::L: return "L";
-        case Key::M: return "M"; case Key::N: return "N"; case Key::O: return "O";
-        case Key::P: return "P"; case Key::Q: return "Q"; case Key::R: return "R";
-        case Key::S: return "S"; case Key::T: return "T"; case Key::U: return "U";
-        case Key::V: return "V"; case Key::W: return "W"; case Key::X: return "X";
-        case Key::Y: return "Y"; case Key::Z: return "Z";
-        case Key::Num0: return "0"; case Key::Num1: return "1"; case Key::Num2: return "2";
-        case Key::Num3: return "3"; case Key::Num4: return "4"; case Key::Num5: return "5";
-        case Key::Num6: return "6"; case Key::Num7: return "7"; case Key::Num8: return "8";
-        case Key::Num9: return "9";
-        case Key::Space: return "Space"; case Key::Enter: return "Enter";
-        case Key::Tab: return "Tab"; case Key::Escape: return "Esc";
-        case Key::Minus: return "-"; case Key::Equals: return "=";
-        case Key::Comma: return ","; case Key::Period: return ".";
-        case Key::Slash: return "/"; case Key::Backslash: return "\\";
-        case Key::Semicolon: return ";"; case Key::Apostrophe: return "'";
-        case Key::Left: return "Left"; case Key::Right: return "Right";
-        case Key::Up: return "Up"; case Key::Down: return "Down";
-        case Key::F1: return "F1"; case Key::F2: return "F2"; case Key::F3: return "F3";
-        case Key::F4: return "F4"; case Key::F5: return "F5"; case Key::F6: return "F6";
-        default: return "Unbound";
+        case Key::A:
+            return "A";
+        case Key::B:
+            return "B";
+        case Key::C:
+            return "C";
+        case Key::D:
+            return "D";
+        case Key::E:
+            return "E";
+        case Key::F:
+            return "F";
+        case Key::G:
+            return "G";
+        case Key::H:
+            return "H";
+        case Key::I:
+            return "I";
+        case Key::J:
+            return "J";
+        case Key::K:
+            return "K";
+        case Key::L:
+            return "L";
+        case Key::M:
+            return "M";
+        case Key::N:
+            return "N";
+        case Key::O:
+            return "O";
+        case Key::P:
+            return "P";
+        case Key::Q:
+            return "Q";
+        case Key::R:
+            return "R";
+        case Key::S:
+            return "S";
+        case Key::T:
+            return "T";
+        case Key::U:
+            return "U";
+        case Key::V:
+            return "V";
+        case Key::W:
+            return "W";
+        case Key::X:
+            return "X";
+        case Key::Y:
+            return "Y";
+        case Key::Z:
+            return "Z";
+        case Key::Num0:
+            return "0";
+        case Key::Num1:
+            return "1";
+        case Key::Num2:
+            return "2";
+        case Key::Num3:
+            return "3";
+        case Key::Num4:
+            return "4";
+        case Key::Num5:
+            return "5";
+        case Key::Num6:
+            return "6";
+        case Key::Num7:
+            return "7";
+        case Key::Num8:
+            return "8";
+        case Key::Num9:
+            return "9";
+        case Key::Space:
+            return "Space";
+        case Key::Enter:
+            return "Enter";
+        case Key::Tab:
+            return "Tab";
+        case Key::Escape:
+            return "Esc";
+        case Key::Minus:
+            return "-";
+        case Key::Equals:
+            return "=";
+        case Key::Comma:
+            return ",";
+        case Key::Period:
+            return ".";
+        case Key::Slash:
+            return "/";
+        case Key::Backslash:
+            return "\\";
+        case Key::Semicolon:
+            return ";";
+        case Key::Apostrophe:
+            return "'";
+        case Key::Left:
+            return "Left";
+        case Key::Right:
+            return "Right";
+        case Key::Up:
+            return "Up";
+        case Key::Down:
+            return "Down";
+        case Key::F1:
+            return "F1";
+        case Key::F2:
+            return "F2";
+        case Key::F3:
+            return "F3";
+        case Key::F4:
+            return "F4";
+        case Key::F5:
+            return "F5";
+        case Key::F6:
+            return "F6";
+        default:
+            return "Unbound";
     }
 }
 
@@ -543,13 +642,20 @@ namespace {
 /// The other half of a modifier pair, or Key::Unknown for everything else.
 Key pairedKey(Key key) {
     switch (key) {
-        case Key::LeftShift: return Key::RightShift;
-        case Key::RightShift: return Key::LeftShift;
-        case Key::LeftCtrl: return Key::RightCtrl;
-        case Key::RightCtrl: return Key::LeftCtrl;
-        case Key::LeftAlt: return Key::RightAlt;
-        case Key::RightAlt: return Key::LeftAlt;
-        default: return Key::Unknown;
+        case Key::LeftShift:
+            return Key::RightShift;
+        case Key::RightShift:
+            return Key::LeftShift;
+        case Key::LeftCtrl:
+            return Key::RightCtrl;
+        case Key::RightCtrl:
+            return Key::LeftCtrl;
+        case Key::LeftAlt:
+            return Key::RightAlt;
+        case Key::RightAlt:
+            return Key::LeftAlt;
+        default:
+            return Key::Unknown;
     }
 }
 
@@ -619,8 +725,10 @@ bool ClientSettings::isFavoritePetal(const std::string& id) const {
 void ClientSettings::toggleFavoritePetal(const std::string& id) {
     if (id.empty()) return;
     const auto it = std::find(favoritePetals.begin(), favoritePetals.end(), id);
-    if (it != favoritePetals.end()) favoritePetals.erase(it);
-    else favoritePetals.push_back(id);
+    if (it != favoritePetals.end())
+        favoritePetals.erase(it);
+    else
+        favoritePetals.push_back(id);
 }
 
 bool ClientSettings::load(const std::string& path) {
@@ -635,24 +743,37 @@ bool ClientSettings::load(const std::string& path) {
     bool sawChatTabs = false;
     while (file >> key >> value) {
         const int number = std::atoi(value.c_str());
-        if (key == "names") render.names = number != 0;
-        else if (key == "healthBars") render.healthBars = number != 0;
-        else if (key == "damageNumbers") render.damageNumbers = number != 0;
-        else if (key == "hitboxes") render.hitboxes = number != 0;
-        else if (key == "hideOtherPetals") render.hideOtherPetals = number != 0;
-        else if (key == "hideOtherPets") render.hideOtherPets = number != 0;
-        else if (key == "hideOtherDamage") render.hideOtherDamage = number != 0;
-        else if (key == "screenShake") render.screenShake = number != 0;
-        else if (key == "mobDeathAnim") render.mobDeathAnimation = number != 0;
-        else if (key == "dynamicSkybox") render.dynamicSkybox = number != 0;
-        else if (key == "antialiasing") render.antialiasing = number != 0;
-        else if (key == "ultraParticles") render.ultraParticles = number != 0;
+        if (key == "names")
+            render.names = number != 0;
+        else if (key == "healthBars")
+            render.healthBars = number != 0;
+        else if (key == "damageNumbers")
+            render.damageNumbers = number != 0;
+        else if (key == "hitboxes")
+            render.hitboxes = number != 0;
+        else if (key == "hideOtherPetals")
+            render.hideOtherPetals = number != 0;
+        else if (key == "hideOtherPets")
+            render.hideOtherPets = number != 0;
+        else if (key == "hideOtherDamage")
+            render.hideOtherDamage = number != 0;
+        else if (key == "screenShake")
+            render.screenShake = number != 0;
+        else if (key == "mobDeathAnim")
+            render.mobDeathAnimation = number != 0;
+        else if (key == "dynamicSkybox")
+            render.dynamicSkybox = number != 0;
+        else if (key == "antialiasing")
+            render.antialiasing = number != 0;
+        else if (key == "ultraParticles")
+            render.ultraParticles = number != 0;
         else if (key == "mobAnimFps") {
             render.mobAnimationFps =
                 clamp(std::atof(value.c_str()), 5.0, WorldRenderer::kMobAnimationUncapped);
-        }
-        else if (key == "consoleLogs") showConsoleLogs = number != 0;
-        else if (key == "chat") showChat = number != 0;
+        } else if (key == "consoleLogs")
+            showConsoleLogs = number != 0;
+        else if (key == "chat")
+            showChat = number != 0;
         else if (key == "chatTabs") {
             chatChannels = static_cast<std::uint8_t>(number & kChatChannelsAll);
             sawChatTabs = true;
@@ -680,19 +801,28 @@ bool ClientSettings::load(const std::string& path) {
         // under the new name, so this runs once per file.
         else if (key == "chatChannels") {
             if (!sawChatTabs) {
-                chatChannels = static_cast<std::uint8_t>((number & kChatChannelsBeforeAdmin) |
-                                                         kChatAdminChannel);
+                chatChannels =
+                    static_cast<std::uint8_t>((number & kChatChannelsBeforeAdmin) | kChatAdminChannel);
             }
-        }
-        else if (key == "stats") showStats = number != 0;
-        else if (key == "marketRarity") {int low,high;if(collectionRarityFilter(value,low,high))marketRarityFilter=value;}
-        else if (key == "marketListings") marketListingSort=std::clamp(int(number),0,2);
-        else if (key == "marketOrders") marketOrderSort=std::clamp(int(number),0,2);
-        else if (key == "debugButton") showDebugButton = number != 0;
-        else if (key == "adminsOnBoard") showAdminsOnLeaderboard = number != 0;
-        else if (key == "changelogSeen") changelogSeen = number;
-        else if (key == "zoom") zoom = clamp(std::atof(value.c_str()), kMinZoom, kMaxZoom);
-        else if (key == "smoothing") interpolation = clamp(std::atof(value.c_str()), 0.05, 0.5);
+        } else if (key == "stats")
+            showStats = number != 0;
+        else if (key == "marketRarity") {
+            int low, high;
+            if (collectionRarityFilter(value, low, high)) marketRarityFilter = value;
+        } else if (key == "marketListings")
+            marketListingSort = std::clamp(int(number), 0, 2);
+        else if (key == "marketOrders")
+            marketOrderSort = std::clamp(int(number), 0, 2);
+        else if (key == "debugButton")
+            showDebugButton = number != 0;
+        else if (key == "adminsOnBoard")
+            showAdminsOnLeaderboard = number != 0;
+        else if (key == "changelogSeen")
+            changelogSeen = number;
+        else if (key == "zoom")
+            zoom = clamp(std::atof(value.c_str()), kMinZoom, kMaxZoom);
+        else if (key == "smoothing")
+            interpolation = clamp(std::atof(value.c_str()), 0.05, 0.5);
         // What `smoothing` was called while the default was the browser build's.
         // The file always wrote it, so the old default here is a slider nobody
         // moved and takes the new one. Never written again.
@@ -701,36 +831,55 @@ bool ClientSettings::load(const std::string& path) {
             if (std::fabs(saved - kOldDefaultInterpolationAmount) > 1e-6) {
                 interpolation = clamp(saved, 0.05, 0.5);
             }
-        }
-        else if (key == "renderScale") renderScale = clamp(std::atof(value.c_str()), 0.25, 1.0);
-        else if (key == "desynchronized") desynchronizedCanvas = number != 0;
-        else if (key == "gpu") gpuAcceleration = number != 0;
-        else if (key == "spawn") spawnChoice = (value == "-" ? std::string() : value);
+        } else if (key == "renderScale")
+            renderScale = clamp(std::atof(value.c_str()), 0.25, 1.0);
+        else if (key == "desynchronized")
+            desynchronizedCanvas = number != 0;
+        else if (key == "gpu")
+            gpuAcceleration = number != 0;
+        else if (key == "spawn")
+            spawnChoice = (value == "-" ? std::string() : value);
         // `biome` is what this line was called before spawn points replaced the
         // biome picker. Still read, so an existing settings file keeps whatever
         // the player had chosen; only ever written under the new name.
-        else if (key == "biome") spawnChoice = (value == "-" ? std::string() : value);
-        else if (key == "prestige") prestige = number != 0;
-        else if (key == "mouseControls") useMouseControls = number != 0;
-        else if (key == "invertAttack") invertAttack = number != 0;
-        else if (key == "invertDefend") invertDefend = number != 0;
-        else if (key == "classicLoadout") classicLoadoutBar = number != 0;
-        else if (key == "autoSaveLoadouts") autoSaveLoadouts = number != 0;
-        else if (key == "antennaeZoomAnim") antennaeZoomAnimation = number != 0;
-        else if (key == "superMessages") showSuperMessages = number != 0;
-        else if (key == "mobDamageBoard") showMobDamageBoard = number != 0;
-        else if (key == "mobDamageBoardSuper") showMobDamageBoardSuper = number != 0;
-        else if (key == "exploreInfinite") exploreInfinite = number != 0;
+        else if (key == "biome")
+            spawnChoice = (value == "-" ? std::string() : value);
+        else if (key == "prestige")
+            prestige = number != 0;
+        else if (key == "mouseControls")
+            useMouseControls = number != 0;
+        else if (key == "invertAttack")
+            invertAttack = number != 0;
+        else if (key == "invertDefend")
+            invertDefend = number != 0;
+        else if (key == "classicLoadout")
+            classicLoadoutBar = number != 0;
+        else if (key == "autoSaveLoadouts")
+            autoSaveLoadouts = number != 0;
+        else if (key == "antennaeZoomAnim")
+            antennaeZoomAnimation = number != 0;
+        else if (key == "superMessages")
+            showSuperMessages = number != 0;
+        else if (key == "mobDamageBoard")
+            showMobDamageBoard = number != 0;
+        else if (key == "mobDamageBoardSuper")
+            showMobDamageBoardSuper = number != 0;
+        else if (key == "exploreInfinite")
+            exploreInfinite = number != 0;
         // The key being on disk at all is the choice: an absent one leaves the
         // device to answer, which is what touchControlsWanted does with it.
-        else if (key == "requestMobile") { requestMobile = number != 0; requestMobileChosen = true; }
-        else if (key == "tutorialDone") tutorialCompleted = number != 0;
-        else if (key == "tutorialStep") tutorialStep = number;
-        else if (key == "notifRead") readNotifications.push_back(value);
+        else if (key == "requestMobile") {
+            requestMobile = number != 0;
+            requestMobileChosen = true;
+        } else if (key == "tutorialDone")
+            tutorialCompleted = number != 0;
+        else if (key == "tutorialStep")
+            tutorialStep = number;
+        else if (key == "notifRead")
+            readNotifications.push_back(value);
         else if (key == "favPetal") {
             if (!isFavoritePetal(value)) favoritePetals.push_back(value);
-        }
-        else if (key.rfind("key.", 0) == 0) {
+        } else if (key.rfind("key.", 0) == 0) {
             const int slot = std::atoi(key.c_str() + 4);
             if (slot > 0 && slot < kMenuCount && menuKeyIsRebindable(slot) && number > 0 &&
                 number < static_cast<int>(Key::Count)) {
@@ -770,7 +919,7 @@ bool ClientSettings::save(const std::string& path) const {
          << "chat " << (showChat ? 1 : 0) << '\n'
          << "chatTabs " << static_cast<int>(chatChannels) << '\n'
          << "stats " << (showStats ? 1 : 0) << '\n'
-         << "marketRarity " << (marketRarityFilter.empty()?"All":marketRarityFilter) << '\n'
+         << "marketRarity " << (marketRarityFilter.empty() ? "All" : marketRarityFilter) << '\n'
          << "marketListings " << marketListingSort << '\n'
          << "marketOrders " << marketOrderSort << '\n'
          << "debugButton " << (showDebugButton ? 1 : 0) << '\n'
@@ -780,7 +929,8 @@ bool ClientSettings::save(const std::string& path) const {
          << "smoothing " << interpolation << '\n'
          << "renderScale " << renderScale << '\n'
          << "desynchronized " << (desynchronizedCanvas ? 1 : 0) << '\n'
-         << "gpu " << (gpuAcceleration ? 1 : 0) << '\n'
+         << "gpu " << (gpuAcceleration ? 1 : 0)
+         << '\n'
          // A dash rather than an empty field: the reader splits on whitespace,
          // and an empty value would swallow the next key as its own.
          << "spawn " << (spawnChoice.empty() ? std::string("-") : spawnChoice) << '\n'
@@ -811,18 +961,17 @@ bool ClientSettings::save(const std::string& path) const {
     for (std::size_t i = firstMark; i < readNotifications.size(); ++i) {
         file << "notifRead " << readNotifications[i] << '\n';
     }
-    for (const std::string& id : favoritePetals) file << "favPetal " << id << '\n';
+    for (const std::string& id : favoritePetals)
+        file << "favPetal " << id << '\n';
     for (int i = 1; i < kMenuCount; ++i) {
         if (!menuKeyIsRebindable(i)) continue;
-        file << "key." << i << ' ' << static_cast<int>(hotkeys[static_cast<std::size_t>(i)])
-             << '\n';
+        file << "key." << i << ' ' << static_cast<int>(hotkeys[static_cast<std::size_t>(i)]) << '\n';
     }
     // The menu-backed rows are already above as key.<menu>; writing their
     // unused slots too would leave two spellings of one binding on disk.
     for (int i = 0; i < kControlCount; ++i) {
         if (kControls[static_cast<std::size_t>(i)].menu != MenuId::None) continue;
-        file << "ctl." << i << ' ' << static_cast<int>(controls[static_cast<std::size_t>(i)])
-             << '\n';
+        file << "ctl." << i << ' ' << static_cast<int>(controls[static_cast<std::size_t>(i)]) << '\n';
     }
     return static_cast<bool>(file);
 }
@@ -832,10 +981,14 @@ bool ClientSettings::save(const std::string& path) const {
 // ---------------------------------------------------------------------------
 
 void MenuSystem::toggle(MenuId id) {
-    const bool marketNpc=id==MenuId::Crafting&&nearbyNpc_==NpcService::Market;
-    if(marketNpc){
-        id=MenuId::Shop;
-        if(open_==id){shop_.reset();shop_.openMarket();return;}
+    const bool marketNpc = id == MenuId::Crafting && nearbyNpc_ == NpcService::Market;
+    if (marketNpc) {
+        id = MenuId::Shop;
+        if (open_ == id) {
+            shop_.reset();
+            shop_.openMarket();
+            return;
+        }
     }
     // At the Bounty Keeper the craft key is its kill-coin window, which is the
     // shop's card showing the roll alone. Pressed again it closes; pressed
@@ -863,7 +1016,9 @@ void MenuSystem::toggle(MenuId id) {
     // `translateY(100vh)`.
     panelSlide_ = 0.0;
     switch (id) {
-        case MenuId::Inventory:   inventory_.reset(); break;
+        case MenuId::Inventory:
+            inventory_.reset();
+            break;
         // Every face of the craft menu: which one shows is decided per
         // frame by where the flower is standing, so any of them may be the
         // one this open ends up drawing.
@@ -875,29 +1030,64 @@ void MenuSystem::toggle(MenuId id) {
             titan_.reset();
             assembler_.reset();
             break;
-        case MenuId::Talents:     talents_.reset(); break;
-        case MenuId::Gallery:     gallery_.reset(); break;
+        case MenuId::Talents:
+            talents_.reset();
+            break;
+        case MenuId::Gallery:
+            gallery_.reset();
+            break;
         case MenuId::Shop:
             shop_.reset();
             if (marketNpc) shop_.openMarket();
             if (killCoinNpc) shop_.openKillCoins();
             break;
-        case MenuId::Skins:       skins_.reset(); break;
-        case MenuId::Leaderboard: leaderboard_.reset(); break;
-        case MenuId::Settings:    settings_panel_.reset(); break;
-        case MenuId::Changelog:   changelog_.reset(); break;
-        case MenuId::Notifications: notifications_.reset(); break;
-        case MenuId::Guild:       guild_.reset(); break;
-        case MenuId::Debug:       debug_.reset(); break;
-        case MenuId::AdminDb:     adminDb_.reset(); break;
-        case MenuId::AdminDashboard: adminDashboard_.reset(); break;
-        case MenuId::Assets:      assets_.reset(); break;
-        case MenuId::Account:     account_.reset(); break;
-        case MenuId::PollCreator: pollCreator_.reset(); break;
-        case MenuId::AdminHistory: adminHistory_.reset(); break;
-        case MenuId::PlayerProfile: playerProfile_.reset(); break;
-        case MenuId::Achievements: achievements_.reset(); break;
-        default: break;
+        case MenuId::Skins:
+            skins_.reset();
+            break;
+        case MenuId::Leaderboard:
+            leaderboard_.reset();
+            break;
+        case MenuId::Settings:
+            settings_panel_.reset();
+            break;
+        case MenuId::Changelog:
+            changelog_.reset();
+            break;
+        case MenuId::Notifications:
+            notifications_.reset();
+            break;
+        case MenuId::Guild:
+            guild_.reset();
+            break;
+        case MenuId::Debug:
+            debug_.reset();
+            break;
+        case MenuId::AdminDb:
+            adminDb_.reset();
+            break;
+        case MenuId::AdminDashboard:
+            adminDashboard_.reset();
+            break;
+        case MenuId::Assets:
+            assets_.reset();
+            break;
+        case MenuId::Account:
+            account_.reset();
+            break;
+        case MenuId::PollCreator:
+            pollCreator_.reset();
+            break;
+        case MenuId::AdminHistory:
+            adminHistory_.reset();
+            break;
+        case MenuId::PlayerProfile:
+            playerProfile_.reset();
+            break;
+        case MenuId::Achievements:
+            achievements_.reset();
+            break;
+        default:
+            break;
     }
 }
 
@@ -936,7 +1126,10 @@ bool MenuSystem::handleKeys(Window& window, bool adminCursorEnabled) {
     for (int bank = 0; bank < kLoadoutPresetBanks; ++bank) {
         const Key key = kPresetBankKeys[bank];
         bool& armed = presetTapArmed_[static_cast<std::size_t>(bank)];
-        if (!inGame_) { armed = false; continue; }
+        if (!inGame_) {
+            armed = false;
+            continue;
+        }
         if (window.keyPressed(key)) armed = true;
         if (window.keyDown(key) && presetBankShown_ < 0) presetBankShown_ = bank;
         if (window.keyReleased(key)) {
@@ -986,9 +1179,18 @@ bool MenuSystem::handleKeys(Window& window, bool adminCursorEnabled) {
     // presses nothing will ever act on.
     if (inGame_) {
         if (loadoutMetrics(settings_.classicLoadoutBar).secondaryPicker) {
-            if (window.keyPressed(Key::E)) { pendingCycle_ = 1; return true; }
-            if (window.keyPressed(Key::Q)) { pendingCycle_ = -1; return true; }
-            if (window.keyPressed(Key::T)) { pendingSecondaryDelete_ = true; return true; }
+            if (window.keyPressed(Key::E)) {
+                pendingCycle_ = 1;
+                return true;
+            }
+            if (window.keyPressed(Key::Q)) {
+                pendingCycle_ = -1;
+                return true;
+            }
+            if (window.keyPressed(Key::T)) {
+                pendingSecondaryDelete_ = true;
+                return true;
+            }
         }
         static constexpr Key kLoadoutKeys[kLoadoutBarPrimary] = {
             Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5,
@@ -1080,7 +1282,9 @@ Rect cornerPanel(double width, double height, double top, int, int) {
 
 } // namespace
 
-Rect InventoryPanel::bounds(int w, int h) { return listPanel(preferredWidth(), w, h); }
+Rect InventoryPanel::bounds(int w, int h) {
+    return listPanel(preferredWidth(), w, h);
+}
 // TalentsPanel::bounds is florr's seat for its window, with the window (see
 // menu_talents.cpp).
 
@@ -1127,7 +1331,7 @@ Rect AdminDbPanel::bounds(int w, int h) {
     return cornerPanel(preferredWidth(), preferredHeight(), kMenuCornerY, w, h);
 }
 Rect AdminDashboardPanel::bounds(int w, int h) {
-    if (expanded()) return {8,8,double(w-16),double(h-16)};
+    if (expanded()) return {8, 8, double(w - 16), double(h - 16)};
     return cornerPanel(preferredWidth(), preferredHeight(), kMenuCornerY, w, h);
 }
 Rect AssetsPanel::bounds(int w, int h) {
@@ -1139,26 +1343,46 @@ Rect AccountPanel::bounds(int w, int h) {
 
 Rect MenuSystem::panelBounds(MenuId id, int viewWidth, int viewHeight) {
     switch (id) {
-        case MenuId::Inventory:     return InventoryPanel::bounds(viewWidth, viewHeight);
-        case MenuId::Talents:       return TalentsPanel::bounds(viewWidth, viewHeight);
-        case MenuId::Gallery:       return GalleryPanel::bounds(viewWidth, viewHeight);
-        case MenuId::Shop:          return ShopPanel::bounds(viewWidth, viewHeight);
-        case MenuId::Skins:         return SkinsPanel::bounds(viewWidth, viewHeight);
-        case MenuId::Leaderboard:   return LeaderboardPanel::bounds(viewWidth, viewHeight);
-        case MenuId::Settings:      return SettingsPanel::bounds(viewWidth, viewHeight);
-        case MenuId::Changelog:     return ChangelogPanel::bounds(viewWidth, viewHeight);
-        case MenuId::Notifications: return NotificationsPanel::bounds(viewWidth, viewHeight);
-        case MenuId::Guild:         return GuildPanel::bounds(viewWidth, viewHeight);
-        case MenuId::Debug:         return DebugPanel::bounds(viewWidth, viewHeight);
-        case MenuId::AdminDb:       return AdminDbPanel::bounds(viewWidth, viewHeight);
-        case MenuId::AdminDashboard: return AdminDashboardPanel::bounds(viewWidth, viewHeight);
-        case MenuId::Assets:        return AssetsPanel::bounds(viewWidth, viewHeight);
-        case MenuId::Account:       return AccountPanel::bounds(viewWidth, viewHeight);
-        case MenuId::PollCreator:   return PollCreatorPanel::bounds(viewWidth, viewHeight);
-        case MenuId::AdminHistory:  return AdminHistoryPanel::bounds(viewWidth, viewHeight);
-        case MenuId::PlayerProfile: return PlayerProfilePanel::bounds(viewWidth, viewHeight);
-        case MenuId::Achievements:  return AchievementsPanel::bounds(viewWidth, viewHeight);
-        default:                    return listPanel(380.0, viewWidth, viewHeight);
+        case MenuId::Inventory:
+            return InventoryPanel::bounds(viewWidth, viewHeight);
+        case MenuId::Talents:
+            return TalentsPanel::bounds(viewWidth, viewHeight);
+        case MenuId::Gallery:
+            return GalleryPanel::bounds(viewWidth, viewHeight);
+        case MenuId::Shop:
+            return ShopPanel::bounds(viewWidth, viewHeight);
+        case MenuId::Skins:
+            return SkinsPanel::bounds(viewWidth, viewHeight);
+        case MenuId::Leaderboard:
+            return LeaderboardPanel::bounds(viewWidth, viewHeight);
+        case MenuId::Settings:
+            return SettingsPanel::bounds(viewWidth, viewHeight);
+        case MenuId::Changelog:
+            return ChangelogPanel::bounds(viewWidth, viewHeight);
+        case MenuId::Notifications:
+            return NotificationsPanel::bounds(viewWidth, viewHeight);
+        case MenuId::Guild:
+            return GuildPanel::bounds(viewWidth, viewHeight);
+        case MenuId::Debug:
+            return DebugPanel::bounds(viewWidth, viewHeight);
+        case MenuId::AdminDb:
+            return AdminDbPanel::bounds(viewWidth, viewHeight);
+        case MenuId::AdminDashboard:
+            return AdminDashboardPanel::bounds(viewWidth, viewHeight);
+        case MenuId::Assets:
+            return AssetsPanel::bounds(viewWidth, viewHeight);
+        case MenuId::Account:
+            return AccountPanel::bounds(viewWidth, viewHeight);
+        case MenuId::PollCreator:
+            return PollCreatorPanel::bounds(viewWidth, viewHeight);
+        case MenuId::AdminHistory:
+            return AdminHistoryPanel::bounds(viewWidth, viewHeight);
+        case MenuId::PlayerProfile:
+            return PlayerProfilePanel::bounds(viewWidth, viewHeight);
+        case MenuId::Achievements:
+            return AchievementsPanel::bounds(viewWidth, viewHeight);
+        default:
+            return listPanel(380.0, viewWidth, viewHeight);
     }
 }
 
@@ -1183,26 +1407,26 @@ const SvgDocument* MenuSystem::icon(int index) {
 const std::array<MenuSystem::StripSlot, kStripSlotCount>& MenuSystem::strip() {
     using A = StripAction;
     static const std::array<StripSlot, kStripSlotCount> kSlots = {{
-        {MenuId::Settings,      A::OpenMenu, "settings",      true,  0xB3B3B3u},
-        {MenuId::Changelog,     A::OpenMenu, "changelog",     true,  0x00DB3Eu},
-        {MenuId::Notifications, A::OpenMenu, "notifications", true,  0x4A90E2u},
-        {MenuId::Leaderboard,   A::OpenMenu, "leaderboard",   true,  0xE8A023u},
-        {MenuId::Achievements,  A::OpenMenu, "achievements",  true,  kAchievementsSkin.fill},
-        {MenuId::Guild,         A::OpenMenu, "guild",         true,  0x27DADEu},
-        {MenuId::Skins,         A::OpenMenu, "skins",         true,  0xC45CFFu},
+        {MenuId::Settings, A::OpenMenu, "settings", true, 0xB3B3B3u},
+        {MenuId::Changelog, A::OpenMenu, "changelog", true, 0x00DB3Eu},
+        {MenuId::Notifications, A::OpenMenu, "notifications", true, 0x4A90E2u},
+        {MenuId::Leaderboard, A::OpenMenu, "leaderboard", true, 0xE8A023u},
+        {MenuId::Achievements, A::OpenMenu, "achievements", true, kAchievementsSkin.fill},
+        {MenuId::Guild, A::OpenMenu, "guild", true, 0x27DADEu},
+        {MenuId::Skins, A::OpenMenu, "skins", true, 0xC45CFFu},
         // The gallery card's own yellow (kGallerySkin).
-        {MenuId::Gallery,       A::OpenMenu, "mob_gallery",   true,  kGallerySkin.fill},
-        {MenuId::Shop,          A::OpenMenu, "stars",         true,  0x7EF16Bu},
+        {MenuId::Gallery, A::OpenMenu, "mob_gallery", true, kGallerySkin.fill},
+        {MenuId::Shop, A::OpenMenu, "stars", true, 0x7EF16Bu},
         // The talents button's purple, which is also the card's (kAccountSkin).
-        {MenuId::Account,       A::OpenMenu, "account",       true,  kAccountSkin.fill},
-        {MenuId::None,          A::Discord,  "discord",       true,  0x5865F2u},
-        {MenuId::Debug,         A::OpenMenu, "debug",         true,  0x666666u},
+        {MenuId::Account, A::OpenMenu, "account", true, kAccountSkin.fill},
+        {MenuId::None, A::Discord, "discord", true, 0x5865F2u},
+        {MenuId::Debug, A::OpenMenu, "debug", true, 0x666666u},
         // The panel's own card colours, so the button says which card it opens.
-        {MenuId::AdminDashboard, A::OpenMenu, "admin",        true,  kAdminDashboardSkin.fill},
-        {MenuId::None,          A::Exit,     "exit_button",   true,  0xFF0000u},
-        {MenuId::Inventory,     A::OpenMenu, "inventory",     false, 0x00B3FFu},
-        {MenuId::Talents,       A::OpenMenu, "skills",        false, 0x9D4EDDu},
-        {MenuId::Crafting,      A::OpenMenu, "craft",         false, 0xFF9D00u},
+        {MenuId::AdminDashboard, A::OpenMenu, "admin", true, kAdminDashboardSkin.fill},
+        {MenuId::None, A::Exit, "exit_button", true, 0xFF0000u},
+        {MenuId::Inventory, A::OpenMenu, "inventory", false, 0x00B3FFu},
+        {MenuId::Talents, A::OpenMenu, "skills", false, 0x9D4EDDu},
+        {MenuId::Crafting, A::OpenMenu, "craft", false, 0xFF9D00u},
     }};
     return kSlots;
 }
@@ -1210,9 +1434,14 @@ const std::array<MenuSystem::StripSlot, kStripSlotCount>& MenuSystem::strip() {
 void MenuSystem::activateStripSlot(int index) {
     const StripSlot& slot = strip()[static_cast<std::size_t>(index)];
     switch (slot.action) {
-        case StripAction::Exit: exitRequested_ = true; return;
-        case StripAction::Discord: openExternalLink(kDiscordInvite); return;
-        case StripAction::OpenMenu: break;
+        case StripAction::Exit:
+            exitRequested_ = true;
+            return;
+        case StripAction::Discord:
+            openExternalLink(kDiscordInvite);
+            return;
+        case StripAction::OpenMenu:
+            break;
     }
     // Opening the panel is what marks the changelog read, which is what stops
     // the button shaking -- the same gesture, not a separate acknowledgement.
@@ -1248,7 +1477,8 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
         // Progress is an account's, so there is nothing to show without one.
         else if (slot.menu == MenuId::Achievements)
             visible[static_cast<std::size_t>(i)] = accountSlotShown_;
-        else visible[static_cast<std::size_t>(i)] = true;
+        else
+            visible[static_cast<std::size_t>(i)] = true;
     }
 
     // Lay both groups out first: the slide-in offset is a per-button distance
@@ -1258,7 +1488,10 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
     for (int i = 0; i < kStripSlotCount; ++i) {
         const auto at = static_cast<std::size_t>(i);
         if (!visible[at]) continue;
-        if (!strip()[at].topRow) { ++columnCount; continue; }
+        if (!strip()[at].topRow) {
+            ++columnCount;
+            continue;
+        }
         stripRects_[at] = {x, kTopIcon.inset, kTopIcon.side, kTopIcon.side};
         x += kTopIcon.side + kTopIcon.gap;
     }
@@ -1292,8 +1525,10 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
     } else {
         for (int i = 0; i < kStripSlotCount; ++i) {
             const auto at = static_cast<std::size_t>(i);
-            if (visible[at] && !stripVisible_[at]) slideStart_[at] = timeSeconds;
-            else if (!visible[at]) slideStart_[at] = -1.0;
+            if (visible[at] && !stripVisible_[at])
+                slideStart_[at] = timeSeconds;
+            else if (!visible[at])
+                slideStart_[at] = -1.0;
         }
         // Keep the wave in table order: a button that has not started moving
         // yet goes at least one stagger behind the visible button before it,
@@ -1372,14 +1607,12 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
         // -- the square inner body is the panels' shape, not the controls'.
         setFill(canvas, rim);
         canvas.beginPath();
-        canvas.roundRect(static_cast<float>(r.x), static_cast<float>(r.y),
-                         static_cast<float>(r.w), static_cast<float>(r.h),
-                         static_cast<float>(style.radius));
+        canvas.roundRect(static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w),
+                         static_cast<float>(r.h), static_cast<float>(style.radius));
         canvas.fill();
         setFill(canvas, face);
         canvas.beginPath();
-        canvas.roundRect(static_cast<float>(r.x + style.border),
-                         static_cast<float>(r.y + style.border),
+        canvas.roundRect(static_cast<float>(r.x + style.border), static_cast<float>(r.y + style.border),
                          static_cast<float>(r.w - style.border * 2),
                          static_cast<float>(r.h - style.border * 2),
                          static_cast<float>(std::max(0.0, style.radius - style.border * 0.5)));
@@ -1390,9 +1623,8 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
         if (hovered || pressedSlot_ == i) {
             setFill(canvas, pressedSlot_ == i ? kInk : kPaper, 0.15);
             canvas.beginPath();
-            canvas.roundRect(static_cast<float>(r.x), static_cast<float>(r.y),
-                             static_cast<float>(r.w), static_cast<float>(r.h),
-                             static_cast<float>(style.radius));
+            canvas.roundRect(static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w),
+                             static_cast<float>(r.h), static_cast<float>(style.radius));
             canvas.fill();
         }
 
@@ -1416,8 +1648,8 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
                 cap.roundJoin = true;
                 cap.align = Align::Right;
                 cap.baseline = Baseline::Bottom;
-                text(canvas, std::string("[") + keyName(bound) + "]",
-                     r.right() - kIconKeyCapInset, r.bottom() - kIconKeyCapInset, cap);
+                text(canvas, std::string("[") + keyName(bound) + "]", r.right() - kIconKeyCapInset,
+                     r.bottom() - kIconKeyCapInset, cap);
             }
         }
 
@@ -1435,8 +1667,8 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
             setFill(canvas, kPaper);
             canvas.beginPath();
             canvas.arc(static_cast<float>(at.x), static_cast<float>(at.y),
-                       static_cast<float>(kBadgeRadius + kBadgeRim), 0.0f,
-                       static_cast<float>(kTau), false);
+                       static_cast<float>(kBadgeRadius + kBadgeRim), 0.0f, static_cast<float>(kTau),
+                       false);
             canvas.fill();
             setFill(canvas, kBadgeRed);
             canvas.beginPath();
@@ -1452,8 +1684,7 @@ void MenuSystem::drawIconStrip(Canvas& canvas, Window& window, double timeSecond
             count.fill = kPaper;
             count.strokeWidth = 0;
             count.align = Align::Centre;
-            text(canvas, badge > 99 ? "99+" : std::to_string(badge),
-                 at.x, at.y, count);
+            text(canvas, badge > 99 ? "99+" : std::to_string(badge), at.x, at.y, count);
         }
         canvas.restore();
 
@@ -1475,19 +1706,18 @@ namespace {
 /// same petal config, Reload talent and golden leaf.
 double slotReloadProgress(const NetClient& net, int index) {
     if (index < 0 || index >= kLoadoutActiveSlots) return 1.0;
-    const double remaining = net.view().self().slotReloadRemainingMillis[
-        static_cast<std::size_t>(index)];
+    const double remaining =
+        net.view().self().slotReloadRemainingMillis[static_cast<std::size_t>(index)];
     if (remaining <= 0.0) return 1.0;
     const Profile& profile = net.profile();
     // Resolved: a mimic's reload is the petal to its left's, not its own.
     const EquippedPetal equipped = profile.equipped(content(), index);
     if (equipped.empty()) return 1.0;
     const PetalStats stats = equippedPetalStats(content(), equipped);
-    const double cut =
-        barReloadCut(content(), [&](int i) { return profile.equipped(content(), i); });
-    const double total = ReloadScale(profile.skills.reloadScale(), cut)
-                             .apply(stats, stats.reloadMillis > 0.0 ? stats.reloadMillis
-                                                                     : kDefaultPetalReloadMillis);
+    const double cut = barReloadCut(content(), [&](int i) { return profile.equipped(content(), i); });
+    const double total =
+        ReloadScale(profile.skills.reloadScale(), cut)
+            .apply(stats, stats.reloadMillis > 0.0 ? stats.reloadMillis : kDefaultPetalReloadMillis);
     // A remaining that outruns the total is a slot whose petal has just been
     // swapped for a slower one: clamped, it sweeps from the start rather than
     // showing an inverted wedge for a frame.
@@ -1540,7 +1770,7 @@ std::string slotCounterLabel(const NetClient& net, int index) {
     return std::to_string(counter);
 }
 
-}  // namespace
+} // namespace
 
 namespace {
 
@@ -1565,7 +1795,7 @@ bool sameLoadout(const std::vector<Profile::Slot>& a, const std::vector<Profile:
     return true;
 }
 
-}  // namespace
+} // namespace
 
 void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
                                 const SpriteCache& sprites, const WorldRenderer& renderer,
@@ -1627,12 +1857,11 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     // ask for -- three quarters for the classic shape, full size for the
     // modern one.
     const LoadoutMetrics& metrics = loadoutMetrics(settings_.classicLoadoutBar);
-    const Rect box = inGame_
-        ? Rect{0.0, 0.0, static_cast<double>(canvas.width()),
-               static_cast<double>(canvas.height())}
-        : Rect{(canvas.width() - kTitleLoadoutWidth) * 0.5,
-               canvas.height() * 0.5 + kTitleLoadoutDrop, kTitleLoadoutWidth,
-               kTitleLoadoutHeight};
+    const Rect box =
+        inGame_
+            ? Rect{0.0, 0.0, static_cast<double>(canvas.width()), static_cast<double>(canvas.height())}
+            : Rect{(canvas.width() - kTitleLoadoutWidth) * 0.5,
+                   canvas.height() * 0.5 + kTitleLoadoutDrop, kTitleLoadoutWidth, kTitleLoadoutHeight};
     const double natural = inGame_ ? metrics.inGameScale : 1.0;
     const double scale = natural * loadoutFitScale(metrics, box.w, natural);
     const LoadoutLayout layout = layoutLoadout(box, metrics, scale);
@@ -1799,8 +2028,8 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
             for (int j = 0; j < kLoadoutBarSlots && from < 0; ++j) {
                 if (j == i || !before[static_cast<std::size_t>(j)].live) continue;
                 const auto other = static_cast<std::size_t>(j);
-                const bool holdsOurs = before[other].petalIndex == slot.petalIndex &&
-                                       before[other].rarity == slot.rarity;
+                const bool holdsOurs =
+                    before[other].petalIndex == slot.petalIndex && before[other].rarity == slot.rarity;
                 const bool tookOurs = j < owned && before[at].live &&
                                       shown[other].petalIndex == before[at].petalIndex &&
                                       shown[other].rarity == before[at].rarity;
@@ -1841,8 +2070,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         if (!tile.live) continue;
         const Rect home = layout.slots[at];
         const bool held = i == heldSlot;
-        const bool armed = i >= kLoadoutBarPrimary &&
-                           i - kLoadoutBarPrimary == selectedSecondary_;
+        const bool armed = i >= kLoadoutBarPrimary && i - kLoadoutBarPrimary == selectedSecondary_;
         double targetX = home.x + home.w * 0.5;
         double targetY = home.y + home.h * 0.5;
         double targetW = home.w;
@@ -1889,8 +2117,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         const Rect under =
             layout.slots[static_cast<std::size_t>(metrics.capsBelow ? kLoadoutBarPrimary + i : i)];
         return Vec2{under.x + under.w * 0.5,
-                    metrics.capsBelow ? under.bottom() + kLoadoutCapBelow
-                                      : under.y - kLoadoutCapAbove};
+                    metrics.capsBelow ? under.bottom() + kLoadoutCapBelow : under.y - kLoadoutCapAbove};
     };
     const Vec2 trashCaption{layout.trash.right() + 16.0, layout.trash.y + layout.trash.h * 0.5};
     // The row-swap key, captioned beside the row it swaps up. In game only,
@@ -1899,8 +2126,7 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     const bool showRowSwap = inGame_ && rowSwapKey != Key::Unknown;
     const std::string rowSwapCaption = std::string("[") + keyName(rowSwapKey) + "]";
     const Rect firstSecondary = layout.slots[kLoadoutBarPrimary];
-    const Vec2 rowSwapAt{firstSecondary.x - 12.0 * scale,
-                         firstSecondary.y + firstSecondary.h * 0.5};
+    const Vec2 rowSwapAt{firstSecondary.x - 12.0 * scale, firstSecondary.y + firstSecondary.h * 0.5};
 
     // In game the bar goes onto the frame as ONE see-through layer, at the
     // minimap's alpha. A global alpha on each call cannot do that: the bar is
@@ -1923,9 +2149,8 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         // An outranked petal wears the wedge whole, as a petal that has just
         // broken does, for as long as the better one is on the bar -- not a
         // sweep, because it is not on its way back.
-        tile.reload = inGame_ && slotOutranked(net, entry.slot)
-                          ? 0.0
-                          : slotReloadProgress(net, entry.slot);
+        tile.reload =
+            inGame_ && slotOutranked(net, entry.slot) ? 0.0 : slotReloadProgress(net, entry.slot);
         tile.health = slotHealthFraction(net, entry.slot);
         tile.counter = slotCounterLabel(net, entry.slot);
         // The petal in the slot being struck, on the field. Only in game: on
@@ -1940,8 +2165,8 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     // frame, whether the layer is repainted or kept.
     const auto noteTile = [&](const TileDraw& entry) {
         const LoadoutTileAnim& anim = loadoutTiles_[static_cast<std::size_t>(entry.slot)];
-        notePetalHoverAt({anim.cx - anim.w * 0.5, anim.cy - anim.h * 0.5 + (1.0 - loadoutSlide_) * 120.0,
-                          anim.w, anim.h},
+        notePetalHoverAt({anim.cx - anim.w * 0.5,
+                          anim.cy - anim.h * 0.5 + (1.0 - loadoutSlide_) * 120.0, anim.w, anim.h},
                          anim.petalIndex, anim.rarity);
     };
 
@@ -1962,7 +2187,8 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
             extent.w = right - extent.x;
             extent.h = bottom - extent.y;
         };
-        for (const Rect& slot : layout.slots) take(slot);
+        for (const Rect& slot : layout.slots)
+            take(slot);
         for (int i = 0; i < kLoadoutBarPrimary; ++i) {
             const Vec2 at = captionAt(i);
             take({at.x - kLoadoutCapReachX, at.y - kLoadoutCapReachY, kLoadoutCapReachX * 2,
@@ -2005,7 +2231,8 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
         key.add(drag_.active());
         key.add(showRowSwap);
         key.add(rowSwapCaption);
-        for (const Rect& slot : layout.slots) key.add(slot);
+        for (const Rect& slot : layout.slots)
+            key.add(slot);
         key.add(layout.trash);
         // A picture that moves on its own clock has to be painted every frame,
         // as it always was.
@@ -2056,48 +2283,48 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     // Painting happens unless the layer is being kept as it is.
     if (!keptLayer) {
 
-    // The modern bar has no trash: a petal is thrown away by dragging it off
-    // the bar, which is what a drop anywhere but a slot already does.
-    if (metrics.secondaryPicker) {
-        drawLoadoutSlot(bar, layout.trash, kLoadoutTrashFill, hovered == kLoadoutTrashSlot);
-        drawKeyLabel(bar, "[T]", trashCaption.x, trashCaption.y, Align::Left);
-        if (drag_.active()) {
-            TextStyle del;
-            del.size = std::round(layout.trash.h / 4.0);
-            del.fill = kPaper;
-            del.stroke = kInk;
-            del.align = Align::Centre;
-            del.baseline = Baseline::Middle;
-            text(bar, "Delete", layout.trash.x + layout.trash.w * 0.5,
-                 layout.trash.y + layout.trash.h * 0.5, del);
+        // The modern bar has no trash: a petal is thrown away by dragging it off
+        // the bar, which is what a drop anywhere but a slot already does.
+        if (metrics.secondaryPicker) {
+            drawLoadoutSlot(bar, layout.trash, kLoadoutTrashFill, hovered == kLoadoutTrashSlot);
+            drawKeyLabel(bar, "[T]", trashCaption.x, trashCaption.y, Align::Left);
+            if (drag_.active()) {
+                TextStyle del;
+                del.size = std::round(layout.trash.h / 4.0);
+                del.fill = kPaper;
+                del.stroke = kInk;
+                del.align = Align::Centre;
+                del.baseline = Baseline::Middle;
+                text(bar, "Delete", layout.trash.x + layout.trash.w * 0.5,
+                     layout.trash.y + layout.trash.h * 0.5, del);
+            }
         }
-    }
 
-    if (showRowSwap) drawKeyLabel(bar, rowSwapCaption, rowSwapAt.x, rowSwapAt.y, Align::Right);
+        if (showRowSwap) drawKeyLabel(bar, rowSwapCaption, rowSwapAt.x, rowSwapAt.y, Align::Right);
 
-    for (int i = 0; i < kLoadoutBarSlots; ++i) {
-        const Rect slot = layout.slots[static_cast<std::size_t>(i)];
-        if (secondaryHidden && i >= kLoadoutBarPrimary) {
-            // The preset the number under this tile loads with the held key.
-            // The one the flower is wearing right now is lit, as is the one
-            // under the cursor.
-            const int preset = presetBank * kLoadoutPresetsPerBank + (i - kLoadoutBarPrimary);
-            const std::vector<Profile::Slot>& saved =
-                profile.presets[static_cast<std::size_t>(preset)];
-            drawPresetSlot(bar, sprites, slot, loadoutPresetName(preset), saved,
-                           preset == presetHovered_ || sameLoadout(saved, shown), timeSeconds);
-        } else {
-            const bool selected = i >= kLoadoutBarPrimary &&
-                                  i - kLoadoutBarPrimary == selectedSecondary_;
-            drawLoadoutSlot(bar, slot, kLoadoutSlotFill, hovered == i || selected);
+        for (int i = 0; i < kLoadoutBarSlots; ++i) {
+            const Rect slot = layout.slots[static_cast<std::size_t>(i)];
+            if (secondaryHidden && i >= kLoadoutBarPrimary) {
+                // The preset the number under this tile loads with the held key.
+                // The one the flower is wearing right now is lit, as is the one
+                // under the cursor.
+                const int preset = presetBank * kLoadoutPresetsPerBank + (i - kLoadoutBarPrimary);
+                const std::vector<Profile::Slot>& saved =
+                    profile.presets[static_cast<std::size_t>(preset)];
+                drawPresetSlot(bar, sprites, slot, loadoutPresetName(preset), saved,
+                               preset == presetHovered_ || sameLoadout(saved, shown), timeSeconds);
+            } else {
+                const bool selected =
+                    i >= kLoadoutBarPrimary && i - kLoadoutBarPrimary == selectedSecondary_;
+                drawLoadoutSlot(bar, slot, kLoadoutSlotFill, hovered == i || selected);
+            }
+            if (i < kLoadoutBarPrimary) {
+                const Vec2 at = captionAt(i);
+                drawKeyLabel(bar, kLoadoutKeyCaps[i], at.x, at.y, Align::Centre);
+            }
         }
-        if (i < kLoadoutBarPrimary) {
-            const Vec2 at = captionAt(i);
-            drawKeyLabel(bar, kLoadoutKeyCaps[i], at.x, at.y, Align::Centre);
-        }
-    }
 
-    }  // !keptLayer
+    } // !keptLayer
 
     const auto drawTile = [&](Canvas& target, const TileDraw& entry) {
         const auto at = static_cast<std::size_t>(entry.slot);
@@ -2117,12 +2344,16 @@ void MenuSystem::drawLoadoutBar(Canvas& canvas, Window& window, NetClient& net,
     };
     for (std::size_t drawn = 0; drawn < queued; ++drawn) {
         if (secondaryHidden && order[drawn].slot >= kLoadoutBarPrimary) continue;
-        if (keptLayer) noteTile(order[drawn]);
-        else drawTile(bar, order[drawn]);
+        if (keptLayer)
+            noteTile(order[drawn]);
+        else
+            drawTile(bar, order[drawn]);
     }
 
-    if (keptLayer) blitLayer(canvas, *layer, layerBox, kOverlayPlateAlpha);
-    else if (layer != nullptr) endLayer(canvas, *layer, layerBox, kOverlayPlateAlpha);
+    if (keptLayer)
+        blitLayer(canvas, *layer, layerBox, kOverlayPlateAlpha);
+    else if (layer != nullptr)
+        endLayer(canvas, *layer, layerBox, kOverlayPlateAlpha);
     if (onTop >= 0) drawTile(canvas, inHand);
     canvas.restore();
 }
@@ -2142,8 +2373,7 @@ void MenuSystem::swapLoadoutSlots(NetClient& net, double timeSeconds, int a, int
               expectedLoadout_[static_cast<std::size_t>(b)]);
     // The tiles change slots with their petals, so each slides across. The
     // bar cannot tell that two identical petals moved by looking at them.
-    std::swap(loadoutTiles_[static_cast<std::size_t>(a)],
-              loadoutTiles_[static_cast<std::size_t>(b)]);
+    std::swap(loadoutTiles_[static_cast<std::size_t>(a)], loadoutTiles_[static_cast<std::size_t>(b)]);
     net.swapLoadoutSlots(a, b);
 }
 
@@ -2158,8 +2388,8 @@ void MenuSystem::swapLoadoutRows(NetClient& net, double timeSeconds) {
     net.swapLoadoutRows();
 }
 
-void MenuSystem::setLoadoutSlot(NetClient& net, double timeSeconds, int slot,
-                                std::uint16_t petalIndex, Rarity rarity) {
+void MenuSystem::setLoadoutSlot(NetClient& net, double timeSeconds, int slot, std::uint16_t petalIndex,
+                                Rarity rarity) {
     const int owned = static_cast<int>(net.profile().loadout.size());
     if (slot < 0 || slot >= owned) return;
     expectLoadout(net, timeSeconds);
@@ -2191,8 +2421,8 @@ void MenuSystem::clickLoadoutSlot(NetClient& net, double timeSeconds, int slot) 
         return;
     }
     // The same column of the other row. An empty slot is never swapped with.
-    const int partner = slot < kLoadoutBarPrimary ? slot + kLoadoutBarPrimary
-                                                  : slot - kLoadoutBarPrimary;
+    const int partner =
+        slot < kLoadoutBarPrimary ? slot + kLoadoutBarPrimary : slot - kLoadoutBarPrimary;
     const auto other = static_cast<std::size_t>(partner);
     if (other >= shown.size() || shown[other].empty()) return;
     swapLoadoutSlots(net, timeSeconds, slot, partner);
@@ -2295,8 +2525,8 @@ void MenuSystem::drawDragged(Canvas& canvas, Window& window, const SpriteCache& 
     // Over a slot it could land in, the tile sits IN that slot at that slot's
     // size, exactly as one lifted off the bar does.
     const int over = loadoutHovered_;
-    const bool snapped = over >= 0 && over < kLoadoutBarSlots &&
-                         loadoutRects_[static_cast<std::size_t>(over)].w > 0;
+    const bool snapped =
+        over >= 0 && over < kLoadoutBarSlots && loadoutRects_[static_cast<std::size_t>(over)].w > 0;
     const Rect slot = snapped ? loadoutRects_[static_cast<std::size_t>(over)] : Rect{};
     const double targetX = snapped ? slot.x + slot.w * 0.5 : window.mouseX();
     const double targetY = snapped ? slot.y + slot.h * 0.5 : window.mouseY();
@@ -2306,8 +2536,8 @@ void MenuSystem::drawDragged(Canvas& canvas, Window& window, const SpriteCache& 
     if (!dragTile_.live) {
         // Picked up this frame: it starts under the cursor rather than easing
         // in from wherever the last drag ended.
-        dragTile_ = {window.mouseX(), window.mouseY(), targetW, targetH, drag_.petalIndex,
-                     drag_.rarity, true};
+        dragTile_ = {window.mouseX(),  window.mouseY(), targetW, targetH,
+                     drag_.petalIndex, drag_.rarity,    true};
     }
     easeToward(dragTile_.cx, targetX, kLoadoutTileEaseSeconds);
     easeToward(dragTile_.cy, targetY, kLoadoutTileEaseSeconds);
@@ -2325,8 +2555,8 @@ void MenuSystem::drawDragged(Canvas& canvas, Window& window, const SpriteCache& 
     if (!snapped) {
         canvas.rotate(static_cast<float>(std::sin(timeSeconds * 1000.0 / 150.0) * 0.1));
     }
-    drawItemTile(canvas, sprites,
-                 {-dragTile_.w * 0.5, -dragTile_.h * 0.5, dragTile_.w, dragTile_.h}, tile);
+    drawItemTile(canvas, sprites, {-dragTile_.w * 0.5, -dragTile_.h * 0.5, dragTile_.w, dragTile_.h},
+                 tile);
     canvas.restore();
 }
 
@@ -2338,7 +2568,9 @@ void MenuSystem::drawDragged(Canvas& canvas, Window& window, const SpriteCache& 
 // game content behind it, and it exists mainly so the strip's bug button has
 // somewhere to go.
 
-double DebugPanel::preferredWidth() { return 420.0; }
+double DebugPanel::preferredWidth() {
+    return 420.0;
+}
 
 void DebugPanel::reset() {
     // Only the aggregation window is cleared. The series are the panel's whole
@@ -2434,13 +2666,14 @@ void DebugPanel::drawGraph(Canvas& canvas, Rect plot, const std::string& label,
 
     setFill(canvas, kInk, 0.3);
     canvas.beginPath();
-    canvas.roundRect(static_cast<float>(plot.x), static_cast<float>(plot.y),
-                     static_cast<float>(plot.w), static_cast<float>(plot.h), 3.0f);
+    canvas.roundRect(static_cast<float>(plot.x), static_cast<float>(plot.y), static_cast<float>(plot.w),
+                     static_cast<float>(plot.h), 3.0f);
     canvas.fill();
 
     double peak = 0;
     for (const Series& line : lines) {
-        for (const double sample : *line.values) peak = std::max(peak, sample);
+        for (const double sample : *line.values)
+            peak = std::max(peak, sample);
     }
     if (peak <= 0) {
         TextStyle empty;
@@ -2476,8 +2709,8 @@ void DebugPanel::drawGraph(Canvas& canvas, Rect plot, const std::string& label,
 
     canvas.save();
     canvas.beginPath();
-    canvas.rect(static_cast<float>(plot.x), static_cast<float>(plot.y),
-                static_cast<float>(plot.w), static_cast<float>(plot.h));
+    canvas.rect(static_cast<float>(plot.x), static_cast<float>(plot.y), static_cast<float>(plot.w),
+                static_cast<float>(plot.h));
     canvas.clip();
     const double step = plot.w / static_cast<double>(kHistory - 1);
     for (const Series& line : lines) {
@@ -2490,11 +2723,12 @@ void DebugPanel::drawGraph(Canvas& canvas, Rect plot, const std::string& label,
             // Anchored to the RIGHT edge: the newest sample is always against
             // the wall and the history scrolls off the left, so a glance at
             // the same place always shows now.
-            const double px =
-                plot.right() - static_cast<double>(values.size() - 1 - i) * step;
+            const double px = plot.right() - static_cast<double>(values.size() - 1 - i) * step;
             const double py = plot.bottom() - 2.0 - (values[i] / scaleMax) * (plot.h - 4.0);
-            if (i == 0) canvas.moveTo(static_cast<float>(px), static_cast<float>(py));
-            else canvas.lineTo(static_cast<float>(px), static_cast<float>(py));
+            if (i == 0)
+                canvas.moveTo(static_cast<float>(px), static_cast<float>(py));
+            else
+                canvas.lineTo(static_cast<float>(px), static_cast<float>(py));
         }
         canvas.stroke();
     }
@@ -2577,12 +2811,11 @@ bool DebugPanel::drawGraphsTab(MenuContext& ctx, Rect body) {
 
     const double frameMillis = lastOr(clientFrameMillis_, 0.0);
     block("Client Frame Time",
-          clientFrameMillis_.empty()
-              ? "collecting\xE2\x80\xA6"
-              : fixedDecimals(frameMillis, 1) + " ms (" +
-                    std::to_string(static_cast<long>(std::lround(1000.0 /
-                                                                 std::max(frameMillis, 0.01)))) +
-                    " FPS)",
+          clientFrameMillis_.empty() ? "collecting\xE2\x80\xA6"
+                                     : fixedDecimals(frameMillis, 1) + " ms (" +
+                                           std::to_string(static_cast<long>(
+                                               std::lround(1000.0 / std::max(frameMillis, 0.01)))) +
+                                           " FPS)",
           {{&clientFrameMillis_, 0x5A9FDBu}}, "ms");
 
     block("Client Memory (resident)",
@@ -2595,17 +2828,15 @@ bool DebugPanel::drawGraphsTab(MenuContext& ctx, Rect body) {
     // on the title screen is the truth.
     const std::string noServer = "no data \xE2\x80\x94 join a game";
     block("Server Tick Time",
-          haveServerStats_
-              ? "avg " + fixedDecimals(lastOr(serverTickAvgMillis_, 0.0), 1) + " / max " +
-                    fixedDecimals(lastOr(serverTickMaxMillis_, 0.0), 1) + " ms"
-              : noServer,
+          haveServerStats_ ? "avg " + fixedDecimals(lastOr(serverTickAvgMillis_, 0.0), 1) + " / max " +
+                                 fixedDecimals(lastOr(serverTickMaxMillis_, 0.0), 1) + " ms"
+                           : noServer,
           {{&serverTickMaxMillis_, 0xE07070u}, {&serverTickAvgMillis_, 0xFFDD66u}}, "ms");
 
     block("Server Memory",
-          haveServerStats_
-              ? "heap " + fixedDecimals(lastOr(serverHeapMB_, 0.0), 1) + " / rss " +
-                    fixedDecimals(lastOr(serverResidentMB_, 0.0), 1) + " MB"
-              : noServer,
+          haveServerStats_ ? "heap " + fixedDecimals(lastOr(serverHeapMB_, 0.0), 1) + " / rss " +
+                                 fixedDecimals(lastOr(serverResidentMB_, 0.0), 1) + " MB"
+                           : noServer,
           {{&serverResidentMB_, 0xC9A0E8u}, {&serverHeapMB_, 0xE8A023u}}, "MB");
 
     return true;
@@ -2642,12 +2873,12 @@ void DebugPanel::drawProfilingTab(MenuContext& ctx, Rect body) {
     // The headline: what the frame cost, and how much of it was the browser
     // consuming the drawing rather than the client producing it.
     row("Frame", fixedDecimals(p->frameMillis, 2) + " ms", 0x00FF00u);
-    row("Drawing calls", std::to_string(p->opsPerFrame) + " in " + std::to_string(p->batches) +
-                             " batch" + (p->batches == 1 ? "" : "es"),
+    row("Drawing calls",
+        std::to_string(p->opsPerFrame) + " in " + std::to_string(p->batches) + " batch" +
+            (p->batches == 1 ? "" : "es"),
         0x60A5FAu);
     row("  browser",
-        fixedDecimals(p->browserAvgMillis, 2) + " / " + fixedDecimals(p->browserPeakMillis, 1) +
-            " ms",
+        fixedDecimals(p->browserAvgMillis, 2) + " / " + fixedDecimals(p->browserPeakMillis, 1) + " ms",
         0x60A5FAu);
     row("  baked bitmaps",
         std::to_string(p->bakedEntries) + " / " + std::to_string(p->bakedBytes >> 20) + " MB",
@@ -2656,12 +2887,11 @@ void DebugPanel::drawProfilingTab(MenuContext& ctx, Rect body) {
         std::size_t chunks = 0;
         std::size_t chunkBytes = 0;
         ctx.renderer.terrainCacheStats(chunks, chunkBytes);
-        row("  map chunks",
-            std::to_string(chunks) + " / " + std::to_string(chunkBytes >> 20) + " MB", 0x60A5FAu);
+        row("  map chunks", std::to_string(chunks) + " / " + std::to_string(chunkBytes >> 20) + " MB",
+            0x60A5FAu);
     }
     row("  text atlas",
-        std::to_string(p->textRuns) + " runs, " + std::to_string(p->textBaked) + " baked",
-        0x60A5FAu);
+        std::to_string(p->textRuns) + " runs, " + std::to_string(p->textBaked) + " baked", 0x60A5FAu);
     cy += 6.0;
 
     row("World", ops(p->world), 0xFACC15u);
@@ -2693,8 +2923,8 @@ void DebugPanel::drawProfilingTab(MenuContext& ctx, Rect body) {
     ButtonStyle sortStyle;
     sortStyle.fill = 0x4D4D4Du;
     sortStyle.textSize = 11.0;
-    button(canvas, sortRect, sortByName_ ? "sort: name" : "sort: count",
-           sortRect.contains(ctx.mouse()), false, sortStyle);
+    button(canvas, sortRect, sortByName_ ? "sort: name" : "sort: count", sortRect.contains(ctx.mouse()),
+           false, sortStyle);
     if (ctx.clicked(sortRect)) sortByName_ = !sortByName_;
     cy += 18.0;
 
@@ -2793,14 +3023,17 @@ void DebugPanel::drawServerTab(MenuContext& ctx, Rect body) {
     const double ticks = std::max(1, s.ticks);
     const double load = s.tickAvgMillis / net::kTickMillis;
     const std::uint32_t loadTint = load < 0.5 ? 0x7FDB7Fu : load < 0.8 ? 0xFFDD66u : 0xE07070u;
-    row("Tick", "avg " + fixedDecimals(s.tickAvgMillis, 2) + " / max " +
-                    fixedDecimals(s.tickMaxMillis, 2) + " ms",
+    row("Tick",
+        "avg " + fixedDecimals(s.tickAvgMillis, 2) + " / max " + fixedDecimals(s.tickMaxMillis, 2) +
+            " ms",
         0x00FF00u);
-    row("Rate", std::to_string(s.ticks) + " of " + std::to_string(net::kTicksPerSecond) +
-                    " ticks in the last second",
+    row("Rate",
+        std::to_string(s.ticks) + " of " + std::to_string(net::kTicksPerSecond) +
+            " ticks in the last second",
         0xBBBBBBu);
-    row("Budget", std::to_string(static_cast<int>(std::lround(load * 100.0))) + "% of " +
-                      fixedDecimals(net::kTickMillis, 1) + " ms",
+    row("Budget",
+        std::to_string(static_cast<int>(std::lround(load * 100.0))) + "% of " +
+            fixedDecimals(net::kTickMillis, 1) + " ms",
         loadTint);
     cy += 2.0;
 
@@ -2822,8 +3055,8 @@ void DebugPanel::drawServerTab(MenuContext& ctx, Rect body) {
             const double w = std::min(bar.right() - x, bar.w * share);
             if (w <= 0) continue;
             setFill(canvas, tickPhaseColour(i, s.phases[i].name), 1.0);
-            canvas.fillRect(static_cast<float>(x), static_cast<float>(bar.y),
-                            static_cast<float>(w), static_cast<float>(bar.h));
+            canvas.fillRect(static_cast<float>(x), static_cast<float>(bar.y), static_cast<float>(w),
+                            static_cast<float>(bar.h));
             x += w;
         }
         if (s.tickAvgMillis > net::kTickMillis) {
@@ -2863,14 +3096,16 @@ void DebugPanel::drawServerTab(MenuContext& ctx, Rect body) {
     cy += 15.0;
 
     std::vector<std::size_t> order(s.phases.size());
-    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+    for (std::size_t i = 0; i < order.size(); ++i)
+        order[i] = i;
     if (serverSortByCost_) {
         std::stable_sort(order.begin(), order.end(), [&s](std::size_t a, std::size_t b) {
             return s.phases[a].totalMillis > s.phases[b].totalMillis;
         });
     }
     double busiest = 0.0;
-    for (const auto& phase : s.phases) busiest = std::max(busiest, phase.totalMillis);
+    for (const auto& phase : s.phases)
+        busiest = std::max(busiest, phase.totalMillis);
 
     std::size_t shown = 0;
     for (std::size_t i : order) {
@@ -2902,8 +3137,7 @@ void DebugPanel::drawServerTab(MenuContext& ctx, Rect body) {
     }
     if (shown < s.phases.size()) {
         label.fill = 0x999999u;
-        text(canvas, "+" + std::to_string(s.phases.size() - shown) + " more", left + 5.0, cy,
-             label);
+        text(canvas, "+" + std::to_string(s.phases.size() - shown) + " more", left + 5.0, cy, label);
     }
 }
 
@@ -2939,8 +3173,10 @@ bool slidesFromLeft(MenuId id) {
         case MenuId::None:
         case MenuId::Inventory:
         case MenuId::Crafting:
-        case MenuId::Talents: return false;
-        default: return true;
+        case MenuId::Talents:
+            return false;
+        default:
+            return true;
     }
 }
 
@@ -2949,14 +3185,21 @@ bool slidesFromLeft(MenuId id) {
 /// the titan's.
 Vec2 craftWindowSize(NpcService npc, bool absorb, const Profile& profile) {
     switch (npc) {
-        case NpcService::Oracle: return OraclePanel::size(profile);
-        case NpcService::Trader: return TradePanel::size(profile);
-        case NpcService::Titan:  return TitanPanel::size(profile);
-        case NpcService::Assembler: return AssemblerPanel::size();
-        case NpcService::Market: return {746,541};
-        case NpcService::KillCoins: return {ShopPanel::preferredWidth(), ShopPanel::preferredHeight()};
+        case NpcService::Oracle:
+            return OraclePanel::size(profile);
+        case NpcService::Trader:
+            return TradePanel::size(profile);
+        case NpcService::Titan:
+            return TitanPanel::size(profile);
+        case NpcService::Assembler:
+            return AssemblerPanel::size();
+        case NpcService::Market:
+            return {746, 541};
+        case NpcService::KillCoins:
+            return {ShopPanel::preferredWidth(), ShopPanel::preferredHeight()};
         case NpcService::Casino:
-        case NpcService::None:   break;
+        case NpcService::None:
+            break;
     }
     return absorb ? AbsorbPanel::size(profile) : CraftingPanel::size(profile);
 }
@@ -2984,8 +3227,8 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
                                  const SpriteCache& sprites, const WorldRenderer& renderer,
                                  double timeSeconds, double dt) {
     if (drawn_ == MenuId::None) return;
-    MenuContext ctx{canvas,    window,      net, sprites,    renderer, settings_,
-                    drag_,     timeSeconds, dt,  panelRect_, false};
+    MenuContext ctx{canvas, window,      net, sprites,    renderer, settings_,
+                    drag_,  timeSeconds, dt,  panelRect_, false};
     ctx.pointerBlocked =
         externalPointerBlock_ || pollRect_.contains({window.mouseX(), window.mouseY()});
     ctx.adminGrantOffered = adminGrantOffered_;
@@ -3021,7 +3264,9 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
     // turn this back off around their own labels.
     ui::TextCaptureScope capture(true);
     switch (drawn_) {
-        case MenuId::Inventory:   keepOpen = inventory_.render(ctx); break;
+        case MenuId::Inventory:
+            keepOpen = inventory_.render(ctx);
+            break;
         case MenuId::Crafting:
             // Standing at an oracle, the craft key opens the oracle, at a
             // trader the trader, and at the titan its universal forge. It is
@@ -3038,25 +3283,62 @@ void MenuSystem::renderOpenPanel(Canvas& canvas, Window& window, NetClient& net,
             // Absorb; whichever side is showing can ask.
             if (crafting_.takeSwitch() || absorb_.takeSwitch()) absorbMode_ = !absorbMode_;
             break;
-        case MenuId::Talents:     keepOpen = talents_.render(ctx); break;
-        case MenuId::Gallery:     keepOpen = gallery_.render(ctx); break;
-        case MenuId::Shop:        keepOpen = shop_.render(ctx); break;
-        case MenuId::Skins:       keepOpen = skins_.render(ctx); break;
-        case MenuId::Leaderboard: keepOpen = leaderboard_.render(ctx); break;
-        case MenuId::Settings:    keepOpen = settings_panel_.render(ctx); break;
-        case MenuId::Changelog:   keepOpen = changelog_.render(ctx); break;
-        case MenuId::Notifications: keepOpen = notifications_.render(ctx); break;
-        case MenuId::Guild:       keepOpen = guild_.render(ctx); break;
-        case MenuId::Debug:       keepOpen = debug_.render(ctx); break;
-        case MenuId::AdminDb:     keepOpen = adminDb_.render(ctx); break;
-        case MenuId::AdminDashboard: keepOpen = adminDashboard_.render(ctx); break;
-        case MenuId::Assets:      keepOpen = assets_.render(ctx); break;
-        case MenuId::Account:     keepOpen = account_.render(ctx); break;
-        case MenuId::PollCreator: keepOpen = pollCreator_.render(ctx); break;
-        case MenuId::AdminHistory: keepOpen = adminHistory_.render(ctx); break;
-        case MenuId::PlayerProfile: keepOpen = playerProfile_.render(ctx); break;
-        case MenuId::Achievements: keepOpen = achievements_.render(ctx); break;
-        default: break;
+        case MenuId::Talents:
+            keepOpen = talents_.render(ctx);
+            break;
+        case MenuId::Gallery:
+            keepOpen = gallery_.render(ctx);
+            break;
+        case MenuId::Shop:
+            keepOpen = shop_.render(ctx);
+            break;
+        case MenuId::Skins:
+            keepOpen = skins_.render(ctx);
+            break;
+        case MenuId::Leaderboard:
+            keepOpen = leaderboard_.render(ctx);
+            break;
+        case MenuId::Settings:
+            keepOpen = settings_panel_.render(ctx);
+            break;
+        case MenuId::Changelog:
+            keepOpen = changelog_.render(ctx);
+            break;
+        case MenuId::Notifications:
+            keepOpen = notifications_.render(ctx);
+            break;
+        case MenuId::Guild:
+            keepOpen = guild_.render(ctx);
+            break;
+        case MenuId::Debug:
+            keepOpen = debug_.render(ctx);
+            break;
+        case MenuId::AdminDb:
+            keepOpen = adminDb_.render(ctx);
+            break;
+        case MenuId::AdminDashboard:
+            keepOpen = adminDashboard_.render(ctx);
+            break;
+        case MenuId::Assets:
+            keepOpen = assets_.render(ctx);
+            break;
+        case MenuId::Account:
+            keepOpen = account_.render(ctx);
+            break;
+        case MenuId::PollCreator:
+            keepOpen = pollCreator_.render(ctx);
+            break;
+        case MenuId::AdminHistory:
+            keepOpen = adminHistory_.render(ctx);
+            break;
+        case MenuId::PlayerProfile:
+            keepOpen = playerProfile_.render(ctx);
+            break;
+        case MenuId::Achievements:
+            keepOpen = achievements_.render(ctx);
+            break;
+        default:
+            break;
     }
     // Latched before the closing-card check below: the Log Out button closes
     // its own panel on the same click, so the request would never survive to
@@ -3104,13 +3386,15 @@ void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const Sp
     // Every petal tile this frame paints reports itself from here on, and the
     // one under the pointer gets its tooltip at the end (see petal_hover.h).
     beginPetalHover(canvas, window.mouseX(), window.mouseY());
-    pollRect_ = pollOverlayBounds(net,canvas.width(),canvas.height());
-    if(net.takePollCreatorRequest() && open_!=MenuId::PollCreator)toggle(MenuId::PollCreator);
+    pollRect_ = pollOverlayBounds(net, canvas.width(), canvas.height());
+    if (net.takePollCreatorRequest() && open_ != MenuId::PollCreator) toggle(MenuId::PollCreator);
     // `/admin history` was answered: open the log. Already open, it reopens
     // on the page the command asked for, filter and all.
     if (net.takeAdminHistoryRequest()) {
-        if (open_ == MenuId::AdminHistory) adminHistory_.reset();
-        else toggle(MenuId::AdminHistory);
+        if (open_ == MenuId::AdminHistory)
+            adminHistory_.reset();
+        else
+            toggle(MenuId::AdminHistory);
     }
     // `/profile` was answered: show the card, over whatever else is open. A
     // card already up just takes the new answer, which it reads off the net.
@@ -3159,7 +3443,8 @@ void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const Sp
         achievementsPolledAt_ = -1e9;
         achievementsClaimable_ = 0;
     } else {
-        if (open_ != MenuId::Achievements && timeSeconds - achievementsPolledAt_ >= kAchievementsPollSeconds) {
+        if (open_ != MenuId::Achievements &&
+            timeSeconds - achievementsPolledAt_ >= kAchievementsPollSeconds) {
             if (achievementsPolledAt_ > -1e9) net.requestAchievements();
             achievementsPolledAt_ = timeSeconds;
         }
@@ -3181,8 +3466,7 @@ void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const Sp
     sideOpen_ += (sideTarget - sideOpen_) * (1.0 - std::exp(-kSlotCardOpenRate * dt * 1000.0));
     // The talent tree rises like the craft window and fades in with it.
     const double talentsTarget = open_ == MenuId::Talents ? 1.0 : 0.0;
-    talentsOpen_ +=
-        (talentsTarget - talentsOpen_) * (1.0 - std::exp(-kSlotCardOpenRate * dt * 1000.0));
+    talentsOpen_ += (talentsTarget - talentsOpen_) * (1.0 - std::exp(-kSlotCardOpenRate * dt * 1000.0));
     // A petal dragged out of the inventory takes the inventory out of its way:
     // the card stands over the first slots of the loadout bar, which is where
     // most drags are headed. Not on the press -- a drag starts there, and a
@@ -3209,7 +3493,7 @@ void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const Sp
         if (slidesFromLeft(open_) && drawn_ != open_) sideOpen_ = 0.0;
         if (open_ == MenuId::Talents && drawn_ != MenuId::Talents) talentsOpen_ = 0.0;
         drawn_ = open_;
-        panelSlide_ = !slidesUp(open_)    ? 1.0
+        panelSlide_ = !slidesUp(open_)  ? 1.0
                       : inventoryTucked ? std::max(0.0, panelSlide_ - dt / kPanelSlideSeconds)
                                         : std::min(1.0, panelSlide_ + dt / kPanelSlideSeconds);
     } else if (drawn_ == MenuId::Crafting) {
@@ -3305,7 +3589,8 @@ void MenuSystem::render(Canvas& canvas, Window& window, NetClient& net, const Sp
     updateLoadoutInput(window, net, timeSeconds);
     drawDragged(canvas, window, sprites, timeSeconds);
     coverPetalHover(pollRect_);
-    MenuContext pollCtx{canvas,window,net,sprites,renderer,settings_,drag_,timeSeconds,dt,pollRect_};
+    MenuContext pollCtx{canvas,    window, net,         sprites, renderer,
+                        settings_, drag_,  timeSeconds, dt,      pollRect_};
     renderPollOverlay(pollCtx);
     // Last, over every surface a petal tile could have been painted on.
     paintPetalHover(canvas, window, drag_, net.profile(), timeSeconds);
@@ -3370,7 +3655,7 @@ double MenuSystem::stripBottom() const {
 }
 
 bool MenuSystem::capturesMouse(Vec2 mouse) const {
-    if (pollRect_.w>0 && pollRect_.contains(mouse)) return true;
+    if (pollRect_.w > 0 && pollRect_.contains(mouse)) return true;
     if (panelRect_.w > 0 && panelRect_.contains(mouse)) return true;
     if (releaseRect_.w > 0 && releaseRect_.contains(mouse)) return true;
     // The bar takes the click for one thing only: lifting a petal out of a

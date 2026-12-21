@@ -38,8 +38,7 @@ template <typename Error, typename... Args>
 
 std::string entityToString(Entity e) {
     if (e == NULL_ENTITY) return "Entity(null)";
-    return "Entity(" + std::to_string(entityIndex(e)) + "v" +
-           std::to_string(entityGeneration(e)) + ")";
+    return "Entity(" + std::to_string(entityIndex(e)) + "v" + std::to_string(entityGeneration(e)) + ")";
 }
 
 // ---------------------------------------------------------------------------
@@ -76,7 +75,9 @@ ComponentId registerComponent(ComponentInfo info) {
 }
 } // namespace detail
 
-std::size_t componentCount() { return registry().count; }
+std::size_t componentCount() {
+    return registry().count;
+}
 
 const ComponentInfo* componentById(ComponentId id) {
     Registry& r = registry();
@@ -117,7 +118,8 @@ Archetype::~Archetype() {
     for (Column& c : columns_) {
         if (!c.data) continue;
         if (!c.info->trivial) {
-            for (std::size_t row = 0; row < count_; ++row) c.info->destroy(c.at(row));
+            for (std::size_t row = 0; row < count_; ++row)
+                c.info->destroy(c.at(row));
         }
         std::free(c.data);
     }
@@ -129,7 +131,8 @@ void Archetype::reserve(std::size_t capacity) {
     // entities (one per player, one per boss), so starting at 8 keeps the long
     // tail cheap while the crowded ones still double.
     std::size_t next = capacity_ == 0 ? 8 : capacity_;
-    while (next < capacity) next *= 2;
+    while (next < capacity)
+        next *= 2;
 
     for (Column& c : columns_) {
         auto* fresh = static_cast<std::byte*>(alignedAllocate(next * c.info->size, c.info->align));
@@ -162,7 +165,8 @@ std::size_t Archetype::addRow(Entity e) {
     // multiplying by it would quietly do nothing at all. The compiler emits a
     // trivial constructor for these types anyway, so the "fast path" bought
     // nothing to begin with.
-    for (Column& c : columns_) c.info->defaultConstruct(c.at(row));
+    for (Column& c : columns_)
+        c.info->defaultConstruct(c.at(row));
     return row;
 }
 
@@ -271,7 +275,8 @@ Archetype* World::getOrCreateArchetype(std::vector<ComponentId> ids) {
     }
 
     ComponentMask mask;
-    for (const ComponentId id : ids) mask.set(id);
+    for (const ComponentId id : ids)
+        mask.set(id);
 
     auto archetype = std::make_unique<Archetype>(mask, std::move(ids));
     archetype->index_ = static_cast<std::uint32_t>(archetypes_.size());

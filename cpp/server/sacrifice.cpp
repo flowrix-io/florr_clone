@@ -119,8 +119,8 @@ Entity GameServer::placeSacrifice() {
     world_.get<Lifetime>(sacrificeDrop_).remainingSeconds = kSacrificeDropLifetimeSeconds;
 
     // Laid silently: only the server log says it is there.
-    std::printf("[SACRIFICE] placed in %s at (%.0f, %.0f)\n", sacrificeMapLabel(hel).c_str(),
-                at.x, at.y);
+    std::printf("[SACRIFICE] placed in %s at (%.0f, %.0f)\n", sacrificeMapLabel(hel).c_str(), at.x,
+                at.y);
     return sacrificeDrop_;
 }
 
@@ -139,8 +139,8 @@ std::string GameServer::adminPlaceSacrifice() {
     const Vec2 at = world_.get<Transform>(drop).position;
     char coordinates[64];
     std::snprintf(coordinates, sizeof coordinates, "(%.0f, %.0f)", at.x, at.y);
-    return std::string(lying ? "One is already lying in " : "Placed one in ") +
-           sacrificeMapLabel(hel) + " at " + coordinates + ".";
+    return std::string(lying ? "One is already lying in " : "Placed one in ") + sacrificeMapLabel(hel) +
+           " at " + coordinates + ".";
 }
 
 void GameServer::offerSacrifice(Session& session, Entity corpse) {
@@ -209,8 +209,8 @@ void GameServer::offerSacrifice(Session& session, Entity corpse) {
                       " went unanswered: no Eternal, Apex or Universal can stand in a Prestige biome.";
                 break;
             case SpawnSystem::SacrificeOutcome::Taken:
-                why = "Your " + petalName + " went unanswered: an " +
-                      rarityLabel(ladderRarity(tier)) + " already roams this biome.";
+                why = "Your " + petalName + " went unanswered: an " + rarityLabel(ladderRarity(tier)) +
+                      " already roams this biome.";
                 break;
             default:
                 why = "Your " + petalName + " went unanswered: nothing lives here.";
@@ -235,8 +235,7 @@ void GameServer::offerSacrifice(Session& session, Entity corpse) {
     ritual.mobIndex = plan.mobIndex;
     ritual.rarity = plan.rarity;
     ritual.summonAtMillis = clockMillis_ + kSacrificeRitualMillis;
-    ritual.radius = content().mobStats(plan.mobIndex, plan.rarity).radius *
-                    kSacrificeRitualRadiusScale;
+    ritual.radius = content().mobStats(plan.mobIndex, plan.rarity).radius * kSacrificeRitualRadiusScale;
     ritual.ownerConnection = session.connection;
     const Entity e = world_.create();
     // Each ritual turned its own way: the star's points fall where they fall.
@@ -264,8 +263,8 @@ void GameServer::announceSacrificeSummon(Entity mob, Realm realm) {
     // Worded per recipient, as a boss spawn is: a player in the summon's own
     // biome is told it was summoned, everyone else -- the title screen included
     // -- that it was summoned "somewhere".
-    const std::string line = rarityBoldTag(type.rarity) + "A " + rarityLabel(type.rarity) + " " +
-                             name + " has been summoned";
+    const std::string line = rarityBoldTag(type.rarity) + "A " + rarityLabel(type.rarity) + " " + name +
+                             " has been summoned";
     announceByPlace(line + "!</b>", line + " somewhere!</b>", [&](const Session& session) {
         return session.playing() && !biome.empty() && biomeOfEntity(session.entity) == biome;
     });
@@ -291,8 +290,8 @@ void GameServer::sweepSacrificeStars(const std::vector<Entity>& rituals, double 
         for (const Entity e : rituals) {
             const Transform& star = world_.get<Transform>(e);
             if (star.realm == at.realm &&
-                insideSacrificeStar(star.position, star.angle,
-                                    world_.get<SacrificeRitual>(e).radius, at.position)) {
+                insideSacrificeStar(star.position, star.angle, world_.get<SacrificeRitual>(e).radius,
+                                    at.position)) {
                 return true;
             }
         }
@@ -373,13 +372,11 @@ void GameServer::serviceSacrificeRituals(double nowMillis) {
                 if (net::Connection* connection = listener_.find(session->connection)) {
                     const MobType& type = world_.get<MobType>(mob);
                     const char* label = rarityLabel(type.rarity);
-                    sendNotice(*connection, net::NoticeSeverity::Info,
-                               std::string("Your sacrifice summoned ") +
-                                   (std::string("AEIOU").find(label[0]) != std::string::npos
-                                        ? "an "
-                                        : "a ") +
-                                   label + " " +
-                                   content().mob(type.configIndex).name + ".");
+                    sendNotice(
+                        *connection, net::NoticeSeverity::Info,
+                        std::string("Your sacrifice summoned ") +
+                            (std::string("AEIOU").find(label[0]) != std::string::npos ? "an " : "a ") +
+                            label + " " + content().mob(type.configIndex).name + ".");
                 }
             }
             continue;

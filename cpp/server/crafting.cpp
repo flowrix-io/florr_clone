@@ -103,9 +103,9 @@ void GameServer::handleCraft(Session& session, net::Connection& connection, Byte
     PlayerRecord& record = liveRecord(session);
     // Past kMaxStackCount is more than any stack holds, so it is refused as
     // short rather than narrowed into a number that might not be.
-    const bool valid = count >= kCraftBatch &&
-                       count <= static_cast<std::uint32_t>(kMaxStackCount) &&
-                       craftsOutOf(rarity) && content().petalAllowedIn(petalIndex, session.accountRealm());
+    const bool valid = count >= kCraftBatch && count <= static_cast<std::uint32_t>(kMaxStackCount) &&
+                       craftsOutOf(rarity) &&
+                       content().petalAllowedIn(petalIndex, session.accountRealm());
     if (!valid || !takeFromInventory(record, petalIndex, rarity, static_cast<int>(count))) {
         w.boolean(false);
         w.u16(petalIndex);
@@ -134,8 +134,7 @@ void GameServer::handleCraft(Session& session, net::Connection& connection, Byte
     const std::uint16_t clover = content().petalIndex("clover");
     int clovers = 0;
     if (clover != kInvalidIndex) {
-        const std::size_t equipped =
-            std::min<std::size_t>(record.loadout.size(), kLoadoutActiveSlots);
+        const std::size_t equipped = std::min<std::size_t>(record.loadout.size(), kLoadoutActiveSlots);
         for (std::size_t i = 0; i < equipped; ++i) {
             if (!record.loadout[i].has_value()) continue;
             const StoredItem& slot = *record.loadout[i];
@@ -143,8 +142,7 @@ void GameServer::handleCraft(Session& session, net::Connection& connection, Byte
             if (content().petalIndex(slot.petalType) == clover) ++clovers;
         }
     }
-    const double chance =
-        std::min(1.0, craftSuccessChance(rarity) + kCloverCraftBonus * clovers);
+    const double chance = std::min(1.0, craftSuccessChance(rarity) + kCloverCraftBonus * clovers);
 
     // Rolled a ROUND at a time rather than an attempt at a time. Every attempt
     // costs at most five, so pool/5 attempts in a row are all affordable
@@ -161,8 +159,8 @@ void GameServer::handleCraft(Session& session, net::Connection& connection, Byte
         const std::int64_t attempts = pool / kCraftBatch;
         const std::int64_t wins = countSuccesses(rng_, attempts, chance);
         const std::int64_t losses = attempts - wins;
-        const std::int64_t lost = losses + 2 * countSuccesses(rng_, losses, 0.5) +
-                                  countSuccesses(rng_, losses, 0.5);
+        const std::int64_t lost =
+            losses + 2 * countSuccesses(rng_, losses, 0.5) + countSuccesses(rng_, losses, 0.5);
         pool -= wins * kCraftBatch + lost;
         crafted += wins;
     }
@@ -188,8 +186,7 @@ void GameServer::handleCraft(Session& session, net::Connection& connection, Byte
     sendProfile(session, connection);
 }
 
-void GameServer::handleOracleCraft(Session& session, net::Connection& connection,
-                                  ByteReader& reader) {
+void GameServer::handleOracleCraft(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint16_t petalIndex = reader.u16();
     const Rarity rarity = clampRarity(reader.u8());
     if (!reader.ok() || !session.authenticated()) return;
@@ -262,8 +259,8 @@ Entity GameServer::serviceAtHand(const Session& session, NpcService service, con
     // could name one could name one it is nowhere near. A corpse is not
     // standing at anything -- the death card is up, and the forge is still in
     // the menu.
-    const bool standing = session.playing() && world_.isAlive(session.entity) &&
-                          !world_.has<Dead>(session.entity);
+    const bool standing =
+        session.playing() && world_.isAlive(session.entity) && !world_.has<Dead>(session.entity);
     const Transform* body = standing ? world_.tryGet<Transform>(session.entity) : nullptr;
     if (body == nullptr) {
         refuse("You need to be standing at " + npc + ".");
@@ -342,11 +339,9 @@ double GameServer::traderWaitMillis(const std::string& userId) {
     return waitLeft(traderReadyAt_, userId, clockMillis_);
 }
 
-void GameServer::handleAssemble(Session& session, net::Connection& connection,
-                                ByteReader& reader) {
+void GameServer::handleAssemble(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint8_t rawRarity = reader.u8();
-    const Rarity rarity = rawRarity < kRarityCount
-                              ? static_cast<Rarity>(rawRarity) : Rarity::Common;
+    const Rarity rarity = rawRarity < kRarityCount ? static_cast<Rarity>(rawRarity) : Rarity::Common;
     const std::uint8_t recipeIndex = reader.u8();
     const int count = reader.u16();
     if (!reader.ok() || reader.remaining() != 0 || !session.authenticated()) return;
@@ -401,8 +396,7 @@ void GameServer::handleAssemble(Session& session, net::Connection& connection,
     const PlayerRecord& available = viewRecord(session);
     for (const AssemblyRecipe::Stack& input : recipe.inputs) {
         const std::int64_t need = recipe.takes(input.petal) * count;
-        if (need > kMaxStackCount ||
-            available.itemCount(rarity, inventoryKey(input.petal)) < need) {
+        if (need > kMaxStackCount || available.itemCount(rarity, inventoryKey(input.petal)) < need) {
             reply(0, "You don't have enough " + content().petal(input.petal).name + ".");
             resyncProfile(session, connection);
             return;
@@ -412,7 +406,7 @@ void GameServer::handleAssemble(Session& session, net::Connection& connection,
     // makes, before spending anything. Duplicate output rows add together.
     for (const AssemblyRecipe::Stack& output : recipe.outputs) {
         const std::int64_t after = available.itemCount(rarity, inventoryKey(output.petal)) +
-            (recipe.makes(output.petal) - recipe.takes(output.petal)) * count;
+                                   (recipe.makes(output.petal) - recipe.takes(output.petal)) * count;
         if (after > kMaxStackCount) {
             reply(0, "Your " + content().petal(output.petal).name + " stack is full.");
             resyncProfile(session, connection);
@@ -433,9 +427,9 @@ void GameServer::handleAssemble(Session& session, net::Connection& connection,
             taken.push_back(input.petal);
         }
         for (const AssemblyRecipe::Stack& output : recipe.outputs) {
-            giveToInventory(record, output.petal, rarity,
-                            static_cast<int>(std::min<std::int64_t>(output.count * count,
-                                                                    kMaxStackCount)));
+            giveToInventory(
+                record, output.petal, rarity,
+                static_cast<int>(std::min<std::int64_t>(output.count * count, kMaxStackCount)));
         }
     }
     database_.markDirty();
@@ -445,12 +439,10 @@ void GameServer::handleAssemble(Session& session, net::Connection& connection,
     // seats and greys whatever is now short.
     sendProfile(session, connection);
     announceRareCraft(session, recipe.outputs.front().petal, rarity,
-                      std::min<std::int64_t>(recipe.outputs.front().count * count,
-                                             kMaxStackCount));
+                      std::min<std::int64_t>(recipe.outputs.front().count * count, kMaxStackCount));
 }
 
-void GameServer::handleAbsorb(Session& session, net::Connection& connection,
-                              ByteReader& reader) {
+void GameServer::handleAbsorb(Session& session, net::Connection& connection, ByteReader& reader) {
     struct Stack {
         std::uint16_t petalIndex = kNoPetal;
         Rarity rarity = Rarity::Common;
@@ -483,8 +475,10 @@ void GameServer::handleAbsorb(Session& session, net::Connection& connection,
         // for the sum of them, and is checked against the bag as that.
         const std::uint32_t key = (std::uint32_t{stack.petalIndex} << 8) | rarity;
         const auto [it, fresh] = seen.emplace(key, stacks.size());
-        if (fresh) stacks.push_back(stack);
-        else stacks[it->second].count += stack.count;
+        if (fresh)
+            stacks.push_back(stack);
+        else
+            stacks[it->second].count += stack.count;
     }
     if (!reader.ok() || !session.authenticated()) return;
 
@@ -563,8 +557,7 @@ void GameServer::handleAbsorb(Session& session, net::Connection& connection,
     sendProfile(session, connection);
 }
 
-void GameServer::handleTitanForge(Session& session, net::Connection& connection,
-                                  ByteReader& reader) {
+void GameServer::handleTitanForge(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint16_t petalIndex = reader.u16();
     if (!reader.ok() || !session.authenticated()) return;
 
@@ -643,8 +636,7 @@ void GameServer::handleTitanForge(Session& session, net::Connection& connection,
     sendProfile(session, connection);
 }
 
-void GameServer::handleTitanHolder(Session& session, net::Connection& connection,
-                                   ByteReader& reader) {
+void GameServer::handleTitanHolder(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint16_t petalIndex = reader.u16();
     if (!reader.ok() || !session.authenticated()) return;
     if (!content().petalAllowedIn(petalIndex, session.accountRealm())) return;
@@ -719,8 +711,7 @@ int GameServer::takeUniversals(std::uint16_t petalIndex, const std::string& keep
     for (const std::string& userId : database_.playerIds()) {
         if (userId == keeperId) continue;
         const PlayerRecord* record = database_.findProgress(userId);
-        if (record != nullptr && holdsUniversal(*record, petalIndex) &&
-            tracksUniversals(userId)) {
+        if (record != nullptr && holdsUniversal(*record, petalIndex) && tracksUniversals(userId)) {
             holders.push_back(userId);
         }
     }
@@ -734,9 +725,9 @@ int GameServer::takeUniversals(std::uint16_t petalIndex, const std::string& keep
         // stack is (PlayerRecord::addItem). Only a forge refunds: a found
         // universal was paid for by nobody, and simply changes hands.
         const bool forged = how == UniversalTaken::Forged;
-        const int refund = forged ? static_cast<int>(std::min<std::int64_t>(
-                                        lost * kTitanForgeRefund, kMaxStackCount))
-                                  : 0;
+        const int refund =
+            forged ? static_cast<int>(std::min<std::int64_t>(lost * kTitanForgeRefund, kMaxStackCount))
+                   : 0;
         giveToInventory(record, petalIndex, Rarity::Apex, refund);
         taken += lost;
         const Account* holder = std::as_const(database_).findUserById(userId);
@@ -747,10 +738,10 @@ int GameServer::takeUniversals(std::uint16_t petalIndex, const std::string& keep
         // The account may be playing right now: its ring loses the petal and
         // its panels see the refund at once.
         const std::string text =
-            forged ? "Another player forged the Universal " + petal.name + ". You received " +
-                         std::to_string(refund) + " Apex " + petal.name + " back."
-                   : "Another player found the Universal " + petal.name +
-                         ". It has been taken from you.";
+            forged
+                ? "Another player forged the Universal " + petal.name + ". You received " +
+                      std::to_string(refund) + " Apex " + petal.name + " back."
+                : "Another player found the Universal " + petal.name + ". It has been taken from you.";
         for (auto& entry : sessions_) {
             Session& other = entry.second;
             if (!other.authenticated() || other.userId != userId) continue;
@@ -775,8 +766,8 @@ void GameServer::claimFoundUniversal(const Session& session, std::uint16_t petal
     universalHolders_[petalIndex] = HolderMemo{session.username, clockMillis_};
 }
 
-void GameServer::announceRareCraft(const Session& session, std::uint16_t petalIndex,
-                                   Rarity made, std::int64_t count) {
+void GameServer::announceRareCraft(const Session& session, std::uint16_t petalIndex, Rarity made,
+                                   std::int64_t count) {
     // The top three tiers only, and ONE line however many the batch produced,
     // naming the count ("xN") when it made more than one. A
     // universal is never crafted -- it is forged at a titan, one at a time --
@@ -792,18 +783,18 @@ void GameServer::announceRareCraft(const Session& session, std::uint16_t petalIn
     // rather than corrected: the line is the browser's, word for word. The
     // universal line is not the browser's, and says "The Universal": there is
     // only ever one of each petal at universal.
-    const std::string article =
-        forged ? "The"
-               : std::string("AEIOUaeiou").find(tier[0]) != std::string::npos ? "An" : "A";
-    const std::string petal = content().petal(petalIndex).name +
-                              (count > 1 ? " x" + std::to_string(count) : std::string());
+    const std::string article = forged                                                         ? "The"
+                                : std::string("AEIOUaeiou").find(tier[0]) != std::string::npos ? "An"
+                                                                                               : "A";
+    const std::string petal =
+        content().petal(petalIndex).name + (count > 1 ? " x" + std::to_string(count) : std::string());
     const std::string& playerName = session.nameplate();
 
     // Two renderings of one sentence: chat gets the marked-up one, and the
     // feed stores the flat one, because the panel draws glyph outlines and has
     // no parser to hand a tag to.
-    const std::string plain = article + " " + tier + " " + petal + verb + "@" +
-                              session.username + " [" + playerName + "]";
+    const std::string plain =
+        article + " " + tier + " " + petal + verb + "@" + session.username + " [" + playerName + "]";
     const std::string line = rarityBoldTag(made) + article + " " + tier + " " + petal + verb +
                              "<b style=\"color: #00ff00;\">@" + escapedMarkup(session.username) +
                              "</b> [<b style=\"color: yellow;\">" + escapedMarkup(playerName) +
@@ -816,10 +807,10 @@ void GameServer::announceRareCraft(const Session& session, std::uint16_t petalIn
     }
     broadcastChat(net::ChatChannel::System, "", line);
 
-    addNotification(forged                   ? "universal_craft"
-                    : made == Rarity::Apex   ? "apex_craft"
+    addNotification(forged                    ? "universal_craft"
+                    : made == Rarity::Apex    ? "apex_craft"
                     : made == Rarity::Eternal ? "unique_craft"
-                                             : "super_craft",
+                                              : "super_craft",
                     plain, content().petal(petalIndex).id);
 }
 

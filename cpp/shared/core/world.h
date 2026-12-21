@@ -43,7 +43,7 @@ struct Column {
 
 /// All entities sharing exactly one component set.
 class Archetype {
-public:
+  public:
     Archetype(ComponentMask mask, std::vector<ComponentId> ids);
     ~Archetype();
     Archetype(const Archetype&) = delete;
@@ -71,7 +71,7 @@ public:
 
     const Entity* entities() const { return entities_.data(); }
 
-private:
+  private:
     friend class World;
 
     /// Appends a default-constructed row for `e` and returns its index.
@@ -82,8 +82,8 @@ private:
     void reserve(std::size_t capacity);
 
     ComponentMask mask_;
-    std::vector<ComponentId> ids_;      // sorted ascending
-    std::vector<Column> columns_;       // parallel to ids_
+    std::vector<ComponentId> ids_; // sorted ascending
+    std::vector<Column> columns_;  // parallel to ids_
     std::int16_t columnOf_[kMaxComponents];
     std::vector<Entity> entities_;
     std::size_t count_ = 0;
@@ -96,7 +96,7 @@ private:
 // ---------------------------------------------------------------------------
 
 class World {
-public:
+  public:
     World();
     ~World();
     World(const World&) = delete;
@@ -147,8 +147,7 @@ public:
             ids.insert(std::lower_bound(ids.begin(), ids.end(), id), id);
             moveEntity(e, from, getOrCreateArchetype(std::move(ids)));
         }
-        return *reinterpret_cast<T*>(
-            archetypes_[slot.archetype]->column(id)->at(slot.row));
+        return *reinterpret_cast<T*>(archetypes_[slot.archetype]->column(id)->at(slot.row));
     }
 
     /// Adds `T` initialised to `value`, overwriting any existing component.
@@ -224,7 +223,7 @@ public:
     const std::vector<std::unique_ptr<Archetype>>& archetypes() const { return archetypes_; }
     std::size_t archetypeCount() const { return archetypes_.size(); }
 
-private:
+  private:
     struct Slot {
         std::uint32_t generation = 0;
         std::uint32_t archetype = 0;
@@ -258,7 +257,7 @@ private:
 /// away, and is the one way to make this slow.
 template <class... Ts>
 class Query {
-public:
+  public:
     explicit Query(World& world) : world_(&world), all_(maskOf<Ts...>()) {}
 
     /// Excludes entities carrying any of `Es`. Chainable at construction:
@@ -327,7 +326,8 @@ public:
     std::size_t count() {
         refresh();
         std::size_t n = 0;
-        for (const std::uint32_t ai : matched_) n += world_->archetypes()[ai]->count();
+        for (const std::uint32_t ai : matched_)
+            n += world_->archetypes()[ai]->count();
         return n;
     }
 
@@ -341,7 +341,7 @@ public:
         return NULL_ENTITY;
     }
 
-private:
+  private:
     void refresh() {
         const std::size_t total = world_->archetypeCount();
         if (seenArchetypes_ == total) return;
@@ -378,7 +378,7 @@ private:
 /// the systems of one tick flushes it -- an entity destroyed mid-tick is still
 /// alive, and still found by queries, until the reap.
 class CommandBuffer {
-public:
+  public:
     explicit CommandBuffer(World& world) : world_(&world) {}
 
     void destroy(Entity e) { destroys_.push_back(e); }
@@ -420,18 +420,20 @@ public:
         // and appending to a vector being iterated would invalidate it.
         auto deferred = std::move(deferred_);
         deferred_.clear();
-        for (auto& fn : deferred) fn(*world_);
+        for (auto& fn : deferred)
+            fn(*world_);
 
         auto destroys = std::move(destroys_);
         destroys_.clear();
-        for (const Entity e : destroys) world_->destroy(e);
+        for (const Entity e : destroys)
+            world_->destroy(e);
 
         // A destroy handler may have queued more; drain to a fixed point so a
         // chain (mob dies -> drops loot -> loot expires) never straddles ticks.
         if (!empty()) flush();
     }
 
-private:
+  private:
     World* world_;
     std::vector<Entity> destroys_;
     std::vector<std::function<void(World&)>> deferred_;

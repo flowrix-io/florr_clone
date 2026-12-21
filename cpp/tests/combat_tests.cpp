@@ -537,10 +537,10 @@ TEST(a_leech_spends_one_health_pool_however_many_bodies_are_hit) {
 
     // The ledger is the head's alone, wherever the swings landed, so the XP,
     // the loot slots and the kill gallery cannot pay a leech out ten times.
-    CHECK_EQ(a.world.get<Bounty>(chain[0]).contributors.size(), std::size_t(1));
-    CHECK_NEAR(a.world.get<Bounty>(chain[0]).contributors[0].damage, 60.0, 1e-9);
+    CHECK_EQ(a.world.get<Bounty>(chain[0]).contributors().size(), std::size_t(1));
+    CHECK_NEAR(a.world.get<Bounty>(chain[0]).contributors()[0].damage, 60.0, 1e-9);
     for (std::size_t i = 1; i < chain.size(); ++i) {
-        CHECK(a.world.get<Bounty>(chain[i]).contributors.empty());
+        CHECK(a.world.get<Bounty>(chain[i]).contributors().empty());
     }
 }
 
@@ -634,7 +634,7 @@ TEST(a_severed_leech_half_carries_the_pool_it_was_left_with) {
 
     a.combat.applyDamage(a.world, chain.back(), player, 25.0, 1010.0);
     for (std::size_t i = 1; i < chain.size(); ++i) CHECK_NEAR(a.health(chain[i]), 35.0, 1e-9);
-    CHECK_NEAR(a.world.get<Bounty>(chain[1]).contributors[0].damage, 25.0, 1e-9);
+    CHECK_NEAR(a.world.get<Bounty>(chain[1]).contributors()[0].damage, 25.0, 1e-9);
 }
 
 // ---------------------------------------------------------------------------
@@ -2321,8 +2321,8 @@ TEST(a_petal_hits_with_its_config_stats_and_its_own_cooldown) {
     CHECK(a.world.get<Knockback>(mob).impulse.x > 0.0);
     // Damage dealt by a petal is answerable to the flower wearing it.
     CHECK_EQ(CombatSystem::creditedPlayer(a.world, petal), player);
-    CHECK_NEAR(a.world.get<Bounty>(mob).contributors.at(0).damage, 10.0, 1e-9);
-    CHECK_EQ(a.world.get<Bounty>(mob).contributors.at(0).player, player);
+    CHECK_NEAR(a.world.get<Bounty>(mob).contributors().at(0).damage, 10.0, 1e-9);
+    CHECK_EQ(a.world.get<Bounty>(mob).contributors().at(0).player, player);
 
     // damageCooldown of 500ms, not the tick rate.
     a.step(net::kTickMillis, f.registry);
@@ -2343,7 +2343,7 @@ TEST(a_lent_petal_enters_its_damage_under_the_crowns_wearer) {
     const Entity petal = equipPetal(a, carrier, f.sting, Rarity::Common, {1025, 1000});
     a.world.get<PetalInstance>(petal).creditTo = champion;
     const auto ledgerOf = [&](Entity player) {
-        for (const Bounty::Share& share : a.world.get<Bounty>(mob).contributors) {
+        for (const Bounty::Share& share : a.world.get<Bounty>(mob).contributors()) {
             if (share.player == player) return share.damage;
         }
         return 0.0;
@@ -2741,10 +2741,10 @@ TEST(salt_deals_a_share_of_what_a_hit_took_back_to_the_mob_behind_it) {
     // goes in the mob's ledger against the flower that wore the salt.
     CHECK(a.world.get<Health>(mob).flashUntilMillis >= 1000.0 + kHurtFlashMillis);
     const Bounty& bounty = a.world.get<Bounty>(mob);
-    CHECK_EQ(bounty.contributors.size(), 1u);
-    if (!bounty.contributors.empty()) {
-        CHECK(bounty.contributors.front().player == player);
-        CHECK_NEAR(bounty.contributors.front().damage, 5.0, 1e-9);
+    CHECK_EQ(bounty.contributors().size(), 1u);
+    if (!bounty.contributors().empty()) {
+        CHECK(bounty.contributors().front().player == player);
+        CHECK_NEAR(bounty.contributors().front().damage, 5.0, 1e-9);
     }
 
     // What the flower LOST, not the swing: a shell that eats half the blow
@@ -5132,12 +5132,12 @@ TEST(a_colony_shares_a_hit_only_with_the_termites_in_reach_of_the_struck_one) {
     CHECK_NEAR(arena.health(d), 100.0, 1e-9);
     CHECK_NEAR(arena.health(rare), 100.0, 1e-9);
     const Bounty& shared = arena.world.get<Bounty>(b);
-    CHECK_EQ(shared.contributors.size(), std::size_t(1));
-    if (!shared.contributors.empty()) {
-        CHECK(shared.contributors[0].player == player);
-        CHECK_NEAR(shared.contributors[0].damage, 15.0, 1e-9);
+    CHECK_EQ(shared.contributors().size(), std::size_t(1));
+    if (!shared.contributors().empty()) {
+        CHECK(shared.contributors()[0].player == player);
+        CHECK_NEAR(shared.contributors()[0].damage, 15.0, 1e-9);
     }
-    CHECK(arena.world.get<Bounty>(c).contributors.empty());
+    CHECK(arena.world.get<Bounty>(c).contributors().empty());
 
     arena.combat.applyDamage(arena.world, common, player, 20.0, 2000.0);
     CHECK_NEAR(arena.health(common), 90.0, 1e-9);
@@ -5180,8 +5180,8 @@ TEST(a_colony_shares_every_hit_evenly_and_a_lone_termite_does_not) {
     for (const Entity termite : colony) CHECK_NEAR(arena.health(termite), 90.0, 1e-9);
     // The nest's ledger holds the whole swing, scaled to its own health.
     const Bounty& ledger = arena.world.get<Bounty>(nest);
-    CHECK_EQ(ledger.contributors.size(), std::size_t(1));
-    if (!ledger.contributors.empty()) CHECK_NEAR(ledger.contributors[0].damage, 30.0 * 750 / 300, 1e-9);
+    CHECK_EQ(ledger.contributors().size(), std::size_t(1));
+    if (!ledger.contributors().empty()) CHECK_NEAR(ledger.contributors()[0].damage, 30.0 * 750 / 300, 1e-9);
 
     // Shares that kill: each member dies on its own share, and the ones
     // already dead drop out of the split.

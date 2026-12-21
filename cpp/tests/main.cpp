@@ -653,9 +653,9 @@ TEST(bounty_credits_accumulate_per_player) {
     b.credit(a, 10);
     b.credit(c, 5);
     b.credit(a, 7);
-    CHECK_EQ(b.contributors.size(), std::size_t(2));
-    CHECK_NEAR(b.contributors[0].damage, 17.0, 1e-9);
-    CHECK_NEAR(b.contributors[1].damage, 5.0, 1e-9);
+    CHECK_EQ(b.contributors().size(), std::size_t(2));
+    CHECK_NEAR(b.contributors()[0].damage, 17.0, 1e-9);
+    CHECK_NEAR(b.contributors()[1].damage, 5.0, 1e-9);
 }
 
 TEST(components_can_all_be_attached_to_one_world) {

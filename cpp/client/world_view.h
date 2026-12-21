@@ -43,7 +43,7 @@ struct HealthBarEase {
     /// hit is timed on.
     void step(double targetHealth, double targetShield, double nowMillis, double dtSeconds);
 
-private:
+  private:
     /// The wire's health last frame. A drop in it is a hit -- rysteria's
     /// `damaged` flag, which this wire does not carry.
     double seenHealth_ = 1;
@@ -63,10 +63,10 @@ private:
 /// green has come within a thousandth of the health, so after a hit it holds
 /// while the green slides down and only then drains after it.
 struct MobPlateEase {
-    double health = 0;   ///< the green
-    double lag = 0;      ///< the red under it
-    double shield = 0;   ///< the white over it
-    double opacity = 0;  ///< the whole plate's, text included
+    double health = 0;  ///< the green
+    double lag = 0;     ///< the red under it
+    double shield = 0;  ///< the white over it
+    double opacity = 0; ///< the whole plate's, text included
 
     /// Settles every value where step() is heading, for scenes assembled
     /// without a stream (seedForTest), which should show the plate as it
@@ -213,7 +213,6 @@ struct RemoteEntity {
     /// jumping. Zero until the first frame has placed it.
     std::uint32_t frameNetId = 0;
 
-
     /// Smoothed eye-pupil offset in the flower's radius=25 local space.
     double eyeX = 0;
     double eyeY = 0;
@@ -228,8 +227,7 @@ struct RemoteEntity {
     /// flower's own: drawn turned outward and sized from `radius`.
     bool isRingPetal() const { return (spawnFlags & net::SpawnRingPetal) != 0; }
     bool isInvisibleMobPart() const {
-        return (kind == net::EntityKind::Mob || isRingPetal()) &&
-               (state & net::StateMobInvisible) != 0;
+        return (kind == net::EntityKind::Mob || isRingPetal()) && (state & net::StateMobInvisible) != 0;
     }
     /// A Petal record that is a loose body on the ground (wax): smoothed in
     /// the world rather than in its owner's frame, sized from `radius`, and
@@ -316,13 +314,11 @@ struct SelfState {
 };
 
 class WorldView {
-public:
+  public:
     /// Consumes a Snapshot payload. The message id must already be read.
     /// Returns false when the frame was truncated, in which case nothing is
     /// applied -- a half-read snapshot is worse than a skipped one.
-    bool applySnapshot(ByteReader& reader) {
-        return applySnapshot(reader, renderClockMillis());
-    }
+    bool applySnapshot(ByteReader& reader) { return applySnapshot(reader, renderClockMillis()); }
     /// `arrivedMillis` is when its bytes landed, on renderClockMillis().
     bool applySnapshot(ByteReader& reader, double arrivedMillis);
 
@@ -400,7 +396,7 @@ public:
     void setRealm(Realm realm);
     struct UniversalCue {
         std::uint32_t sequence = 0;
-        std::uint8_t phase = 255;  // no cue; 0 means timeout
+        std::uint8_t phase = 255; // no cue; 0 means timeout
     };
     const UniversalCue& universalCue() const { return universalCue_; }
     /// Changes even when a reconnect returns to the same realm at a higher
@@ -444,7 +440,7 @@ public:
     /// written here holds only until the stream disagrees with it.
     double interpolationDelayMillis = kMobRenderDelayMillis;
 
-private:
+  private:
     /// Records how much later than usual a snapshot landed and re-derives the
     /// playback delay from it: the longest gap the cadence produces, plus the
     /// worst lateness lately, plus a margin.

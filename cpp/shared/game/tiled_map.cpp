@@ -19,7 +19,10 @@ namespace {
 /// show and hide separately, and it is invisible to the game: every reader of
 /// elements() filters by kind before it looks at order, so only the order
 /// WITHIN a kind is observable, and that is the order they appear in here.
-constexpr struct { const char* layer; const char* kind; } kObjectLayers[] = {
+constexpr struct {
+    const char* layer;
+    const char* kind;
+} kObjectLayers[] = {
     {"spawns", "spawn"},
     {"player_spawns", "player_spawn"},
     {"teleporters", "teleporter"},
@@ -31,11 +34,14 @@ constexpr struct { const char* layer; const char* kind; } kObjectLayers[] = {
 /// Listed per kind rather than merged, so a property written onto the wrong
 /// object -- a `targetMap` on a spawn band, say -- is dropped here instead of
 /// reaching MapData and being acted on somewhere it means nothing.
-constexpr struct { const char* kind; const char* properties[9]; } kObjectProperties[] = {
-    {"spawn",        {"difficulty", "mobs", "singular", "respawnSeconds", "density", nullptr}},
+constexpr struct {
+    const char* kind;
+    const char* properties[9];
+} kObjectProperties[] = {
+    {"spawn", {"difficulty", "mobs", "singular", "respawnSeconds", "density", nullptr}},
     {"player_spawn", {"spawnId", "label", "color", "order", "backdrop", "biome", "pickable", nullptr}},
-    {"teleporter",   {"id", "to", "targetMap", "targetSpawn", "color", "radius", nullptr}},
-    {"npc",          {"npc", "rarity", nullptr}},
+    {"teleporter", {"id", "to", "targetMap", "targetSpawn", "color", "radius", nullptr}},
+    {"npc", {"npc", "rarity", nullptr}},
 };
 
 /// Tiled's flip flags, in the top three bits of a gid.
@@ -127,7 +133,8 @@ bool decodeLayer(const Json& layer, const std::string& path, std::vector<std::ui
     const Json& data = layer["data"];
     if (data.isArray()) {
         out.reserve(data.size());
-        for (const Json& cell : data.items()) out.push_back(static_cast<std::uint32_t>(cell.asInt64()));
+        for (const Json& cell : data.items())
+            out.push_back(static_cast<std::uint32_t>(cell.asInt64()));
         return true;
     }
     if (!data.isString()) {
@@ -233,8 +240,7 @@ double doubleSignedArea(const std::vector<Vec2>& points) {
 /// zero-sized rectangle or a shape whose points are all in a line comes to --
 /// are dropped: they cannot contain a point and cannot push a circle, so
 /// carrying them would only cost every query a few edges.
-void addRing(std::vector<Vec2> points, double scaleX, double scaleY,
-             std::vector<TiledShape>& out) {
+void addRing(std::vector<Vec2> points, double scaleX, double scaleY, std::vector<TiledShape>& out) {
     if (points.size() < 3) return;
     for (Vec2& point : points) {
         point.x *= scaleX;
@@ -280,7 +286,8 @@ void readTileShapes(const Json& tile, const Json& tileset, const std::string& ti
     if (!(spaceH > 0.0)) spaceH = tileset["tileheight"].asDouble();
     if (!(spaceW > 0.0) || !(spaceH > 0.0)) {
         contentWarning("[map] %s: tile \"%s\" has collision shapes but no tile size to "
-                       "read them in; ignoring them\n", path.c_str(), tileName.c_str());
+                       "read them in; ignoring them\n",
+                       path.c_str(), tileName.c_str());
         return;
     }
     const double scaleX = kTileSize / spaceW;
@@ -386,20 +393,19 @@ TileOrientation tileOrientation(std::uint8_t flags) {
     // collision shapes come through here too, blocks in the wrong corner of
     // most of the cells as well.
     static constexpr TileOrientation kOrientations[8] = {
-        {0.0, false},          // 0:   as drawn
-        {0.0, true},           // H:   mirrored
-        {kPi, true},           // V:   mirrored, half turn
-        {kPi, false},          // HV:  half turn
-        {-kPi * 0.5, true},    // D:   transpose
-        {kPi * 0.5, false},    // DH:  quarter turn clockwise
-        {-kPi * 0.5, false},   // DV:  quarter turn anticlockwise
-        {kPi * 0.5, true},     // DHV: anti-transpose
+        {0.0, false},        // 0:   as drawn
+        {0.0, true},         // H:   mirrored
+        {kPi, true},         // V:   mirrored, half turn
+        {kPi, false},        // HV:  half turn
+        {-kPi * 0.5, true},  // D:   transpose
+        {kPi * 0.5, false},  // DH:  quarter turn clockwise
+        {-kPi * 0.5, false}, // DV:  quarter turn anticlockwise
+        {kPi * 0.5, true},   // DHV: anti-transpose
     };
     return kOrientations[flags & 7u];
 }
 
-std::vector<TiledShape> orientTileShapes(const std::vector<TiledShape>& shapes,
-                                         std::uint8_t flags) {
+std::vector<TiledShape> orientTileShapes(const std::vector<TiledShape>& shapes, std::uint8_t flags) {
     std::vector<TiledShape> out;
     out.reserve(shapes.size());
     for (const TiledShape& shape : shapes) {
@@ -471,7 +477,10 @@ bool tileDecksWholeCell(const std::vector<TiledShape>& shapes, std::uint8_t flag
             const bool right = std::abs(p.x - box.right()) <= kSlack;
             const bool top = std::abs(p.y - box.top()) <= kSlack;
             const bool bottom = std::abs(p.y - box.bottom()) <= kSlack;
-            if (!(left || right) || !(top || bottom)) { onBox = false; break; }
+            if (!(left || right) || !(top || bottom)) {
+                onBox = false;
+                break;
+            }
             corners |= 1 << ((right ? 1 : 0) | (bottom ? 2 : 0));
         }
         if (!onBox || corners != 0b1111) continue;
@@ -486,9 +495,7 @@ bool tileDecksWholeCell(const std::vector<TiledShape>& shapes, std::uint8_t flag
 ShapeReach shapeReach(const Rect& bounds) {
     ShapeReach reach;
     if (bounds.w < 0.0 || bounds.h < 0.0) return reach;
-    const auto firstCell = [](double v) {
-        return static_cast<int>(std::floor(v / kTileSize));
-    };
+    const auto firstCell = [](double v) { return static_cast<int>(std::floor(v / kTileSize)); };
     // The cell the far edge is IN, not the one it merely reaches: a box ending
     // exactly on a boundary belongs to the cell before it. See ShapeReach.
     const auto lastCell = [](double v) {
@@ -569,8 +576,7 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
                    " cells, which is not a size a map can be";
         return false;
     }
-    const std::size_t cellCount =
-        static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_);
+    const std::size_t cellCount = static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_);
 
     // The map's OWN custom properties, as Tiled's Map Properties dialog
     // writes them. A map says things about itself that no object on it can --
@@ -595,14 +601,14 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
         const std::string source = reference["source"].asString();
         Json tileset;
         if (source.empty()) {
-            tileset = reference;                     // embedded in the map
+            tileset = reference; // embedded in the map
         } else if (!parseJsonFile(resolveRelative(path, source), tileset, errorOut)) {
             return false;
         }
         const std::string name = source.empty() ? tileset["name"].asString() : fileNameOf(source);
         if (firstGid < 1) {
-            errorOut = path + ": tileset \"" + name + "\" starts at gid " +
-                       std::to_string(firstGid) + "; gids start at 1";
+            errorOut = path + ": tileset \"" + name + "\" starts at gid " + std::to_string(firstGid) +
+                       "; gids start at 1";
             return false;
         }
         const int count = tileCountOf(tileset);
@@ -670,8 +676,7 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
                 // but NOT yet turned: the flip bits belong to the cell, not to
                 // the tile, and one tile serves all eight orientations.
                 readTileShapes(tile, tileset.json,
-                               entry.art.empty() ? ("gid " + std::to_string(entry.gid))
-                                                 : entry.art,
+                               entry.art.empty() ? ("gid " + std::to_string(entry.gid)) : entry.art,
                                path, entry.shapes);
                 if (!entry.art.empty()) {
                     const auto at = artIndexByName.find(entry.art);
@@ -679,8 +684,8 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
                         entry.artIndex = at->second;
                     } else {
                         if (artFiles_.size() >= kMaxArtFiles) {
-                            errorOut = path + " names more than " +
-                                       std::to_string(kMaxArtFiles) + " distinct artworks";
+                            errorOut = path + " names more than " + std::to_string(kMaxArtFiles) +
+                                       " distinct artworks";
                             return false;
                         }
                         entry.artIndex = static_cast<int>(artFiles_.size());
@@ -691,8 +696,10 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
             }
             // Something to print in a message about this tile, whatever the
             // tileset chose to say about it.
-            if (!entry.art.empty()) entry.name = entry.art;
-            else if (entry.name.empty()) entry.name = "gid " + std::to_string(entry.gid);
+            if (!entry.art.empty())
+                entry.name = entry.art;
+            else if (entry.name.empty())
+                entry.name = "gid " + std::to_string(entry.gid);
             paletteOfGid[static_cast<std::size_t>(entry.gid)] = static_cast<int>(palette_.size());
             palette_.push_back(std::move(entry));
         }
@@ -724,8 +731,7 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
         const std::uint64_t key = (static_cast<std::uint64_t>(typeIndex) << 3) | (flags & 7u);
         const auto found = reachOfPair.find(key);
         if (found != reachOfPair.end()) return found->second;
-        const ShapeReach reach =
-            shapeReach(orientedShapeBounds(palette_[typeIndex].shapes, flags));
+        const ShapeReach reach = shapeReach(orientedShapeBounds(palette_[typeIndex].shapes, flags));
         return reachOfPair.emplace(key, reach).first->second;
     };
     paintedOnBlocker_.assign(palette_.size(), 0);
@@ -759,7 +765,7 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
         for (std::size_t i = 0; i < cellCount; ++i) {
             const std::uint32_t raw = gids[i];
             const std::uint32_t gid = raw & kGidMask;
-            if (gid == 0) continue;   // an empty cell: nothing drawn, nothing collided with
+            if (gid == 0) continue; // an empty cell: nothing drawn, nothing collided with
             if (gid >= paletteOfGid.size() || paletteOfGid[gid] < 0) {
                 errorOut = path + ": cell " + std::to_string(i) + " of layer \"" + name +
                            "\" uses gid " + std::to_string(gid) + ", which no tileset defines";
@@ -847,8 +853,10 @@ bool TiledMap::load(const Json& map, const std::string& path, std::string& error
     for (std::size_t i = 0; i < cellCount; ++i) {
         const Tile tile = blockedCell[i] == 0 ? Tile::Open : Tile::Solid;
         tiles_[i] = static_cast<std::uint8_t>(tile);
-        if (tile == Tile::Solid) ++solidCells_;
-        else ++openCells_;
+        if (tile == Tile::Solid)
+            ++solidCells_;
+        else
+            ++openCells_;
     }
 
     // -- annotations --------------------------------------------------------
@@ -974,12 +982,14 @@ std::vector<std::string> TiledMap::strandedWaterTiles() const {
 
 namespace flix {
 
-bool decodeTiledLayerData(const Json& layer, const std::string& path,
-                          std::vector<std::uint32_t>& out, std::string& errorOut) {
+bool decodeTiledLayerData(const Json& layer, const std::string& path, std::vector<std::uint32_t>& out,
+                          std::string& errorOut) {
     out.clear();
     return decodeLayer(layer, path, out, errorOut);
 }
 
-Json tiledPropertiesOf(const Json& node) { return propertiesOf(node); }
+Json tiledPropertiesOf(const Json& node) {
+    return propertiesOf(node);
+}
 
 } // namespace flix

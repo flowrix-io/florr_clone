@@ -30,6 +30,15 @@
 namespace flix {
 namespace {
 
+// Flush between rows. A row larger than this is written in one piece.
+constexpr std::size_t kStagedWriteBytes = 64 * 1024;
+
+auto writeToFile(std::FILE* file) {
+    return [file](const std::string& bytes) {
+        return std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
+    };
+}
+
 #ifdef __EMSCRIPTEN__
 /// The size of `file` on the HOST's filesystem, asked of Node's own fs: -1
 /// when the host has no such file, -2 when there is no Node to ask -- a page,
@@ -41,6 +50,7 @@ namespace {
 /// because server/main.cpp mounts each host directory at its own absolute
 /// path.
 double hostFileSize(const std::string& file) {
+    // clang-format off
     return EM_ASM_DOUBLE({
         if (typeof process !== "object" || typeof require !== "function") return -2;
         try {
@@ -50,6 +60,7 @@ double hostFileSize(const std::string& file) {
             return -1;
         }
     }, file.c_str());
+    // clang-format on
 }
 #endif
 
@@ -70,7 +81,7 @@ std::optional<std::int64_t> parseUtcDate(const std::string& text) {
 }
 
 bool fileExists(const std::string& path) {
-    struct stat info {};
+    struct stat info{};
     return ::stat(path.c_str(), &info) == 0;
 }
 
@@ -85,13 +96,20 @@ bool fileExists(const std::string& path) {
 /// blocked.
 bool readWholeFile(const std::string& path, std::string& out, std::string& errorOut) {
     std::FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) { errorOut = path + ": cannot open for reading"; return false; }
+    if (!f) {
+        errorOut = path + ": cannot open for reading";
+        return false;
+    }
     out.clear();
     char chunk[64 * 1024];
-    while (std::size_t got = std::fread(chunk, 1, sizeof(chunk), f)) out.append(chunk, got);
+    while (std::size_t got = std::fread(chunk, 1, sizeof(chunk), f))
+        out.append(chunk, got);
     const bool failed = std::ferror(f) != 0;
     std::fclose(f);
-    if (failed) { errorOut = path + ": read error"; return false; }
+    if (failed) {
+        errorOut = path + ": read error";
+        return false;
+    }
     return true;
 }
 
@@ -114,14 +132,17 @@ void collectExtras(const Json& source, std::initializer_list<const char*> known,
 
 void appendExtras(const Json& extra, Json& out) {
     if (!extra.isObject()) return;
-    for (const std::string& key : extra.keys()) out[key] = extra[key];
+    for (const std::string& key : extra.keys())
+        out[key] = extra[key];
 }
 
 /// Timestamps go out as doubles rather than through Json's integer
 /// constructors: std::int64_t is `long` on Linux and `long long` on macOS, and
 /// only one of those has an exact overload. Unix millis are well inside a
 /// double's exact integer range for the next 200,000 years.
-Json millisJson(std::int64_t millis) { return Json(static_cast<double>(millis)); }
+Json millisJson(std::int64_t millis) {
+    return Json(static_cast<double>(millis));
+}
 
 /// Inventory keys that are no longer what the item is saved under, and the key
 /// each one became: the TypeScript build's consumables, as the bare keys it
@@ -224,8 +245,8 @@ PlayerRecord playerFromJson(const Json& value) {
         record.logoutSpot.health = std::clamp(spot["health"].asDouble(1), 0.0, 1.0);
         record.logoutSpot.savedAtMillis = static_cast<std::int64_t>(spot["savedAt"].asDouble(0));
     }
-    record.renderFlags = static_cast<std::uint32_t>(value["renderFlags"].asDouble(0)) &
-                         ~kRetiredRenderFlags;
+    record.renderFlags =
+        static_cast<std::uint32_t>(value["renderFlags"].asDouble(0)) & ~kRetiredRenderFlags;
     record.equippedSkinId = value["equippedSkinId"].asString();
     // Anything but a +1 or a -1 is no vote: a hand-edited 5 must not count
     // five times, nor a 0 as an entry that is there and says nothing.
@@ -262,7 +283,8 @@ PlayerRecord playerFromJson(const Json& value) {
             checkpoint.name = stored["name"].asString();
             checkpoint.difficulty = stored["difficulty"].asInt(0);
             // One that names no realm or no finite place leads nowhere.
-            if (checkpoint.map.empty() || !std::isfinite(checkpoint.x) || !std::isfinite(checkpoint.y)) continue;
+            if (checkpoint.map.empty() || !std::isfinite(checkpoint.x) || !std::isfinite(checkpoint.y))
+                continue;
             record.checkpoints.push_back(std::move(checkpoint));
         }
     }
@@ -295,8 +317,10 @@ PlayerRecord playerFromJson(const Json& value) {
     const auto readSlots = [](const Json& slots) {
         std::vector<std::optional<StoredItem>> out;
         for (const Json& slot : slots.items()) {
-            if (slot.isObject()) out.push_back(StoredItem::fromJson(slot));
-            else out.push_back(std::nullopt);
+            if (slot.isObject())
+                out.push_back(StoredItem::fromJson(slot));
+            else
+                out.push_back(std::nullopt);
         }
         return out;
     };
@@ -337,9 +361,32 @@ PlayerRecord playerFromJson(const Json& value) {
         }
     }
 
-    collectExtras(value, {"totalXP", "stars", "casinoChips", "killCoins", "casinoReadyAt", "dailyStreak", "lastStreakDate", "logoutSpot", "renderFlags",
-                          "equippedSkinId", "skinVotes", "favoriteSkins", "checkpoints", "inventory", "mobKills", "loadout",
-                          "loadoutInInventory", "loadoutPresets", "activeLoadoutPreset", "loadoutPresetSkills", "skills", "tp", "mazeTotalXP", "mazeSkills", "mazeTp"},
+    collectExtras(value,
+                  {"totalXP",
+                   "stars",
+                   "casinoChips",
+                   "killCoins",
+                   "casinoReadyAt",
+                   "dailyStreak",
+                   "lastStreakDate",
+                   "logoutSpot",
+                   "renderFlags",
+                   "equippedSkinId",
+                   "skinVotes",
+                   "favoriteSkins",
+                   "checkpoints",
+                   "inventory",
+                   "mobKills",
+                   "loadout",
+                   "loadoutInInventory",
+                   "loadoutPresets",
+                   "activeLoadoutPreset",
+                   "loadoutPresetSkills",
+                   "skills",
+                   "tp",
+                   "mazeTotalXP",
+                   "mazeSkills",
+                   "mazeTp"},
                   record.extra);
     return record;
 }
@@ -360,7 +407,8 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
         PlayerRecord stored;
         stored.inventory = record.inventory;
         for (const std::optional<StoredItem>& slot : record.loadout) {
-            if (slot && !slot->petalType.empty()) stored.addItem(slot->rarity, "petal_" + slot->petalType, 1);
+            if (slot && !slot->petalType.empty())
+                stored.addItem(slot->rarity, "petal_" + slot->petalType, 1);
         }
         out["inventory"] = std::move(stored.inventory);
     }
@@ -375,7 +423,8 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
     if (!record.loadout.empty()) out["loadout"] = writeSlots(record.loadout);
     if (!record.loadoutPresets.empty()) {
         Json presets = Json::object();
-        for (const auto& [name, slots] : record.loadoutPresets) presets[name] = writeSlots(slots);
+        for (const auto& [name, slots] : record.loadoutPresets)
+            presets[name] = writeSlots(slots);
         out["loadoutPresets"] = presets;
     }
     if (record.activeLoadoutPreset >= 0) out["activeLoadoutPreset"] = record.activeLoadoutPreset;
@@ -433,7 +482,8 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
     }
     if (!record.favoriteSkins.empty()) {
         Json favorites = Json::array();
-        for (const std::string& id : record.favoriteSkins) favorites.push(Json(id));
+        for (const std::string& id : record.favoriteSkins)
+            favorites.push(Json(id));
         out["favoriteSkins"] = std::move(favorites);
     }
     if (!record.checkpoints.empty()) {
@@ -444,7 +494,8 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
             entry["x"] = checkpoint.x;
             entry["y"] = checkpoint.y;
             char key[17];
-            std::snprintf(key, sizeof key, "%016llx", static_cast<unsigned long long>(checkpoint.section));
+            std::snprintf(key, sizeof key, "%016llx",
+                          static_cast<unsigned long long>(checkpoint.section));
             entry["section"] = std::string(key);
             entry["name"] = checkpoint.name;
             entry["difficulty"] = checkpoint.difficulty;
@@ -467,7 +518,9 @@ Json playerTree(const PlayerRecord& record, bool placeholders) {
     return out;
 }
 
-Json playerToJson(const PlayerRecord& record) { return playerTree(record, false); }
+Json playerToJson(const PlayerRecord& record) {
+    return playerTree(record, false);
+}
 
 /// One tier of the stored inventory as its text: the bag's tier, with the worn
 /// petals of that tier added back when any are worn. `worn` is whether any
@@ -493,8 +546,8 @@ std::string renderStoredTier(const PlayerRecord& record, const std::string& tier
 /// its tier: the bag's own value when nothing worn is of it, and otherwise
 /// the count with each worn one added back as that does, one at a time. For
 /// a stack the bag holds.
-void writeStoredStack(const PlayerRecord& record, const std::string& tier,
-                      const std::string& item, std::string& out) {
+void writeStoredStack(const PlayerRecord& record, const std::string& tier, const std::string& item,
+                      std::string& out) {
     const Json& held = std::as_const(record.inventory)[tier][item];
     PlayerRecord stored;
     bool worn = false;
@@ -521,7 +574,7 @@ void writeStoredStack(const PlayerRecord& record, const std::string& tier,
 /// worn petal lands in are copied; the rest are dumped where they stand.
 void writeStoredInventory(const PlayerRecord& record, std::string& out,
                           PlayerRecord::RenderedParts* cache = nullptr) {
-    std::vector<std::string> tiers;                     // first-touched order
+    std::vector<std::string> tiers; // first-touched order
     for (const std::optional<StoredItem>& slot : record.loadout) {
         if (!slot || slot->petalType.empty()) continue;
         const std::string tier = raritySaveKey(slot->rarity);
@@ -545,7 +598,8 @@ void writeStoredInventory(const PlayerRecord& record, std::string& out,
             out += ':';
             out += tierText(tier);
         };
-        for (const std::string& tier : record.inventory.keys()) put(tier);
+        for (const std::string& tier : record.inventory.keys())
+            put(tier);
         for (const std::string& tier : tiers) {
             if (!record.inventory.contains(tier)) put(tier);
         }
@@ -562,7 +616,8 @@ void writeStoredInventory(const PlayerRecord& record, std::string& out,
         PlayerRecord stored;
         stored.inventory = record.inventory;
         for (const std::optional<StoredItem>& slot : record.loadout) {
-            if (slot && !slot->petalType.empty()) stored.addItem(slot->rarity, "petal_" + slot->petalType, 1);
+            if (slot && !slot->petalType.empty())
+                stored.addItem(slot->rarity, "petal_" + slot->petalType, 1);
         }
         stored.inventory.dumpTo(out, 0, 0);
         return;
@@ -573,16 +628,19 @@ void writeStoredInventory(const PlayerRecord& record, std::string& out,
     std::vector<PlayerRecord> touched(tiers.size());
     for (std::size_t i = 0; i < tiers.size(); ++i) {
         touched[i].inventory = Json::object();
-        if (record.inventory.contains(tiers[i])) touched[i].inventory[tiers[i]] = record.inventory[tiers[i]];
+        if (record.inventory.contains(tiers[i]))
+            touched[i].inventory[tiers[i]] = record.inventory[tiers[i]];
     }
     for (const std::optional<StoredItem>& slot : record.loadout) {
         if (!slot || slot->petalType.empty()) continue;
         const std::string tier = raritySaveKey(slot->rarity);
-        const std::size_t i = static_cast<std::size_t>(std::find(tiers.begin(), tiers.end(), tier) - tiers.begin());
+        const std::size_t i =
+            static_cast<std::size_t>(std::find(tiers.begin(), tiers.end(), tier) - tiers.begin());
         touched[i].addItem(slot->rarity, "petal_" + slot->petalType, 1);
     }
     const auto tierText = [&](const std::string& tier) -> const Json& {
-        const std::size_t i = static_cast<std::size_t>(std::find(tiers.begin(), tiers.end(), tier) - tiers.begin());
+        const std::size_t i =
+            static_cast<std::size_t>(std::find(tiers.begin(), tiers.end(), tier) - tiers.begin());
         return i < tiers.size() ? std::as_const(touched[i].inventory)[tier] : record.inventory[tier];
     };
     // Tiers already in the bag keep their places; new ones follow, in the
@@ -637,8 +695,10 @@ std::string playerToText(const PlayerRecord& record) {
         if (key == "inventory") {
             writeStoredInventory(record, out, spliced ? &parts : nullptr);
         } else if (key == "mobKills") {
-            if (spliced) out += parts.mobKills;
-            else record.mobKills.dumpTo(out, 0, 0);
+            if (spliced)
+                out += parts.mobKills;
+            else
+                record.mobKills.dumpTo(out, 0, 0);
         } else {
             head[key].dumpTo(out, 0, 0);
         }
@@ -649,7 +709,10 @@ std::string playerToText(const PlayerRecord& record) {
 
 Account accountFromJson(const Json& value, const std::string& storedKey) {
     Account account;
-    if (!value.isObject()) { account.username = storedKey; return account; }
+    if (!value.isObject()) {
+        account.username = storedKey;
+        return account;
+    }
 
     account.id = value["id"].asString();
     account.username = value["username"].asString(storedKey);
@@ -666,8 +729,8 @@ Account accountFromJson(const Json& value, const std::string& storedKey) {
         // is not a whole number from 1 to 4 is the bottom tier, never the top.
         const Json& tier = value["adminTier"];
         const double number = tier.isNumber() ? tier.asDouble(0) : 0;
-        const bool whole = number >= kTopAdminTier && number <= kBottomAdminTier &&
-                           number == std::floor(number);
+        const bool whole =
+            number >= kTopAdminTier && number <= kBottomAdminTier && number == std::floor(number);
         account.adminTier = whole ? static_cast<int>(number) : kBottomAdminTier;
     }
     account.adminBanned = value["adminBanned"].asBool(false);
@@ -700,11 +763,29 @@ Account accountFromJson(const Json& value, const std::string& storedKey) {
     account.passwordChosen = value["passwordChosen"].asBool(true);
     account.profileHidden = value["profileHidden"].asBool(false);
 
-    collectExtras(value, {"id", "username", "password", "isPlainText", "admin", "owner",
-                          "adminTier", "adminBanned", "adminBannedAt", "adminBannedBy",
-                          "lastActiveAt", "muted", "mutedAt", "mutedBy", "muteHistory", "chatModerator",
-                          "chatModeratorBy", "createdAt", "createdFromHash", "guest",
-                          "passwordChosen", "profileHidden"},
+    collectExtras(value,
+                  {"id",
+                   "username",
+                   "password",
+                   "isPlainText",
+                   "admin",
+                   "owner",
+                   "adminTier",
+                   "adminBanned",
+                   "adminBannedAt",
+                   "adminBannedBy",
+                   "lastActiveAt",
+                   "muted",
+                   "mutedAt",
+                   "mutedBy",
+                   "muteHistory",
+                   "chatModerator",
+                   "chatModeratorBy",
+                   "createdAt",
+                   "createdFromHash",
+                   "guest",
+                   "passwordChosen",
+                   "profileHidden"},
                   account.extra);
     return account;
 }
@@ -861,8 +942,7 @@ void PlayerRecord::addItem(Rarity rarity, const std::string& itemType, int delta
     // Summed wide: a full stack plus one is past int, and the wrapped result
     // is negative -- which setItemCount reads as "erase the stack".
     const std::int64_t sum = static_cast<std::int64_t>(itemCount(rarity, itemType)) + delta;
-    setItemCount(rarity, itemType,
-                 static_cast<int>(std::min<std::int64_t>(sum, kMaxStackCount)));
+    setItemCount(rarity, itemType, static_cast<int>(std::min<std::int64_t>(sum, kMaxStackCount)));
 }
 
 int PlayerRecord::killCount(const std::string& mobType, Rarity rarity) const {
@@ -988,9 +1068,8 @@ void Database::putTable(const std::string& key, Json value, bool touched) {
     if (key == "chatTerms") reloadChatTerms();
 }
 
-void Database::drainReplica(
-    const std::function<void(const std::string&, const std::string&)>& row,
-    const std::function<void(const std::string&, const std::string&)>& table) {
+void Database::drainReplica(const std::function<void(const std::string&, const std::string&)>& row,
+                            const std::function<void(const std::string&, const std::string&)>& table) {
     players_.drainTouched(playerToText, row);
     users_.forgetTouched();
     sessions_.forgetTouched();
@@ -1007,10 +1086,14 @@ std::vector<std::pair<Database::Part, std::string>> Database::everyRow() const {
     std::vector<std::pair<Part, std::string>> rows;
     rows.reserve(users_.size() + players_.size() + sessions_.size() + otherTop_.size());
     // Who before what: a copy cut off part way is at least people's accounts.
-    for (const std::string& key : users_.keys()) rows.emplace_back(Part::Users, key);
-    for (const std::string& key : players_.keys()) rows.emplace_back(Part::Players, key);
-    for (const std::string& key : sessions_.keys()) rows.emplace_back(Part::Sessions, key);
-    for (const std::string& key : otherTop_.keys()) rows.emplace_back(Part::Tables, key);
+    for (const std::string& key : users_.keys())
+        rows.emplace_back(Part::Users, key);
+    for (const std::string& key : players_.keys())
+        rows.emplace_back(Part::Players, key);
+    for (const std::string& key : sessions_.keys())
+        rows.emplace_back(Part::Sessions, key);
+    for (const std::string& key : otherTop_.keys())
+        rows.emplace_back(Part::Tables, key);
     return rows;
 }
 
@@ -1041,15 +1124,23 @@ bool Database::rowText(Part part, const std::string& key, std::string& out) cons
     return false;
 }
 
-void Database::openCopy() { reset(); }
+void Database::openCopy() {
+    reset();
+}
 
 void Database::putRow(Part part, const std::string& key, std::string text) {
     // Touched only once there is a file for the journal to follow.
     const bool kept = !path_.empty();
     switch (part) {
-        case Part::Players: players_.insertText(key, std::move(text), kept); break;
-        case Part::Users: users_.insertText(key, std::move(text), kept); break;
-        case Part::Sessions: sessions_.insertText(key, std::move(text), kept); break;
+        case Part::Players:
+            players_.insertText(key, std::move(text), kept);
+            break;
+        case Part::Users:
+            users_.insertText(key, std::move(text), kept);
+            break;
+        case Part::Sessions:
+            sessions_.insertText(key, std::move(text), kept);
+            break;
         case Part::Tables:
             // Only ever its text: the value is there to say it exists.
             otherTop_[key] = Json(true);
@@ -1066,9 +1157,24 @@ void Database::putRow(Part part, const std::string& key, std::string text) {
 void Database::eraseRow(Part part, const std::string& key) {
     const bool kept = !path_.empty();
     switch (part) {
-        case Part::Players: if (kept) players_.erase(key); else players_.forget(key); break;
-        case Part::Users: if (kept) users_.erase(key); else users_.forget(key); break;
-        case Part::Sessions: if (kept) sessions_.erase(key); else sessions_.forget(key); break;
+        case Part::Players:
+            if (kept)
+                players_.erase(key);
+            else
+                players_.forget(key);
+            break;
+        case Part::Users:
+            if (kept)
+                users_.erase(key);
+            else
+                users_.forget(key);
+            break;
+        case Part::Sessions:
+            if (kept)
+                sessions_.erase(key);
+            else
+                sessions_.forget(key);
+            break;
         case Part::Tables:
             otherTop_.erase(key);
             otherTopText_.erase(key);
@@ -1142,13 +1248,12 @@ bool Database::load(const std::string& path, std::string& errorOut) {
     // File order is not creation order, and creatorStanding walks newest first
     // and stops at its window.
     for (auto& entry : usersByCreator_) {
-        std::stable_sort(entry.second.begin(), entry.second.end(),
-                         [&](const std::string& a, const std::string& b) {
-                             const Account* left = std::as_const(*this).findUserById(a);
-                             const Account* right = std::as_const(*this).findUserById(b);
-                             return (left ? left->createdAtMillis : 0) <
-                                    (right ? right->createdAtMillis : 0);
-                         });
+        std::stable_sort(
+            entry.second.begin(), entry.second.end(), [&](const std::string& a, const std::string& b) {
+                const Account* left = std::as_const(*this).findUserById(a);
+                const Account* right = std::as_const(*this).findUserById(b);
+                return (left ? left->createdAtMillis : 0) < (right ? right->createdAtMillis : 0);
+            });
     }
     // Every row was inserted by the parse, which counts as a change; what the
     // tables hold now is exactly the snapshot plus the journal, both already
@@ -1165,7 +1270,7 @@ bool Database::load(const std::string& path, std::string& errorOut) {
     // Every row is uncached straight off the parse. Paying for that here, at
     // boot, is what keeps the FIRST save -- thirty seconds in, with the
     // players who reconnected after a restart already on -- off the tick.
-    lastSaveBytes_ = serialise().size();
+    lastSaveBytes_ = writeSnapshot({}, SnapshotFormat::Compact, {});
     return true;
 }
 
@@ -1262,7 +1367,9 @@ void Database::setChatTermEdits(const ChatTermEdits& edits) {
     reloadChatTerms();
 }
 
-void Database::reloadChatTerms() { chatTerms_ = chatTermEdits().applied(); }
+void Database::reloadChatTerms() {
+    chatTerms_ = chatTermEdits().applied();
+}
 
 bool Database::addressBlocked(const char* table, const std::string& addressHash) const {
     if (addressHash.empty()) return false;
@@ -1329,103 +1436,143 @@ std::vector<Database::AddressBlock> Database::signupBlocks() const {
     return addressBlocks("signupBlocks");
 }
 
-static std::string accountToText(const Account& account) { return accountToJson(account).dump(0); }
-static std::string sessionToText(const Database::Session& session) { return sessionToJson(session).dump(0); }
+static std::string accountToText(const Account& account) {
+    return accountToJson(account).dump(0);
+}
+static std::string sessionToText(const Database::Session& session) {
+    return sessionToJson(session).dump(0);
+}
 
-Json playerRecordJson(const PlayerRecord& record) { return playerToJson(record); }
-std::string playerRecordText(const PlayerRecord& record) { return playerToText(record); }
-PlayerRecord parsePlayerRecord(const Json& value) { return playerFromJson(value); }
-Json accountRecordJson(const Account& account) { return accountToJson(account); }
+Json playerRecordJson(const PlayerRecord& record) {
+    return playerToJson(record);
+}
+std::string playerRecordText(const PlayerRecord& record) {
+    return playerToText(record);
+}
+PlayerRecord parsePlayerRecord(const Json& value) {
+    return playerFromJson(value);
+}
+Json accountRecordJson(const Account& account) {
+    return accountToJson(account);
+}
 Account parseAccountRecord(const Json& value, const std::string& storedKey) {
     return accountFromJson(value, storedKey);
 }
 
-Json Database::toJson() const {
-    Json players = Json::object();
-    for (const std::string& userId : players_.keys()) {
-        players[userId] = playerToJson(*players_.find(userId));
-    }
-    Json users = Json::object();
-    for (const std::string& name : users_.keys()) {
-        users[name] = accountToJson(*users_.find(name));
-    }
-    Json sessions = Json::object();
-    for (const std::string& tokenHash : sessions_.keys()) {
-        sessions[tokenHash] = sessionToJson(*sessions_.find(tokenHash));
-    }
+std::vector<std::string> Database::snapshotSections() const {
+    // Keep the file's original order. Older databases may have no sessions.
+    auto sections = topKeyOrder_;
+    const auto missing = [&](const char* name) {
+        return std::find(sections.begin(), sections.end(), name) == sections.end();
+    };
+    if (missing("players")) sections.push_back("players");
+    if (missing("users")) sections.push_back("users");
+    if (missing("sessions") && sessions_.size() > 0) sections.push_back("sessions");
+    return sections;
+}
 
-    // Rebuild in the order the file was read in, so a save diffs cleanly
-    // against the backup it came from.
+Json Database::toJson() const {
     Json root = Json::object();
-    bool wrotePlayers = false, wroteUsers = false, wroteSessions = false;
-    for (const std::string& key : topKeyOrder_) {
-        if (key == "players") { root["players"] = players; wrotePlayers = true; }
-        else if (key == "users") { root["users"] = users; wroteUsers = true; }
-        else if (key == "sessions") { root["sessions"] = sessions; wroteSessions = true; }
-        else { root[key] = otherTop_[key]; }
+    for (const auto& name : snapshotSections()) {
+        Json& table = root[name];
+        if (name == "players") {
+            table = Json::object();
+            for (const auto& id : players_.keys())
+                table[id] = playerToJson(*players_.find(id));
+        } else if (name == "users") {
+            table = Json::object();
+            for (const auto& key : users_.keys())
+                table[key] = accountToJson(*users_.find(key));
+        } else if (name == "sessions") {
+            table = Json::object();
+            for (const auto& key : sessions_.keys())
+                table[key] = sessionToJson(*sessions_.find(key));
+        } else {
+            table = otherTop_[name];
+        }
     }
-    if (!wrotePlayers) root["players"] = players;
-    if (!wroteUsers) root["users"] = users;
-    // `sessions` is created lazily, matching the old server: a database that
-    // has never issued one does not grow an empty key for it.
-    if (!wroteSessions && sessions.size() > 0) root["sessions"] = sessions;
     return root;
 }
 
-std::string Database::serialise() const { return serialiseWith({}); }
+std::string Database::serialise() const {
+    std::string text;
+    text.reserve(lastSaveBytes_ + lastSaveBytes_ / 16);
+    writeSnapshot({}, SnapshotFormat::Compact, [&](const std::string& chunk) {
+        text += chunk;
+        return true;
+    });
+    return text;
+}
 
-std::string Database::serialiseWith(const std::string& journalId) const {
-    // toJson()'s layout, written straight out. Building that tree copied every
-    // inventory in the file twice before dump() walked it a third time, all on
-    // the tick; here an untouched row is one append of text it already had.
+std::size_t Database::writeSnapshot(const std::string& journalId, SnapshotFormat format,
+                                    const std::function<bool(const std::string&)>& consume) const {
+    const bool pretty = format == SnapshotFormat::Pretty;
+    std::size_t written = 0;
     std::string out;
-    out.reserve(lastSaveBytes_ + lastSaveBytes_ / 16);
-    bool firstKey = true;
-    const auto key = [&](const std::string& name) {
-        out += firstKey ? '{' : ',';
-        firstKey = false;
-        jsonEscapeTo(out, name);
-        out += ':';
+    const auto flush = [&] {
+        if (consume && !consume(out)) return false;
+        written += out.size();
+        out.clear();
+        return true;
     };
-    const auto table = [&](const auto& rows, const auto& toJson) {
-        if (rows.size() == 0) { out += "{}"; return; }
-        char separator = '{';
-        for (const std::string& rowKey : rows.keys()) {
-            out += separator;
-            separator = ',';
-            jsonEscapeTo(out, rowKey);
-            out += ':';
-            out += rows.text(rowKey, toJson);
+    const auto key = [&](const std::string& name, int depth, bool first) {
+        if (!first) out += ',';
+        if (pretty) {
+            out += '\n';
+            out.append(2 * depth, ' ');
         }
-        out += '}';
+        jsonEscapeTo(out, name);
+        out += pretty ? ": " : ":";
     };
-    const auto players = [&] { key("players"); table(players_, playerToText); };
-    const auto users = [&] { key("users"); table(users_, accountToText); };
-    const auto sessions = [&] { key("sessions"); table(sessions_, sessionToText); };
 
-    bool wrotePlayers = false, wroteUsers = false, wroteSessions = false;
-    for (const std::string& name : topKeyOrder_) {
-        if (name == "players") { players(); wrotePlayers = true; }
-        else if (name == "users") { users(); wroteUsers = true; }
-        else if (name == "sessions") { sessions(); wroteSessions = true; }
-        else {
+    // Backups use the same two-space indentation as toJson().dump(2).
+    // Only one row needs a temporary JSON tree. Ordinary saves reuse cached text.
+    const auto table = [&](const auto& rows, const auto& toText, const auto& toJson) {
+        out += '{';
+        bool first = true;
+        for (const auto& id : rows.keys()) {
+            key(id, 2, first);
+            first = false;
+            if (pretty)
+                toJson(*rows.find(id)).dumpTo(out, 2, 2);
+            else
+                out += rows.text(id, toText);
+            if (out.size() >= kStagedWriteBytes && !flush()) return false;
+        }
+        if (pretty && !first) out += "\n  ";
+        out += '}';
+        return true;
+    };
+
+    out += '{';
+    bool first = true;
+    for (const auto& name : snapshotSections()) {
+        key(name, 1, first);
+        first = false;
+        if (name == "players") {
+            if (!table(players_, playerToText, playerToJson)) return 0;
+        } else if (name == "users") {
+            if (!table(users_, accountToText, accountToJson)) return 0;
+        } else if (name == "sessions") {
+            if (!table(sessions_, sessionToText, sessionToJson)) return 0;
+        } else if (pretty) {
+            otherTop_[name].dumpTo(out, 2, 1);
+        } else {
             auto it = otherTopText_.find(name);
             if (it == otherTopText_.end()) {
                 it = otherTopText_.emplace(name, otherTop_[name].dump(0)).first;
             }
-            key(name);
             out += it->second;
         }
+        if (out.size() >= kStagedWriteBytes && !flush()) return 0;
     }
-    if (!wrotePlayers) players();
-    if (!wroteUsers) users();
-    if (!wroteSessions && sessions_.size() > 0) sessions();
     if (!journalId.empty()) {
-        key("journal");
-        out += jsonEscape(journalId);
+        key("journal", 1, first);
+        jsonEscapeTo(out, journalId);
     }
+    if (pretty) out += '\n';
     out += '}';
-    return out;
+    return flush() ? written : 0;
 }
 
 namespace {
@@ -1449,18 +1596,16 @@ bool Database::save() {
     // stay marked, so they reach whichever journal follows -- this snapshot's
     // when the rename below lands, the old one's when it does not.
     const std::string nextJournalId = crypto::secureRandom().hex(8);
-    const std::string text = serialiseWith(nextJournalId);
-    lastSaveBytes_ = text.size();
     const std::string tmp = path_ + ".tmp";
 
     std::FILE* file = std::fopen(tmp.c_str(), "wb");
     if (!file) return false;
-    const std::size_t written = text.empty() ? 0 : std::fwrite(text.data(), 1, text.size(), file);
+    const auto written = writeSnapshot(nextJournalId, SnapshotFormat::Compact, writeToFile(file));
     const bool flushed = std::fflush(file) == 0;
     // Through the real descriptor: ::fsync is a no-op on emscripten's NODEFS.
     if (flushed) syncDescriptor(::fileno(file));
     const bool closed = std::fclose(file) == 0;
-    if (written != text.size() || !flushed || !closed) {
+    if (written == 0 || !flushed || !closed) {
         std::remove(tmp.c_str());
         return false;
     }
@@ -1470,9 +1615,8 @@ bool Database::save() {
     // truncated file is a SHORT one, which a length compare catches for free.
     // Re-parsing the file instead would cost megabytes of work per save to
     // catch a corruption mode a healthy filesystem does not produce.
-    struct stat info {};
-    if (::stat(tmp.c_str(), &info) != 0 ||
-        static_cast<std::size_t>(info.st_size) != text.size()) {
+    struct stat info{};
+    if (::stat(tmp.c_str(), &info) != 0 || static_cast<std::size_t>(info.st_size) != written) {
         std::remove(tmp.c_str());
         return false;
     }
@@ -1483,6 +1627,7 @@ bool Database::save() {
         std::remove(tmp.c_str());
         return false;
     }
+    lastSaveBytes_ = written;
     // The new name on the disk before the journal it names replaces the old
     // one: the other order can leave the OLD snapshot beside the NEW journal.
     syncDirectoryOf(path_, true);
@@ -1512,6 +1657,7 @@ namespace {
 /// is synced directly.
 void syncDescriptor(int fd) {
 #ifdef __EMSCRIPTEN__
+    // clang-format off
     EM_ASM({
         try {
             const stream = FS.getStream($0);
@@ -1519,6 +1665,7 @@ void syncDescriptor(int fd) {
         } catch (e) {
         }
     }, fd);
+    // clang-format on
 #else
     ::fsync(fd);
 #endif
@@ -1532,8 +1679,10 @@ void syncDescriptor(int fd) {
 /// for a path the tick is on.
 void syncDirectoryOf(const std::string& path, bool wait) {
     const std::size_t slash = path.find_last_of('/');
-    const std::string dir = slash == std::string::npos ? "." : (slash == 0 ? "/" : path.substr(0, slash));
+    const std::string dir =
+        slash == std::string::npos ? "." : (slash == 0 ? "/" : path.substr(0, slash));
 #ifdef __EMSCRIPTEN__
+    // clang-format off
     EM_ASM({
         if (typeof require !== "function") return;
         const fs = require("fs");
@@ -1549,6 +1698,7 @@ void syncDirectoryOf(const std::string& path, bool wait) {
             fs.fsync(fd, () => fs.close(fd, () => {}));
         });
     }, dir.c_str(), wait ? 1 : 0);
+    // clang-format on
 #else
     (void)wait;
     const int fd = ::open(dir.c_str(), O_RDONLY);
@@ -1567,6 +1717,7 @@ void syncDirectoryOf(const std::string& path, bool wait) {
 /// path rather than borrowing a descriptor, so closing ours meanwhile is safe.
 int startPathSync(const std::string& path) {
 #ifdef __EMSCRIPTEN__
+    // clang-format off
     return EM_ASM_INT({
         if (typeof require !== "function") return 0;
         const g = globalThis;
@@ -1583,6 +1734,7 @@ int startPathSync(const std::string& path) {
         });
         return id;
     }, path.c_str());
+    // clang-format on
 #else
     const int fd = ::open(path.c_str(), O_RDONLY);
     if (fd >= 0) {
@@ -1598,6 +1750,7 @@ int startPathSync(const std::string& path) {
 int pollPathSync(int ticket) {
 #ifdef __EMSCRIPTEN__
     if (ticket == 0) return 1;
+    // clang-format off
     return EM_ASM_INT({
         const g = globalThis;
         if (!g.flixSyncs || !g.flixSyncs.has($0)) return 1;
@@ -1605,6 +1758,7 @@ int pollPathSync(int ticket) {
         if (state !== 0) g.flixSyncs.delete($0);
         return state;
     }, ticket);
+    // clang-format on
 #else
     (void)ticket;
     return 1;
@@ -1619,12 +1773,14 @@ int pollPathSync(int ticket) {
 /// (natively, in a page, or when the link fails) and the rename simply pays.
 bool retireForRename(const std::string& path, const std::string& retired) {
 #ifdef __EMSCRIPTEN__
+    // clang-format off
     return EM_ASM_INT({
         if (typeof require !== "function") return 0;
         const fs = require("fs");
         try { fs.unlinkSync(UTF8ToString($1)); } catch (e) {}
         try { fs.linkSync(UTF8ToString($0), UTF8ToString($1)); return 1; } catch (e) { return 0; }
     }, path.c_str(), retired.c_str()) != 0;
+    // clang-format on
 #else
     (void)path;
     (void)retired;
@@ -1634,9 +1790,11 @@ bool retireForRename(const std::string& path, const std::string& retired) {
 
 void dropRetired(const std::string& retired) {
 #ifdef __EMSCRIPTEN__
+    // clang-format off
     EM_ASM({
         try { require("fs").unlink(UTF8ToString($0), () => {}); } catch (e) {}
     }, retired.c_str());
+    // clang-format on
 #else
     std::remove(retired.c_str());
 #endif
@@ -1707,8 +1865,10 @@ void applyJournalLine(Json& root, Json& line) {
         if (!table.isObject()) continue;
         for (const std::string& key : rows.keys()) {
             Json& row = rows[key];
-            if (row.isNull()) table.erase(key);
-            else table[key] = std::move(row);
+            if (row.isNull())
+                table.erase(key);
+            else
+                table[key] = std::move(row);
         }
     }
     // Patches on rows the snapshot or an earlier line holds whole (see
@@ -1763,8 +1923,10 @@ void applyJournalLine(Json& root, Json& line) {
             // The three modelled collections and the id are never tables.
             if (key == "players" || key == "users" || key == "sessions" || key == "journal") continue;
             Json& value = tables[key];
-            if (value.isNull()) root.erase(key);
-            else root[key] = std::move(value);
+            if (value.isNull())
+                root.erase(key);
+            else
+                root[key] = std::move(value);
         }
     }
 }
@@ -1773,21 +1935,25 @@ std::string journalHeader(const std::string& id) {
     return "{\"journal\":" + jsonEscape(id) + "}\n";
 }
 
-}  // namespace
+} // namespace
 
 namespace durable {
 
 bool appendWhole(int& fd, std::uint64_t& length, const std::string& text) {
     return flix::appendWhole(fd, length, text);
 }
-int beginSync(const std::string& path) { return startPathSync(path); }
-int syncState(int ticket) { return pollPathSync(ticket); }
+int beginSync(const std::string& path) {
+    return startPathSync(path);
+}
+int syncState(int ticket) {
+    return pollPathSync(ticket);
+}
 
 } // namespace durable
 
 /// The size of `path` as this process's filesystem sees it, or -1.
 static double journalFileSize(const std::string& path) {
-    struct stat info {};
+    struct stat info{};
     return ::stat(path.c_str(), &info) == 0 ? static_cast<double>(info.st_size) : -1.0;
 }
 
@@ -1837,18 +2003,21 @@ void Database::replayJournal(Json& root) {
     // deletion a restart got in ahead of (see retireForRename).
     {
         const std::size_t slash = path_.find_last_of('/');
-        const std::string directory = slash == std::string::npos ? "." : (slash == 0 ? "/" : path_.substr(0, slash));
+        const std::string directory =
+            slash == std::string::npos ? "." : (slash == 0 ? "/" : path_.substr(0, slash));
         const std::string base = slash == std::string::npos ? path_ : path_.substr(slash + 1);
         if (DIR* dir = ::opendir(directory.c_str())) {
             std::vector<std::string> doomed;
             while (const dirent* entry = ::readdir(dir)) {
                 const std::string name = entry->d_name;
-                if (name.compare(0, base.size(), base) == 0 && name.find(".retired-", base.size()) != std::string::npos) {
+                if (name.compare(0, base.size(), base) == 0 &&
+                    name.find(".retired-", base.size()) != std::string::npos) {
                     doomed.push_back(directory + "/" + name);
                 }
             }
             ::closedir(dir);
-            for (const std::string& file : doomed) std::remove(file.c_str());
+            for (const std::string& file : doomed)
+                std::remove(file.c_str());
         }
     }
 
@@ -1951,14 +2120,15 @@ void Database::replayJournal(Json& root) {
     }
     const double onDisk = journalFileSize(path);
     if (onDisk > static_cast<double>(goodBytes)) {
-        journalNote_ = "journal: dropped an unfinished last line (" +
-                       std::to_string(static_cast<long long>(onDisk) - static_cast<long long>(goodBytes)) +
-                       " bytes) -- the process died mid-append, before anything in it was sent";
+        journalNote_ =
+            "journal: dropped an unfinished last line (" +
+            std::to_string(static_cast<long long>(onDisk) - static_cast<long long>(goodBytes)) +
+            " bytes) -- the process died mid-append, before anything in it was sent";
     }
     if (::truncate(path.c_str(), static_cast<off_t>(goodBytes)) != 0) {
         setAside("untruncatable");
         startJournal(journalId_);
-        journalBroken_ = true;  // as above
+        journalBroken_ = true; // as above
         return;
     }
     journalFd_ = ::open(path.c_str(), O_WRONLY | O_APPEND);
@@ -2015,17 +2185,22 @@ bool Database::flushJournal() {
         line += '}';
     };
     if (onRowWritten) {
-        for (const std::string& key : players_.touchedKeys()) onRowWritten(Part::Players, key);
-        for (const std::string& key : users_.touchedKeys()) onRowWritten(Part::Users, key);
-        for (const std::string& key : sessions_.touchedKeys()) onRowWritten(Part::Sessions, key);
-        for (const std::string& key : touchedTop_) onRowWritten(Part::Tables, key);
+        for (const std::string& key : players_.touchedKeys())
+            onRowWritten(Part::Players, key);
+        for (const std::string& key : users_.touchedKeys())
+            onRowWritten(Part::Users, key);
+        for (const std::string& key : sessions_.touchedKeys())
+            onRowWritten(Part::Sessions, key);
+        for (const std::string& key : touchedTop_)
+            onRowWritten(Part::Tables, key);
     }
     // Before the rows written whole, while they are still marked as such:
     // those carry everything their patches would.
     takePatches(line, any);
     section("players", players_, playerToText);
     if (onAccountWritten && users_.anyTouched()) {
-        for (const std::string& key : users_.touchedKeys()) onAccountWritten(key);
+        for (const std::string& key : users_.touchedKeys())
+            onAccountWritten(key);
     }
     section("users", users_, accountToText);
     section("sessions", sessions_, sessionToText);
@@ -2053,8 +2228,10 @@ bool Database::flushJournal() {
         line += '}';
         touchedTop_.clear();
     }
-    if (any) line += "}\n";
-    else line.resize(lineStart);
+    if (any)
+        line += "}\n";
+    else
+        line.resize(lineStart);
 
     if (journalBacklog_.empty()) return true;
     if (!appendJournal(journalBacklog_)) {
@@ -2088,17 +2265,13 @@ bool Database::wantsSaveNow() const {
 
 namespace {
 
-/// What a slice stages before handing it to the file: big enough that the
-/// write count stays small, small enough that no one write is a stall.
-constexpr std::size_t kStagedWriteBytes = 64 * 1024;
-
 double steadyMillisNow() {
     return std::chrono::duration<double, std::milli>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
 
-}  // namespace
+} // namespace
 
 bool Database::beginBackgroundSave() {
     if (save_ != nullptr || loadFailed_ || path_.empty()) return false;
@@ -2133,15 +2306,7 @@ bool Database::beginBackgroundSave() {
     journalNextFd_ = fd;
     journalNextBytes_ = nextBytes;
 
-    // serialiseWith's order: the file's own keys, then the three collections
-    // where the file never had them.
-    job->sections = topKeyOrder_;
-    const auto has = [&](const char* name) {
-        return std::find(job->sections.begin(), job->sections.end(), name) != job->sections.end();
-    };
-    if (!has("players")) job->sections.push_back("players");
-    if (!has("users")) job->sections.push_back("users");
-    if (!has("sessions") && sessions_.size() > 0) job->sections.push_back("sessions");
+    job->sections = snapshotSections();
     job->staged.reserve(2 * kStagedWriteBytes);
     save_ = std::move(job);
     // Anything from here on marks it again; a save that fails puts it back.
@@ -2196,7 +2361,7 @@ bool Database::assembleSlice(double budgetMillis) {
     // back for an erase ahead of it (watchCursor). Rows inserted since the
     // start are appended, so they are reached too; a row is read as it is
     // when the walk gets to it.
-    const auto walk = [&](auto& rows, const auto& toText) -> int {   // 1 done, 0 out of time, -1 failed
+    const auto walk = [&](auto& rows, const auto& toText) -> int { // 1 done, 0 out of time, -1 failed
         if (!job.inTable) {
             key(job.sections[job.section]);
             job.inTable = true;
@@ -2228,9 +2393,12 @@ bool Database::assembleSlice(double budgetMillis) {
     while (job.section < job.sections.size()) {
         const std::string& name = job.sections[job.section];
         int state = 1;
-        if (name == "players") state = walk(players_, playerToText);
-        else if (name == "users") state = walk(users_, accountToText);
-        else if (name == "sessions") state = walk(sessions_, sessionToText);
+        if (name == "players")
+            state = walk(players_, playerToText);
+        else if (name == "users")
+            state = walk(users_, accountToText);
+        else if (name == "sessions")
+            state = walk(sessions_, sessionToText);
         else {
             auto it = otherTopText_.find(name);
             if (it == otherTopText_.end()) {
@@ -2266,7 +2434,7 @@ Database::SaveProgress Database::serviceBackgroundSave(double budgetMillis) {
         // full disk leaves.
         const bool closed = ::close(job.fd) == 0;
         job.fd = -1;
-        struct stat info {};
+        struct stat info{};
         if (!closed || ::stat(job.tmpPath.c_str(), &info) != 0 ||
             static_cast<std::uint64_t>(info.st_size) != job.written) {
             return failBackgroundSave("the staged file is not the size written");
@@ -2375,11 +2543,14 @@ bool Database::backup(const std::string& label, BackupInfo& out, std::string& er
     std::string safeLabel;
     for (const char c : lowerCase(label)) {
         const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
-        if (ok) safeLabel.push_back(c);
-        else if (!safeLabel.empty() && safeLabel.back() != '-') safeLabel.push_back('-');
+        if (ok)
+            safeLabel.push_back(c);
+        else if (!safeLabel.empty() && safeLabel.back() != '-')
+            safeLabel.push_back('-');
         if (safeLabel.size() >= 40) break;
     }
-    while (!safeLabel.empty() && safeLabel.back() == '-') safeLabel.pop_back();
+    while (!safeLabel.empty() && safeLabel.back() == '-')
+        safeLabel.pop_back();
     if (safeLabel.empty()) safeLabel = "manual";
 
     const std::string directory = backupDirectory();
@@ -2398,25 +2569,20 @@ bool Database::backup(const std::string& label, BackupInfo& out, std::string& er
                   static_cast<int>(rest / 3600000), static_cast<int>(rest / 60000 % 60),
                   static_cast<int>(rest / 1000 % 60), static_cast<int>(rest % 1000));
 
-    const std::string file =
-        directory + "/inventory-" + stamp + "-" + safeLabel + kSnapshotSuffix;
-    // Pretty-printed, as the reference writes it: a backup is read by a person
-    // trying to rescue an account, not by the loader's hot path.
-    const std::string text = toJson().dump(2);
-
+    const std::string file = directory + "/inventory-" + stamp + "-" + safeLabel + kSnapshotSuffix;
     std::FILE* handle = std::fopen(file.c_str(), "wb");
     if (handle == nullptr) {
         errorOut = "could not open " + file;
         return false;
     }
-    const std::size_t written = text.empty() ? 0 : std::fwrite(text.data(), 1, text.size(), handle);
+    const auto written = writeSnapshot({}, SnapshotFormat::Pretty, writeToFile(handle));
     const bool flushed = std::fflush(handle) == 0;
     if (flushed) syncDescriptor(::fileno(handle));
     const bool closed = std::fclose(handle) == 0;
 
-    struct stat info {};
-    if (written != text.size() || !flushed || !closed || ::stat(file.c_str(), &info) != 0 ||
-        static_cast<std::size_t>(info.st_size) != text.size()) {
+    struct stat info{};
+    if (written == 0 || !flushed || !closed || ::stat(file.c_str(), &info) != 0 ||
+        static_cast<std::size_t>(info.st_size) != written) {
         std::remove(file.c_str());
         errorOut = "the snapshot did not write in full";
         return false;
@@ -2433,7 +2599,7 @@ bool Database::backup(const std::string& label, BackupInfo& out, std::string& er
     // browser storage, so a snapshot there would be gone at the next reload,
     // and it is refused in the same way, in words that fit.
     const double onHost = hostFileSize(file);
-    if (onHost != static_cast<double>(text.size())) {
+    if (onHost != static_cast<double>(written)) {
         std::remove(file.c_str());
         errorOut = onHost == -2
                        ? std::string("this build keeps its database in browser storage and has no "
@@ -2445,7 +2611,7 @@ bool Database::backup(const std::string& label, BackupInfo& out, std::string& er
 #endif
 
     out.file = file;
-    out.bytes = text.size();
+    out.bytes = written;
     out.modifiedMillis = millis;
 
     // Pruning is best-effort: it must never turn a good backup into a failure.
@@ -2456,8 +2622,7 @@ bool Database::backup(const std::string& label, BackupInfo& out, std::string& er
     std::vector<BackupInfo> own;
     for (BackupInfo& info : listBackups()) {
         const std::size_t slash = info.file.find_last_of('/');
-        if (isOwnSnapshotName(slash == std::string::npos ? info.file
-                                                          : info.file.substr(slash + 1))) {
+        if (isOwnSnapshotName(slash == std::string::npos ? info.file : info.file.substr(slash + 1))) {
             own.push_back(std::move(info));
         }
     }
@@ -2477,7 +2642,7 @@ std::vector<Database::BackupInfo> Database::listBackups() const {
         if (name.rfind("inventory-", 0) != 0) continue;
         if (name.size() < 5 || name.compare(name.size() - 5, 5, ".json") != 0) continue;
         const std::string full = directory + "/" + name;
-        struct stat info {};
+        struct stat info{};
         if (::stat(full.c_str(), &info) != 0) continue;
         out.push_back({full, static_cast<std::size_t>(info.st_size),
                        static_cast<std::int64_t>(info.st_mtime) * 1000});
@@ -2573,8 +2738,8 @@ bool Database::validUsername(const std::string& username, std::string& reasonOut
     // control characters, right-to-left overrides -- is refused at the door
     // rather than sanitised at every place a name is used.
     for (char c : username) {
-        const bool allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                             (c >= '0' && c <= '9') || c == '_';
+        const bool allowed =
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
         if (!allowed) {
             reasonOut = "Username may only contain letters, digits and underscore.";
             return false;
@@ -2592,8 +2757,7 @@ bool Database::validUsername(const std::string& username, std::string& reasonOut
     // one; the player is not shown it. Only asked of a new name: an account
     // that already holds one signs in without coming through here.
     if (const std::string word = blockedWordInName(username, terms); !word.empty()) {
-        std::printf("[names] refused the username \"%s\" (\"%s\")\n", username.c_str(),
-                    word.c_str());
+        std::printf("[names] refused the username \"%s\" (\"%s\")\n", username.c_str(), word.c_str());
         reasonOut = "That username is not allowed. Pick another.";
         return false;
     }
@@ -2636,7 +2800,8 @@ std::string Database::newUserId() {
         id.reserve(sizeof(raw));
         // The modulo bias is real and irrelevant: an id has to be unique, not
         // uniform, and 12 base-36 characters is ~62 bits either way.
-        for (std::uint8_t byte : raw) id.push_back(kAlphabet[byte % 36]);
+        for (std::uint8_t byte : raw)
+            id.push_back(kAlphabet[byte % 36]);
         if (usersById_.find(id) == usersById_.end()) return id;
     }
     return {};
@@ -2680,8 +2845,10 @@ Database::CreatorStanding Database::creatorStanding(const std::string& addressHa
         if (account == nullptr || account->createdFromHash != addressHash) continue;
         if (account->createdAtMillis < now - standingWindowMillis) break;
         const PlayerRecord* record = findProgress(*it);
-        if (record != nullptr && !isStarterProgress(*record)) ++standing.played;
-        else if (account->createdAtMillis >= now - idleWindowMillis) ++standing.idleToday;
+        if (record != nullptr && !isStarterProgress(*record))
+            ++standing.played;
+        else if (account->createdAtMillis >= now - idleWindowMillis)
+            ++standing.idleToday;
     }
     return standing;
 }
@@ -2845,7 +3012,8 @@ bool Database::eraseUser(const std::string& username) {
         const Session* session = std::as_const(sessions_).find(tokenHash);
         if (session != nullptr && session->userId == userId) doomedTokens.push_back(tokenHash);
     }
-    for (const std::string& tokenHash : doomedTokens) sessions_.erase(tokenHash);
+    for (const std::string& tokenHash : doomedTokens)
+        sessions_.erase(tokenHash);
 
     if (const auto made = usersByCreator_.find(account->createdFromHash);
         made != usersByCreator_.end()) {
@@ -3022,7 +3190,8 @@ int Database::revokeSessionsForUser(const std::string& username) {
         const Session* session = std::as_const(sessions_).find(tokenHash);
         if (session && session->username == username) doomed.push_back(tokenHash);
     }
-    for (const std::string& tokenHash : doomed) sessions_.erase(tokenHash);
+    for (const std::string& tokenHash : doomed)
+        sessions_.erase(tokenHash);
     if (!doomed.empty()) markDirty();
     return static_cast<int>(doomed.size());
 }
@@ -3034,7 +3203,8 @@ int Database::pruneExpiredSessions() {
         const Session* session = std::as_const(sessions_).find(tokenHash);
         if (session && session->expiresAtMillis <= now) doomed.push_back(tokenHash);
     }
-    for (const std::string& tokenHash : doomed) sessions_.erase(tokenHash);
+    for (const std::string& tokenHash : doomed)
+        sessions_.erase(tokenHash);
     if (!doomed.empty()) markDirty();
     return static_cast<int>(doomed.size());
 }
@@ -3237,8 +3407,10 @@ void Database::setLiveProgress(const std::string& userId, bool maze, double tota
     PlayerRecord* record = patchRow(userId, patch);
     if (record == nullptr) record = &progress(userId);
     record->rendered.keep = true;
-    if (maze) record->mazeTotalXp = totalXp;
-    else record->totalXp = totalXp;
+    if (maze)
+        record->mazeTotalXp = totalXp;
+    else
+        record->totalXp = totalXp;
     record->stars = stars;
     if (patch != nullptr) patch->progress = true;
     markDirty();

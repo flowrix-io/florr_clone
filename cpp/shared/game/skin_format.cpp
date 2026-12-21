@@ -53,9 +53,12 @@ std::string sanitizeLine(const std::string& raw, std::size_t maxLen) {
 
 const char* kindNoun(SkinKind kind) {
     switch (kind) {
-        case SkinKind::Petal: return "Petal";
-        case SkinKind::Mob: return "Mob";
-        case SkinKind::Skin: break;
+        case SkinKind::Petal:
+            return "Petal";
+        case SkinKind::Mob:
+            return "Mob";
+        case SkinKind::Skin:
+            break;
     }
     return "Skin";
 }
@@ -64,25 +67,40 @@ const char* kindNoun(SkinKind kind) {
 
 const char* skinKindName(SkinKind kind) {
     switch (kind) {
-        case SkinKind::Petal: return "petal";
-        case SkinKind::Mob: return "mob";
-        case SkinKind::Skin: break;
+        case SkinKind::Petal:
+            return "petal";
+        case SkinKind::Mob:
+            return "mob";
+        case SkinKind::Skin:
+            break;
     }
     return "skin";
 }
 
 bool parseSkinKind(const std::string& word, SkinKind& out) {
-    if (word.empty() || word == "skin") { out = SkinKind::Skin; return true; }
-    if (word == "petal") { out = SkinKind::Petal; return true; }
-    if (word == "mob") { out = SkinKind::Mob; return true; }
+    if (word.empty() || word == "skin") {
+        out = SkinKind::Skin;
+        return true;
+    }
+    if (word == "petal") {
+        out = SkinKind::Petal;
+        return true;
+    }
+    if (word == "mob") {
+        out = SkinKind::Mob;
+        return true;
+    }
     return false;
 }
 
 const char* creationAiName(CreationAi ai) {
     switch (ai) {
-        case CreationAi::Neutral: return "neutral";
-        case CreationAi::Hostile: return "hostile";
-        case CreationAi::Passive: break;
+        case CreationAi::Neutral:
+            return "neutral";
+        case CreationAi::Hostile:
+            return "hostile";
+        case CreationAi::Passive:
+            break;
     }
     return "passive";
 }
@@ -115,8 +133,8 @@ CreationStats sanitizeCreationStats(SkinKind kind, CreationStats s) {
     s.damage = clampNum(s.damage, limits.minDamage, limits.maxDamage, fallback.damage);
     s.health = clampNum(s.health, limits.minHealth, limits.maxHealth, fallback.health);
     s.size = clampNum(s.size, limits.minSize, limits.maxSize, fallback.size);
-    s.reloadSeconds = clampNum(s.reloadSeconds, kMinCreationReloadSeconds,
-                               kMaxCreationReloadSeconds, fallback.reloadSeconds);
+    s.reloadSeconds = clampNum(s.reloadSeconds, kMinCreationReloadSeconds, kMaxCreationReloadSeconds,
+                               fallback.reloadSeconds);
     s.count = std::clamp(s.count, 1, kMaxCreationCount);
     s.speed = clampNum(s.speed, 0.0, kMaxCreationSpeed, fallback.speed);
     if (s.ai != CreationAi::Passive && s.ai != CreationAi::Neutral && s.ai != CreationAi::Hostile) {
@@ -175,39 +193,75 @@ CreationStats sanitizeCreationStats(SkinKind kind, CreationStats s) {
 
 const char* skinShapeTypeName(SkinShapeType t) {
     switch (t) {
-        case SkinShapeType::Circle: return "circle";
-        case SkinShapeType::Ellipse: return "ellipse";
-        case SkinShapeType::Rect: return "rect";
-        case SkinShapeType::Polygon: return "polygon";
-        case SkinShapeType::Line: return "line";
-        case SkinShapeType::Curve: return "curve";
+        case SkinShapeType::Circle:
+            return "circle";
+        case SkinShapeType::Ellipse:
+            return "ellipse";
+        case SkinShapeType::Rect:
+            return "rect";
+        case SkinShapeType::Polygon:
+            return "polygon";
+        case SkinShapeType::Line:
+            return "line";
+        case SkinShapeType::Curve:
+            return "curve";
     }
     return "circle";
 }
 
 bool parseSkinShapeType(const std::string& word, SkinShapeType& out) {
-    if (word == "circle") { out = SkinShapeType::Circle; return true; }
-    if (word == "ellipse") { out = SkinShapeType::Ellipse; return true; }
-    if (word == "rect") { out = SkinShapeType::Rect; return true; }
-    if (word == "polygon") { out = SkinShapeType::Polygon; return true; }
-    if (word == "line") { out = SkinShapeType::Line; return true; }
-    if (word == "curve") { out = SkinShapeType::Curve; return true; }
+    if (word == "circle") {
+        out = SkinShapeType::Circle;
+        return true;
+    }
+    if (word == "ellipse") {
+        out = SkinShapeType::Ellipse;
+        return true;
+    }
+    if (word == "rect") {
+        out = SkinShapeType::Rect;
+        return true;
+    }
+    if (word == "polygon") {
+        out = SkinShapeType::Polygon;
+        return true;
+    }
+    if (word == "line") {
+        out = SkinShapeType::Line;
+        return true;
+    }
+    if (word == "curve") {
+        out = SkinShapeType::Curve;
+        return true;
+    }
     return false;
 }
 
 const char* skinGradientName(SkinGradient g) {
     switch (g) {
-        case SkinGradient::Linear: return "linear";
-        case SkinGradient::Radial: return "radial";
-        case SkinGradient::None: break;
+        case SkinGradient::Linear:
+            return "linear";
+        case SkinGradient::Radial:
+            return "radial";
+        case SkinGradient::None:
+            break;
     }
     return "none";
 }
 
 bool parseSkinGradient(const std::string& word, SkinGradient& out) {
-    if (word == "none" || word.empty()) { out = SkinGradient::None; return true; }
-    if (word == "linear") { out = SkinGradient::Linear; return true; }
-    if (word == "radial") { out = SkinGradient::Radial; return true; }
+    if (word == "none" || word.empty()) {
+        out = SkinGradient::None;
+        return true;
+    }
+    if (word == "linear") {
+        out = SkinGradient::Linear;
+        return true;
+    }
+    if (word == "radial") {
+        out = SkinGradient::Radial;
+        return true;
+    }
     return false;
 }
 
@@ -239,8 +293,8 @@ std::string sanitizeSkinName(const std::string& raw) {
     std::string kept;
     for (const char c : raw) {
         const auto u = static_cast<unsigned char>(c);
-        const bool word = (u >= '0' && u <= '9') || (u >= 'A' && u <= 'Z') ||
-                          (u >= 'a' && u <= 'z') || u == '_';
+        const bool word =
+            (u >= '0' && u <= '9') || (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z') || u == '_';
         if (word || c == ' ' || c == '-') kept += c;
     }
     // `.replace(/\s+/g, ' ').trim()`: runs collapse to one space, and a run at
@@ -311,13 +365,13 @@ bool sanitizeSkinShape(SkinShape s, SkinShape& out) {
             break;
         case SkinShapeType::Polygon: {
             std::vector<double> pts;
-            for (std::size_t i = 0; i + 1 < s.points.size() &&
-                                    pts.size() < static_cast<std::size_t>(kMaxPolyPoints) * 2;
+            for (std::size_t i = 0;
+                 i + 1 < s.points.size() && pts.size() < static_cast<std::size_t>(kMaxPolyPoints) * 2;
                  i += 2) {
                 pts.push_back(clampNum(s.points[i], -kSkinCoordLimit, kSkinCoordLimit, 0.0));
                 pts.push_back(clampNum(s.points[i + 1], -kSkinCoordLimit, kSkinCoordLimit, 0.0));
             }
-            if (pts.size() < 6) return false;   // fewer than three points
+            if (pts.size() < 6) return false; // fewer than three points
             s.points = std::move(pts);
             break;
         }
@@ -328,8 +382,7 @@ bool sanitizeSkinShape(SkinShape s, SkinShape& out) {
     return true;
 }
 
-SkinCheck sanitizeSkin(const std::string& name, const std::vector<SkinShape>& shapes,
-                       SkinKind kind) {
+SkinCheck sanitizeSkin(const std::string& name, const std::vector<SkinShape>& shapes, SkinKind kind) {
     SkinCheck check;
     check.name = sanitizeSkinName(name);
     if (check.name.empty()) {
@@ -376,7 +429,8 @@ void writeSkinShape(ByteWriter& w, const SkinShape& s) {
     // reader and garble every shape after this one.
     const std::size_t pairs = std::min<std::size_t>(s.points.size() / 2, 255);
     w.u8(static_cast<std::uint8_t>(pairs));
-    for (std::size_t i = 0; i < pairs * 2; ++i) w.f32(static_cast<float>(s.points[i]));
+    for (std::size_t i = 0; i < pairs * 2; ++i)
+        w.f32(static_cast<float>(s.points[i]));
     // The gradient: its kind, then -- only for a gradient -- the end colour
     // and the angle. A solid shape costs one byte more than it used to.
     w.u8(static_cast<std::uint8_t>(s.grad));
@@ -408,7 +462,8 @@ bool readSkinShape(ByteReader& r, SkinShape& out) {
     s.stroke = r.str();
     const std::uint8_t pointPairs = r.u8();
     s.points.reserve(static_cast<std::size_t>(pointPairs) * 2);
-    for (int i = 0; i < pointPairs * 2; ++i) s.points.push_back(r.f32());
+    for (int i = 0; i < pointPairs * 2; ++i)
+        s.points.push_back(r.f32());
     // Any nonzero kind carries its colour and angle, so a kind this build
     // does not know still leaves the reader in step; it paints solid.
     const std::uint8_t grad = r.u8();
@@ -493,7 +548,7 @@ bool readCreationStats(ByteReader& r, CreationStats& out) {
     // An AI this build does not know is a passive one: the record was read
     // whole either way, so the reader is still in step.
     s.ai = ai <= static_cast<std::uint8_t>(CreationAi::Hostile) ? static_cast<CreationAi>(ai)
-                                                                  : CreationAi::Passive;
+                                                                : CreationAi::Passive;
     out = std::move(s);
     return true;
 }
@@ -507,8 +562,9 @@ void writeCustomSkin(ByteWriter& w, const CustomSkin& skin) {
     w.u32(skin.likes);
     w.u32(skin.dislikes);
     const std::size_t count = std::min(skin.shapes.size(), static_cast<std::size_t>(kMaxSkinShapes));
-    w.u16(static_cast<std::uint16_t>(count));   // u16: kMaxSkinShapes is past a byte
-    for (std::size_t i = 0; i < count; ++i) writeSkinShape(w, skin.shapes[i]);
+    w.u16(static_cast<std::uint16_t>(count)); // u16: kMaxSkinShapes is past a byte
+    for (std::size_t i = 0; i < count; ++i)
+        writeSkinShape(w, skin.shapes[i]);
     w.u8(static_cast<std::uint8_t>(skin.kind));
     if (skin.kind != SkinKind::Skin) writeCreationStats(w, skin.stats);
 }
@@ -582,7 +638,8 @@ Json skinToJson(const CustomSkin& skin) {
         putIf(j, "cy2", s.cy2, s.t == SkinShapeType::Curve);
         if (s.t == SkinShapeType::Polygon) {
             Json points = Json::array();
-            for (const double v : s.points) points.push(Json(v));
+            for (const double v : s.points)
+                points.push(Json(v));
             j["points"] = std::move(points);
         }
         j["rot"] = s.rot;
@@ -665,9 +722,9 @@ CreationStats creationStatsFromJson(SkinKind kind, const Json& value) {
     s.count = value["count"].asInt(s.count);
     s.speed = value["speed"].asDouble(s.speed);
     const std::string ai = value["ai"].asString();
-    s.ai = ai == "hostile" ? CreationAi::Hostile
-         : ai == "neutral" ? CreationAi::Neutral
-                           : CreationAi::Passive;
+    s.ai = ai == "hostile"   ? CreationAi::Hostile
+           : ai == "neutral" ? CreationAi::Neutral
+                             : CreationAi::Passive;
     s.xp = value["xp"].asDouble(s.xp);
     s.group = value["group"].asString();
     const Json& drops = value["drops"];
@@ -679,8 +736,7 @@ CreationStats creationStatsFromJson(SkinKind kind, const Json& value) {
             drop.chance = row["chance"].asDouble(drop.chance);
             const auto tier = [&](const char* key, Rarity fallback) {
                 Rarity out = fallback;
-                return row[key].isString() && tryParseRarity(row[key].asString(), out) ? out
-                                                                                         : fallback;
+                return row[key].isString() && tryParseRarity(row[key].asString(), out) ? out : fallback;
             };
             drop.rarity = tier("rarity", drop.rarity);
             drop.minQuantity = row["minQuantity"].asInt(drop.minQuantity);
@@ -736,7 +792,8 @@ CustomSkin skinFromJson(const Json& value) {
         s.gangle = j["gangle"].asDouble(0.0);
         const Json& points = j["points"];
         if (points.isArray()) {
-            for (const Json& p : points.items()) s.points.push_back(p.asDouble(0.0));
+            for (const Json& p : points.items())
+                s.points.push_back(p.asDouble(0.0));
         }
         SkinShape kept;
         // Everything on disk is re-sanitized on the way in: an older build --
@@ -753,8 +810,7 @@ std::string skinSearchNeedle(const std::string& search) {
     return needle;
 }
 
-bool skinMatchesSearch(const std::string& name, const std::string& author,
-                       const std::string& needle) {
+bool skinMatchesSearch(const std::string& name, const std::string& author, const std::string& needle) {
     if (needle.empty()) return true;
     return lowerCase(name).find(needle) != std::string::npos ||
            lowerCase(author).find(needle) != std::string::npos;

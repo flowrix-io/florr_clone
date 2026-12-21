@@ -23,7 +23,9 @@ namespace {
 std::uint32_t glitchBucket(double timeSeconds) {
     return static_cast<std::uint32_t>(std::max(0.0, std::floor(timeSeconds * 1000.0 / 70.0)));
 }
-bool glitchBursts(std::uint32_t seed, std::uint32_t bucket) { return hash01(seed, bucket) < 0.45; }
+bool glitchBursts(std::uint32_t seed, std::uint32_t bucket) {
+    return hash01(seed, bucket) < 0.45;
+}
 // The square a glitched body is torn within, in canvas units, around its
 // centre. The body is nominally `radius`, but equipment (antennae, third eye)
 // and skins overshoot it, hence the generous margin.
@@ -93,8 +95,8 @@ bool WorldRenderer::placeGlitchBody(std::uint32_t seed, int side,
     return true;
 }
 
-void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& camera,
-                                       Vec2 selfDrawn, double timeSeconds,
+void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& camera, Vec2 selfDrawn,
+                                       double timeSeconds,
                                        const std::function<bool(Vec2, double)>& onScreen) const {
     // Exactly the bodies the entity pass will glitch this frame, painted the
     // way it will paint them: drawFlower's and drawMobBody's own sizing, and
@@ -122,10 +124,9 @@ void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& 
         const double radius = pose.diameter * 0.5;
         const MobConfig* type = &config;
         bursts.push_back({mob.netId, glitchSide(glitchFlowerReach(config, pose)),
-                          fringes(mob.netId, bucket),
-                          [this, type, mob, radius, pose](Canvas& target) {
-                              drawPetalRingMob(target, *type, mob, radius, pose.rotation,
-                                               pose.mirrored, pose.bodyShift, pose.timeSeconds);
+                          fringes(mob.netId, bucket), [this, type, mob, radius, pose](Canvas& target) {
+                              drawPetalRingMob(target, *type, mob, radius, pose.rotation, pose.mirrored,
+                                               pose.bodyShift, pose.timeSeconds);
                           }});
     };
     for (const auto& entry : entities) {
@@ -133,8 +134,8 @@ void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& 
         const Vec2 at = entity.isSelf() ? selfDrawn : entity.position;
         if (entity.kind == net::EntityKind::Player) {
             // A disguised flower is drawn as its mob, never as a glitched flower.
-            if (entity.dead() || !(entity.renderFlags & PlayerRenderGlitch) ||
-                entity.disguised()) continue;
+            if (entity.dead() || !(entity.renderFlags & PlayerRenderGlitch) || entity.disguised())
+                continue;
             if (!onScreen(at, entity.radius)) continue;
             const std::uint32_t bucket = glitchBucket(timeSeconds);
             if (!glitchBursts(entity.netId, bucket)) continue;
@@ -149,8 +150,7 @@ void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& 
                                   if (flower->padSpin != 0.0) {
                                       target.rotate(static_cast<float>(flower->padSpin));
                                   }
-                                  target.scale(static_cast<float>(scale),
-                                               static_cast<float>(scale));
+                                  target.scale(static_cast<float>(scale), static_cast<float>(scale));
                                   drawFlowerBody(target, *flower, timeSeconds);
                               }});
         } else if (entity.kind == net::EntityKind::Mob || entity.kind == net::EntityKind::Npc) {
@@ -237,8 +237,7 @@ void WorldRenderer::prepareGlitchAtlas(const EntityMap& entities, const Camera& 
 #endif
 
 void WorldRenderer::drawGlitched(Canvas& canvas, Vec2 screen, double radius, std::uint32_t seed,
-                                 double timeSeconds,
-                                 const std::function<void(Canvas&)>& body) const {
+                                 double timeSeconds, const std::function<void(Canvas&)>& body) const {
     // Glitch is a post-process, not a replacement skin: the SAME body is drawn
     // into a transparent buffer and recomposed as horizontally displaced
     // bands, each one blitted straight out of the buffer. That is what keeps
@@ -307,7 +306,7 @@ void WorldRenderer::drawGlitched(Canvas& canvas, Vec2 screen, double radius, std
     constexpr int kBandCount = 9;
     for (int i = 0; i < kBandCount; ++i) {
         const double roll = hash01(seed ^ 0x5F3759DFu, bucket * 31u + static_cast<std::uint32_t>(i));
-        if (roll < 0.06) continue;  // the occasional missing scanline band
+        if (roll < 0.06) continue; // the occasional missing scanline band
         double dx = 0;
         if (roll < 0.36) {
             dx = (hash01(seed, bucket * 17u + static_cast<std::uint32_t>(i)) - 0.5) * radius * 0.9;
@@ -319,13 +318,12 @@ void WorldRenderer::drawGlitched(Canvas& canvas, Vec2 screen, double radius, std
         const int top = side * i / kBandCount;
         const int bottom = side * (i + 1) / kBandCount;
         if (bottom <= top) continue;
-        canvas.drawCanvas(buffer, static_cast<float>(sourceX),
-                          static_cast<float>(sourceY + top * sourceScale),
-                          static_cast<float>(side * sourceScale),
-                          static_cast<float>((bottom - top) * sourceScale),
-                          static_cast<float>(screen.x - bufferHalf + dx),
-                          static_cast<float>(screen.y - bufferHalf + top),
-                          static_cast<float>(side), static_cast<float>(bottom - top));
+        canvas.drawCanvas(
+            buffer, static_cast<float>(sourceX), static_cast<float>(sourceY + top * sourceScale),
+            static_cast<float>(side * sourceScale), static_cast<float>((bottom - top) * sourceScale),
+            static_cast<float>(screen.x - bufferHalf + dx),
+            static_cast<float>(screen.y - bufferHalf + top), static_cast<float>(side),
+            static_cast<float>(bottom - top));
     }
 
     // The chromatic fringe: the same silhouette flattened to red and to cyan
@@ -346,8 +344,8 @@ void WorldRenderer::drawGlitched(Canvas& canvas, Vec2 screen, double radius, std
 #ifdef __EMSCRIPTEN__
     const auto drawTint = [&](Color colour, double offset) {
         const double tintX = sourceX + (colour.r != 0 ? 0.0 : glitchAtlas_.size);
-        canvas.drawCanvas(*glitchAtlas_.tints, static_cast<float>(tintX),
-                          static_cast<float>(sourceY), static_cast<float>(side * sourceScale),
+        canvas.drawCanvas(*glitchAtlas_.tints, static_cast<float>(tintX), static_cast<float>(sourceY),
+                          static_cast<float>(side * sourceScale),
                           static_cast<float>(side * sourceScale),
                           static_cast<float>(screen.x - bufferHalf + offset),
                           static_cast<float>(screen.y - bufferHalf), static_cast<float>(side),

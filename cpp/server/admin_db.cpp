@@ -198,13 +198,14 @@ std::string describePath(const net::AdminDbPath& path) {
 
 namespace {
 
-void diffInto(const Json& base, const Json& edited, net::AdminDbPath& path,
-              std::vector<Change>& out) {
+void diffInto(const Json& base, const Json& edited, net::AdminDbPath& path, std::vector<Change>& out) {
     if (base.isObject() && edited.isObject()) {
         for (const std::string& key : base.keys()) {
             path.push_back(key);
-            if (!edited.contains(key)) out.push_back({path, true, Json()});
-            else diffInto(base[key], edited[key], path, out);
+            if (!edited.contains(key))
+                out.push_back({path, true, Json()});
+            else
+                diffInto(base[key], edited[key], path, out);
             path.pop_back();
         }
         for (const std::string& key : edited.keys()) {
@@ -333,8 +334,7 @@ void GameServer::sendAdminDbOpen(net::Connection& connection, const std::string&
 }
 
 void GameServer::sendAdminDbResult(net::Connection& connection, bool ok, net::AdminDbScope scope,
-                                   const std::string& key, bool gone,
-                                   const std::string& message) {
+                                   const std::string& key, bool gone, const std::string& message) {
     ByteWriter w = beginReply(AdminDbReply::Result);
     w.boolean(ok);
     w.u8(static_cast<std::uint8_t>(scope));
@@ -436,19 +436,16 @@ void GameServer::handleAdminDb(Session& session, net::Connection& connection, By
             const std::string key = reader.str();
             const AdminDbPath path = net::readAdminDbPath(reader);
             if (!reader.ok()) return;
-            const bool sent = scope == AdminDbScope::Account
-                                  ? sendAdminDbAccount(connection, key, path)
-                                  : sendAdminDbTable(connection, key, path);
+            const bool sent = scope == AdminDbScope::Account ? sendAdminDbAccount(connection, key, path)
+                                                             : sendAdminDbTable(connection, key, path);
             if (!sent) {
                 // The document, or the part of it that was asked for, went
                 // away between the panel drawing it and asking for it.
                 const bool gone = path.empty();
-                const std::string what =
-                    scope == AdminDbScope::Account ? "account" : "table";
+                const std::string what = scope == AdminDbScope::Account ? "account" : "table";
                 sendAdminDbResult(connection, false, scope, key, gone,
                                   gone ? "There is no " + what + " \"" + key + "\"."
-                                       : "\"" + admin_db::describePath(path) +
-                                             "\" no longer exists.");
+                                       : "\"" + admin_db::describePath(path) + "\" no longer exists.");
             }
             return;
         }
@@ -464,8 +461,8 @@ void GameServer::handleAdminDb(Session& session, net::Connection& connection, By
     }
 }
 
-std::vector<GameServer::AccountSearchHit> GameServer::searchAccounts(
-    const account_search::Query& query) {
+std::vector<GameServer::AccountSearchHit>
+GameServer::searchAccounts(const account_search::Query& query) {
     const bool readsLevel =
         std::any_of(query.terms.begin(), query.terms.end(), [](const account_search::Term& t) {
             return t.field == account_search::Field::Level;
@@ -518,8 +515,8 @@ void GameServer::adminDbList(net::Connection& connection, const std::string& sea
     std::vector<Row> rows;
     if (parsed) {
         for (AccountSearchHit& hit : searchAccounts(query)) {
-            rows.push_back({hit.account, hit.exact, online.count(hit.account->id) != 0,
-                            std::move(hit.values)});
+            rows.push_back(
+                {hit.account, hit.exact, online.count(hit.account->id) != 0, std::move(hit.values)});
         }
     }
     const Database& db = database_;
@@ -564,7 +561,8 @@ void GameServer::adminDbList(net::Connection& connection, const std::string& sea
         // One count is named by the search box above it; several need names.
         std::string note;
         for (std::size_t t = 0; t < query.terms.size(); ++t) {
-            const std::string text = account_search::valueText(query.terms[t], rows[i].values[t], &account);
+            const std::string text =
+                account_search::valueText(query.terms[t], rows[i].values[t], &account);
             if (text.empty()) continue;
             if (!note.empty()) note += ", ";
             if (query.terms.size() > 1) note += query.terms[t].label + " ";
@@ -636,8 +634,8 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
         std::string named;
         for (const admin_db::Change& change : changes) {
             named += named.empty() ? "" : ", ";
-            named += change.path.empty() ? std::string("all of it")
-                                         : admin_db::describePath(change.path);
+            named +=
+                change.path.empty() ? std::string("all of it") : admin_db::describePath(change.path);
         }
         if (named.size() > 160) named = named.substr(0, 160) + "...";
         logged = " (" + counted + ": " + named + ")";
@@ -667,8 +665,8 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
             return;
         }
         database_.markDirty();
-        std::printf("[ADMIN-DB] %s %s %s.%s%s\n", session.username.c_str(), verb.c_str(),
-                    key.c_str(), where.c_str(), logged.c_str());
+        std::printf("[ADMIN-DB] %s %s %s.%s%s\n", session.username.c_str(), verb.c_str(), key.c_str(),
+                    where.c_str(), logged.c_str());
 
         // The edited entry's parent, so the row and its siblings are current
         // -- an append or a delete renumbers an array's tail.
@@ -783,8 +781,8 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
         after = playerRecordJson(record);
     }
     database_.markDirty();
-    std::printf("[ADMIN-DB] %s %s %s:%s%s\n", session.username.c_str(), verb.c_str(),
-                username.c_str(), where.c_str(), logged.c_str());
+    std::printf("[ADMIN-DB] %s %s %s:%s%s\n", session.username.c_str(), verb.c_str(), username.c_str(),
+                where.c_str(), logged.c_str());
 
     adminDbRefreshLive(userId);
     sendAdminDbAccount(connection, username, {});
@@ -820,8 +818,7 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
             }
             if (ignored.size() > 3) names += " and " + std::to_string(ignored.size() - 3) + " more";
             const std::string why =
-                " (the server works it out for itself, or does not accept that value): " + names +
-                ".";
+                " (the server works it out for itself, or does not accept that value): " + names + ".";
             message = ignored.size() == changes.size()
                           ? "Not saved" + why
                           : "Saved " + std::to_string(changes.size() - ignored.size()) + " of " +
@@ -841,13 +838,12 @@ void GameServer::adminDbEdit(Session& session, net::Connection& connection, Byte
             stored = false;
             message = remove ? "Not deleted: the server works " + where + " out for itself."
                              : "Not saved: the server works " + where +
-                                   " out for itself, or does not accept " + logValue(value) +
-                                   " there.";
+                                   " out for itself, or does not accept " + logValue(value) + " there.";
         }
     } else if (remove) {
-        message = landed == nullptr ? "Deleted " + where + " from " + username + "."
-                                    : "Reset " + where + " on " + username + " to " +
-                                          logValue(*landed) + ".";
+        message = landed == nullptr
+                      ? "Deleted " + where + " from " + username + "."
+                      : "Reset " + where + " on " + username + " to " + logValue(*landed) + ".";
     } else if (landed == nullptr) {
         // Defaults are left out of the file -- stars at 0, muted at false --
         // so a value set back to its default reads back as absent.
@@ -915,8 +911,8 @@ int GameServer::adminDbSignOutConnections(const std::string& userId, const std::
     return signedOut;
 }
 
-void GameServer::adminDbAccountAction(Session& session, net::Connection& connection,
-                                      net::AdminDbOp op, ByteReader& reader) {
+void GameServer::adminDbAccountAction(Session& session, net::Connection& connection, net::AdminDbOp op,
+                                      ByteReader& reader) {
     const std::string key = reader.str();
     const std::string password = op == AdminDbOp::SetPassword ? reader.str() : std::string();
     if (!reader.ok()) return;
@@ -960,8 +956,8 @@ void GameServer::adminDbAccountAction(Session& session, net::Connection& connect
         sendAdminDbAccount(connection, username, {});
         sendAdminDbResult(connection, true, scope, username, false,
                           "New password set for " + username + ". Signed out " +
-                              std::to_string(kicked) + " connection(s) and " +
-                              std::to_string(revoked) + " saved login(s).");
+                              std::to_string(kicked) + " connection(s) and " + std::to_string(revoked) +
+                              " saved login(s).");
         return;
     }
 

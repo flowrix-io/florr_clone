@@ -33,7 +33,7 @@ struct TextStyle {
     /// The outline is what makes text legible over arbitrary game content.
     /// Setting `strokeWidth` to 0 opts out, for text on a known flat panel.
     std::uint32_t stroke = kInk;
-    double strokeWidth = -1;    ///< negative means size * kTextStrokeRatio
+    double strokeWidth = -1; ///< negative means size * kTextStrokeRatio
     Align align = Align::Left;
     Baseline baseline = Baseline::Middle;
     /// Join for the glyph outline. The browser's drawText deliberately leaves
@@ -84,9 +84,8 @@ void textAtAlpha(Canvas&, const std::string& s, double x, double y, const TextSt
 ///
 /// `fillFirst` puts the fill under the outline instead of over it -- the
 /// changelog bullet is the one glyph in the build drawn that way.
-void paintRun(Canvas&, const std::string& s, double penX, double baseline,
-              const TextStyle& style, double strokeAlpha = 1.0, double fillAlpha = 1.0,
-              bool fillFirst = false);
+void paintRun(Canvas&, const std::string& s, double penX, double baseline, const TextStyle& style,
+              double strokeAlpha = 1.0, double fillAlpha = 1.0, bool fillFirst = false);
 
 /// A filled, outlined, rounded rectangle, its outline inset so that the stroke
 /// stays inside `r`.
@@ -97,7 +96,7 @@ void plate(Canvas&, Rect r, std::uint32_t fill, double radius = kPanelRadius,
 /// stroke in the fill's own darker shade, and chunky outlined white text.
 /// Hover and press are brightness changes on the fill, never a different hue.
 struct ButtonStyle {
-    std::uint32_t fill = kAccent;   ///< outlined in borderOf(fill)
+    std::uint32_t fill = kAccent; ///< outlined in borderOf(fill)
     double outlineWidth = 5.0;
     /// The browser build's buttons are nearly square-cornered; a rounder one
     /// reads as a different control.
@@ -119,8 +118,8 @@ void button(Canvas&, Rect r, const std::string& label, bool hovered, bool presse
 
 /// A circle with the standard outline: what a petal or a mob whose artwork
 /// did not compile is drawn as, and the talent tree's nodes.
-void disc(Canvas&, Vec2 centre, double radius, std::uint32_t fill,
-          std::uint32_t outline = kInk, double outlineWidth = -1, double alpha = 1.0);
+void disc(Canvas&, Vec2 centre, double radius, std::uint32_t fill, std::uint32_t outline = kInk,
+          double outlineWidth = -1, double alpha = 1.0);
 
 /// One health bar -- every one in the game: a flower's and a mob's in the
 /// world, the HUD's, a squadmate's and a boss's.
@@ -183,10 +182,10 @@ void healthBar(Canvas&, const HealthBar& bar);
 /// caret, the selection, the scroll and the hit test are the same code for all
 /// of them.
 enum class InputLook : std::uint8_t {
-    Standard,   ///< the inventory search's
-    Auth,       ///< the auth form's saturated green round plate, white 18px text
-    Overlay,    ///< the closed chat line: a dark see-through slot, hairline edge
-    Chat,       ///< the open chat line: white, a 3px black rounded edge, ink text
+    Standard, ///< the inventory search's
+    Auth,     ///< the auth form's saturated green round plate, white 18px text
+    Overlay,  ///< the closed chat line: a dark see-through slot, hairline edge
+    Chat,     ///< the open chat line: white, a 3px black rounded edge, ink text
 };
 
 /// A tag painted at the head of a field, in its own colour and outlined like
@@ -217,8 +216,7 @@ double inputTextSize(Rect r);
 /// <input> does). Hit-test a field through this, with the look it is painted
 /// in, never by measuring the value from the box's edge.
 TextRun inputFieldRun(Rect r, const std::string& value, const TextFieldState& state,
-                      InputLook look = InputLook::Standard,
-                      const InputPrefix* prefix = nullptr);
+                      InputLook look = InputLook::Standard, const InputPrefix* prefix = nullptr);
 
 /// Where a field's prefix sits, as a press target: from the box's left edge
 /// to halfway into the gap after the tag, the box's full height. Empty for a
@@ -235,10 +233,9 @@ Rect inputFieldPlate(Canvas&, Rect r);
 /// the caret at the end -- a selection over bullets is nothing worth showing.
 /// The placeholder shows while the value is empty, focused or not, as an
 /// <input>'s does.
-void inputField(Canvas&, Rect r, const std::string& value, const std::string& placeholder,
-                bool focused, double timeSeconds, const TextFieldState* state = nullptr,
-                bool masked = false, InputLook look = InputLook::Standard,
-                const InputPrefix* prefix = nullptr);
+void inputField(Canvas&, Rect r, const std::string& value, const std::string& placeholder, bool focused,
+                double timeSeconds, const TextFieldState* state = nullptr, bool masked = false,
+                InputLook look = InputLook::Standard, const InputPrefix* prefix = nullptr);
 
 /// Paints a field's selection highlight, under the text and inside `band` --
 /// the field's content rect, which is what clips a scrolled selection to the
@@ -246,7 +243,9 @@ void inputField(Canvas&, Rect r, const std::string& value, const std::string& pl
 void selectionHighlight(Canvas&, const TextRun&, const TextSelection&, Rect band);
 
 /// True when `point` is inside `r`. Here so every screen hit-tests the same way.
-inline bool hit(Rect r, Vec2 point) { return r.contains(point); }
+inline bool hit(Rect r, Vec2 point) {
+    return r.contains(point);
+}
 
 /// The same, inclusive on all four edges. The browser's hit tests are written
 /// `x >= left && x <= left + width`, where Rect::contains is half-open: on a
@@ -296,8 +295,8 @@ void endLayer(Canvas& frame, Canvas& layer, const LayerBox& box, double alpha);
 /// Paint, then the caller paints and calls endLayer. Off when the box is off
 /// the frame. A layer the GPU-loss path dropped (null) is always repainted.
 enum class LayerStart { Off, Paint, Keep };
-LayerStart beginKeptLayer(Canvas& frame, std::unique_ptr<Canvas>& layer, Rect extent,
-                          LayerBox& box, std::uint64_t contentKey, std::uint64_t& paintedKey);
+LayerStart beginKeptLayer(Canvas& frame, std::unique_ptr<Canvas>& layer, Rect extent, LayerBox& box,
+                          std::uint64_t contentKey, std::uint64_t& paintedKey);
 
 /// endLayer without the restore: lays a kept layer down as it stands.
 void blitLayer(Canvas& frame, Canvas& layer, const LayerBox& box, double alpha);

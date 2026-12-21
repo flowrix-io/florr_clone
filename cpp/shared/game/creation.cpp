@@ -27,18 +27,21 @@ constexpr double kXpLadder[] = {1, 3, 30, 270, 1400, 32000, 150000, 1200000, 680
 std::string num(double v) {
     if (!std::isfinite(v)) v = 0;
     double r = std::round(v * 10000.0) / 10000.0;
-    if (r == 0) r = 0;   // -0 -> 0
+    if (r == 0) r = 0; // -0 -> 0
     char buf[48];
     std::snprintf(buf, sizeof buf, "%.4f", r);
     std::string s = buf;
-    while (!s.empty() && s.back() == '0') s.pop_back();
+    while (!s.empty() && s.back() == '0')
+        s.pop_back();
     if (!s.empty() && s.back() == '.') s.pop_back();
     return s;
 }
 
 /// Rounded as a designer would write the figure, so an export does not carry
 /// a stepper's 0.30000000000000004.
-double tidy(double v) { return std::round(v * 1000.0) / 1000.0; }
+double tidy(double v) {
+    return std::round(v * 1000.0) / 1000.0;
+}
 
 /// The design's own extra keys (CreationStats::entry, already sanitised) over
 /// what the studio derived: the JSON editor's word is the last.
@@ -47,7 +50,8 @@ void layEntryOver(Json& out, const std::string& entry) {
     Json extra;
     std::string error;
     if (!Json::parse(entry, extra, error) || !extra.isObject()) return;
-    for (const std::string& key : extra.keys()) out[key] = extra[key];
+    for (const std::string& key : extra.keys())
+        out[key] = extra[key];
 }
 
 /// One drop row as data/mob_drops.json writes it: the six fields every row
@@ -71,7 +75,9 @@ Json dropRow(const CreationDrop& drop) {
 }
 
 /// The renderer's fallback for a zero radius.
-double orOne(double v) { return v != 0 ? v : 1.0; }
+double orOne(double v) {
+    return v != 0 ? v : 1.0;
+}
 
 void appendShape(std::string& out, const SkinShape& s) {
     const bool line = s.t == SkinShapeType::Line;
@@ -93,8 +99,8 @@ void appendShape(std::string& out, const SkinShape& s) {
             out += "<circle r=\"" + num(orOne(s.r)) + "\"" + paint + "/>";
             break;
         case SkinShapeType::Ellipse:
-            out += "<ellipse rx=\"" + num(orOne(s.rx)) + "\" ry=\"" + num(orOne(s.ry)) + "\"" +
-                   paint + "/>";
+            out += "<ellipse rx=\"" + num(orOne(s.rx)) + "\" ry=\"" + num(orOne(s.ry)) + "\"" + paint +
+                   "/>";
             break;
         case SkinShapeType::Rect: {
             const double rx = orOne(s.rx), ry = orOne(s.ry);
@@ -104,8 +110,8 @@ void appendShape(std::string& out, const SkinShape& s) {
         }
         case SkinShapeType::Line:
             // The endpoint is absolute local space, as the renderer has it.
-            out += "<line x1=\"0\" y1=\"0\" x2=\"" + num(s.x2 - s.x) + "\" y2=\"" +
-                   num(s.y2 - s.y) + "\"" + paint + "/>";
+            out += "<line x1=\"0\" y1=\"0\" x2=\"" + num(s.x2 - s.x) + "\" y2=\"" + num(s.y2 - s.y) +
+                   "\"" + paint + "/>";
             break;
         case SkinShapeType::Curve:
             // Filled, an open path closes on its chord in SVG exactly as the
@@ -156,9 +162,10 @@ std::string creationSvg(const std::vector<SkinShape>& shapes) {
     const std::string side = num(kBodyRadius * 2);
     const std::string origin = num(-kBodyRadius);
     std::string out = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" "
-                      "viewBox=\"" + origin + " " + origin + " " + side + " " + side +
-                      "\" fill=\"none\">";
-    for (const SkinShape& shape : shapes) appendShape(out, shape);
+                      "viewBox=\"" +
+                      origin + " " + origin + " " + side + " " + side + "\" fill=\"none\">";
+    for (const SkinShape& shape : shapes)
+        appendShape(out, shape);
     out += "</svg>";
     return out;
 }
@@ -217,7 +224,8 @@ Json creationDropEntry(const CreationStats& raw) {
     const CreationStats s = sanitizeCreationStats(SkinKind::Mob, raw);
     if (s.drops.empty()) return Json();
     Json rows = Json::array();
-    for (const CreationDrop& drop : s.drops) rows.push(dropRow(drop));
+    for (const CreationDrop& drop : s.drops)
+        rows.push(dropRow(drop));
     Json out = Json::object();
     out["drops"] = std::move(rows);
     return out;
@@ -227,8 +235,7 @@ std::string creationExportText(SkinKind kind, const std::string& name,
                                const std::vector<SkinShape>& shapes, const CreationStats& stats) {
     Json doc = Json::object();
     const std::string id = creationId(name);
-    doc[id.empty() ? std::string(skinKindName(kind)) : id] =
-        creationEntry(kind, name, shapes, stats);
+    doc[id.empty() ? std::string(skinKindName(kind)) : id] = creationEntry(kind, name, shapes, stats);
     // The document's own braces off: what is left is the one member, indented
     // as the data files are, ready to sit between two of theirs.
     std::string text = doc.dump(4);
@@ -236,8 +243,10 @@ std::string creationExportText(SkinKind kind, const std::string& name,
     const std::size_t close = text.rfind('}');
     if (open == std::string::npos || close == std::string::npos || close <= open) return text;
     text = text.substr(open + 1, close - open - 1);
-    while (!text.empty() && (text.front() == '\n' || text.front() == '\r')) text.erase(0, 1);
-    while (!text.empty() && (text.back() == '\n' || text.back() == ' ')) text.pop_back();
+    while (!text.empty() && (text.front() == '\n' || text.front() == '\r'))
+        text.erase(0, 1);
+    while (!text.empty() && (text.back() == '\n' || text.back() == ' '))
+        text.pop_back();
     return text;
 }
 
@@ -250,11 +259,13 @@ std::string creationIdRefusal(SkinKind kind, const std::string& id) {
     };
     const auto starts = [&](const char* prefix) { return id.rfind(prefix, 0) == 0; };
     if (ends("_egg") || ends("_pet") || ends("_body")) {
-        return std::string("A ") + noun + "'s name can't end in \"egg\", \"pet\" or \"body\": "
+        return std::string("A ") + noun +
+               "'s name can't end in \"egg\", \"pet\" or \"body\": "
                "the game gives those names a meaning of their own.";
     }
     if (starts("magic_") || starts("glitch_")) {
-        return std::string("A ") + noun + "'s name can't start with \"magic\" or \"glitch\": "
+        return std::string("A ") + noun +
+               "'s name can't start with \"magic\" or \"glitch\": "
                "the game gives those names a meaning of their own.";
     }
     return {};
@@ -286,7 +297,9 @@ bool readNumber(const Json& value, const std::string& key, double& out,
     return false;
 }
 
-std::string figure(double v) { return num(v); }
+std::string figure(double v) {
+    return num(v);
+}
 
 /// Notes for every studio number the sanitiser moved.
 void noteClamps(const CreationStats& asked, const CreationStats& kept, SkinKind kind,
@@ -342,8 +355,10 @@ bool applyCreationEditorText(SkinKind kind, const std::string& name,
         } else if (!mob && key == "price") {
             notes.push_back("\"price\" is worked out from the petal's numbers; ignored");
         } else if (key == "description") {
-            if (value.isString()) next.description = value.asString();
-            else notes.push_back("\"description\" must be text; left as it was");
+            if (value.isString())
+                next.description = value.asString();
+            else
+                notes.push_back("\"description\" must be text; left as it was");
         } else if (key == "damage") {
             readNumber(value, key, next.damage, notes);
         } else if (key == "health") {
@@ -380,9 +395,9 @@ bool applyCreationEditorText(SkinKind kind, const std::string& name,
                    (value.asString() == "passive" || value.asString() == "neutral" ||
                     value.asString() == "hostile")) {
             const std::string ai = value.asString();
-            next.ai = ai == "hostile" ? CreationAi::Hostile
-                    : ai == "neutral" ? CreationAi::Neutral
-                                      : CreationAi::Passive;
+            next.ai = ai == "hostile"   ? CreationAi::Hostile
+                      : ai == "neutral" ? CreationAi::Neutral
+                                        : CreationAi::Passive;
         } else {
             extra[key] = value;
         }
@@ -421,7 +436,8 @@ bool applyCreationEditorText(SkinKind kind, const std::string& name,
 
 std::string creationDropsEditorText(const CreationStats& stats) {
     Json rows = Json::array();
-    for (const CreationDrop& drop : stats.drops) rows.push(dropRow(drop));
+    for (const CreationDrop& drop : stats.drops)
+        rows.push(dropRow(drop));
     Json doc = Json::object();
     doc["drops"] = std::move(rows);
     return doc.dump(2);
@@ -433,8 +449,10 @@ bool applyCreationDropsEditorText(const std::string& text, CreationStats& stats,
     Json doc;
     if (!Json::parse(text, doc, error)) return false;
     const Json* rows = nullptr;
-    if (doc.isArray()) rows = &doc;
-    else if (doc.isObject() && doc["drops"].isArray()) rows = &doc["drops"];
+    if (doc.isArray())
+        rows = &doc;
+    else if (doc.isObject() && doc["drops"].isArray())
+        rows = &doc["drops"];
     if (rows == nullptr) {
         error = "write the table as { \"drops\": [ ... ] }, one object per row";
         return false;
@@ -465,7 +483,8 @@ bool applyCreationDropsEditorText(const std::string& text, CreationStats& stats,
         }
         for (const std::string& key : row.keys()) {
             bool known = false;
-            for (const char* k : kRowKeys) known = known || key == k;
+            for (const char* k : kRowKeys)
+                known = known || key == k;
             if (key == "universalProbability") {
                 notes.push_back(where + "\"universalProbability\" is for Universal events, which "
                                         "the Custom mode has none of; ignored");
@@ -493,8 +512,10 @@ bool applyCreationDropsEditorText(const std::string& text, CreationStats& stats,
             Rarity parsed = out;
             if (!row[key].isString() || !tryParseRarity(row[key].asString(), parsed) ||
                 rarityIndex(parsed) >= kLadderRarityCount) {
-                notes.push_back(where + "\"" + key + "\" must be a tier from \"common\" to "
-                                        "\"apex\"; left at " + rarityName(out));
+                notes.push_back(where + "\"" + key +
+                                "\" must be a tier from \"common\" to "
+                                "\"apex\"; left at " +
+                                rarityName(out));
                 return;
             }
             out = parsed;
@@ -553,8 +574,7 @@ std::string CreationStore::text() const {
     return doc.dump();
 }
 
-bool mergeCreations(const std::string& dataDir, const CreationStore& store,
-                    std::string& errorOut) {
+bool mergeCreations(const std::string& dataDir, const CreationStore& store, std::string& errorOut) {
     if (store.empty()) return true;
     struct File {
         const char* name;

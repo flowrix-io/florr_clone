@@ -42,29 +42,24 @@ using namespace flix::ui;
 
 namespace {
 
-// Absolute pixel anchors, exactly as the reference's are. Nothing in this
-// block is derived from the viewport or from the icon strip: the browser lays
-// it out at fixed coordinates and never reflows it, so deriving it here would
-// put it somewhere the reference never has it.
+// The player card stays anchored as the menu strip changes size.
 constexpr double kFlowerCentreX = 60.0;
-/// The flower's ART radius, the space drawFlowerBody() is authored in. The
-/// body's rim lands at 26.5/25 of it, so the drawn disc is 31.8 across the
-/// middle -- which is what the reference's avatar measures.
+// The rim extends to 26.5/25 of the artwork radius.
 constexpr double kHudFlowerRadius = 30.0;
 /// The disc the layout has to clear, rim included.
 constexpr double kHudFlowerBody = kHudFlowerRadius * (26.5 / 25.0);
 constexpr double kHudBarWidth = 186.0;
 constexpr double kHudBarHeight = 24.0;
-constexpr double kHudBarX = kFlowerCentreX + 44.0;    // 104, clear of the flower's rim
+constexpr double kHudBarX = kFlowerCentreX + 44.0; // 104, clear of the flower's rim
 constexpr double kHudHealthY = 98.0;
 /// The avatar sits on the HEALTH bar's centre line, not between the two bars:
 /// the XP bar is the narrower strip tucked under it.
-constexpr double kFlowerCentreY = kHudHealthY + kHudBarHeight * 0.5;   // 110
+constexpr double kFlowerCentreY = kHudHealthY + kHudBarHeight * 0.5; // 110
 constexpr double kHudXpWidth = 163.0;
 constexpr double kHudXpHeight = 12.0;
 /// Centred under the health bar rather than sharing its left edge.
 constexpr double kHudXpX = kHudBarX + (kHudBarWidth - kHudXpWidth) * 0.5;
-constexpr double kHudXpY = kHudHealthY + kHudBarHeight + 12.0;   // 134
+constexpr double kHudXpY = kHudHealthY + kHudBarHeight + 12.0; // 134
 /// The mana bar is NOT here. It stands under the flower itself --
 /// WorldRenderer::drawSelfManaBar -- which is why this block goes straight from
 /// the XP bar to the avatar.
@@ -104,26 +99,14 @@ constexpr double kAnnouncementFillAlpha = 64.0 / 255.0;
 /// A boss bar's damage share while the loot rule would pay for it.
 constexpr std::uint32_t kDamageShareGold = 0xFFD700u;
 
-/// The reference's `formatNumber`: one decimal place and a suffix past a
-/// thousand, and the exact integer while ALT is held.
+// Hold Alt to see exact counts instead of rounded totals.
 std::string formatNumber(double value, bool raw) {
     return raw ? ui::formatWhole(value) : ui::formatCompact(value);
 }
 
-/// The XP bar: an oversized black pill with the fill sitting flush inside it.
-///
-/// Deliberately not a generic inset bar (the old ui::bar, since removed as
-/// unused), which insets the fill by its own outline width and clamps the
-/// fraction to the bar; the reference does neither, so a bar that is somehow
-/// over-full overhangs its plate there and has to here, and a one-pixel
-/// sliver of XP still shows as a rounded cap.
-/// The plate is punched out where the fill covers it rather than drawn whole
-/// and painted over. Under the HUD's layer alpha those are NOT the same
-/// picture: a fill laid over a plate that is already blended with the world
-/// blends with the PLATE as well and comes out muddy, which is what a bar
-/// drawn the obvious way looks like once it is see-through. Nothing in this
-/// painter overlaps anything else, so every pixel is blended with the world
-/// exactly once -- the flattened layer the reference composites.
+// Cut the fill out of the backing plate so each pixel blends with the world just once.
+// Overlapping the two makes translucent bars look muddy. Even a sliver of XP gets a rounded
+// cap.
 void hudBar(Canvas& canvas, double x, double y, double w, double h, double fillWidth,
             std::uint32_t colour, double pad = 2.0) {
     const float radius = static_cast<float>(h * 0.5);
@@ -136,16 +119,16 @@ void hudBar(Canvas& canvas, double x, double y, double w, double h, double fillW
                     static_cast<float>(w + pad * 2.0), static_cast<float>(h + pad * 2.0),
                     static_cast<float>(radius + pad));
     if (hole > 0) {
-        plate.roundRect(static_cast<float>(x), static_cast<float>(y),
-                        static_cast<float>(hole), static_cast<float>(h), radius);
+        plate.roundRect(static_cast<float>(x), static_cast<float>(y), static_cast<float>(hole),
+                        static_cast<float>(h), radius);
     }
     setFill(canvas, kInk);
     canvas.fill(plate, hole > 0 ? "evenodd" : "nonzero");
 
     if (fillWidth <= 0) return;
     canvas.beginPath();
-    canvas.roundRect(static_cast<float>(x), static_cast<float>(y),
-                     static_cast<float>(fillWidth), static_cast<float>(h), radius);
+    canvas.roundRect(static_cast<float>(x), static_cast<float>(y), static_cast<float>(fillWidth),
+                     static_cast<float>(h), radius);
     setFill(canvas, colour);
     canvas.fill();
 }
@@ -208,27 +191,16 @@ void squadArrow(Canvas& canvas, double centreX, double centreY, double angle, do
 
 } // namespace
 
-/// The reference's `drawFlower` with its default face, in a space whose origin
-/// is the flower's centre.
-///
-/// Only the fallback: the plain yellow face drawHudFlower draws when the
-/// flower's body is not in the stream -- a squadmate between a death and a
-/// respawn, or the frames before the first snapshot. The avatar proper is the
-/// body itself, drawn by the world's own painter
-/// (WorldRenderer::drawFlowerBody). With no body there is no colour, face,
-/// skin or equipment to show, which is why this takes nothing but a colour
-/// and the face's numbers.
-void drawFlowerFace(Canvas& canvas, std::uint32_t colour, double radius, double eyeX,
-                    double eyeY, double mouth) {
+// Default face for a player without a custom skin.
+void drawFlowerFace(Canvas& canvas, std::uint32_t colour, double radius, double eyeX, double eyeY,
+                    double mouth) {
     setFill(canvas, shade(colour, 0.8));
     canvas.fillCircle(0, 0, static_cast<float>(radius * (26.5 / 25.0)));
     setFill(canvas, colour);
     canvas.fillCircle(0, 0, static_cast<float>(radius * (23.5 / 25.0)));
 
     canvas.save();
-    // The face is authored against a radius-25 flower; everything below is in
-    // that space, which is why the eye and mouth numbers can be the
-    // reference's own literals.
+    // Draw facial features in the same space as a flower with a radius of 25.
     const float scale = static_cast<float>(radius / 25.0);
     canvas.scale(scale, scale);
 
@@ -270,14 +242,14 @@ void drawFlowerFace(Canvas& canvas, std::uint32_t colour, double radius, double 
     canvas.restore();
 }
 
-
 void App::drawHud(Canvas& canvas, double time) {
     const SelfState& self = net_.view().self();
     for (const auto& entry : net_.view().entities()) {
         const RemoteEntity& npc = entry.second;
         if (npc.kind != net::EntityKind::Npc || npc.typeIndex >= content().mobCount() ||
             content().mob(npc.typeIndex).npc.service != NpcService::Casino ||
-            distance(self.position, npc.position) - npc.radius > kNpcServiceReach) continue;
+            distance(self.position, npc.position) - npc.radius > kNpcServiceReach)
+            continue;
         TextStyle style;
         style.align = Align::Centre;
         style.size = 16;
@@ -305,9 +277,7 @@ void App::drawHud(Canvas& canvas, double time) {
     } else if (invulnerable) {
         healthColour = kInvulnerableHealth;
     } else if (invulEndedAt_ >= 0 && time - invulEndedAt_ < kInvulnerableFadeSeconds) {
-        // Linear, per channel, and the in-world plate's own fade rather than a
-        // copy of it. The reference eases this not at all, and a curve here
-        // would be visible against an in-world bar that does not.
+        // Use the same linear fade as the health bar in the world.
         healthColour = invulnerableFadeColor(time - invulEndedAt_);
     }
 
@@ -318,9 +288,7 @@ void App::drawHud(Canvas& canvas, double time) {
     canvas.save();
     canvas.setGlobalAlpha(static_cast<float>(kHudLayerAlpha));
 
-    // Both strings are written ACROSS their bar rather than beside it, which
-    // is why they are centred on a middle baseline: the reference's HUD reads
-    // the flower's name, not its hit points, and its level, not its XP.
+    // Center the name and level over their bars.
     TextStyle label;
     label.size = kHudNameSize;
     label.align = Align::Centre;
@@ -329,21 +297,20 @@ void App::drawHud(Canvas& canvas, double time) {
     const double health = std::max(0.0, self.health);
     // The view eases it from SelfState's exact health, with the shield off the
     // player's own body record -- the same field every other flower's bar reads.
-    flowerBar(canvas, kHudBarX, kHudHealthY, kHudBarWidth, kHudBarHeight,
-              net_.view().selfHealthBar(), healthColour, 1.0);
+    flowerBar(canvas, kHudBarX, kHudHealthY, kHudBarWidth, kHudBarHeight, net_.view().selfHealthBar(),
+              healthColour, 1.0);
     // ALT is the only way to the exact figures now that the plate carries the
     // name: it is already what every other abbreviated number on this surface
     // answers to, so there is nowhere else a player would look for them.
     const std::string plate =
-        altHeld
-            ? formatNumber(std::round(health), true) + "/" + formatNumber(self.maxHealth, true)
-            : (selfEntity != net_.view().entities().end() && !selfEntity->second.name.empty()
-                   ? selfEntity->second.name
-                   : std::string("Flower"));
+        altHeld ? formatNumber(std::round(health), true) + "/" + formatNumber(self.maxHealth, true)
+                : (selfEntity != net_.view().entities().end() && !selfEntity->second.name.empty()
+                       ? selfEntity->second.name
+                       : std::string("Flower"));
     // The name in the style this flower wears; the figures stay plain.
-    const std::uint8_t wornStyle =
-        !altHeld && selfEntity != net_.view().entities().end() ? selfEntity->second.nameStyle
-                                                                : kNoNameStyle;
+    const std::uint8_t wornStyle = !altHeld && selfEntity != net_.view().entities().end()
+                                       ? selfEntity->second.nameStyle
+                                       : kNoNameStyle;
     styledName(canvas, plate, kHudBarX + kHudBarWidth * 0.5, kHudHealthY + kHudBarHeight * 0.5, label,
                wornStyle, time);
 
@@ -360,10 +327,7 @@ void App::drawHud(Canvas& canvas, double time) {
                  : "Lvl " + std::to_string(progress.level),
          kHudXpX + kHudXpWidth * 0.5, kHudXpY + kHudXpHeight * 0.5, levelLabel);
 
-    // The flower goes down LAST, so it covers the rounded left cap of the
-    // health bar. Drawing it first would leave a black stub poking out of it.
-    // No outline ring: the reference's avatar is the flower's own body, rim
-    // and all, and a ring around it is not part of that picture.
+    // Draw the avatar last to cover the rounded end of the health bar.
     drawHudFlower(canvas, self.netId, kFlowerCentreX, kFlowerCentreY, kHudFlowerRadius, time);
 
     drawSquadHud(canvas, time);
@@ -385,14 +349,14 @@ void App::drawHud(Canvas& canvas, double time) {
     drawWaveHud(canvas, time);
 
     // The farming boost, to five decimals, under the level bar.
-    if (boost_view::known()) {
+    if (const auto boost = net_.boost().multiplier) {
         char buf[48];
-        std::snprintf(buf, sizeof buf, "Boost %.5fx", boost_view::value());
+        std::snprintf(buf, sizeof buf, "Boost %.5fx", *boost);
         TextStyle boostStyle;
         boostStyle.size = 14;
         boostStyle.align = Align::Centre;
         boostStyle.baseline = Baseline::Middle;
-        const double v = boost_view::value();
+        const double v = *boost;
         boostStyle.fill = v > 1.000001 ? 0x8CF57Au : v < 0.999999 ? 0xFF7A7Au : 0xFFFFFFu;
         text(canvas, buf, kHudXpX + kHudXpWidth * 0.5, kHudXpY + kHudXpHeight + 14.0, boostStyle);
     }
@@ -434,8 +398,7 @@ void App::drawHudFlower(Canvas& canvas, std::uint32_t netId, double centreX, dou
     } else {
         // No body in the stream -- a squadmate between a death and a respawn,
         // or the player's own frame before the first snapshot lands.
-        drawFlowerFace(canvas, 0xFFE763u, radius, 2.0 * (radius / 25.0), 0.0,
-                       14.5 * (radius / 25.0));
+        drawFlowerFace(canvas, 0xFFE763u, radius, 2.0 * (radius / 25.0), 0.0, 14.5 * (radius / 25.0));
     }
     canvas.setColorTint(savedTint);
     canvas.restore();
@@ -445,12 +408,9 @@ void App::drawSquadHud(Canvas& canvas, double time) {
     const SquadState& squad = net_.squad();
     if (!squad.inSquad) return;
 
-    // Uniformly 80% of the main HUD and laid out the same way, which is what
-    // the reference scales its own squad block to.
     constexpr double kScale = 0.8;
-    /// Centre to centre between two rows, which is what the reference spaces
-    /// them by: the avatars, not the bars, are what set the pitch, and a row
-    /// whose member wears no guild tag still holds its place.
+    // The avatars set the row height. Leave room for the guild tag even when a player has
+    // none.
     constexpr double kRowPitch = 100.0 * kScale;
     const double barWidth = kHudBarWidth * kScale;
     const double barHeight = kHudBarHeight * kScale;
@@ -499,8 +459,7 @@ void App::drawSquadHud(Canvas& canvas, double time) {
                    barX + barWidth * 0.5, centreY, label, body.nameStyle, time);
 
         if (!body.guildName.empty()) {
-            text(canvas, "[" + body.guildName + "]", barX - 7.5 * kScale,
-                 centreY + 40.0 * kScale, tag);
+            text(canvas, "[" + body.guildName + "]", barX - 7.5 * kScale, centreY + 40.0 * kScale, tag);
         }
 
         // The pointer first, so the avatar's rim covers the tail of an arrow
@@ -541,8 +500,8 @@ App::SquadInviteLayout App::squadInviteLayout() const {
 
 bool App::squadInviteShown() const {
     const SquadInvite& invite = net_.squadInvite();
-    return invite.waiting && wallClockMillis() < invite.expiresAtMillis &&
-           !net_.squad().inSquad && !hudHidden_;
+    return invite.waiting && wallClockMillis() < invite.expiresAtMillis && !net_.squad().inSquad &&
+           !hudHidden_;
 }
 
 void App::drawSquadInvite(Canvas& canvas) {
@@ -568,12 +527,11 @@ void App::drawSquadInvite(Canvas& canvas) {
     panelCard(canvas, layout.card, kSquadInviteSkin, 4.0);
     TextStyle title = labelStyle(17.0, kPaper);
     title.align = Align::Centre;
-    text(canvas, "Squad Invite", layout.card.x + layout.card.w * 0.5, layout.card.y + 26.0,
-         title);
+    text(canvas, "Squad Invite", layout.card.x + layout.card.w * 0.5, layout.card.y + 26.0, title);
     TextStyle from = labelStyle(13.0, kPaper);
     from.align = Align::Centre;
-    text(canvas, "Invited by: " + net_.squadInvite().fromUsername,
-         layout.card.x + layout.card.w * 0.5, layout.card.y + 50.0, from);
+    text(canvas, "Invited by: " + net_.squadInvite().fromUsername, layout.card.x + layout.card.w * 0.5,
+         layout.card.y + 50.0, from);
 
     ButtonStyle join;
     join.fill = kContinue;
@@ -658,9 +616,7 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
         const MobConfig& config = content().mob(entity.typeIndex);
         if (config.id == "target_dummy" || config.chainBody) continue;
 
-        // The same generous test the browser build makes: the drawn size plus
-        // a buffer of at least 100 units, so a boss keeps its bar until it is
-        // well clear of the edge rather than losing it mid-fight.
+        // Leave room for the whole sprite and its label before culling a boss.
         const double visualScale = config.visualScale > 0 ? config.visualScale : 1.0;
         const double size = entity.radius * 2.0 * visualScale;
         const double margin = size * 0.5 + std::max(size, 100.0);
@@ -762,11 +718,10 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
         tier.baseline = Baseline::Alphabetic;
         tier.fill = altHeld ? kPaper : rarityColor(boss.rarity);
         text(canvas,
-             altHeld ? formatNumber(std::round(health), true) + "/" +
-                           formatNumber(maxHealth, true)
+             altHeld ? formatNumber(std::round(health), true) + "/" + formatNumber(maxHealth, true)
                      : std::string(rarityLabel(boss.rarity)) +
-                           (boss.universalPhase != 0 ? " - Phase " +
-                               std::to_string(boss.universalPhase) : ""),
+                           (boss.universalPhase != 0 ? " - Phase " + std::to_string(boss.universalPhase)
+                                                     : ""),
              centreX, barY + kBarHeight + kTierDrop, tier);
 
         // This flower's and its squad's share of the mob's health, on the
@@ -780,8 +735,8 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
             dealt.align = Align::Left;
             dealt.baseline = Baseline::Alphabetic;
             dealt.fill = share->eligible ? kDamageShareGold : kPaper;
-            text(canvas, percent, bar.plateX + bar.plateRadius * 0.5,
-                 barY + kBarHeight + kTierDrop, dealt);
+            text(canvas, percent, bar.plateX + bar.plateRadius * 0.5, barY + kBarHeight + kTierDrop,
+                 dealt);
         }
 
         // The mob itself, no plate, centred on the bar's right end at 1.5x
@@ -834,10 +789,9 @@ void App::drawAdminAnnouncement(Canvas& canvas, double clearOf) {
     if (announcement.text.empty()) return;
     const double age = timeSeconds_ - announcementShownAt_;
     if (age >= kAnnouncementSeconds) return;
-    const double alpha =
-        clamp(std::min(age / kAnnouncementFadeInSeconds,
-                       (kAnnouncementSeconds - age) / kAnnouncementFadeOutSeconds),
-              0.0, 1.0);
+    const double alpha = clamp(std::min(age / kAnnouncementFadeInSeconds,
+                                        (kAnnouncementSeconds - age) / kAnnouncementFadeOutSeconds),
+                               0.0, 1.0);
 
     // Credited to the account that made it, which the server signs the line
     // with -- not to a name written into the client.
@@ -883,8 +837,7 @@ constexpr double kVignetteSlope = 1.45;
 /// vignette is at full strength at zero.
 constexpr double kLowHealthStart = 0.5;
 #ifdef __EMSCRIPTEN__
-/// The browser's bitmap is baked at this fraction of the design size and
-/// stretched: a falloff this gentle has nothing a bilinear stretch can lose.
+// The gentle falloff lets us stretch a smaller bitmap.
 constexpr int kVignetteBitmapDivisor = 4;
 #endif
 
@@ -957,14 +910,14 @@ double App::lowHealthTarget() const {
 void App::drawLowHealthVignette(Canvas& canvas) {
     if (lowHealthVignette_ <= 0.01) return;
 #ifdef __EMSCRIPTEN__
-    // One bitmap, stretched over the frame by the browser -- a single GPU draw
-    // a frame, and baked again only when the viewport changes shape.
+    // Reuse the bitmap until the viewport changes shape.
     const int width = std::max(1, canvas.width() / kVignetteBitmapDivisor);
     const int height = std::max(1, canvas.height() / kVignetteBitmapDivisor);
     if (!vignetteBitmap_ || width != vignetteWidth_ || height != vignetteHeight_) {
         bakeVignette(vignetteMask_, width, height);
         std::vector<std::uint8_t> rgba(vignetteMask_.size() * 4, 0);
-        for (std::size_t i = 0; i < vignetteMask_.size(); ++i) rgba[i * 4 + 3] = vignetteMask_[i];
+        for (std::size_t i = 0; i < vignetteMask_.size(); ++i)
+            rgba[i * 4 + 3] = vignetteMask_[i];
         vignetteBitmap_ = std::make_unique<Canvas>(Canvas::createVirtual(width, height));
         vignetteBitmap_->putImageData(rgba, width, height, 0, 0);
         vignetteWidth_ = width;

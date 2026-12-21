@@ -25,7 +25,7 @@ namespace {
 
 /// The card is a fixed 500x500 pinned under the top icon row, and every metric
 /// here is measured off it rather than off the window.
-constexpr double kHeaderHeight = 50.0;   ///< chrome above the scrolling body
+constexpr double kHeaderHeight = 50.0; ///< chrome above the scrolling body
 /// An admin's Players/Polls tabs, under the header: the row, and the room it
 /// takes from the top of the body (the row and a gap under it).
 constexpr double kTabWidth = 90.0;
@@ -59,11 +59,16 @@ std::uint32_t rankColor(int rank) {
 /// so a big total read like 28482.0M).
 std::string formatXp(double xp) {
     char buffer[32];
-    if (xp >= 1e12) std::snprintf(buffer, sizeof buffer, "%.1fT", xp / 1e12);
-    else if (xp >= 1e9) std::snprintf(buffer, sizeof buffer, "%.1fB", xp / 1e9);
-    else if (xp >= 1e6) std::snprintf(buffer, sizeof buffer, "%.1fM", xp / 1e6);
-    else if (xp >= 1e3) std::snprintf(buffer, sizeof buffer, "%.1fK", xp / 1e3);
-    else std::snprintf(buffer, sizeof buffer, "%.0f", xp);
+    if (xp >= 1e12)
+        std::snprintf(buffer, sizeof buffer, "%.1fT", xp / 1e12);
+    else if (xp >= 1e9)
+        std::snprintf(buffer, sizeof buffer, "%.1fB", xp / 1e9);
+    else if (xp >= 1e6)
+        std::snprintf(buffer, sizeof buffer, "%.1fM", xp / 1e6);
+    else if (xp >= 1e3)
+        std::snprintf(buffer, sizeof buffer, "%.1fK", xp / 1e3);
+    else
+        std::snprintf(buffer, sizeof buffer, "%.0f", xp);
     return buffer;
 }
 
@@ -89,7 +94,9 @@ BarDrag& barDrag() {
 
 } // namespace
 
-double LeaderboardPanel::preferredWidth() { return 500.0; }
+double LeaderboardPanel::preferredWidth() {
+    return 500.0;
+}
 
 void LeaderboardPanel::reset() {
     scroll_ = {};
@@ -148,8 +155,7 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
     if (!showPolls_ && panel.contains(mouse)) scroll_.offset += ctx.wheel() * kWheelStep;
     // A finger is not inverted: the board follows it. Everything but the
     // track, which a finger drags the other way.
-    scroll_.offset -=
-        touchScroll(ctx.window, Rect{view.x, view.y, bar.x - view.x, view.h}, scrollable);
+    scroll_.offset -= touchScroll(ctx.window, Rect{view.x, view.y, bar.x - view.x, view.h}, scrollable);
 
     // The player row under the pointer, if any: the body below the column
     // header, left of the track.
@@ -186,8 +192,7 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
     }
     // A click on a player opens their profile, as /profile does: the server
     // answers a private one with a chat line and no card.
-    if (pointedRow >= 0 && !drag.active &&
-        ctx.clicked(Rect{view.x, view.y, bar.x - view.x, view.h})) {
+    if (pointedRow >= 0 && !drag.active && ctx.clicked(Rect{view.x, view.y, bar.x - view.x, view.h})) {
         ctx.net.sendChat("/profile " + rows[static_cast<std::size_t>(pointedRow)].name);
     }
     if (!ctx.window.mouseDown(MouseButton::Left)) drag.active = false;
@@ -217,8 +222,8 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
         tab(pollsTab, "Polls", showPolls_);
     }
     if (showPolls_) {
-        renderPollResults(ctx, Rect{panel.x, panel.y + top, panel.w,
-                                    std::max(0.0, panel.h - top - kMenuBorder)});
+        renderPollResults(
+            ctx, Rect{panel.x, panel.y + top, panel.w, std::max(0.0, panel.h - top - kMenuBorder)});
         return true;
     }
 
@@ -243,8 +248,8 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
 
     canvas.save();
     canvas.beginPath();
-    canvas.roundRect(static_cast<float>(view.x), static_cast<float>(view.y),
-                     static_cast<float>(view.w), static_cast<float>(view.h), 8.0f);
+    canvas.roundRect(static_cast<float>(view.x), static_cast<float>(view.y), static_cast<float>(view.w),
+                     static_cast<float>(view.h), 8.0f);
     canvas.clip();
 
     double y = view.y - scroll_.offset;
@@ -255,12 +260,12 @@ bool LeaderboardPanel::render(MenuContext& ctx) {
         empty.align = Align::Centre;
         empty.baseline = Baseline::Top;
         empty.strokeWidth = 0.0;
-        textAtAlpha(canvas, pending ? "Loading..." : "Nothing here",
-                    panel.x + panel.w * 0.5, y + 20.0, empty, 0.7);
+        textAtAlpha(canvas, pending ? "Loading..." : "Nothing here", panel.x + panel.w * 0.5, y + 20.0,
+                    empty, 0.7);
     } else {
         // The rank sits centred in a small bubble, so 1 to 50 line up.
         const double rankX = panel.x + 32.0;
-        constexpr double kRankBubble = 13.0;   ///< radius
+        constexpr double kRankBubble = 13.0; ///< radius
         constexpr double kLevelBubbleW = 46.0;
         constexpr double kLevelBubbleH = 22.0;
         const double nameX = panel.x + 60.0;

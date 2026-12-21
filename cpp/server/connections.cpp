@@ -67,8 +67,10 @@ void GameServer::onConnect(net::Connection& connection) {
     // on its own, with a key, waiting to be joined, has anything to say to
     // one (a gateway's port takes them in gwDoorOpened). Not a session.
     if (connection.path() == net::ws::kLinkPath) {
-        if (!gateway_ && !shard_) doorTakes(connection);
-        else connection.closeGracefully();
+        if (!gateway_ && !shard_)
+            doorTakes(connection);
+        else
+            connection.closeGracefully();
         return;
     }
     // A gateway checking a domain that leads here, to a server that is none of
@@ -188,14 +190,14 @@ void GameServer::reapParkedSessions() {
     std::vector<net::ConnectionId> done;
     for (const auto& [id, session] : sessions_) {
         if (session.parkedUntilMillis <= 0) continue;
-        const Health* health = world_.isAlive(session.entity)
-                                   ? world_.tryGet<Health>(session.entity)
-                                   : nullptr;
+        const Health* health =
+            world_.isAlive(session.entity) ? world_.tryGet<Health>(session.entity) : nullptr;
         if (now >= session.parkedUntilMillis || health == nullptr || !health->alive()) {
             done.push_back(id);
         }
     }
-    for (const net::ConnectionId id : done) endSession(id);
+    for (const net::ConnectionId id : done)
+        endSession(id);
 }
 
 void GameServer::adoptParkedSession(Session& session, net::Connection& connection) {
@@ -210,9 +212,8 @@ void GameServer::adoptParkedSession(Session& session, net::Connection& connectio
     }
     if (held == sessions_.end()) return;
     const net::ConnectionId oldId = held->first;
-    const Health* health = world_.isAlive(held->second.entity)
-                               ? world_.tryGet<Health>(held->second.entity)
-                               : nullptr;
+    const Health* health =
+        world_.isAlive(held->second.entity) ? world_.tryGet<Health>(held->second.entity) : nullptr;
     if (health == nullptr || !health->alive()) {
         endSession(oldId);
         return;
@@ -322,10 +323,11 @@ void GameServer::reapSessionsWithoutSockets() {
     for (const net::ConnectionId id : orphaned) {
         const Session& session = sessions_.at(id);
         if (shouldLogRoutineActivity(session.username)) {
-            std::printf("[SESSION] connection %u closed without a disconnect; ending its session (%s%s)\n",
-                        static_cast<unsigned>(id),
-                        session.username.empty() ? "not signed in" : session.username.c_str(),
-                        session.entity != NULL_ENTITY ? ", in the world" : "");
+            std::printf(
+                "[SESSION] connection %u closed without a disconnect; ending its session (%s%s)\n",
+                static_cast<unsigned>(id),
+                session.username.empty() ? "not signed in" : session.username.c_str(),
+                session.entity != NULL_ENTITY ? ", in the world" : "");
         }
         std::fflush(stdout);
         endSession(id);
@@ -356,7 +358,6 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
     session->lastHeardMillis = monotonicMillis();
 
     const auto id = static_cast<net::ClientMessage>(reader.u8());
-
 
     // Nothing but the handshake is accepted until the protocol has been agreed.
     // A client that skips it cannot reach any game logic at all.
@@ -431,18 +432,27 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         // says so: a player retrying a refused design should hear why nothing
         // happened. So are BrowseSkins and FetchSkins, whose handlers answer a
         // refusal so that the client knows to ask again.
-        default: break;
+        default:
+            break;
     }
 
     if (session->eventKit || session->elsewhere.state.eventKit) {
-        switch(id) {
-            case net::ClientMessage::Craft: case net::ClientMessage::OracleCraft:
-            case net::ClientMessage::Trade: case net::ClientMessage::TitanForge:
-            case net::ClientMessage::Assemble: case net::ClientMessage::Absorb:
-            case net::ClientMessage::BuyPetal: case net::ClientMessage::ClaimTrialReward:
-            case net::ClientMessage::ClaimAchievement: case net::ClientMessage::RollKillCoins:
-                sendNotice(connection,net::NoticeSeverity::Warning,"Economy changes are disabled during hosted events.");return;
-            default:break;
+        switch (id) {
+            case net::ClientMessage::Craft:
+            case net::ClientMessage::OracleCraft:
+            case net::ClientMessage::Trade:
+            case net::ClientMessage::TitanForge:
+            case net::ClientMessage::Assemble:
+            case net::ClientMessage::Absorb:
+            case net::ClientMessage::BuyPetal:
+            case net::ClientMessage::ClaimTrialReward:
+            case net::ClientMessage::ClaimAchievement:
+            case net::ClientMessage::RollKillCoins:
+                sendNotice(connection, net::NoticeSeverity::Warning,
+                           "Economy changes are disabled during hosted events.");
+                return;
+            default:
+                break;
         }
     }
 
@@ -451,66 +461,134 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
     // changes still go through -- they move petals, they make none.
     if (session->inTrial()) {
         switch (id) {
-            case net::ClientMessage::Craft: case net::ClientMessage::OracleCraft:
-            case net::ClientMessage::Trade: case net::ClientMessage::TitanForge:
-            case net::ClientMessage::Assemble: case net::ClientMessage::Absorb:
-            case net::ClientMessage::BuyPetal: case net::ClientMessage::ClaimTrialReward:
-            case net::ClientMessage::RedeemCode: case net::ClientMessage::ClaimAchievement:
+            case net::ClientMessage::Craft:
+            case net::ClientMessage::OracleCraft:
+            case net::ClientMessage::Trade:
+            case net::ClientMessage::TitanForge:
+            case net::ClientMessage::Assemble:
+            case net::ClientMessage::Absorb:
+            case net::ClientMessage::BuyPetal:
+            case net::ClientMessage::ClaimTrialReward:
+            case net::ClientMessage::RedeemCode:
+            case net::ClientMessage::ClaimAchievement:
             case net::ClientMessage::RollKillCoins:
                 sendNotice(connection, net::NoticeSeverity::Warning,
                            "Your inventory is read-only in the Trial Grounds.");
                 return;
-            default: break;
+            default:
+                break;
         }
     }
 
     switch (id) {
-        case net::ClientMessage::Hello:         handleHello(*session, connection, reader); break;
-        case net::ClientMessage::Register:      handleRegister(*session, connection, reader); break;
-        case net::ClientMessage::RegisterGuest: handleRegisterGuest(*session, connection); break;
-        case net::ClientMessage::SetUsername:   handleSetUsername(*session, connection, reader); break;
+        case net::ClientMessage::Hello:
+            handleHello(*session, connection, reader);
+            break;
+        case net::ClientMessage::Register:
+            handleRegister(*session, connection, reader);
+            break;
+        case net::ClientMessage::RegisterGuest:
+            handleRegisterGuest(*session, connection);
+            break;
+        case net::ClientMessage::SetUsername:
+            handleSetUsername(*session, connection, reader);
+            break;
         case net::ClientMessage::SetProfileHidden:
             handleSetProfileHidden(*session, connection, reader);
             break;
-        case net::ClientMessage::Login:         handleLogin(*session, connection, reader); break;
-        case net::ClientMessage::ResumeSession: handleResume(*session, connection, reader); break;
+        case net::ClientMessage::Login:
+            handleLogin(*session, connection, reader);
+            break;
+        case net::ClientMessage::ResumeSession:
+            handleResume(*session, connection, reader);
+            break;
         case net::ClientMessage::ChangePassword:
             handleChangePassword(*session, connection, reader);
             break;
-        case net::ClientMessage::JoinGame:      handleJoin(*session, connection, reader); break;
-        case net::ClientMessage::LeaveGame:     handleLeave(*session, connection); break;
-        case net::ClientMessage::Input:         handleInput(*session, reader); break;
-        case net::ClientMessage::Chat:          handleChat(*session, connection, reader); break;
-        case net::ClientMessage::DeleteChat:    handleDeleteChat(*session, connection, reader); break;
-        case net::ClientMessage::SetLoadout:    handleSetLoadout(*session, connection, reader); break;
-        case net::ClientMessage::ProfileCheck:  handleProfileCheck(*session, connection, reader); break;
-        case net::ClientMessage::SwapLoadout:   handleSwapLoadout(*session, connection, reader); break;
-        case net::ClientMessage::SwapLoadoutRows: handleSwapLoadoutRows(*session, connection); break;
+        case net::ClientMessage::JoinGame:
+            handleJoin(*session, connection, reader);
+            break;
+        case net::ClientMessage::LeaveGame:
+            handleLeave(*session, connection);
+            break;
+        case net::ClientMessage::Input:
+            handleInput(*session, reader);
+            break;
+        case net::ClientMessage::Chat:
+            handleChat(*session, connection, reader);
+            break;
+        case net::ClientMessage::DeleteChat:
+            handleDeleteChat(*session, connection, reader);
+            break;
+        case net::ClientMessage::SetLoadout:
+            handleSetLoadout(*session, connection, reader);
+            break;
+        case net::ClientMessage::ProfileCheck:
+            handleProfileCheck(*session, connection, reader);
+            break;
+        case net::ClientMessage::SwapLoadout:
+            handleSwapLoadout(*session, connection, reader);
+            break;
+        case net::ClientMessage::SwapLoadoutRows:
+            handleSwapLoadoutRows(*session, connection);
+            break;
         case net::ClientMessage::SaveLoadoutPreset:
             handleSaveLoadoutPreset(*session, connection, reader);
             break;
         case net::ClientMessage::LoadLoadoutPreset:
             handleLoadLoadoutPreset(*session, connection, reader);
             break;
-        case net::ClientMessage::UsePetal:      handleUsePetal(*session, reader); break;
-        case net::ClientMessage::Craft:         handleCraft(*session, connection, reader); break;
-        case net::ClientMessage::OracleCraft:   handleOracleCraft(*session, connection, reader); break;
-        case net::ClientMessage::Trade:         handleTrade(*session, connection, reader); break;
-        case net::ClientMessage::TitanForge:    handleTitanForge(*session, connection, reader); break;
-        case net::ClientMessage::Assemble:      handleAssemble(*session, connection, reader); break;
-        case net::ClientMessage::Absorb:        handleAbsorb(*session, connection, reader); break;
-        case net::ClientMessage::TitanHolder:   handleTitanHolder(*session, connection, reader); break;
-        case net::ClientMessage::Respawn:       handleRespawn(*session); break;
-        case net::ClientMessage::Ping:          handlePing(connection, reader); break;
-        case net::ClientMessage::UpgradeSkill:  handleUpgradeSkill(*session, connection, reader); break;
-        case net::ClientMessage::ResetSkills:   handleResetSkills(*session, connection); break;
-        case net::ClientMessage::BuyPetal:      handleBuyPetal(*session, connection, reader); break;
-        case net::ClientMessage::RollKillCoins: handleRollKillCoins(*session, connection); break;
-        case net::ClientMessage::RedeemCode:    handleRedeemCode(*session, connection, reader); break;
+        case net::ClientMessage::UsePetal:
+            handleUsePetal(*session, reader);
+            break;
+        case net::ClientMessage::Craft:
+            handleCraft(*session, connection, reader);
+            break;
+        case net::ClientMessage::OracleCraft:
+            handleOracleCraft(*session, connection, reader);
+            break;
+        case net::ClientMessage::Trade:
+            handleTrade(*session, connection, reader);
+            break;
+        case net::ClientMessage::TitanForge:
+            handleTitanForge(*session, connection, reader);
+            break;
+        case net::ClientMessage::Assemble:
+            handleAssemble(*session, connection, reader);
+            break;
+        case net::ClientMessage::Absorb:
+            handleAbsorb(*session, connection, reader);
+            break;
+        case net::ClientMessage::TitanHolder:
+            handleTitanHolder(*session, connection, reader);
+            break;
+        case net::ClientMessage::Respawn:
+            handleRespawn(*session);
+            break;
+        case net::ClientMessage::Ping:
+            handlePing(connection, reader);
+            break;
+        case net::ClientMessage::UpgradeSkill:
+            handleUpgradeSkill(*session, connection, reader);
+            break;
+        case net::ClientMessage::ResetSkills:
+            handleResetSkills(*session, connection);
+            break;
+        case net::ClientMessage::BuyPetal:
+            handleBuyPetal(*session, connection, reader);
+            break;
+        case net::ClientMessage::RollKillCoins:
+            handleRollKillCoins(*session, connection);
+            break;
+        case net::ClientMessage::RedeemCode:
+            handleRedeemCode(*session, connection, reader);
+            break;
         case net::ClientMessage::RequestLeaderboard:
             handleLeaderboard(*session, connection, reader);
             break;
-        case net::ClientMessage::RequestNotifications: handleNotifications(connection, reader); break;
+        case net::ClientMessage::RequestNotifications:
+            handleNotifications(connection, reader);
+            break;
         case net::ClientMessage::SetMobDamageBoard: {
             const std::uint8_t bits = reader.u8();
             if (reader.ok()) {
@@ -527,36 +605,73 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::SetTitlePick: {
             std::string pick = reader.str();
             // An id, never more: a spawn choice is a short word.
-            if (reader.ok() && pick.size() <= net::kMaxTitlePickLength) session->titlePick = std::move(pick);
+            if (reader.ok() && pick.size() <= net::kMaxTitlePickLength)
+                session->titlePick = std::move(pick);
             break;
         }
-        case net::ClientMessage::Checkpoint:    handleCheckpoint(*session, connection, reader); break;
+        case net::ClientMessage::Checkpoint:
+            handleCheckpoint(*session, connection, reader);
+            break;
         case net::ClientMessage::RequestDiscoveredAreas:
             handleRequestDiscoveredAreas(*session, connection, reader);
             break;
-        case net::ClientMessage::GuildCreate:   handleGuildCreate(*session, connection, reader); break;
-        case net::ClientMessage::GuildEdit:     handleGuildEdit(*session, connection, reader); break;
-        case net::ClientMessage::GuildInvite:   handleGuildInvite(*session, connection, reader); break;
-        case net::ClientMessage::GuildAccept:   handleGuildAccept(*session, connection); break;
-        case net::ClientMessage::GuildDecline:  handleGuildDecline(*session, connection); break;
-        case net::ClientMessage::GuildKick:     handleGuildKick(*session, connection, reader); break;
-        case net::ClientMessage::GuildLeave:    handleGuildLeave(*session, connection); break;
-        case net::ClientMessage::GuildSquadAll: handleGuildSquadAll(*session, connection); break;
+        case net::ClientMessage::GuildCreate:
+            handleGuildCreate(*session, connection, reader);
+            break;
+        case net::ClientMessage::GuildEdit:
+            handleGuildEdit(*session, connection, reader);
+            break;
+        case net::ClientMessage::GuildInvite:
+            handleGuildInvite(*session, connection, reader);
+            break;
+        case net::ClientMessage::GuildAccept:
+            handleGuildAccept(*session, connection);
+            break;
+        case net::ClientMessage::GuildDecline:
+            handleGuildDecline(*session, connection);
+            break;
+        case net::ClientMessage::GuildKick:
+            handleGuildKick(*session, connection, reader);
+            break;
+        case net::ClientMessage::GuildLeave:
+            handleGuildLeave(*session, connection);
+            break;
+        case net::ClientMessage::GuildSquadAll:
+            handleGuildSquadAll(*session, connection);
+            break;
         case net::ClientMessage::GuildInviteToSquad:
             handleGuildInviteToSquad(*session, connection, reader);
             break;
         case net::ClientMessage::GuildSetOfficer:
             handleGuildSetOfficer(*session, connection, reader);
             break;
-        case net::ClientMessage::AdminTools: handleAdminTools(*session, connection, reader); break;
-        case net::ClientMessage::PublishSkin:   handlePublishSkin(*session, connection, reader); break;
-        case net::ClientMessage::EditSkin:      handleEditSkin(*session, connection, reader); break;
-        case net::ClientMessage::EquipSkin:     handleEquipSkin(*session, connection, reader); break;
-        case net::ClientMessage::DeleteSkin:    handleDeleteSkin(*session, connection, reader); break;
-        case net::ClientMessage::VoteSkin:      handleVoteSkin(*session, connection, reader); break;
-        case net::ClientMessage::FavoriteSkin:  handleFavoriteSkin(*session, connection, reader); break;
-        case net::ClientMessage::BrowseSkins:   handleBrowseSkins(*session, connection, reader); break;
-        case net::ClientMessage::FetchSkins:    handleFetchSkins(*session, connection, reader); break;
+        case net::ClientMessage::AdminTools:
+            handleAdminTools(*session, connection, reader);
+            break;
+        case net::ClientMessage::PublishSkin:
+            handlePublishSkin(*session, connection, reader);
+            break;
+        case net::ClientMessage::EditSkin:
+            handleEditSkin(*session, connection, reader);
+            break;
+        case net::ClientMessage::EquipSkin:
+            handleEquipSkin(*session, connection, reader);
+            break;
+        case net::ClientMessage::DeleteSkin:
+            handleDeleteSkin(*session, connection, reader);
+            break;
+        case net::ClientMessage::VoteSkin:
+            handleVoteSkin(*session, connection, reader);
+            break;
+        case net::ClientMessage::FavoriteSkin:
+            handleFavoriteSkin(*session, connection, reader);
+            break;
+        case net::ClientMessage::BrowseSkins:
+            handleBrowseSkins(*session, connection, reader);
+            break;
+        case net::ClientMessage::FetchSkins:
+            handleFetchSkins(*session, connection, reader);
+            break;
         case net::ClientMessage::ClaimTrialReward:
             handleClaimTrialReward(*session, connection, reader);
             break;
@@ -572,8 +687,12 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::SetNameStyle:
             handleSetNameStyle(*session, connection, reader);
             break;
-        case net::ClientMessage::Logout:        handleLogout(*session); break;
-        case net::ClientMessage::AdminDb:       handleAdminDb(*session, connection, reader); break;
+        case net::ClientMessage::Logout:
+            handleLogout(*session);
+            break;
+        case net::ClientMessage::AdminDb:
+            handleAdminDb(*session, connection, reader);
+            break;
         case net::ClientMessage::AdminDashboard:
             handleAdminDashboard(*session, connection, reader);
             break;
@@ -603,7 +722,10 @@ void GameServer::handleHello(Session& session, net::Connection& connection, Byte
 
     const std::uint16_t version = reader.u16();
     const std::uint32_t clientContent = reader.u32();
-    if (!reader.ok()) { connection.closeGracefully(); return; }
+    if (!reader.ok()) {
+        connection.closeGracefully();
+        return;
+    }
 
     ByteWriter w;
     const bool ok = writeWelcome(w, version, clientContent);
@@ -660,8 +782,8 @@ void GameServer::sendNotice(net::Connection& connection, net::NoticeSeverity sev
     connection.send(w);
 }
 
-void GameServer::sendMobDamageBoard(Session& session, net::Connection& connection,
-                                    double nowMillis) {
+void GameServer::sendMobDamageBoard(Session& session, net::Connection& connection, double nowMillis,
+                                    BoardResults& boards) {
     if (nowMillis < session.boardNextSendMillis) return;
     session.boardNextSendMillis = nowMillis + 250.0;
 
@@ -720,7 +842,6 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
     };
     std::vector<Share> shares;
     std::vector<Bounty::Share> ranked;
-    std::vector<Entity> recipients;
     for (auto it = session.boardTracks.begin(); it != session.boardTracks.end();) {
         const Entity trackedMob = it->mob;
         const Bounty* ledger = world_.tryGet<Bounty>(it->mob);
@@ -729,13 +850,12 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
         const Transform* at = world_.tryGet<Transform>(it->mob);
         const NetId* id = world_.tryGet<NetId>(it->mob);
         bool keep = world_.isAlive(it->mob) && !world_.has<Dead>(it->mob) && ledger != nullptr &&
-                    kind != nullptr && hp != nullptr && hp->max > 0.0 && at != nullptr &&
-                    id != nullptr;
+                    kind != nullptr && hp != nullptr && hp->max > 0.0 && at != nullptr && id != nullptr;
+        double mine = 0.0;
         if (keep) {
-            double mine = 0.0;
-            for (const Bounty::Share& share : ledger->contributors) {
-                if (share.damage > 0.0 && session.owns(share.player)) mine += share.damage;
-            }
+            mine = std::max(0.0, ledger->damageBy(session.entity));
+            if (session.splitOther != session.entity)
+                mine += std::max(0.0, ledger->damageBy(session.splitOther));
             if (mine > it->own) {
                 it->own = mine;
                 it->lastHitMillis = nowMillis;
@@ -754,46 +874,48 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
                                (tier == Rarity::Super && session.boardSuper);
         if (!shownTier || (here != nullptr && at->realm != here->realm)) continue;
 
+        const auto [board, firstViewer] = boards.try_emplace(trackedMob);
+        auto& result = board->second;
+        auto& recipients = result.recipients;
         if (world_.has<UniversalEvent>(trackedMob)) {
-            recipients = universalRecipients(trackedMob);
+            if (firstViewer) recipients = universalRecipients(trackedMob);
             const auto* eventLedger = world_.tryGet<UniversalDamageLedger>(trackedMob);
             if (eventLedger == nullptr || eventLedger->initialMaxHealth <= 0.0) continue;
             Share out;
             out.netId = id->value;
             const double ours = universalCohortDamageFor(*eventLedger, session.userId);
-            out.permille = static_cast<std::uint16_t>(std::lround(
-                std::clamp(ours / eventLedger->initialMaxHealth, 0.0, 1.0) * 1000.0));
+            out.permille = static_cast<std::uint16_t>(
+                std::lround(std::clamp(ours / eventLedger->initialMaxHealth, 0.0, 1.0) * 1000.0));
             out.eligible = std::any_of(recipients.begin(), recipients.end(),
-                                      [&](Entity body) { return session.owns(body); });
+                                       [&](Entity body) { return session.owns(body); });
             shares.push_back(out);
             continue;
         }
 
-        // The ledger, positive damage only. A mob that hit another mob is not
-        // a contender; a player who died or left still holds their share, as
-        // the loot ledger keeps them.
-        ranked.clear();
-        double ours = 0.0;
-        for (const Bounty::Share& share : ledger->contributors) {
-            if (share.damage <= 0.0) continue;
-            if (world_.isAlive(share.player) && !world_.has<PlayerTag>(share.player)) continue;
-            ranked.push_back(share);
-            if (onMySide(share.player)) ours += share.damage;
+        if (firstViewer) {
+            rankContributors(world_, ledger, Credit::IncludeDeparted, ranked);
+            result.hasContributors = !ranked.empty();
+            selectMobRewardRecipients(world_, trackedMob, tier, ranked, &squadIndex_, recipients);
         }
-        if (ranked.empty()) continue;
-        std::stable_sort(ranked.begin(), ranked.end(),
-                         [](const Bounty::Share& a, const Bounty::Share& b) {
-                             return a.damage > b.damage;
-                         });
-        // Whether the loot rule would pay this flower RIGHT NOW: the very call
-        // the corpse's rewards make, floor, slot cap and squads included.
-        selectMobRewardRecipients(world_, trackedMob, tier, ranked, &squadIndex_, recipients);
+        if (!result.hasContributors) continue;
+
+        // Solo damage is already indexed by body. Squad totals also include
+        // damage from old bodies credited to a current squadmate.
+        double ours = mine;
+        if (myGroup >= 0) {
+            ours = 0;
+            for (const auto& share : ledger->contributors()) {
+                if (share.damage <= 0.0 || !onMySide(share.player)) continue;
+                if (world_.isAlive(share.player) && !world_.has<PlayerTag>(share.player)) continue;
+                ours += share.damage;
+            }
+        }
         Share out;
         out.netId = id->value;
         // Out of the MOB'S health, not out of the damage dealt: the ledger
         // counts damage swung, so it can reach 100% before the mob dies.
-        out.permille = static_cast<std::uint16_t>(
-            std::lround(std::clamp(ours / hp->max, 0.0, 1.0) * 1000.0));
+        out.permille =
+            static_cast<std::uint16_t>(std::lround(std::clamp(ours / hp->max, 0.0, 1.0) * 1000.0));
         // Gold is personal: the percent is the squad's, but the cap can fall
         // inside a squad, and a squadmate being paid is not this flower being
         // paid.
@@ -819,8 +941,8 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
 }
 
 void GameServer::sendShopResult(net::Connection& connection, net::ShopResultKind kind, bool ok,
-                                double stars, const std::string& message,
-                                std::uint16_t petalIndex, Rarity rarity) {
+                                double stars, const std::string& message, std::uint16_t petalIndex,
+                                Rarity rarity) {
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::ShopResult));
     w.u8(static_cast<std::uint8_t>(kind));

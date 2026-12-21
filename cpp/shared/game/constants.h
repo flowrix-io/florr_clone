@@ -1,13 +1,7 @@
 #pragma once
-// Gameplay constants, and the movement step the server integrates flowers
-// with.
-//
-// Anything here that both sides need is here precisely so there is one copy:
-// the client draws with the same sizes, radii and ladders the server simulates
-// with. The movement step at the bottom is the server's alone -- the client
-// predicts nothing and eases every flower straight from the wire
-// (client/interpolation.h) -- and it lives here beside the constants it is
-// built from.
+// The client draws the sizes and ranges the server uses for simulation.
+// The movement step at the end runs on the server. The client interpolates
+// the positions it receives in snapshots.
 
 #include <algorithm>
 #include <cmath>
@@ -53,7 +47,7 @@ inline int sectionAt(Vec2 p) {
 /// each cell's authored collision SHAPES beside it for the exact tests
 /// (terrain.h).
 inline constexpr double kTileSize = 256.0;
-inline constexpr int kTilesPerAxis = static_cast<int>(kWorldSize / kTileSize);  // 234
+inline constexpr int kTilesPerAxis = static_cast<int>(kWorldSize / kTileSize); // 234
 
 /// The widest a map may be, per axis.
 ///
@@ -82,7 +76,9 @@ enum class Tile : std::uint8_t {
     Solid = 1,
 };
 
-inline constexpr bool tileBlocks(Tile t) { return t == Tile::Solid; }
+inline constexpr bool tileBlocks(Tile t) {
+    return t == Tile::Solid;
+}
 
 /// Multiplier applied to top speed while in water. Slow enough to matter,
 /// fast enough that crossing a river is not a punishment.
@@ -114,8 +110,8 @@ inline constexpr double kWorldBoundaryThreshold = 100.0;
 // third of a unit off every claim made at it.
 
 inline constexpr double kDefaultCameraZoom = 0.9;
-inline constexpr double kViewportWidth = 2133.0;   // round(1920 / 0.9)
-inline constexpr double kViewportHeight = 1200.0;  // 1080 / 0.9
+inline constexpr double kViewportWidth = 2133.0;  // round(1920 / 0.9)
+inline constexpr double kViewportHeight = 1200.0; // 1080 / 0.9
 
 /// Extra margin around a viewport before an entity stops counting as "seen".
 inline constexpr double kViewportBuffer = 500.0;
@@ -201,11 +197,13 @@ struct LevelProgress {
 /// inside the u16 every level travels in.
 inline LevelProgress levelFromTotalXp(double totalXp) {
     LevelProgress out;
-    double remaining =
-        std::floor(std::min(std::max(0.0, totalXp), std::numeric_limits<double>::max()));
+    double remaining = std::floor(std::min(std::max(0.0, totalXp), std::numeric_limits<double>::max()));
     for (;;) {
         const double need = xpForNextLevel(out.level);
-        if (remaining < need) { out.xpForNext = need; break; }
+        if (remaining < need) {
+            out.xpForNext = need;
+            break;
+        }
         remaining -= need;
         ++out.level;
     }
@@ -218,8 +216,8 @@ inline LevelProgress levelFromTotalXp(double totalXp) {
 /// past it. Rounded so a pool is always a whole number.
 inline double maxHealthForLevel(int level) {
     const double l = static_cast<double>(std::max(1, level));
-    const double perLevel = (kHealthAtAnchorLevel - kLevelOneHealth) /
-                            static_cast<double>(kHealthAnchorLevel - 1);
+    const double perLevel =
+        (kHealthAtAnchorLevel - kLevelOneHealth) / static_cast<double>(kHealthAnchorLevel - 1);
     return std::round(kLevelOneHealth + (l - 1.0) * perLevel);
 }
 
@@ -534,8 +532,7 @@ inline constexpr double kPetalPull =
 /// flower (Petal.cc), which against the same friction tops out at 800 units a
 /// second. Restated for our tick to keep that top speed and that friction:
 /// 20 at gardn's 20 Hz.
-inline constexpr double kPetalHomingPush =
-    800.0 * (1.0 - kPetalFriction) / net::kTicksPerSecond;
+inline constexpr double kPetalHomingPush = 800.0 * (1.0 - kPetalFriction) / net::kTicksPerSecond;
 
 /// Rate of the first-order approach the two scripted flights still use -- a
 /// pearl recalled from the ground, and the ring changing hands to or from a

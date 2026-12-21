@@ -8,7 +8,8 @@ namespace flix::net {
 
 bool orderAdminDbInventory(Json& value, const AdminDbPath& path) {
     if (path.size() > 2 || (!path.empty() && path[0] != "progress") ||
-        (path.size() == 2 && path[1] != "inventory")) return false;
+        (path.size() == 2 && path[1] != "inventory"))
+        return false;
     Json* inventory = &value;
     if (path.empty()) {
         if (!inventory->contains("progress")) return false;
@@ -25,13 +26,13 @@ bool orderAdminDbInventory(Json& value, const AdminDbPath& path) {
         Rarity rarity = Rarity::Common;
         return tryParseRarity(key, rarity) ? rarityIndex(rarity) : kRarityCount;
     };
-    std::stable_sort(keys.begin(), keys.end(), [&](const auto& a, const auto& b) {
-        return rank(a) < rank(b);
-    });
+    std::stable_sort(keys.begin(), keys.end(),
+                     [&](const auto& a, const auto& b) { return rank(a) < rank(b); });
     if (keys == inventory->keys()) return false;
 
     Json sorted = Json::object();
-    for (const auto& key : keys) sorted.set(key, std::move((*inventory)[key]));
+    for (const auto& key : keys)
+        sorted.set(key, std::move((*inventory)[key]));
     *inventory = std::move(sorted);
     return true;
 }
@@ -59,8 +60,10 @@ void writeNode(ByteWriter& w, const Json& value, int loadDepth) {
             const std::string& text = value.stringRef();
             const bool fits = text.size() <= kAdminDbMaxString;
             w.boolean(fits);
-            if (fits) w.str(text);
-            else w.u32(static_cast<std::uint32_t>(text.size()));
+            if (fits)
+                w.str(text);
+            else
+                w.u32(static_cast<std::uint32_t>(text.size()));
             break;
         }
         case Json::Type::Array:
@@ -71,7 +74,8 @@ void writeNode(ByteWriter& w, const Json& value, int loadDepth) {
             if (!load) break;
             const int next = loadDepth < 0 ? -1 : loadDepth - 1;
             if (value.isArray()) {
-                for (const Json& item : value.items()) writeNode(w, item, next);
+                for (const Json& item : value.items())
+                    writeNode(w, item, next);
             } else {
                 for (const std::string& key : value.keys()) {
                     w.str(key);
@@ -133,14 +137,16 @@ bool readNode(ByteReader& r, AdminDbNode& out, int depth) {
 void writeAdminDbPath(ByteWriter& w, const AdminDbPath& path) {
     const std::size_t steps = path.size() > 255 ? 255 : path.size();
     w.u8(static_cast<std::uint8_t>(steps));
-    for (std::size_t i = 0; i < steps; ++i) w.str(path[i]);
+    for (std::size_t i = 0; i < steps; ++i)
+        w.str(path[i]);
 }
 
 AdminDbPath readAdminDbPath(ByteReader& r) {
     AdminDbPath path;
     const std::uint8_t steps = r.u8();
     path.reserve(steps);
-    for (std::uint8_t i = 0; i < steps && r.ok(); ++i) path.push_back(r.str());
+    for (std::uint8_t i = 0; i < steps && r.ok(); ++i)
+        path.push_back(r.str());
     return path;
 }
 
@@ -154,11 +160,13 @@ std::string readAdminDbText(ByteReader& r) {
     if (size > kAdminDbMaxText || size > r.remaining()) {
         // Read past the end on purpose: it is what fails the reader.
         const std::size_t left = r.remaining();
-        for (std::size_t i = 0; i <= left; ++i) r.u8();
+        for (std::size_t i = 0; i <= left; ++i)
+            r.u8();
         return {};
     }
     std::string text(size, '\0');
-    for (std::uint32_t i = 0; i < size; ++i) text[i] = static_cast<char>(r.u8());
+    for (std::uint32_t i = 0; i < size; ++i)
+        text[i] = static_cast<char>(r.u8());
     return text;
 }
 
@@ -198,16 +206,23 @@ void writeAdminDbNode(ByteWriter& w, const Json& value) {
     writeNode(w, value, 0);
 }
 
-bool readAdminDbNode(ByteReader& r, AdminDbNode& out) { return readNode(r, out, 0); }
+bool readAdminDbNode(ByteReader& r, AdminDbNode& out) {
+    return readNode(r, out, 0);
+}
 
 std::string adminDbScalarText(const AdminDbNode& node) {
     switch (node.type) {
-        case Json::Type::Null: return "null";
-        case Json::Type::Bool: return node.boolean ? "true" : "false";
-        case Json::Type::Number: return Json(node.number).dump();
-        case Json::Type::String: return node.text;
+        case Json::Type::Null:
+            return "null";
+        case Json::Type::Bool:
+            return node.boolean ? "true" : "false";
+        case Json::Type::Number:
+            return Json(node.number).dump();
+        case Json::Type::String:
+            return node.text;
         case Json::Type::Array:
-        case Json::Type::Object: break;
+        case Json::Type::Object:
+            break;
     }
     return {};
 }
@@ -215,10 +230,18 @@ std::string adminDbScalarText(const AdminDbNode& node) {
 bool adminDbNodeJson(const AdminDbNode& node, Json& out) {
     if (node.unloaded) return false;
     switch (node.type) {
-        case Json::Type::Null: out = Json(); return true;
-        case Json::Type::Bool: out = Json(node.boolean); return true;
-        case Json::Type::Number: out = Json(node.number); return true;
-        case Json::Type::String: out = Json(node.text); return true;
+        case Json::Type::Null:
+            out = Json();
+            return true;
+        case Json::Type::Bool:
+            out = Json(node.boolean);
+            return true;
+        case Json::Type::Number:
+            out = Json(node.number);
+            return true;
+        case Json::Type::String:
+            out = Json(node.text);
+            return true;
         case Json::Type::Array:
             out = Json::array();
             for (const AdminDbNode& child : node.children) {

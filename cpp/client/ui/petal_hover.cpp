@@ -68,8 +68,11 @@ bool invert(const Matrix& m, Matrix& out) {
     const double det = static_cast<double>(m[0]) * m[3] - static_cast<double>(m[1]) * m[2];
     if (!(std::fabs(det) > 1e-12)) return false;
     const double a = m[3] / det, b = -m[1] / det, c = -m[2] / det, d = m[0] / det;
-    out = {static_cast<float>(a), static_cast<float>(b), static_cast<float>(c),
-           static_cast<float>(d), static_cast<float>(-(a * m[4] + c * m[5])),
+    out = {static_cast<float>(a),
+           static_cast<float>(b),
+           static_cast<float>(c),
+           static_cast<float>(d),
+           static_cast<float>(-(a * m[4] + c * m[5])),
            static_cast<float>(-(b * m[4] + d * m[5]))};
     return true;
 }
@@ -105,12 +108,14 @@ int hoverKey(const HoverState& s) {
     if (!s.have) return -1;
     std::uint32_t h = s.petalIndex;
     h = h * 31u + static_cast<std::uint32_t>(s.rarity);
-    h = h * 1000003u + static_cast<std::uint32_t>(static_cast<std::int32_t>(std::lround(s.rect.x / 8.0)));
-    h = h * 1000003u + static_cast<std::uint32_t>(static_cast<std::int32_t>(std::lround(s.rect.y / 8.0)));
+    h = h * 1000003u +
+        static_cast<std::uint32_t>(static_cast<std::int32_t>(std::lround(s.rect.x / 8.0)));
+    h = h * 1000003u +
+        static_cast<std::uint32_t>(static_cast<std::int32_t>(std::lround(s.rect.y / 8.0)));
     return static_cast<int>(h & 0x7FFFFFFFu);
 }
 
-}  // namespace
+} // namespace
 
 void beginPetalHover(const Canvas& screen, double mouseX, double mouseY) {
     HoverState& s = state();
@@ -165,11 +170,10 @@ PetalHoverClip::~PetalHoverClip() {
     s.clip = previous_;
 }
 
-void paintPetalHover(Canvas& canvas, Window& window, const DragState& drag,
-                     const Profile& profile, double timeSeconds) {
+void paintPetalHover(Canvas& canvas, Window& window, const DragState& drag, const Profile& profile,
+                     double timeSeconds) {
     HoverState& s = state();
-    const double dt =
-        s.lastSeconds < 0.0 ? 0.0 : std::clamp(timeSeconds - s.lastSeconds, 0.0, 0.1);
+    const double dt = s.lastSeconds < 0.0 ? 0.0 : std::clamp(timeSeconds - s.lastSeconds, 0.0, 0.1);
     s.lastSeconds = timeSeconds;
 
     // Shown the moment the pointer is over a petal, and anchored to the TILE,
@@ -195,8 +199,7 @@ void paintPetalHover(Canvas& canvas, Window& window, const DragState& drag,
         // to a finger-sized box around the touch rather than to the tile.
         constexpr double kFingerBox = 70.0;
         s.have = true;
-        s.rect = {s.mouse.x - kFingerBox * 0.5, s.mouse.y - kFingerBox * 0.5, kFingerBox,
-                  kFingerBox};
+        s.rect = {s.mouse.x - kFingerBox * 0.5, s.mouse.y - kFingerBox * 0.5, kFingerBox, kFingerBox};
         s.petalIndex = drag.petalIndex;
         s.rarity = drag.rarity;
     }
@@ -246,13 +249,13 @@ void paintPetalHover(Canvas& canvas, Window& window, const DragState& drag,
     if (!s.showing || s.shownPetal == kNoPetal || s.shownPetal >= content().petalCount()) return;
 
     // The reload the bar would actually run, as the slot wedge times it.
-    const ReloadScale reloadScale(
-        profile.skills.reloadScale(),
-        barReloadCut(content(), [&](int i) { return profile.equipped(content(), i); }));
+    const ReloadScale reloadScale(profile.skills.reloadScale(), barReloadCut(content(), [&](int i) {
+                                      return profile.equipped(content(), i);
+                                  }));
     // The flower's own max health, before any petal: its level's, under its
     // Flower Health talent -- the figure a cactus's share is a share of.
-    const double flowerHealth = maxHealthForLevel(profile.level) *
-                                profile.skills.statScale(SkillId::PlayerHealth);
+    const double flowerHealth =
+        maxHealthForLevel(profile.level) * profile.skills.statScale(SkillId::PlayerHealth);
     const std::vector<TooltipLine> lines =
         petalTooltip(s.shownPetal, s.shownRarity, profile.skills, reloadScale, flowerHealth);
     const bool alt = window.altHeld();
@@ -274,4 +277,4 @@ void paintPetalHover(Canvas& canvas, Window& window, const DragState& drag,
     endLayer(canvas, *s.layer, box, s.opacity);
 }
 
-}  // namespace flix::ui
+} // namespace flix::ui

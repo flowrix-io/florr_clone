@@ -45,9 +45,7 @@ constexpr const char* kBlockedWordNotice =
 /// an ultra as a mob to fight, not as a rally point.
 bool mentionsRaidTier(const std::string& text) {
     static const char* const kWords[] = {"super", "eternal", "unique"};
-    const auto wordChar = [](unsigned char c) {
-        return std::isalnum(c) != 0 || c == '_';
-    };
+    const auto wordChar = [](unsigned char c) { return std::isalnum(c) != 0 || c == '_'; };
     for (const char* word : kWords) {
         const std::size_t length = std::char_traits<char>::length(word);
         for (std::size_t at = 0; at + length <= text.size(); ++at) {
@@ -57,8 +55,7 @@ bool mentionsRaidTier(const std::string& text) {
             }
             if (!match) continue;
             if (at > 0 && wordChar(static_cast<unsigned char>(text[at - 1]))) continue;
-            if (at + length < text.size() &&
-                wordChar(static_cast<unsigned char>(text[at + length]))) {
+            if (at + length < text.size() && wordChar(static_cast<unsigned char>(text[at + length]))) {
                 continue;
             }
             return true;
@@ -101,7 +98,8 @@ void GameServer::broadcastChat(net::ChatChannel channel, const std::string& auth
     listener_.each([&](net::Connection& peer) { deliverChat(peer, message, id); });
 
     chatHistory_.push_back({channel, author, text, database_.nowMillis(), id});
-    while (chatHistory_.size() > net::kChatLines) chatHistory_.pop_front();
+    while (chatHistory_.size() > net::kChatLines)
+        chatHistory_.pop_front();
 }
 
 void GameServer::sendGroupChat(net::ChatChannel channel, const std::string& author,
@@ -146,8 +144,9 @@ void GameServer::sendChatTo(net::Connection& connection, net::ChatChannel channe
 
 void GameServer::handleDeleteChat(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint64_t id = reader.u64();
-    if (!reader.ok() || reader.remaining() != 0 || id == 0 ||
-        !session.authenticated() || !chatModerates(session)) return;
+    if (!reader.ok() || reader.remaining() != 0 || id == 0 || !session.authenticated() ||
+        !chatModerates(session))
+        return;
 
     // Check delivery as well as standing: guessing a whisper's id or joining
     // a squad later must not confer access to its earlier messages.
@@ -203,8 +202,8 @@ void GameServer::handleChat(Session& session, net::Connection& connection, ByteR
     sayInPublic(session, connection, net::ChatChannel::Global, text);
 }
 
-void GameServer::sayInPublic(Session& session, net::Connection& connection,
-                             net::ChatChannel channel, const std::string& text) {
+void GameServer::sayInPublic(Session& session, net::Connection& connection, net::ChatChannel channel,
+                             const std::string& text) {
     // The body the line is said FROM, so every client can float it over that
     // flower. Zero while the speaker is on the title screen or dead -- there
     // is nothing in the world to anchor a bubble to then, and a Global line
@@ -246,24 +245,26 @@ void GameServer::sayInPublic(Session& session, net::Connection& connection,
     // two words: an ultra is a high-tier mob to fight, never a raid to call.
     // No-ops when no qualifying boss exists.
     if (mentionsRaidTier(said)) {
-        if (gateway_) gwBotRaid(session);
-        else triggerBotRaid(clockMillis_);
+        if (gateway_)
+            gwBotRaid(session);
+        else
+            triggerBotRaid(clockMillis_);
     }
 }
 
-bool GameServer::screenChatLine(Session& session, net::Connection& speaker,
-                                net::ChatChannel channel, const std::string& to,
-                                std::string& text) {
+bool GameServer::screenChatLine(Session& session, net::Connection& speaker, net::ChatChannel channel,
+                                const std::string& to, std::string& text) {
     // Everyone, admins included, for all of it: the client refuses any other
     // host whoever posted it, so letting one through here would only send a
     // picture nobody can see -- and a full admin's line reaches the same
     // players a guest's does.
     ChatImageFilter filtered = filterChatImages(text);
     if (filtered.removed != 0) {
-        sendSystem(speaker, "<span style=\"color: #ff8866;\">" +
-                                std::string(filtered.removed == 1 ? "Your image was" : "Your images were") +
-                                " removed: images must come from a known image host (" +
-                                chatImageHostSummary() + ").</span>");
+        sendSystem(speaker,
+                   "<span style=\"color: #ff8866;\">" +
+                       std::string(filtered.removed == 1 ? "Your image was" : "Your images were") +
+                       " removed: images must come from a known image host (" + chatImageHostSummary() +
+                       ").</span>");
         text = std::move(filtered.text);
     }
     // A line that was only the pictures is not sent as an empty one, and
@@ -312,8 +313,8 @@ bool GameServer::screenChatLine(Session& session, net::Connection& speaker,
     while (!recent.empty() && clockMillis_ - recent.front().atMillis > kChatRepeatWindowMillis) {
         recent.pop_front();
     }
-    const std::string key = std::to_string(static_cast<int>(channel)) + ' ' + lowerCase(to) +
-                            '\n' + chatRepeatKey(text);
+    const std::string key =
+        std::to_string(static_cast<int>(channel)) + ' ' + lowerCase(to) + '\n' + chatRepeatKey(text);
     for (const Session::SaidLine& said : recent) {
         if (said.key != key) continue;
         sendSystem(speaker, "<span style=\"color: #ff8866;\">Your message was not sent: you "

@@ -127,16 +127,19 @@ double g_reloadAtMillis = 0;
 /// Puts a message where the loading text was, for a start that failed. The
 /// runtime hides that element when main() runs, so a failure has to unhide
 /// it: stderr goes to the console, which nobody double-clicking a file reads.
+// clang-format off
 EM_JS(void, offline_report, (const char* textPtr), {
     const status = document.getElementById('loadingScreen');
     if (!status) return;
     status.hidden = false;
     status.textContent = UTF8ToString(textPtr);
 });
+// clang-format on
 
 /// Registers one embedded face with the document, so the canvas draws the
 /// same Ubuntu the client measures with. Loaded from the bytes directly:
 /// there is no URL to give it, and none is needed.
+// clang-format off
 EM_JS(void, offline_register_font, (const char* familyPtr, const char* weightPtr,
                                      const char* data, int size), {
     if (typeof FontFace === 'undefined' || !document.fonts) return;
@@ -151,8 +154,11 @@ EM_JS(void, offline_register_font, (const char* familyPtr, const char* weightPtr
         console.warn('[fonts] ' + family + ' ' + weight + ': ' + e);
     }
 });
+// clang-format on
 
+// clang-format off
 EM_JS(void, offline_reload, (), { location.reload(); });
+// clang-format on
 
 void registerFont(const std::string& path, const char* weight) {
     std::string bytes;
@@ -283,10 +289,10 @@ bool addCreation(const std::string& sessionToken, flix::SkinKind kind, const std
     // id; the reload is what gives it a petal to be). A mob's is its egg, which
     // the loader makes for every mob.
     const std::string name = entry["name"].asString(id);
-    const bool gave = g_server != nullptr &&
-                      g_server->grantLocalPetal(sessionToken,
-                                                kind == flix::SkinKind::Mob ? id + "_egg" : id,
-                                                flix::Rarity::Common, 1);
+    const bool gave =
+        g_server != nullptr &&
+        g_server->grantLocalPetal(sessionToken, kind == flix::SkinKind::Mob ? id + "_egg" : id,
+                                  flix::Rarity::Common, 1);
     message = "Added \"" + name + "\" to this game as " + id + ". " +
               (gave ? kind == flix::SkinKind::Mob ? "There is a " + name + " Egg in your bag. "
                                                   : "There is one in your bag. "
@@ -352,11 +358,11 @@ void startGame() {
     // window, cookies blocked -- both still run; they just forget, exactly as
     // the online client does. The database is restored by path (see above)
     // and lands in the directory the server is then pointed at.
-    const bool stored = flix::web::mountStorage(
-        {kSessionName, std::string(kSessionName) + "-settings",
-         std::string(kSessionName) + "-skin-draft", std::string(kSessionName) + kCreationsSuffix,
-         flix::web::kBootPathName, flix::web::kBootScriptName},
-        kStoragePrefix);
+    const bool stored = flix::web::mountStorage({kSessionName, std::string(kSessionName) + "-settings",
+                                                 std::string(kSessionName) + "-skin-draft",
+                                                 std::string(kSessionName) + kCreationsSuffix,
+                                                 flix::web::kBootPathName, flix::web::kBootScriptName},
+                                                kStoragePrefix);
     ::mkdir(kStateDirectory, 0777);
     g_databasePath = std::string(kStateDirectory) + "/" + kDatabaseName;
     g_databaseKey = std::string(kStoragePrefix) + kDatabaseName;
@@ -367,8 +373,8 @@ void startGame() {
     }
     // Before the server loads its content, and so before the client does.
     if (stored) {
-        g_creationsPath = std::string(flix::web::kStorageDirectory) + "/" + kSessionName +
-                          kCreationsSuffix;
+        g_creationsPath =
+            std::string(flix::web::kStorageDirectory) + "/" + kSessionName + kCreationsSuffix;
     }
     applyStoredCreations();
 
@@ -442,11 +448,16 @@ int main(int argc, char** argv) {
             }
             return argv[++i];
         };
-        if (arg == "--stats") clientConfig.showStats = true;
-        else if (arg == "--lobby") clientConfig.autoJoin = false;
-        else if (arg == "--user") clientConfig.autoUsername = next("--user");
-        else if (arg == "--password") clientConfig.autoPassword = next("--password");
-        else if (arg == "--chat") clientConfig.seedChat.push_back(next("--chat"));
+        if (arg == "--stats")
+            clientConfig.showStats = true;
+        else if (arg == "--lobby")
+            clientConfig.autoJoin = false;
+        else if (arg == "--user")
+            clientConfig.autoUsername = next("--user");
+        else if (arg == "--password")
+            clientConfig.autoPassword = next("--password");
+        else if (arg == "--chat")
+            clientConfig.seedChat.push_back(next("--chat"));
         else {
             std::fprintf(stderr, "unknown option: %s\n", arg.c_str());
             return 2;

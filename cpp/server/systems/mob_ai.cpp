@@ -80,8 +80,7 @@ bool aggroRaised(const PlayerModifiers& mods) {
 /// already clamped), not to the pet's own view box: a zoomed-out player can
 /// point past that box, and the pointer is wherever they can see. The claim is
 /// also what keeps a client from naming a point across the map.
-bool petPointer(World& world, Entity owner, Rarity petRarity, Vec2 ownerPosition,
-                Vec2& pointer) {
+bool petPointer(World& world, Entity owner, Rarity petRarity, Vec2 ownerPosition, Vec2& pointer) {
     const PlayerModifiers* mods = world.tryGet<PlayerModifiers>(owner);
     if (mods == nullptr || !mods->controlsPets || petRarity > mods->petControlRarity) {
         return false;
@@ -89,8 +88,8 @@ bool petPointer(World& world, Entity owner, Rarity petRarity, Vec2 ownerPosition
     const PlayerInput* input = world.tryGet<PlayerInput>(owner);
     if (input == nullptr) return false;
     const PlayerLocation* location = world.tryGet<PlayerLocation>(owner);
-    const Vec2 half = (location != nullptr ? location->viewport
-                                           : Vec2{kViewportWidth, kViewportHeight}) * 0.5;
+    const Vec2 half =
+        (location != nullptr ? location->viewport : Vec2{kViewportWidth, kViewportHeight}) * 0.5;
     const Vec2 offset = Vec2::fromAngle(input->current.aimAngle, input->current.aimDistance);
     pointer = ownerPosition + Vec2{clamp(offset.x, -half.x, half.x), clamp(offset.y, -half.y, half.y)};
     return true;
@@ -104,7 +103,8 @@ bool petPointer(World& world, Entity owner, Rarity petRarity, Vec2 ownerPosition
 double slowFactorOf(World& world, Entity self, double nowMillis, double topSpeed) {
     const Afflictions* afflictions = world.tryGet<Afflictions>(self);
     double factor = afflictions != nullptr && afflictions->slowed(nowMillis)
-                        ? clamp(afflictions->slowFactor, 0.0, 1.0) : 1.0;
+                        ? clamp(afflictions->slowFactor, 0.0, 1.0)
+                        : 1.0;
     const ElementalStatus* status = world.tryGet<ElementalStatus>(self);
     if (status == nullptr) return factor;
     for (const auto& reaction : status->reactions) {
@@ -147,8 +147,7 @@ bool stingerAimed(double bearing, double current) {
 /// swing flips it at exactly the moment it matters and the mob unwinds the far
 /// way round -- the whole bug this function exists to prevent, only now
 /// invisible against a flower that happens to stand still.
-double stingerFacing(double bearing, double current, bool winding, double step,
-                     std::int8_t& side) {
+double stingerFacing(double bearing, double current, bool winding, double step, std::int8_t& side) {
     const double offset = angleDelta(bearing, current);
     // Magnitude off the live offset, so the swing still tracks a flower that
     // moves: the sign may have wrapped, but |offset| is continuous across the
@@ -160,11 +159,13 @@ double stingerFacing(double bearing, double current, bool winding, double step,
     // fraction of a degree of lag; outside it the mob is already wound and
     // keeps its wind. See kStingerSideDeadzone.
     if (side == 0) side = (offset < 0.0 && magnitude > kStingerSideDeadzone) ? -1 : 1;
-    const double want = winding ? std::min(kPi, magnitude + step)
-                                : std::max(0.0, magnitude - step);
+    const double want = winding ? std::min(kPi, magnitude + step) : std::max(0.0, magnitude - step);
     // Home. The next swing picks its side afresh rather than inheriting this
     // one, so a mob is never committed to a direction it chose a volley ago.
-    if (!(want > 0.0)) { side = 0; return wrapAngle(bearing); }
+    if (!(want > 0.0)) {
+        side = 0;
+        return wrapAngle(bearing);
+    }
     return wrapAngle(bearing + side * want);
 }
 
@@ -254,8 +255,8 @@ void spawnShot(World& world, const VolleyShot& shot) {
     // expressed in time, so a shot that never hits anything still dies on
     // schedule even if nothing decrements the distance. A dropped shot has no
     // flight to restate and states its lifetime outright.
-    world.add<Lifetime>(e, Lifetime{shot.lifetimeSeconds > 0.0 ? shot.lifetimeSeconds
-                                                               : shot.distance / shot.speed});
+    world.add<Lifetime>(
+        e, Lifetime{shot.lifetimeSeconds > 0.0 ? shot.lifetimeSeconds : shot.distance / shot.speed});
 
     Replicated replicated;
     replicated.kind = net::EntityKind::Projectile;
@@ -357,8 +358,8 @@ bool shotCanReach(double gap, double shotReach, double targetRadius) {
 // ---------------------------------------------------------------------------
 
 MobAiSystem::MobAiSystem(World& world, std::uint64_t seed)
-    : mobs_(world), pets_(world), segments_(world), nests_(world), rings_(world),
-      seeds_(world), playerModifiers_(world), players_(world), rng_(seed) {
+    : mobs_(world), pets_(world), segments_(world), nests_(world), rings_(world), seeds_(world),
+      playerModifiers_(world), players_(world), rng_(seed) {
     // A pet is not a wild mob with a different target list: it follows an
     // owner, pops back to them and is retired off their screen, so it runs its
     // own pass below. Dead mobs still exist until the reaper runs, and a corpse
@@ -433,8 +434,7 @@ MobAiSystem::Drive MobAiSystem::driveFor(std::uint16_t configIndex, Rarity rarit
         drive.jumpDistance = config.jump.distance;
         drive.jumpPauseMillis = config.jump.pauseMillis;
         drive.gardnMotion = stats.gardnMotion;
-        drive.shoots = config.projectile.present &&
-                       config.projectile.ammoPetalIndex != kInvalidIndex;
+        drive.shoots = config.projectile.present && config.projectile.ammoPetalIndex != kInvalidIndex;
         drive.combatOrbit = config.petalRing.combatOrbit;
         // Stated in COMMON-TIER units: `distance` IS the reach a common shooter
         // gets, and a higher tier reaches further in proportion to its body.
@@ -442,8 +442,7 @@ MobAiSystem::Drive MobAiSystem::driveFor(std::uint16_t configIndex, Rarity rarit
         // not the mob's own authored size (which the shot's CALIBRE uses): two
         // same-tier mobs of different sizes shoot equally far, they just fire
         // different-calibre shots.
-        drive.shotReach = drive.shoots ? config.projectile.distance *
-                                             kMobSizeScale[tier] /
+        drive.shotReach = drive.shoots ? config.projectile.distance * kMobSizeScale[tier] /
                                              kProjectileReachReferenceScale
                                        : 0.0;
         // Only meaningful for something that actually shoots, and only for
@@ -451,10 +450,8 @@ MobAiSystem::Drive MobAiSystem::driveFor(std::uint16_t configIndex, Rarity rarit
         // leaves, a mob with no volley would spend its life flying backwards
         // for nothing, and a mob drawn upright has no tail to bring round --
         // the aim gate would simply never open and it would never fire.
-        drive.stingerShooter =
-            drive.shoots && config.stingerShooter && !config.hideRotation;
-        drive.laysWeb = config.web.present &&
-                        rarityIndex(rarity) >= rarityIndex(config.web.minRarity);
+        drive.stingerShooter = drive.shoots && config.stingerShooter && !config.hideRotation;
+        drive.laysWeb = config.web.present && rarityIndex(rarity) >= rarityIndex(config.web.minRarity);
         drive.dropsProjectile = config.dropProjectile.present;
         drive.recovers = config.recover.present;
         drive.recoverBelow = config.recover.belowFraction;
@@ -525,8 +522,7 @@ void MobAiSystem::equipBehaviour(World& world, Entity self, const Drive& drive, 
     }
 }
 
-void MobAiSystem::layWeb(World& world, Entity self, double nowMillis,
-                         CommandBuffer& commands) {
+void MobAiSystem::layWeb(World& world, Entity self, double nowMillis, CommandBuffer& commands) {
     WebClock* clock = world.tryGet<WebClock>(self);
     if (clock == nullptr || nowMillis < clock->nextMillis) return;
     const MobType* type = world.tryGet<MobType>(self);
@@ -560,8 +556,7 @@ void MobAiSystem::layWeb(World& world, Entity self, double nowMillis,
     commands.defer([web](World& deferred) { spawnWeb(deferred, web); });
 }
 
-void MobAiSystem::dropProjectile(World& world, Entity self, double nowMillis,
-                                 CommandBuffer& commands) {
+void MobAiSystem::dropProjectile(World& world, Entity self, double nowMillis, CommandBuffer& commands) {
     DropClock* clock = world.tryGet<DropClock>(self);
     if (clock == nullptr || nowMillis < clock->nextMillis) return;
     const MobType* type = world.tryGet<MobType>(self);
@@ -577,14 +572,16 @@ void MobAiSystem::dropProjectile(World& world, Entity self, double nowMillis,
     const UniversalAttack attack = universalAttackOf(world, self);
     if (attack.root != NULL_ENTITY && universalUsesLasers(config, attack.phase)) return;
     const auto phase = universalPhaseStats(attack.phase);
-    const double interval = spec.intervalMillis / (attack.root != NULL_ENTITY ? universalProjectileFireRate(attack.phase) : 1.0);
+    const double interval =
+        spec.intervalMillis /
+        (attack.root != NULL_ENTITY ? universalProjectileFireRate(attack.phase) : 1.0);
     clock->nextMillis += interval;
     if (clock->nextMillis <= nowMillis) clock->nextMillis = nowMillis + interval;
 
     // Graded at the DROPPER's tier, as a volley's ammunition is.
-    const PetalStats ammo = ammoStats(registry, spec.petalIndex,
-        attack.root != NULL_ENTITY ? Rarity::Apex : type->rarity,
-        transform != nullptr ? transform->realm : Realm::Overworld);
+    const PetalStats ammo =
+        ammoStats(registry, spec.petalIndex, attack.root != NULL_ENTITY ? Rarity::Apex : type->rarity,
+                  transform != nullptr ? transform->realm : Realm::Overworld);
     // The petal as it looks on a flower's ring, grown with the body that
     // dropped it -- not fireVolley's calibre ladder, which is a THROWN shot's
     // size and would make the pollen a third of the petal it is.
@@ -624,8 +621,7 @@ void MobAiSystem::dropProjectile(World& world, Entity self, double nowMillis,
     commands.defer([shot](World& deferred) { spawnShot(deferred, shot); });
 }
 
-void MobAiSystem::recover(World& world, Entity self, const Drive& drive, double nowMillis,
-                          double dt) {
+void MobAiSystem::recover(World& world, Entity self, const Drive& drive, double nowMillis, double dt) {
     MobAi* ai = world.tryGet<MobAi>(self);
     Health* health = world.tryGet<Health>(self);
     if (ai == nullptr || health == nullptr || !health->alive() || !(health->max > 0.0)) return;
@@ -658,9 +654,8 @@ bool seesThroughPhasedWalls(const MobAi* ai, Vec2 target) {
 
 } // namespace
 
-Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain,
-                                  Entity self, Vec2 from, Realm realm, double range,
-                                  bool raisedOnly, const MobType* selfType) {
+Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain, Entity self, Vec2 from,
+                                  Realm realm, double range, bool raisedOnly, const MobType* selfType) {
     ++stats_.targetScans;
 
     // Every flower, not a broadphase query: there are a few dozen at most,
@@ -686,8 +681,7 @@ Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain,
         // is not sought out: the mob is neutral to it, and a neutral mob
         // notices a glow and nothing else. Provocation does not come through
         // here (freshProvoker), so hurting the mob still turns it on the flower.
-        if (selfType != nullptr && !flower.raised &&
-            flower.disguiseMob == selfType->configIndex &&
+        if (selfType != nullptr && !flower.raised && flower.disguiseMob == selfType->configIndex &&
             PlayerVisuals::foolsTier(selfType->rarity, flower.disguisePetalRarity)) {
             continue;
         }
@@ -705,8 +699,8 @@ Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain,
     // every candidate is what turns a crowded spawn into a quadratic tick, so
     // the walk is capped -- past the cap the mob simply notices nobody this
     // decision and looks again on the next one.
-    const std::size_t rays = std::min<std::size_t>(candidates_.size(),
-                                                   static_cast<std::size_t>(kTargetLosRayCap));
+    const std::size_t rays =
+        std::min<std::size_t>(candidates_.size(), static_cast<std::size_t>(kTargetLosRayCap));
     const MobAi* selfAi = world.tryGet<MobAi>(self);
     for (std::size_t i = 0; i < rays; ++i) {
         if (seesThroughPhasedWalls(selfAi, candidates_[i].position) ||
@@ -717,8 +711,7 @@ Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain,
     return NULL_ENTITY;
 }
 
-bool MobAiSystem::disguisedFrom(World& world, Entity self, const MobType& selfType,
-                                Entity target) {
+bool MobAiSystem::disguisedFrom(World& world, Entity self, const MobType& selfType, Entity target) {
     const PlayerVisuals* visuals = world.tryGet<PlayerVisuals>(target);
     if (visuals == nullptr || !visuals->fools(selfType.configIndex, selfType.rarity)) {
         return false;
@@ -733,7 +726,7 @@ bool MobAiSystem::disguisedFrom(World& world, Entity self, const MobType& selfTy
     for (const Entity part : chainScratch_) {
         const Bounty* bounty = world.tryGet<Bounty>(part);
         if (bounty == nullptr) continue;
-        for (const Bounty::Share& share : bounty->contributors) {
+        for (const Bounty::Share& share : bounty->contributors()) {
             if (share.player == target && share.damage > 0.0) return false;
         }
     }
@@ -764,8 +757,8 @@ Entity MobAiSystem::acquirePetTarget(const Terrain& terrain, Entity self, Vec2 f
     // never takes a square root it does not have to.
     std::sort(candidates_.begin(), candidates_.end(),
               [](const Candidate& a, const Candidate& b) { return a.score < b.score; });
-    const std::size_t rays = std::min<std::size_t>(candidates_.size(),
-                                                   static_cast<std::size_t>(kTargetLosRayCap));
+    const std::size_t rays =
+        std::min<std::size_t>(candidates_.size(), static_cast<std::size_t>(kTargetLosRayCap));
     for (std::size_t i = 0; i < rays; ++i) {
         if (!terrain.segmentBlocked(from, candidates_[i].position, realm)) return candidates_[i].entity;
     }
@@ -783,7 +776,7 @@ Entity MobAiSystem::nearestAttacker(World& world, Entity self, Vec2 from, Realm 
 
     Entity best = NULL_ENTITY;
     double bestSq = radius * radius;
-    for (const Bounty::Share& share : bounty->contributors) {
+    for (const Bounty::Share& share : bounty->contributors()) {
         if (share.damage <= 0.0) continue;
         if (!isStanding(world, share.player)) continue;
         if (CombatSystem::burrowed(world, share.player, self)) continue;
@@ -875,7 +868,8 @@ Entity MobAiSystem::freshProvoker(World& world, Entity self, Vec2 from, Realm re
     for (const Entity part : chainScratch_) {
         const Bounty* bounty = world.tryGet<Bounty>(part);
         if (bounty == nullptr) continue;
-        for (const Bounty::Share& share : bounty->contributors) total += share.damage;
+        for (const Bounty::Share& share : bounty->contributors())
+            total += share.damage;
     }
     if (!(total > 0.0)) return NULL_ENTITY;
 
@@ -884,8 +878,10 @@ Entity MobAiSystem::freshProvoker(World& world, Entity self, Vec2 from, Realm re
     // there since it was born and counts as fresh.
     const auto seen = ledgerSeen_.find(self);
     const double before = seen != ledgerSeen_.end() ? seen->second : 0.0;
-    if (seen != ledgerSeen_.end()) seen->second = total;
-    else ledgerSeen_.emplace(self, total);
+    if (seen != ledgerSeen_.end())
+        seen->second = total;
+    else
+        ledgerSeen_.emplace(self, total);
     if (!(total > before)) return NULL_ENTITY;
 
     // Nearest contributor rather than whichever share grew: the ledger records
@@ -929,18 +925,20 @@ void MobAiSystem::stampAttack(World& world, Entity self, MobAi& ai, double nowMi
 }
 
 void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, MobAi& ai,
-                             const Drive& drive, Vec2 from, double aimAngle,
-                             Vec2 shooterVelocity, double nowMillis, CommandBuffer& commands) {
+                             const Drive& drive, Vec2 from, double aimAngle, Vec2 shooterVelocity,
+                             double nowMillis, CommandBuffer& commands) {
     const ContentRegistry& registry = content();
     const ProjectileSpec& spec = registry.mob(type.configIndex).projectile;
     if (!spec.present || spec.ammoPetalIndex == kInvalidIndex) return;
     const UniversalAttack attack = universalAttackOf(world, shooter);
-    if (attack.root != NULL_ENTITY && universalUsesLasers(registry.mob(type.configIndex), attack.phase)) {
+    if (attack.root != NULL_ENTITY &&
+        universalUsesLasers(registry.mob(type.configIndex), attack.phase)) {
         ai.burstRemaining = 0;
         return;
     }
     const auto phase = universalPhaseStats(attack.phase);
-    const double fireRate = attack.root != NULL_ENTITY ? universalProjectileFireRate(attack.phase) : 1.0;
+    const double fireRate =
+        attack.root != NULL_ENTITY ? universalProjectileFireRate(attack.phase) : 1.0;
     if (attack.root != NULL_ENTITY && attack.phase >= 2) {
         aimAngle = universalSpinAngle(world.get<UniversalBoss>(attack.root), nowMillis);
     }
@@ -989,15 +987,16 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     const double gate = inBurst ? burstInterval : cooldown;
     if (nowMillis - ai.lastProjectileMillis < gate) return;
 
-    const std::size_t tier = static_cast<std::size_t>(ladderIndex(clampRarity(rarityIndex(type.rarity))));
+    const std::size_t tier =
+        static_cast<std::size_t>(ladderIndex(clampRarity(rarityIndex(type.rarity))));
     const double scaling = kMobSizeScale[tier];
 
     // Ammunition is graded at the SHOOTER's tier rather than at the rarity its
     // config names, so an apex hornet fires apex missiles.
     const Transform* shooterAt = world.tryGet<Transform>(shooter);
     const PetalStats ammo = ammoStats(registry, spec.ammoPetalIndex,
-        attack.root != NULL_ENTITY ? Rarity::Apex : type.rarity,
-        shooterAt != nullptr ? shooterAt->realm : Realm::Overworld);
+                                      attack.root != NULL_ENTITY ? Rarity::Apex : type.rarity,
+                                      shooterAt != nullptr ? shooterAt->realm : Realm::Overworld);
 
     const double speed = spec.speed > 0.0 ? spec.speed : kDefaultProjectileSpeed;
     // The same number the standoff is measured against -- taken off the Drive
@@ -1013,8 +1012,7 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     // them. For a size-1 mob this is exactly kMobSizeScale[tier] and nothing
     // about its volley moves.
     const Body* shooterBody = world.tryGet<Body>(shooter);
-    const double ownerScale =
-        shooterBody != nullptr ? mobShotOwnerScale(shooterBody->radius) : scaling;
+    const double ownerScale = shooterBody != nullptr ? mobShotOwnerScale(shooterBody->radius) : scaling;
 
     VolleyShot shot;
     if (const Transform* shooterAt = world.tryGet<Transform>(shooter)) shot.realm = shooterAt->realm;
@@ -1036,11 +1034,13 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     // loaded one per bearing, so each shot leaves from its own point on the
     // tail, the muzzle distance out along its own angle -- set in the loop.
     // Keep large encounter shots visible at the outer edge of the boss.
-    const double muzzle = attack.root != NULL_ENTITY && attack.phase >= 3 && shooterBody != nullptr
-        ? shooterBody->radius * std::max(1.0, registry.mob(type.configIndex).visualScale) + shot.radius * 1.25
+    const double muzzle =
+        attack.root != NULL_ENTITY && attack.phase >= 3 && shooterBody != nullptr
+            ? shooterBody->radius * std::max(1.0, registry.mob(type.configIndex).visualScale) +
+                  shot.radius * 1.25
         : drive.stingerShooter && shooterBody != nullptr
-                              ? stingerMuzzleDistance(shooterBody->radius, shot.radius)
-                              : 0.0;
+            ? stingerMuzzleDistance(shooterBody->radius, shot.radius)
+            : 0.0;
     shot.from = from;
     // SPEED does NOT ride the calibre. `speed` in mobs.json is what a shot of
     // this mob flies at whatever size it came out, so an apex missile is a
@@ -1109,7 +1109,8 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     // bare until the next one is due. Its own clock, not lastProjectileMillis:
     // the wind-up rewinds that one to telegraph an opening shot, and a sting
     // read off it would vanish from a mob that has not fired at all.
-    if (drive.stingerShooter || (attack.root != NULL_ENTITY && registry.mob(type.configIndex).stingerShooter)) {
+    if (drive.stingerShooter ||
+        (attack.root != NULL_ENTITY && registry.mob(type.configIndex).stingerShooter)) {
         ai.stingLoadedAtMillis = nowMillis + (ai.burstRemaining > 0 ? burstInterval : cooldown);
     }
 
@@ -1139,10 +1140,9 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
         // queue work, but a component pointer held across anything that could
         // touch the world is the bug this file is one archetype away from.
         const double mass = bodyMass(world.tryGet<Body>(shooter));
-        const double kick = std::min(
-            kProjectileMaxRecoil,
-            kProjectileRecoilScale * count *
-                projectilePush(projectileMass(shot.radius), speed, mass));
+        const double kick = std::min(kProjectileMaxRecoil,
+                                     kProjectileRecoilScale * count *
+                                         projectilePush(projectileMass(shot.radius), speed, mass));
         if (kick > 0.0) transform->position -= Vec2::fromAngle(aimAngle, kick);
     }
 }
@@ -1159,8 +1159,8 @@ Vec2 gardnStep(Vec2 velocity, Vec2 terminal, double dt) {
     return velocity * decay + terminal * (1.0 - decay);
 }
 
-void MobAiSystem::driftPassive(World& world, Entity self, Motion& motion, MobAi& ai,
-                               const Drive& drive, double slow, double nowMillis, double dt) {
+void MobAiSystem::driftPassive(World& world, Entity self, Motion& motion, MobAi& ai, const Drive& drive,
+                               double slow, double nowMillis, double dt) {
     const double speed = drive.speed * slow;
     PassiveMotion* passive = world.tryGet<PassiveMotion>(self);
     // An immobile mob never drifts, and one that was never given the machine
@@ -1175,13 +1175,11 @@ void MobAiSystem::driftPassive(World& world, Entity self, Motion& motion, MobAi&
         // Bees do not hop. They cruise -- see stepBeeCruise -- and the cruise's
         // state lives in the mob's own components: the heading in the AI, the
         // clock in the drift machine, the phase in the Wobble.
-        BeeCruise cruise{ai.wanderAngle, passive->stateStartMillis, passive->velocity,
-                         wobble->phase};
+        BeeCruise cruise{ai.wanderAngle, passive->stateStartMillis, passive->velocity, wobble->phase};
         // The slow scales the thrust, which for an unstated cruise is
         // exactly `speed` above.
-        passive->velocity = stepBeeCruise(cruise, drive.cruise.thrust * slow,
-                                          drive.cruise.ceiling, nowMillis, dt, rng_,
-                                          drive.movementScale);
+        passive->velocity = stepBeeCruise(cruise, drive.cruise.thrust * slow, drive.cruise.ceiling,
+                                          nowMillis, dt, rng_, drive.movementScale);
         ai.wanderAngle = cruise.heading;
         passive->stateStartMillis = cruise.headingPickedMillis;
         motion.velocity = passive->velocity;
@@ -1218,8 +1216,7 @@ void MobAiSystem::driftPassive(World& world, Entity self, Motion& motion, MobAi&
         // chase that has just ended coasts out through the idle second instead
         // of stopping dead -- and a recoil off a flower carries into the drift.
         const double terminal = kGardnHopPeakSpeed * drive.movementScale * 4.0 * ramp * slow;
-        motion.velocity =
-            gardnStep(motion.velocity, Vec2::fromAngle(ai.wanderAngle, terminal), dt);
+        motion.velocity = gardnStep(motion.velocity, Vec2::fromAngle(ai.wanderAngle, terminal), dt);
         passive->velocity = motion.velocity;
         return;
     }
@@ -1273,7 +1270,8 @@ Vec2 steerCrab(MobAi& ai, Vec2 toTarget, double ownRadius, double strafeSpeed, d
     const Vec2 toward = toTarget * (1.0 / gap);
     facing = toward;
     const double sign =
-        static_cast<long long>(std::floor((nowMillis - ai.crabPhaseMillis) / kCrabSegmentMillis)) % 2 == 0
+        static_cast<long long>(std::floor((nowMillis - ai.crabPhaseMillis) / kCrabSegmentMillis)) % 2 ==
+                0
             ? 1.0
             : -1.0;
     const Vec2 side{-toward.y * sign, toward.x * sign};
@@ -1370,7 +1368,7 @@ Vec2 stepBeeCruise(BeeCruise& cruise, double speed, double ceiling, double nowMi
 }
 
 Vec2 MobAiSystem::wanderToPoint(WanderTarget& wander, Vec2 from, double speed, double nowMillis,
-                               double movementScale) {
+                                double movementScale) {
     if (wander.pickedAtMillis <= 0.0 || nowMillis - wander.pickedAtMillis > kWanderRepickMillis) {
         const double range = kEnemyWanderRange;
         wander.destination = from + Vec2{rng_.range(-range, range), rng_.range(-range, range)};
@@ -1390,8 +1388,8 @@ Vec2 MobAiSystem::crawl(const Terrain& terrain, const Transform& transform, MobA
     // Bent from where the head POINTS, as gardn bends its angle: a chase that
     // has just ended carries straight on into the crawl instead of snapping
     // back to whatever heading the crawl last held.
-    double heading = drive.hideRotation ? ai.wanderAngle
-                                        : transform.angle + (drive.reversed ? kPi : 0.0);
+    double heading =
+        drive.hideRotation ? ai.wanderAngle : transform.angle + (drive.reversed ? kPi : 0.0);
     if (ai.crawlTurn == 0) ai.crawlTurn = rng_.chance(0.5) ? 1 : -1;
     if (rng_.chance(dt / kCentipedeFlipSeconds)) ai.crawlTurn = static_cast<std::int8_t>(-ai.crawlTurn);
     heading += ai.crawlTurn * kCentipedeTurnRate * dt;
@@ -1400,37 +1398,34 @@ Vec2 MobAiSystem::crawl(const Terrain& terrain, const Transform& transform, MobA
     }
     ai.wanderAngle = heading;
     if (!(speed > 0.0)) return Vec2{0, 0};
-    return Vec2::fromAngle(heading,
-                          std::min(speed * kMobWanderSpeedScale,
-                                   kMaxWanderSpeed * drive.movementScale));
+    return Vec2::fromAngle(
+        heading, std::min(speed * kMobWanderSpeedScale, kMaxWanderSpeed * drive.movementScale));
 }
 
-void MobAiSystem::roam(const Terrain& terrain, const Transform& transform, Motion& motion,
-                       MobAi& ai, const Drive& drive, double speed, double nowMillis, double dt) {
+void MobAiSystem::roam(const Terrain& terrain, const Transform& transform, Motion& motion, MobAi& ai,
+                       const Drive& drive, double speed, double nowMillis, double dt) {
     if (nowMillis >= ai.nextHeadingMillis) {
         ai.nextHeadingMillis = nowMillis + kDiggerRoamMillis;
         ai.wanderAngle = rng_.angle();
     }
     if (!ai.phasesWalls) {
-        ai.wanderAngle = wrapAngle(turnOffWalls(terrain, transform.position, transform.realm,
-                                                ai.wanderAngle));
+        ai.wanderAngle =
+            wrapAngle(turnOffWalls(terrain, transform.position, transform.realm, ai.wanderAngle));
     }
-    const Vec2 push = Vec2::fromAngle(ai.wanderAngle,
-                                     std::min(std::max(speed, 0.0),
-                                              kMaxWanderSpeed * drive.movementScale));
+    const Vec2 push = Vec2::fromAngle(
+        ai.wanderAngle, std::min(std::max(speed, 0.0), kMaxWanderSpeed * drive.movementScale));
     motion.velocity = drive.gardnMotion ? gardnStep(motion.velocity, push, dt) : push;
 }
 
 bool MobAiSystem::runsLow(World& world, Entity self, const Drive& drive) {
     if (!drive.diggerAi) return false;
     const Health* health = world.tryGet<Health>(self);
-    return health != nullptr && health->max > 0.0 &&
-           health->current <= health->max * kDiggerFleeBelow;
+    return health != nullptr && health->max > 0.0 && health->current <= health->max * kDiggerFleeBelow;
 }
 
 Vec2 MobAiSystem::steerIdle(World& world, const Terrain& terrain, Entity self,
-                            const Transform& transform, Motion& motion, MobAi& ai,
-                            const Drive& drive, double slow, double nowMillis, double dt) {
+                            const Transform& transform, Motion& motion, MobAi& ai, const Drive& drive,
+                            double slow, double nowMillis, double dt) {
     // A chain head never hops: a chain that stopped dead every second would
     // read as a broken animal rather than a crawling one, and the head is what
     // the whole body traces. A centipede crawls on gardn's bending heading;
@@ -1441,9 +1436,8 @@ Vec2 MobAiSystem::steerIdle(World& world, const Terrain& terrain, Entity self,
             return Vec2::fromAngle(ai.wanderAngle);
         }
         if (WanderTarget* wander = world.tryGet<WanderTarget>(self)) {
-            motion.velocity =
-                wanderToPoint(*wander, transform.position, drive.speed * slow, nowMillis,
-                               drive.movementScale);
+            motion.velocity = wanderToPoint(*wander, transform.position, drive.speed * slow, nowMillis,
+                                            drive.movementScale);
             return motion.velocity;
         }
     }
@@ -1590,9 +1584,9 @@ bool MobAiSystem::walkHome(World& world, Entity self, const Transform& transform
 
 bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const SpatialGrid& grid,
                                   Entity self, const MobType& type, const Transform& transform,
-                                  const Body& body, MobAi& ai, const Drive& drive,
-                                  double chaseSpeed, double nowMillis, double dt, Vec2& desired,
-                                  Vec2& facing, CommandBuffer& commands) {
+                                  const Body& body, MobAi& ai, const Drive& drive, double chaseSpeed,
+                                  double nowMillis, double dt, Vec2& desired, Vec2& facing,
+                                  CommandBuffer& commands) {
     // Measured from the mob's CENTRE, the point it meets the world with
     // (kMobWallRadius), not from the skin of its body. That leaves no big mob
     // blind: the range grows on the same size ladder as the body, so a mob's
@@ -1604,29 +1598,34 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
     // own ring or friendly NPC services. A spatial query bounds this to their
     // ordinary awareness circle; visibility still controls target acquisition.
     if (drive.combatOrbit) {
-        if (ai.target != NULL_ENTITY &&
-            (!CombatSystem::canDamage(world, self, ai.target) ||
-             !holdTarget(world, terrain, self, transform.position, transform.realm, ai, range, nowMillis)))
+        if (ai.target != NULL_ENTITY && (!CombatSystem::canDamage(world, self, ai.target) ||
+                                         !holdTarget(world, terrain, self, transform.position,
+                                                     transform.realm, ai, range, nowMillis)))
             ai.target = NULL_ENTITY;
         if (ai.target == NULL_ENTITY) {
             grid.query(transform.realm, transform.position, range, gridScratch_);
             double nearest = range * range;
             for (Entity candidate : gridScratch_) {
-                if (candidate == self || (!world.has<MobTag>(candidate) && !world.has<PlayerTag>(candidate))) continue;
+                if (candidate == self ||
+                    (!world.has<MobTag>(candidate) && !world.has<PlayerTag>(candidate)))
+                    continue;
                 if (!isStanding(world, candidate) || CombatSystem::burrowed(world, candidate, self) ||
-                    !CombatSystem::canDamage(world, self, candidate)) continue;
+                    !CombatSystem::canDamage(world, self, candidate))
+                    continue;
                 if (disguisedFrom(world, self, type, candidate)) continue;
                 const auto* at = world.tryGet<Transform>(candidate);
                 if (!at || at->realm != transform.realm) continue;
                 const double gap = distanceSq(transform.position, at->position);
-                if (gap >= nearest || terrain.segmentBlocked(transform.position, at->position, transform.realm)) continue;
+                if (gap >= nearest ||
+                    terrain.segmentBlocked(transform.position, at->position, transform.realm))
+                    continue;
                 nearest = gap;
                 ai.target = candidate;
             }
         }
         if (ai.target == NULL_ENTITY) return false;
-        return pursueTarget(world, self, type, transform, body, ai, drive, chaseSpeed,
-                            nowMillis, dt, desired, facing, commands);
+        return pursueTarget(world, self, type, transform, body, ai, drive, chaseSpeed, nowMillis, dt,
+                            desired, facing, commands);
     }
 
     // Provocation first, which is where gardn has it: over there it happens in
@@ -1666,8 +1665,8 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
     // glow. Skipped outright while nobody glows, so a world without a bulb in
     // it never pays a neutral mob's broadphase query.
     if (ai.kind == AiKind::Neutral && ai.target == NULL_ENTITY && anyAggroRaised_) {
-        ai.target = acquireTarget(world, terrain, self, transform.position, transform.realm,
-                                  range, /*raisedOnly=*/true);
+        ai.target = acquireTarget(world, terrain, self, transform.position, transform.realm, range,
+                                  /*raisedOnly=*/true);
     }
     if (ai.kind == AiKind::Hostile) {
         // The player scan runs even while a pet is being chased: a flower
@@ -1675,8 +1674,7 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
         // into range rather than waiting for the pet to die or walk off.
         if (ai.target == NULL_ENTITY || world.has<Pet>(ai.target)) {
             const Entity player = acquireTarget(world, terrain, self, transform.position,
-                                                transform.realm, range, /*raisedOnly=*/false,
-                                                &type);
+                                                transform.realm, range, /*raisedOnly=*/false, &type);
             if (player != NULL_ENTITY) ai.target = player;
         }
         // A pet is what is left when no player is in range, which is what lets
@@ -1704,8 +1702,8 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
                         desired, facing, commands);
 }
 
-bool MobAiSystem::fleeTarget(World& world, const Transform& transform, MobAi& ai,
-                             double chaseSpeed, Vec2& desired) {
+bool MobAiSystem::fleeTarget(World& world, const Transform& transform, MobAi& ai, double chaseSpeed,
+                             Vec2& desired) {
     const Transform* threat = world.tryGet<Transform>(ai.target);
     if (threat == nullptr) {
         ai.target = NULL_ENTITY;
@@ -1747,8 +1745,9 @@ bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
         const double wanted = orbit + threatRadius * .7;
         const double tolerance = body.radius * .25;
         const Vec2 direction = gap > 0 ? toTarget / gap : Vec2::fromAngle(transform.angle);
-        desired = gap > wanted + tolerance ? direction * chaseSpeed
-                  : gap < wanted - tolerance ? direction * (-chaseSpeed * .65) : Vec2{};
+        desired = gap > wanted + tolerance   ? direction * chaseSpeed
+                  : gap < wanted - tolerance ? direction * (-chaseSpeed * .65)
+                                             : Vec2{};
         facing = direction;
         return true;
     }
@@ -1758,10 +1757,10 @@ bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
         return true;
     }
     if (drive.jumps) {
-        desired = steerJump(ai, toTarget, drive.jumpDistance, drive.jumpPauseMillis,
-                            slowFactorOf(world, self, nowMillis,
-                                         std::max(drive.speed, drive.chaseSpeed)),
-                            nowMillis, dt, facing);
+        desired =
+            steerJump(ai, toTarget, drive.jumpDistance, drive.jumpPauseMillis,
+                      slowFactorOf(world, self, nowMillis, std::max(drive.speed, drive.chaseSpeed)),
+                      nowMillis, dt, facing);
         return true;
     }
 
@@ -1836,8 +1835,8 @@ bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
         // like anything else and starts the wind-up once in range.
         if (!shotCanReach(gap, drive.shotReach, threatRadius)) return true;
         if (!drive.stingerShooter) {
-            fireVolley(world, self, type, ai, drive, transform.position, bearing, travel,
-                       nowMillis, commands);
+            fireVolley(world, self, type, ai, drive, transform.position, bearing, travel, nowMillis,
+                       commands);
             return true;
         }
         // The hornet and the wasp both draw their stinger at the BACK of the
@@ -1861,19 +1860,19 @@ bool MobAiSystem::pursueTarget(World& world, Entity self, const MobType& type,
         // any of the swing -- the client eases a mob's facing rather than
         // replaying it -- and the mob would read as shooting out of its face
         // after all.
-        facing = stingerVolley(world, self, type, ai, drive, transform, bearing, travel,
-                               nowMillis, dt, commands);
+        facing = stingerVolley(world, self, type, ai, drive, transform, bearing, travel, nowMillis, dt,
+                               commands);
     }
     return true;
 }
 
 Vec2 MobAiSystem::stingerVolley(World& world, Entity self, const MobType& type, MobAi& ai,
                                 const Drive& drive, const Transform& transform, double bearing,
-                                Vec2 travel, double nowMillis, double dt,
-                                CommandBuffer& commands) {
+                                Vec2 travel, double nowMillis, double dt, CommandBuffer& commands) {
     const UniversalAttack attack = universalAttackOf(world, self);
-    const double ratio = attack.root != NULL_ENTITY
-        ? universalPhaseStats(attack.phase).fireRateScale / universalProjectileFireRate(attack.phase) : 1.0;
+    const double ratio = attack.root != NULL_ENTITY ? universalPhaseStats(attack.phase).fireRateScale /
+                                                          universalProjectileFireRate(attack.phase)
+                                                    : 1.0;
     const double cooldown = drive.attackCooldownMillis > 0.0 ? drive.attackCooldownMillis * ratio
                                                              : kDefaultVolleyCooldownMillis;
     // A mob idle for longer than its cooldown is due a volley the instant it
@@ -1886,8 +1885,7 @@ Vec2 MobAiSystem::stingerVolley(World& world, Entity self, const MobType& type, 
     // FORWARD from one that had already expired, so this can neither grant
     // a shot early nor accumulate across ticks.
     if (ai.stingerSide == 0 && nowMillis - ai.lastProjectileMillis > cooldown) {
-        ai.lastProjectileMillis =
-            nowMillis - cooldown + kStingerWindupMillis + kStingerAimHoldMillis;
+        ai.lastProjectileMillis = nowMillis - cooldown + kStingerWindupMillis + kStingerAimHoldMillis;
     }
     // A burst still owing shots counts as wound up whatever the clock says:
     // the mob is already rear-on with the flower in its sights, and sending
@@ -1895,19 +1893,17 @@ Vec2 MobAiSystem::stingerVolley(World& world, Entity self, const MobType& type, 
     // would be a different weapon -- three separate volleys, not a burst.
     const bool winding =
         ai.burstRemaining > 0 ||
-        nowMillis - ai.lastProjectileMillis >=
-            cooldown - kStingerWindupMillis - kStingerAimHoldMillis;
+        nowMillis - ai.lastProjectileMillis >= cooldown - kStingerWindupMillis - kStingerAimHoldMillis;
     // Off the mob's own angle and the bearing, never off `desired`: a mob
     // slowed to a standstill by a web still has a flower to swing about,
     // and a zero desired would hand it to the fallback in steerMob.
     const Vec2 facing = Vec2::fromAngle(
-        stingerFacing(bearing, transform.angle, winding, kStingerTurnRate * dt,
-                      ai.stingerSide));
+        stingerFacing(bearing, transform.angle, winding, kStingerTurnRate * dt, ai.stingerSide));
     // fireVolley re-checks the cooldown, so a mob that comes round early
     // simply holds the pose until its volley is due.
     if (winding && stingerAimed(bearing, transform.angle)) {
-        fireVolley(world, self, type, ai, drive, transform.position, bearing, travel,
-                   nowMillis, commands);
+        fireVolley(world, self, type, ai, drive, transform.position, bearing, travel, nowMillis,
+                   commands);
     }
     return facing;
 }
@@ -1936,15 +1932,14 @@ void MobAiSystem::holdUnseen(World& world, Entity self) {
 // One mob
 // ---------------------------------------------------------------------------
 
-void MobAiSystem::steerMob(World& world, const Terrain& terrain, const SpatialGrid& grid,
-                           Entity self, Transform& transform, Motion& motion, const Body& body,
-                           const MobType& type, MobAi& ai, const Drive& drive, double nowMillis,
-                           double dt, CommandBuffer& commands) {
+void MobAiSystem::steerMob(World& world, const Terrain& terrain, const SpatialGrid& grid, Entity self,
+                           Transform& transform, Motion& motion, const Body& body, const MobType& type,
+                           MobAi& ai, const Drive& drive, double nowMillis, double dt,
+                           CommandBuffer& commands) {
     // The ten player-speed chasers never read `speed` while pursuing, so the
     // slow has to reach the override as well or a web slows every mob in the
     // game except the ones it is for.
-    const double factor = slowFactorOf(world, self, nowMillis,
-                                      std::max(drive.speed, drive.chaseSpeed));
+    const double factor = slowFactorOf(world, self, nowMillis, std::max(drive.speed, drive.chaseSpeed));
     if (factor == 0.0) {
         motion.velocity = {};
         return;
@@ -1974,36 +1969,36 @@ void MobAiSystem::steerMob(World& world, const Terrain& terrain, const SpatialGr
     }
 
     switch (ai.kind) {
-    case AiKind::Stationary:
-        // Never moves, and the velocity is CLEARED rather than merely left
-        // untargeted: easing toward zero would let a nest slide for half a
-        // second after a knockback, and a hole that drifts is a hole that ends
-        // up inside a wall.
-        motion.velocity = Vec2{0, 0};
-        ai.target = NULL_ENTITY;
-        transform.angle = steerFacing(transform.angle, Vec2{0, 0}, drive.hideRotation,
-                                      drive.reversed, kPi);
-        return;
+        case AiKind::Stationary:
+            // Never moves, and the velocity is CLEARED rather than merely left
+            // untargeted: easing toward zero would let a nest slide for half a
+            // second after a knockback, and a hole that drifts is a hole that ends
+            // up inside a wall.
+            motion.velocity = Vec2{0, 0};
+            ai.target = NULL_ENTITY;
+            transform.angle =
+                steerFacing(transform.angle, Vec2{0, 0}, drive.hideRotation, drive.reversed, kPi);
+            return;
 
-    case AiKind::Sandstorm:
-        desired = steerSandstorm(world, grid, self, type, transform, ai, speed, nowMillis, dt);
-        driven = true;
-        break;
+        case AiKind::Sandstorm:
+            desired = steerSandstorm(world, grid, self, type, transform, ai, speed, nowMillis, dt);
+            driven = true;
+            break;
 
-    case AiKind::Passive:
-        // Nothing to hunt, and nothing to run from either: the reference has no
-        // mob flee state at all, so a passive mob being hit keeps hopping about
-        // on the idle machine and stays where the player's petals can reach it
-        // rather than bolting. The target is cleared because only something
-        // else writing one could have put it there.
-        ai.target = NULL_ENTITY;
-        break;
+        case AiKind::Passive:
+            // Nothing to hunt, and nothing to run from either: the reference has no
+            // mob flee state at all, so a passive mob being hit keeps hopping about
+            // on the idle machine and stays where the player's petals can reach it
+            // rather than bolting. The target is cleared because only something
+            // else writing one could have put it there.
+            ai.target = NULL_ENTITY;
+            break;
 
-    case AiKind::Neutral:
-    case AiKind::Hostile:
-        driven = steerAggressive(world, terrain, grid, self, type, transform, body, ai, drive,
-                                 chaseSpeed, nowMillis, dt, desired, facing, commands);
-        break;
+        case AiKind::Neutral:
+        case AiKind::Hostile:
+            driven = steerAggressive(world, terrain, grid, self, type, transform, body, ai, drive,
+                                     chaseSpeed, nowMillis, dt, desired, facing, commands);
+            break;
     }
 
     // A digger that loses its target picks a fresh heading to roam on, as
@@ -2025,8 +2020,7 @@ void MobAiSystem::steerMob(World& world, const Terrain& terrain, const SpatialGr
     } else if (driven) {
         motion.velocity = desired;
     } else {
-        desired = steerIdle(world, terrain, self, transform, motion, ai, drive, factor, nowMillis,
-                            dt);
+        desired = steerIdle(world, terrain, self, transform, motion, ai, drive, factor, nowMillis, dt);
     }
 
     // Facing follows what the mob is TRYING to do, falling back to what it is
@@ -2073,10 +2067,10 @@ Entity MobAiSystem::acquirePetPrey(World& world, const Terrain& terrain, const S
     // the corner of it: a pet running ahead of its owner must still see
     // everything the owner can.
     const Vec2 centre = hasOwner ? ownerPosition : from;
-    const double reach = hasOwner
-                             ? std::sqrt(kPetViewHalfWidth * kPetViewHalfWidth +
-                                         kPetViewHalfHeight * kPetViewHalfHeight)
-                             : range;
+    const double reach =
+        hasOwner
+            ? std::sqrt(kPetViewHalfWidth * kPetViewHalfWidth + kPetViewHalfHeight * kPetViewHalfHeight)
+            : range;
     grid.query(realm, centre, reach, gridScratch_);
     candidates_.clear();
     for (const Entity candidate : gridScratch_) {
@@ -2106,16 +2100,15 @@ Entity MobAiSystem::acquirePetPrey(World& world, const Terrain& terrain, const S
               [](const Candidate& a, const Candidate& b) { return a.score < b.score; });
     // Sight is the PET's: it goes for what it can reach, and a mob behind a
     // wall from it falls to the next nearest the owner.
-    const std::size_t rays = std::min<std::size_t>(candidates_.size(),
-                                                   static_cast<std::size_t>(kTargetLosRayCap));
+    const std::size_t rays =
+        std::min<std::size_t>(candidates_.size(), static_cast<std::size_t>(kTargetLosRayCap));
     for (std::size_t i = 0; i < rays; ++i) {
         if (!terrain.segmentBlocked(from, candidates_[i].position, realm)) return candidates_[i].entity;
     }
     return NULL_ENTITY;
 }
 
-bool MobAiSystem::teleportPetToOwner(const Terrain& terrain, Transform& transform,
-                                     Vec2 ownerPosition) {
+bool MobAiSystem::teleportPetToOwner(const Terrain& terrain, Transform& transform, Vec2 ownerPosition) {
     // Eight positions around the owner, taken in order, so a pet recovered from
     // behind a wall lands in a predictable place rather than wherever a roll
     // put it.
@@ -2178,13 +2171,13 @@ Vec2 MobAiSystem::volleyInPlace(World& world, Entity self, const MobType& type, 
     const double preyRadius = preyBody != nullptr ? preyBody->radius : 0.0;
     if (!shotCanReach(toPrey.length(), drive.shotReach, preyRadius)) return Vec2{0, 0};
     if (!drive.stingerShooter) {
-        fireVolley(world, self, type, ai, drive, transform.position, toPrey.angle(), travel,
-                   nowMillis, commands);
+        fireVolley(world, self, type, ai, drive, transform.position, toPrey.angle(), travel, nowMillis,
+                   commands);
         return Vec2{0, 0};
     }
     if (toPrey.lengthSq() <= kDirectionEpsilonSq) return Vec2{0, 0};
-    return stingerVolley(world, self, type, ai, drive, transform, toPrey.angle(), travel,
-                         nowMillis, dt, commands);
+    return stingerVolley(world, self, type, ai, drive, transform, toPrey.angle(), travel, nowMillis, dt,
+                         commands);
 }
 
 bool MobAiSystem::walkToOwner(World& world, const Terrain& terrain, Entity self,
@@ -2235,13 +2228,11 @@ bool MobAiSystem::walkToOwner(World& world, const Terrain& terrain, Entity self,
     return true;
 }
 
-void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGrid& grid,
-                           Entity self, Transform& transform, Motion& motion, const Body& body,
-                           const MobType& type, MobAi& ai, Entity owner, bool ownerAlive,
-                           const Drive& drive, double nowMillis, double dt,
-                           CommandBuffer& commands) {
-    const double slow = slowFactorOf(world, self, nowMillis,
-                                    std::max(drive.speed, drive.chaseSpeed));
+void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGrid& grid, Entity self,
+                           Transform& transform, Motion& motion, const Body& body, const MobType& type,
+                           MobAi& ai, Entity owner, bool ownerAlive, const Drive& drive,
+                           double nowMillis, double dt, CommandBuffer& commands) {
+    const double slow = slowFactorOf(world, self, nowMillis, std::max(drive.speed, drive.chaseSpeed));
     if (slow == 0.0) {
         motion.velocity = {};
         return;
@@ -2266,12 +2257,11 @@ void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGr
         // Owner dead or gone: wander, straight at the destination.
         ai.target = NULL_ENTITY;
         if (attacks && drive.shoots && speed > 0.0) {
-            ai.target = acquirePetPrey(world, terrain, grid, self, transform.position,
-                                       transform.realm, ai, false, Vec2{0, 0}, range);
+            ai.target = acquirePetPrey(world, terrain, grid, self, transform.position, transform.realm,
+                                       ai, false, Vec2{0, 0}, range);
         }
         if (WanderTarget* wander = world.tryGet<WanderTarget>(self)) {
-            desired = wanderToPoint(*wander, transform.position, speed, nowMillis,
-                                    drive.movementScale);
+            desired = wanderToPoint(*wander, transform.position, speed, nowMillis, drive.movementScale);
         }
         motion.velocity = desired;
         if (desired.lengthSq() > kDirectionEpsilonSq) facing = desired;
@@ -2279,8 +2269,7 @@ void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGr
         const Vec2 aim = volleyInPlace(world, self, type, ai, drive, transform, motion.velocity,
                                        nowMillis, dt, commands);
         if (aim.lengthSq() > kDirectionEpsilonSq) facing = aim;
-        transform.angle =
-            steerFacing(transform.angle, facing, drive.hideRotation, drive.reversed, kPi);
+        transform.angle = steerFacing(transform.angle, facing, drive.hideRotation, drive.reversed, kPi);
         return;
     }
 
@@ -2305,8 +2294,8 @@ void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGr
         ai.crabPhase = CrabPhase::None;
         ai.target = NULL_ENTITY;
         if (attacks && drive.shoots) {
-            ai.target = acquirePetPrey(world, terrain, grid, self, transform.position,
-                                       transform.realm, ai, true, ownerPosition, range);
+            ai.target = acquirePetPrey(world, terrain, grid, self, transform.position, transform.realm,
+                                       ai, true, ownerPosition, range);
         }
         const Vec2 toPointer = pointer - transform.position;
         const double gap = toPointer.length();
@@ -2322,18 +2311,17 @@ void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGr
             passive->state = PassiveState::Idle;
             passive->stateStartMillis = nowMillis;
         }
-        facing = volleyInPlace(world, self, type, ai, drive, transform, motion.velocity,
-                               nowMillis, dt, commands);
+        facing = volleyInPlace(world, self, type, ai, drive, transform, motion.velocity, nowMillis, dt,
+                               commands);
         const bool aimed = facing.lengthSq() > kDirectionEpsilonSq;
         const Vec2 heading = desired.lengthSq() > kDirectionEpsilonSq ? desired : motion.velocity;
-        transform.angle = steerFacing(transform.angle, aimed ? facing : heading,
-                                      drive.hideRotation, drive.reversed, kPi);
+        transform.angle = steerFacing(transform.angle, aimed ? facing : heading, drive.hideRotation,
+                                      drive.reversed, kPi);
         return;
     }
 
     if (drive.ai == AiKind::Sandstorm) {
-        desired = steerSandstormPet(world, terrain, transform, ai, owner, ownerPosition, speed,
-                                    slow);
+        desired = steerSandstormPet(world, terrain, transform, ai, owner, ownerPosition, speed, slow);
         motion.velocity = desired;
         transform.angle =
             steerFacing(transform.angle, desired, drive.hideRotation, drive.reversed, kPi);
@@ -2346,8 +2334,8 @@ void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGr
                               std::max(chaseSpeed, speed), nowMillis, desired);
     if (!driven) {
         if (attacks) {
-            ai.target = acquirePetPrey(world, terrain, grid, self, transform.position,
-                                       transform.realm, ai, true, ownerPosition, range);
+            ai.target = acquirePetPrey(world, terrain, grid, self, transform.position, transform.realm,
+                                       ai, true, ownerPosition, range);
             // Then it fights exactly as the wild one does: the same chase, the
             // same weave, the same standoff and volley -- and the same run
             // once a digger is down to its last tenth.
@@ -2377,14 +2365,13 @@ void MobAiSystem::steerPet(World& world, const Terrain& terrain, const SpatialGr
     } else if (driven) {
         motion.velocity = desired;
     } else {
-        desired = steerIdle(world, terrain, self, transform, motion, ai, drive, slow, nowMillis,
-                            dt);
+        desired = steerIdle(world, terrain, self, transform, motion, ai, drive, slow, nowMillis, dt);
     }
 
     const bool aimed = facing.lengthSq() > kDirectionEpsilonSq;
     const Vec2 heading = desired.lengthSq() > kDirectionEpsilonSq ? desired : motion.velocity;
-    transform.angle = steerFacing(transform.angle, aimed ? facing : heading, drive.hideRotation,
-                                  drive.reversed, kPi);
+    transform.angle =
+        steerFacing(transform.angle, aimed ? facing : heading, drive.hideRotation, drive.reversed, kPi);
 }
 
 void MobAiSystem::steerPets(World& world, const Terrain& terrain, const SpatialGrid& grid,
@@ -2424,8 +2411,8 @@ void MobAiSystem::steerPets(World& world, const Terrain& terrain, const SpatialG
             continue;
         }
 
-        steerPet(world, terrain, grid, self, *transform, *motion, *body, *kind, *ai, owner,
-                 ownerAlive, drive, nowMillis, dt, commands);
+        steerPet(world, terrain, grid, self, *transform, *motion, *body, *kind, *ai, owner, ownerAlive,
+                 drive, nowMillis, dt, commands);
         if (drive.laysWeb) layWeb(world, self, nowMillis, commands);
         if (drive.dropsProjectile) dropProjectile(world, self, nowMillis, commands);
     }
@@ -2443,10 +2430,7 @@ void MobAiSystem::repairChains(World& world) {
     segments_.each([&](Entity self, BodySegment& segment, Transform&) {
         if (segment.ahead != NULL_ENTITY &&
             (!world.isAlive(segment.ahead) || world.tryGet<Dead>(segment.ahead) != nullptr)) {
-            // A summoned chain is one pet: a piece cut off it -- or left behind
-            // by a head that was recalled -- goes with the cut rather than
-            // running off as a stray pet no egg owns. Destroyed, not killed,
-            // after the walk; the piece behind it follows next tick.
+            // Losing a link also dismisses the rest of a summoned pet.
             if (world.has<Pet>(self)) {
                 severedPets_.push_back(self);
                 return;
@@ -2473,23 +2457,14 @@ void MobAiSystem::repairChains(World& world) {
             ++stats_.promotions;
         }
     });
-    // The rest of a severed piece goes with it in the same tick. Left for the
-    // next, the segments behind it would reach followChains' cycle sweep with
-    // no walked head ahead of them and be promoted instead.
-    for (bool grew = !severedPets_.empty(); grew;) {
-        grew = false;
-        segments_.each([&](Entity self, BodySegment& segment, Transform&) {
-            if (segment.ahead == NULL_ENTITY) return;
-            const auto has = [&](Entity e) {
-                return std::find(severedPets_.begin(), severedPets_.end(), e) != severedPets_.end();
-            };
-            if (has(segment.ahead) && !has(self)) {
-                severedPets_.push_back(self);
-                grew = true;
-            }
-        });
+    // Each segment has at most one follower. Follow the cut ends before
+    // destroying anything so a detached tail can't become a new head.
+    for (std::size_t i = 0; i < severedPets_.size(); ++i) {
+        const auto next = followerOf_.find(severedPets_[i]);
+        if (next != followerOf_.end()) severedPets_.push_back(next->second);
     }
-    for (const Entity severed : severedPets_) world.destroy(severed);
+    for (const Entity severed : severedPets_)
+        world.destroy(severed);
 }
 
 void MobAiSystem::followChains(World& world, const Terrain& terrain,
@@ -2557,15 +2532,15 @@ void MobAiSystem::placeFollower(World& world, const Terrain& terrain, Entity sel
 
     const Body* body = world.tryGet<Body>(self);
     const double radius = body != nullptr ? body->radius : 0.0;
-    const double spacing = segment->spacing > 0.0 ? segment->spacing : radius * kSegmentSpacingPerRadius;
+    const double spacing =
+        segment->spacing > 0.0 ? segment->spacing : radius * kSegmentSpacingPerRadius;
 
     const Vec2 back = transform->position - leader->position;
     // Exactly coincident with its leader there is no trailing direction left to
     // keep, so the chain unfolds behind the leader's facing rather than
     // dividing by zero and placing the segment at NaN.
-    const Vec2 direction = back.lengthSq() > kDirectionEpsilonSq
-                               ? back.normalized()
-                               : Vec2::fromAngle(leader->angle + kPi);
+    const Vec2 direction = back.lengthSq() > kDirectionEpsilonSq ? back.normalized()
+                                                                 : Vec2::fromAngle(leader->angle + kPi);
 
     // A segment lives in its leader's space, whatever it was born into.
     transform->realm = leader->realm;
@@ -2575,14 +2550,16 @@ void MobAiSystem::placeFollower(World& world, const Terrain& terrain, Entity sel
     const UniversalEvent* event = world.tryGet<UniversalEvent>(self);
     const MobAi* rootAi = event != nullptr ? world.tryGet<MobAi>(event->root) : nullptr;
     const Vec2 placed = rootAi != nullptr && rootAi->phasesWalls
-        ? wanted : terrain.resolveCircle(wanted, kMobWallRadius, leader->realm);
+                            ? wanted
+                            : terrain.resolveCircle(wanted, kMobWallRadius, leader->realm);
     transform->position = placed;
     // The follower is carried, not driven. Leaving a velocity on it would have
     // the movement phase integrate it a second time this tick.
     if (Motion* motion = world.tryGet<Motion>(self)) motion->velocity = Vec2{0, 0};
 
     Drive drive;
-    if (const MobType* type = world.tryGet<MobType>(self)) drive = driveFor(type->configIndex, type->rarity);
+    if (const MobType* type = world.tryGet<MobType>(self))
+        drive = driveFor(type->configIndex, type->rarity);
 
     // A segment points ALONG its joint, with no turn limit: there is no inertia
     // here to justify a lag, and a segment lagging its own link is exactly what
@@ -2635,7 +2612,7 @@ void MobAiSystem::fireRingPetal(World& world, Entity self, const PetalRingSpec& 
     const UniversalAttack attack = universalAttackOf(world, self);
     const auto phase = universalPhaseStats(attack.phase);
     const PetalStats ammo = ammoStats(registry, spec.petalIndex,
-        attack.root != NULL_ENTITY ? Rarity::Apex : type.rarity, realm);
+                                      attack.root != NULL_ENTITY ? Rarity::Apex : type.rarity, realm);
 
     VolleyShot shot;
     // The seed leaves at THE SIZE IT WAS ON THE RING, which is the whole point
@@ -2719,8 +2696,10 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
         // about it -- it is scenery being recycled, not a kill -- so its seeds
         // go just as quietly rather than throwing ten death puffs across an
         // empty field.
-        if (ownerExists) world.add<Dead>(seed);
-        else commands.destroy(seed);
+        if (ownerExists)
+            world.add<Dead>(seed);
+        else
+            commands.destroy(seed);
     }
 
     // Collected rather than walked in place: marking a seed Dead and queueing
@@ -2738,7 +2717,9 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
         const UniversalAttack universal = universalAttackOf(world, self);
         const auto phaseStats = universalPhaseStats(universal.phase);
         const double fireRate = universal.root != NULL_ENTITY
-            ? (spec.shootOnHit ? universalProjectileFireRate(universal.phase) : phaseStats.fireRateScale) : 1.0;
+                                    ? (spec.shootOnHit ? universalProjectileFireRate(universal.phase)
+                                                       : phaseStats.fireRateScale)
+                                    : 1.0;
         if (ring->orbiting) ring->phase = std::fmod(nowMillis * .001 * spec.orbitSpeed, kTau);
         if (universal.root != NULL_ENTITY && universal.phase >= 2 && spec.shootOnHit) {
             ring->phase = universalSpinAngle(world.get<UniversalBoss>(universal.root), nowMillis);
@@ -2769,40 +2750,43 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
             ring->pending = 0;
             bool reload = false;
             for (std::size_t i = 0; i < ring->seats.size(); ++i)
-                reload = reload || (ring->seats[i] == NULL_ENTITY && nowMillis >= ring->reloadAtMillis[i]);
+                reload =
+                    reload || (ring->seats[i] == NULL_ENTITY && nowMillis >= ring->reloadAtMillis[i]);
             if (reload) {
                 const auto rarity = type->rarity;
-                auto stats = rarity == Rarity::Universal
-                                       ? content().universalMobStats(type->configIndex)
-                                       : content().mobStats(type->configIndex, rarity,
-                                                            scalingIn(transform->realm));
+                auto stats =
+                    rarity == Rarity::Universal
+                        ? content().universalMobStats(type->configIndex)
+                        : content().mobStats(type->configIndex, rarity, scalingIn(transform->realm));
                 if (universal.root != NULL_ENTITY) {
                     stats.damage *= phaseStats.bodyDamageScale / universalPhaseStats(1).bodyDamageScale;
                     stats.mass *= phaseStats.sizeScale * phaseStats.sizeScale;
                 }
                 const auto nextId = allocateNetId;
                 const std::uint16_t mobIndex = type->configIndex;
-                commands.defer([self, spec, stats, rarity, nextId, nowMillis, mobIndex](World& deferred) {
-                    if (!isStanding(deferred, self)) return;
-                    MobStats resolved = stats;
-                    // World combat can advance the phase after this reload
-                    // was queued. A newly regrown body seat uses that phase,
-                    // unlike a projectile which keeps its launch phase.
-                    const auto attack = universalAttackOf(deferred, self);
-                    if (attack.root != NULL_ENTITY) {
-                        const auto phase = universalPhaseStats(attack.phase);
-                        resolved = content().mobStats(mobIndex, Rarity::Apex);
-                        resolved.damage *= phase.bodyDamageScale;
-                        resolved.mass *= phase.sizeScale * phase.sizeScale;
-                    }
-                    spawnMobRingSeeds(deferred, content(), self, spec, resolved.damage, resolved.mass,
-                                      rarity, nextId, nowMillis);
-                });
+                commands.defer(
+                    [self, spec, stats, rarity, nextId, nowMillis, mobIndex](World& deferred) {
+                        if (!isStanding(deferred, self)) return;
+                        MobStats resolved = stats;
+                        // World combat can advance the phase after this reload
+                        // was queued. A newly regrown body seat uses that phase,
+                        // unlike a projectile which keeps its launch phase.
+                        const auto attack = universalAttackOf(deferred, self);
+                        if (attack.root != NULL_ENTITY) {
+                            const auto phase = universalPhaseStats(attack.phase);
+                            resolved = content().mobStats(mobIndex, Rarity::Apex);
+                            resolved.damage *= phase.bodyDamageScale;
+                            resolved.mass *= phase.sizeScale * phase.sizeScale;
+                        }
+                        spawnMobRingSeeds(deferred, content(), self, spec, resolved.damage,
+                                          resolved.mass, rarity, nextId, nowMillis);
+                    });
             }
             continue;
         }
 
-        if (universal.root != NULL_ENTITY && universalUsesLasers(content().mob(type->configIndex), universal.phase)) {
+        if (universal.root != NULL_ENTITY &&
+            universalUsesLasers(content().mob(type->configIndex), universal.phase)) {
             ring->pending = 0;
             continue;
         }
@@ -2822,7 +2806,10 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
             // order instead of at random.
             std::size_t seat = ring->seats.size();
             for (std::size_t i = ring->seats.size(); i-- > 0;) {
-                if (ring->seats[i] != NULL_ENTITY) { seat = i; break; }
+                if (ring->seats[i] != NULL_ENTITY) {
+                    seat = i;
+                    break;
+                }
             }
             if (seat == ring->seats.size()) {
                 // A bald dandelion owes nothing, and nothing grows back, so the
@@ -2846,8 +2833,8 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
             // every pass that walks either.
             if (world.isAlive(seed)) world.add<Dead>(seed);
 
-            fireRingPetal(world, self, spec, *type, transform->position, ring->orbit,
-                          ring->seedRadius, transform->realm, aim, commands);
+            fireRingPetal(world, self, spec, *type, transform->position, ring->orbit, ring->seedRadius,
+                          transform->realm, aim, commands);
         }
     }
 }
@@ -2857,8 +2844,8 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
 // ---------------------------------------------------------------------------
 
 void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& grid,
-                      const std::vector<ViewBox>& views,
-                      double nowMillis, double dt, CommandBuffer& commands) {
+                      const std::vector<ViewBox>& views, double nowMillis, double dt,
+                      CommandBuffer& commands) {
     stats_ = Stats{};
     // Written as a failed > so a NaN step takes this branch too. A zero step
     // has nothing to integrate and would hand every mob an infinite turn.
@@ -2895,8 +2882,10 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
     // system, so the table is swept rather than pruned on death.
     if (tick_ % kLedgerSweepTicks == 0) {
         for (auto it = ledgerSeen_.begin(); it != ledgerSeen_.end();) {
-            if (world.isAlive(it->first)) ++it;
-            else it = ledgerSeen_.erase(it);
+            if (world.isAlive(it->first))
+                ++it;
+            else
+                it = ledgerSeen_.erase(it);
         }
     }
 
@@ -2951,10 +2940,10 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
             ai == nullptr) {
             continue;
         }
-        steerMob(world, terrain, grid, self, *transform, *motion, *body, *kind, *ai, drive,
-                 nowMillis, dt, commands);
+        steerMob(world, terrain, grid, self, *transform, *motion, *body, *kind, *ai, drive, nowMillis,
+                 dt, commands);
         const bool spinningWeapon = drive.shoots || drive.dropsProjectile ||
-            content().mob(kind->configIndex).petalRing.shootOnHit;
+                                    content().mob(kind->configIndex).petalRing.shootOnHit;
         if (const UniversalBoss* boss = world.tryGet<UniversalBoss>(self);
             boss != nullptr && boss->phase >= 2 && spinningWeapon) {
             transform->angle = universalSpinAngle(*boss, nowMillis);
@@ -2967,8 +2956,7 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
     pruneBroods(world);
 }
 
-void MobAiSystem::placeChains(World& world, const Terrain& terrain,
-                              const std::vector<ViewBox>& views) {
+void MobAiSystem::placeChains(World& world, const Terrain& terrain, const std::vector<ViewBox>& views) {
     followChains(world, terrain, views);
 }
 

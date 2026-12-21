@@ -112,7 +112,8 @@ inline DailyRewardOdds dailyRewardOdds(const DailyRewardTotals& totals, int stre
     odds.chance[1] =
         std::min(kDailyRewardSecondCap, luck * heldBelow * heldBelow / kDailyRewardSecondScale);
     odds.chance[2] = 1.0 - odds.chance[0] - odds.chance[1];
-    for (int k = 0; k < 3; ++k) odds.tier[static_cast<std::size_t>(k)] = static_cast<Rarity>(std::max(0, b - k));
+    for (int k = 0; k < 3; ++k)
+        odds.tier[static_cast<std::size_t>(k)] = static_cast<Rarity>(std::max(0, b - k));
     return odds;
 }
 
@@ -151,7 +152,8 @@ inline bool dailyRewardMayGive(std::uint16_t petalIndex, Rarity best) {
 /// string, and two accounts must not share a day's draw.
 inline std::uint64_t dailyRewardSeed(const std::string& userId, std::int64_t day) {
     std::uint64_t hash = 1469598103934665603ull;
-    for (const unsigned char c : userId) hash = (hash ^ c) * 1099511628211ull;
+    for (const unsigned char c : userId)
+        hash = (hash ^ c) * 1099511628211ull;
     return hash ^ (static_cast<std::uint64_t>(day) * 0x9E3779B97F4A7C15ull);
 }
 
@@ -184,8 +186,10 @@ inline DailyRewardPetal rollDailyRewardPetal(const DailyRewardTotals& totals, in
     out.petalIndex = candidates[rng.below(static_cast<std::uint32_t>(candidates.size()))];
     const double roll = rng.unit();
     Rarity tier = odds.tier[2];
-    if (roll < odds.chance[0]) tier = odds.tier[0];
-    else if (roll < odds.chance[0] + odds.chance[1]) tier = odds.tier[1];
+    if (roll < odds.chance[0])
+        tier = odds.tier[0];
+    else if (roll < odds.chance[0] + odds.chance[1])
+        tier = odds.tier[1];
     const Rarity lowest = content().petal(out.petalIndex).minRarity;
     out.rarity = rarityIndex(tier) < rarityIndex(lowest) ? lowest : tier;
     return out;

@@ -75,8 +75,7 @@ std::uint32_t lerpColor(std::uint32_t from, std::uint32_t to, double t) {
             clamp(std::round(a + (static_cast<double>(b) - a) * t), 0.0, 255.0));
     };
     return (channel((from >> 16) & 0xFF, (to >> 16) & 0xFF) << 16) |
-           (channel((from >> 8) & 0xFF, (to >> 8) & 0xFF) << 8) |
-           channel(from & 0xFF, to & 0xFF);
+           (channel((from >> 8) & 0xFF, (to >> 8) & 0xFF) << 8) | channel(from & 0xFF, to & 0xFF);
 }
 
 } // namespace
@@ -109,8 +108,7 @@ void WorldRenderer::drawFlower(Canvas& canvas, const RemoteEntity& entity, const
         {
             const ScopedColorTint shadow(canvas, kUndergroundSilhouette);
             canvas.save();
-            canvas.setGlobalAlpha(
-                static_cast<float>(canvas.globalAlpha() * kUndergroundAlpha));
+            canvas.setGlobalAlpha(static_cast<float>(canvas.globalAlpha() * kUndergroundAlpha));
             canvas.translate(static_cast<float>(screen.x), static_cast<float>(screen.y));
             paintBody(canvas);
             canvas.restore();
@@ -139,7 +137,11 @@ void WorldRenderer::drawDirtClods(Canvas& canvas, Vec2 screen, double radius, st
     // Stateless: a pure function of the clock and the flower, so every
     // client draws the same dirt and nothing is kept between frames.
     const auto hash = [](std::uint32_t x) {
-        x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+        x ^= x >> 16;
+        x *= 0x7feb352du;
+        x ^= x >> 15;
+        x *= 0x846ca68bu;
+        x ^= x >> 16;
         return x;
     };
     const auto unit = [&](std::uint32_t x) { return (hash(x) & 0xFFFFu) / 65535.0; };
@@ -306,13 +308,13 @@ void WorldRenderer::paintSkin(Canvas& canvas, const CustomSkin& skin) const {
     // address a retired skin used to have -- and on when it was last
     // edited, because an edit keeps both and changes the picture.
     std::uint64_t variant = 1469598103934665603ull;
-    for (const char c : skin.id) variant = (variant ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+    for (const char c : skin.id)
+        variant = (variant ^ static_cast<unsigned char>(c)) * 1099511628211ull;
     variant = variant * 1099511628211ull + skin.shapes.size();
     variant = variant * 1099511628211ull + static_cast<std::uint64_t>(skin.editedAt);
     if (!drawCachedPicture(canvas, &skin, variant, -reach, -reach, reach * 2.0, reach * 2.0,
                            [&](Canvas& bitmap) {
-                               bitmap.translate(static_cast<float>(reach),
-                                                static_cast<float>(reach));
+                               bitmap.translate(static_cast<float>(reach), static_cast<float>(reach));
                                renderSkinShapes(bitmap, skin.shapes, kFlowerArtRadius);
                            })) {
         renderSkinShapes(canvas, skin.shapes, kFlowerArtRadius);
@@ -324,8 +326,8 @@ void WorldRenderer::drawDefaultFlower(Canvas& canvas, const RemoteEntity& entity
     // The server sends 14.5 idle and 4 while attacking or defending; the face
     // itself only ever sees the resulting curve.
     const bool active = (entity.faceFlags & (FaceAttacking | FaceDefending)) != 0;
-    drawFace(canvas, entity.faceFlags, entity.equipFlags, entity.eyeX, entity.eyeY,
-             active ? 4.0 : 14.5, timeSeconds);
+    drawFace(canvas, entity.faceFlags, entity.equipFlags, entity.eyeX, entity.eyeY, active ? 4.0 : 14.5,
+             timeSeconds);
 }
 
 void WorldRenderer::drawCutterBlade(Canvas& canvas, std::uint16_t equipFlags,
@@ -372,10 +374,14 @@ void WorldRenderer::drawFace(Canvas& canvas, std::uint8_t faceFlags, std::uint16
     std::uint32_t baseColor = bodyColor;
     // The status precedence is intentional: corruption identifies a flower
     // that can hurt other players, so it must remain visible through poison.
-    if (faceFlags & FaceHasCorruption) baseColor = 0xD91313u;
-    else if (faceFlags & FaceUndead) baseColor = kUndeadBody;
-    else if (faceFlags & FacePoisoned) baseColor = 0xCE76DBu;
-    else if (faceFlags & FaceDandelioned) baseColor = ui::lighten(baseColor, 0.4);
+    if (faceFlags & FaceHasCorruption)
+        baseColor = 0xD91313u;
+    else if (faceFlags & FaceUndead)
+        baseColor = kUndeadBody;
+    else if (faceFlags & FacePoisoned)
+        baseColor = 0xCE76DBu;
+    else if (faceFlags & FaceDandelioned)
+        baseColor = ui::lighten(baseColor, 0.4);
 
     ui::setFill(canvas, (equipFlags & EquipDisc) ? kWornDiscOutline : ui::shade(baseColor, 0.8));
     canvas.beginPath();
@@ -395,10 +401,14 @@ void WorldRenderer::drawFace(Canvas& canvas, std::uint8_t faceFlags, std::uint16
         canvas.setLineWidth(3.0f);
         canvas.setLineCap("round");
         canvas.beginPath();
-        canvas.moveTo(-7 - len, -4.8f - len); canvas.lineTo(-7 + len, -4.8f + len);
-        canvas.moveTo(-7 + len, -4.8f - len); canvas.lineTo(-7 - len, -4.8f + len);
-        canvas.moveTo(7 - len, -4.8f - len); canvas.lineTo(7 + len, -4.8f + len);
-        canvas.moveTo(7 + len, -4.8f - len); canvas.lineTo(7 - len, -4.8f + len);
+        canvas.moveTo(-7 - len, -4.8f - len);
+        canvas.lineTo(-7 + len, -4.8f + len);
+        canvas.moveTo(-7 + len, -4.8f - len);
+        canvas.lineTo(-7 - len, -4.8f + len);
+        canvas.moveTo(7 - len, -4.8f - len);
+        canvas.lineTo(7 + len, -4.8f + len);
+        canvas.moveTo(7 + len, -4.8f - len);
+        canvas.lineTo(7 - len, -4.8f + len);
         canvas.stroke();
     } else if (faceFlags & FaceSquareEyes) {
         canvas.beginPath();
@@ -413,8 +423,12 @@ void WorldRenderer::drawFace(Canvas& canvas, std::uint8_t faceFlags, std::uint16
         canvas.fill();
         ui::setStroke(canvas, 0x000000u);
         canvas.setLineWidth(1.0f);
-        canvas.beginPath(); canvas.rect(-10, -11.3f, 6, 13); canvas.stroke();
-        canvas.beginPath(); canvas.rect(4, -11.3f, 6, 13); canvas.stroke();
+        canvas.beginPath();
+        canvas.rect(-10, -11.3f, 6, 13);
+        canvas.stroke();
+        canvas.beginPath();
+        canvas.rect(4, -11.3f, 6, 13);
+        canvas.stroke();
     } else {
         // Shared with the trader, whose eyes are a flower's (mob_art.h).
         paintFlowerEyes(canvas, eyeX, eyeY);
@@ -434,7 +448,10 @@ void WorldRenderer::drawFace(Canvas& canvas, std::uint8_t faceFlags, std::uint16
         canvas.translate(0, static_cast<float>(-mouth - 8.0));
         ui::setFill(canvas, baseColor);
         canvas.beginPath();
-        canvas.moveTo(-12, 0); canvas.lineTo(12, 0); canvas.lineTo(0, 6); canvas.closePath();
+        canvas.moveTo(-12, 0);
+        canvas.lineTo(12, 0);
+        canvas.lineTo(0, 6);
+        canvas.closePath();
         canvas.fill();
         canvas.restore();
     }
@@ -448,16 +465,24 @@ void WorldRenderer::drawFace(Canvas& canvas, std::uint8_t faceFlags, std::uint16
         canvas.setLineCap("round");
         canvas.setLineJoin("round");
         canvas.beginPath();
-        canvas.moveTo(5, 12.5f); canvas.quadraticCurveTo(10, -2.5f, 15, -12.5f);
-        canvas.quadraticCurveTo(5, -2.5f, 5, 12.5f); canvas.closePath();
-        canvas.moveTo(-5, 12.5f); canvas.quadraticCurveTo(-10, -2.5f, -15, -12.5f);
-        canvas.quadraticCurveTo(-5, -2.5f, -5, 12.5f); canvas.closePath();
+        canvas.moveTo(5, 12.5f);
+        canvas.quadraticCurveTo(10, -2.5f, 15, -12.5f);
+        canvas.quadraticCurveTo(5, -2.5f, 5, 12.5f);
+        canvas.closePath();
+        canvas.moveTo(-5, 12.5f);
+        canvas.quadraticCurveTo(-10, -2.5f, -15, -12.5f);
+        canvas.quadraticCurveTo(-5, -2.5f, -5, 12.5f);
+        canvas.closePath();
         canvas.fill();
         canvas.stroke();
         if (equipFlags & EquipObserver) {
             ui::setFill(canvas, 0xD01C1Du);
-            canvas.beginPath(); canvas.arc(15, -12.5f, 2.5f, 0, static_cast<float>(kTau)); canvas.fill();
-            canvas.beginPath(); canvas.arc(-15, -12.5f, 2.5f, 0, static_cast<float>(kTau)); canvas.fill();
+            canvas.beginPath();
+            canvas.arc(15, -12.5f, 2.5f, 0, static_cast<float>(kTau));
+            canvas.fill();
+            canvas.beginPath();
+            canvas.arc(-15, -12.5f, 2.5f, 0, static_cast<float>(kTau));
+            canvas.fill();
         }
         canvas.restore();
     }
@@ -476,8 +501,10 @@ void WorldRenderer::drawFace(Canvas& canvas, std::uint8_t faceFlags, std::uint16
                 canvas.setLineWidth(3.0f);
                 canvas.setLineCap("round");
                 canvas.beginPath();
-                canvas.moveTo(-len, -len); canvas.lineTo(len, len);
-                canvas.moveTo(len, -len); canvas.lineTo(-len, len);
+                canvas.moveTo(-len, -len);
+                canvas.lineTo(len, len);
+                canvas.moveTo(len, -len);
+                canvas.lineTo(-len, len);
                 canvas.stroke();
             } else {
                 ui::setFill(canvas, 0x222222u);
@@ -485,11 +512,13 @@ void WorldRenderer::drawFace(Canvas& canvas, std::uint8_t faceFlags, std::uint16
                 canvas.setLineWidth(1.0f);
                 canvas.beginPath();
                 canvas.ellipse(0, 0, 3.2f, 6.5f, 0, 0, static_cast<float>(kTau));
-                canvas.fill(); canvas.stroke(); canvas.clip();
+                canvas.fill();
+                canvas.stroke();
+                canvas.clip();
                 ui::setFill(canvas, 0xFFFFFFu);
                 canvas.beginPath();
-                canvas.arc(static_cast<float>(eyeX), static_cast<float>(eyeY),
-                           3, 0, static_cast<float>(kTau));
+                canvas.arc(static_cast<float>(eyeX), static_cast<float>(eyeY), 3, 0,
+                           static_cast<float>(kTau));
                 canvas.fill();
             }
             canvas.restore();
@@ -509,8 +538,7 @@ double WorldRenderer::disguiseRadius(const RemoteEntity& entity) const {
 }
 
 bool WorldRenderer::drawDisguisedFlower(Canvas& canvas, const RemoteEntity& entity,
-                                        const Camera& camera, Vec2 at,
-                                        double timeSeconds) const {
+                                        const Camera& camera, Vec2 at, double timeSeconds) const {
     if (content_ == nullptr || entity.disguiseMob >= content_->mobCount()) return false;
     const MobConfig& config = content_->mob(entity.disguiseMob);
     // Put together as the mob branch of drawEntity puts a wild one together,

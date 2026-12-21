@@ -125,7 +125,7 @@ constexpr std::uint32_t kOfflineRing = 0xCF5050u;
 /// A bare pill, no track: 8 wide, its right edge 16.5 inside the card's.
 constexpr double kThumbWidth = 8.0;
 constexpr double kThumbRight = 16.5;
-constexpr double kThumbInset = 10.0;   ///< from the band's top and bottom
+constexpr double kThumbInset = 10.0; ///< from the band's top and bottom
 constexpr double kThumbMinHeight = 32.0;
 /// One wheel notch is ~100px of deltaY in a browser, consumed unscaled and in
 /// the conventional direction.
@@ -162,8 +162,8 @@ constexpr double kMiddleNudge = 1.0;
 /// What the footer -- and with Edit, the header -- is doing.
 enum class Mode : std::uint8_t {
     View,
-    Edit,           ///< the name and the description are fields
-    Invite,         ///< the footer is a username field
+    Edit,   ///< the name and the description are fields
+    Invite, ///< the footer is a username field
     ConfirmLeave,
     ConfirmKick,
 };
@@ -241,7 +241,9 @@ struct HitRegion {
     std::string member;
 };
 
-bool sameName(const std::string& a, const std::string& b) { return lowerCase(a) == lowerCase(b); }
+bool sameName(const std::string& a, const std::string& b) {
+    return lowerCase(a) == lowerCase(b);
+}
 
 /// Bold white over the default size-scaled outline: every line of text on the
 /// card is this, at one of five sizes.
@@ -257,8 +259,8 @@ TextStyle cardText(double size, Align align = Align::Left, Baseline baseline = B
 
 /// Every button on the card: a rim with the face one step inside it, the
 /// label in the card's own outlined white.
-void cardButton(Canvas& canvas, Rect r, const std::string& label, std::uint32_t face,
-                std::uint32_t rim, bool hovered, double textSize = kCardButtonTextSize) {
+void cardButton(Canvas& canvas, Rect r, const std::string& label, std::uint32_t face, std::uint32_t rim,
+                bool hovered, double textSize = kCardButtonTextSize) {
     TextCaptureScope off(false);
     const double inset = r.h >= kButtonHeight ? 3.5 : 3.0;
     fillRound(canvas, r, 6.0, rim);
@@ -279,8 +281,7 @@ double buttonWidth(const std::string& label, double textSize = kCardButtonTextSi
 /// a leader typed to push something to the far side of the box stays a run,
 /// and only the space a line breaks at -- and any that would lead the next
 /// line -- is dropped. A word too long for a line is broken where it fills it.
-std::vector<std::string> wrapAbout(const std::string& s, double width, double size,
-                                   int maxLines) {
+std::vector<std::string> wrapAbout(const std::string& s, double width, double size, int maxLines) {
     std::vector<std::string> words;
     std::size_t at = 0;
     while (true) {
@@ -292,7 +293,7 @@ std::vector<std::string> wrapAbout(const std::string& s, double width, double si
 
     std::vector<std::string> lines;
     std::string line;
-    bool fresh = true;   ///< nothing placed on `line` yet
+    bool fresh = true; ///< nothing placed on `line` yet
     const auto fits = [&](const std::string& t) { return measure(t, size) <= width; };
     for (std::string word : words) {
         if (fresh && word.empty()) continue;
@@ -311,7 +312,8 @@ std::vector<std::string> wrapAbout(const std::string& s, double width, double si
         // Alone on a line and still too wide: cut it into line-sized pieces.
         while (!fits(word)) {
             std::size_t cut = word.size();
-            while (cut > 1 && !fits(word.substr(0, cut))) --cut;
+            while (cut > 1 && !fits(word.substr(0, cut)))
+                --cut;
             lines.push_back(word.substr(0, cut));
             word.erase(0, cut);
         }
@@ -326,7 +328,8 @@ std::vector<std::string> wrapAbout(const std::string& s, double width, double si
         // more than the box shows -- which is why this is not ui::ellipsize.
         // Trimmed a character at a time all the same, as that is.
         std::string& last = lines.back();
-        while (!last.empty() && !fits(last + "...")) last.erase(utf8Prev(last, last.size()));
+        while (!last.empty() && !fits(last + "..."))
+            last.erase(utf8Prev(last, last.size()));
         last += "...";
     }
     return lines;
@@ -334,8 +337,8 @@ std::vector<std::string> wrapAbout(const std::string& s, double width, double si
 
 void presenceDot(Canvas& canvas, double cx, double cy, bool online) {
     canvas.beginPath();
-    canvas.arc(static_cast<float>(cx), static_cast<float>(cy), static_cast<float>(kDotRadius),
-               0.0f, static_cast<float>(kTau));
+    canvas.arc(static_cast<float>(cx), static_cast<float>(cy), static_cast<float>(kDotRadius), 0.0f,
+               static_cast<float>(kTau));
     setFill(canvas, online ? kOnlineDot : kOfflineDot);
     canvas.fill();
     setStroke(canvas, online ? kOnlineRing : kOfflineRing);
@@ -357,8 +360,7 @@ Rect GuildPanel::bounds(int, int viewHeight) {
     // Full height wherever it fits, and shorter -- out of the roster -- on a
     // viewport that would otherwise run the footer off its bottom edge.
     const double room = static_cast<double>(viewHeight) - kMenuCornerY - 8.0;
-    return {kMenuCornerX, kMenuCornerY, kPanelWidth,
-            clamp(room, kPanelMinHeight, kPanelHeight)};
+    return {kMenuCornerX, kMenuCornerY, kPanelWidth, clamp(room, kPanelMinHeight, kPanelHeight)};
 }
 
 void GuildPanel::reset() {
@@ -422,8 +424,8 @@ bool GuildPanel::render(MenuContext& ctx) {
         if (editing && leaderIsMe) {
             const Rect nameField{centreX - kNameFieldWidth * 0.5, panel.y + kNameFieldTop,
                                  kNameFieldWidth, kFieldHeight};
-            inputField(canvas, nameField, f.editName.value, "Guild name",
-                       f.editName.state.focused, ctx.timeSeconds, &f.editName.state);
+            inputField(canvas, nameField, f.editName.value, "Guild name", f.editName.state.focused,
+                       ctx.timeSeconds, &f.editName.state);
             fields.push_back({&f.editName, nameField, kNameLimit, false});
         } else {
             text(canvas, guild.name, centreX, panel.y + kNameBaseline,
@@ -431,13 +433,13 @@ bool GuildPanel::render(MenuContext& ctx) {
         }
         text(canvas, "[" + guild.tag + "]", centreX, panel.y + kTagBaseline,
              cardText(kTagSize, Align::Centre, Baseline::Alphabetic));
-        aboutLines = wrapAbout(guild.description, kAboutWidth - kAboutInset * 2,
-                               kAboutTextSize, kAboutMaxLines);
+        aboutLines =
+            wrapAbout(guild.description, kAboutWidth - kAboutInset * 2, kAboutTextSize, kAboutMaxLines);
     } else {
         text(canvas, "No guild", centreX, panel.y + kNameBaseline,
              cardText(kNameSize, Align::Centre, Baseline::Alphabetic));
-        textAtAlpha(canvas, "Name a guild and pick a 5-letter tag to start one",
-                    centreX, panel.y + kTagBaseline,
+        textAtAlpha(canvas, "Name a guild and pick a 5-letter tag to start one", centreX,
+                    panel.y + kTagBaseline,
                     cardText(kDetailTextSize, Align::Centre, Baseline::Alphabetic), 0.85);
     }
 
@@ -449,8 +451,7 @@ bool GuildPanel::render(MenuContext& ctx) {
     const double textHeight = kAboutPad * 2 + lineCount * kAboutLine;
     const double boxHeight =
         boxHoldsFields ? std::max(textHeight, kFieldHeight + kBoxFieldInset * 2) : textHeight;
-    const Rect aboutBox{centreX - kAboutWidth * 0.5, panel.y + kAboutTop, kAboutWidth,
-                        boxHeight};
+    const Rect aboutBox{centreX - kAboutWidth * 0.5, panel.y + kAboutTop, kAboutWidth, boxHeight};
     setFill(canvas, kGuildFrame);
     canvas.fillRect(static_cast<float>(aboutBox.x), static_cast<float>(aboutBox.y),
                     static_cast<float>(aboutBox.w), static_cast<float>(aboutBox.h));
@@ -460,39 +461,35 @@ bool GuildPanel::render(MenuContext& ctx) {
         const Rect tagField{aboutBox.right() - kBoxFieldInset - kTagFieldWidth, boxFieldY,
                             kTagFieldWidth, kFieldHeight};
         const Rect nameField{aboutBox.x + kBoxFieldInset, boxFieldY,
-                             tagField.x - kButtonGap - (aboutBox.x + kBoxFieldInset),
-                             kFieldHeight};
-        inputField(canvas, nameField, f.createName.value, "Guild name",
-                   f.createName.state.focused, ctx.timeSeconds, &f.createName.state);
+                             tagField.x - kButtonGap - (aboutBox.x + kBoxFieldInset), kFieldHeight};
+        inputField(canvas, nameField, f.createName.value, "Guild name", f.createName.state.focused,
+                   ctx.timeSeconds, &f.createName.state);
         inputField(canvas, tagField, f.createTag.value, "Tag", f.createTag.state.focused,
                    ctx.timeSeconds, &f.createTag.state);
         fields.push_back({&f.createName, nameField, kNameLimit, false});
         fields.push_back({&f.createTag, tagField, kTagLimit, true});
     } else if (editing) {
-        const Rect aboutField{aboutBox.x + kBoxFieldInset, boxFieldY,
-                              aboutBox.w - kBoxFieldInset * 2, kFieldHeight};
+        const Rect aboutField{aboutBox.x + kBoxFieldInset, boxFieldY, aboutBox.w - kBoxFieldInset * 2,
+                              kFieldHeight};
         inputField(canvas, aboutField, f.editAbout.value, "Description (optional)",
                    f.editAbout.state.focused, ctx.timeSeconds, &f.editAbout.state);
         fields.push_back({&f.editAbout, aboutField, kDescriptionLimit, false});
     } else if (aboutLines.empty()) {
-        textAtAlpha(canvas,
-                    canManage ? "Press 'Edit' to add a description." : "No description.",
-                    aboutBox.x + kAboutInset,
-                    aboutBox.y + kAboutPad + kAboutLine * 0.5 + kMiddleNudge,
+        textAtAlpha(canvas, canManage ? "Press 'Edit' to add a description." : "No description.",
+                    aboutBox.x + kAboutInset, aboutBox.y + kAboutPad + kAboutLine * 0.5 + kMiddleNudge,
                     cardText(kAboutTextSize), 0.6);
     } else {
         for (std::size_t i = 0; i < aboutLines.size(); ++i) {
             text(canvas, aboutLines[i], aboutBox.x + kAboutInset,
-                 aboutBox.y + kAboutPad + kAboutLine * (static_cast<double>(i) + 0.5) +
-                     kMiddleNudge,
+                 aboutBox.y + kAboutPad + kAboutLine * (static_cast<double>(i) + 0.5) + kMiddleNudge,
                  cardText(kAboutTextSize));
         }
     }
 
     const double membersBaseline = aboutBox.bottom() + kMembersDrop;
-    const std::string listHeading =
-        guild.joined ? "Members (" + std::to_string(guild.members.size()) + ")"
-                     : std::string("Invitations");
+    const std::string listHeading = guild.joined
+                                        ? "Members (" + std::to_string(guild.members.size()) + ")"
+                                        : std::string("Invitations");
     text(canvas, listHeading, centreX, membersBaseline,
          cardText(kMembersSize, Align::Centre, Baseline::Alphabetic));
 
@@ -502,16 +499,16 @@ bool GuildPanel::render(MenuContext& ctx) {
     const Rect band{panel.x, membersBaseline + kBandGap, panel.w,
                     std::max(0.0, inner - kFooterHeight - (membersBaseline + kBandGap))};
     setFill(canvas, kGuildFrame);
-    canvas.fillRect(static_cast<float>(band.x), static_cast<float>(band.y),
-                    static_cast<float>(band.w), static_cast<float>(band.h));
+    canvas.fillRect(static_cast<float>(band.x), static_cast<float>(band.y), static_cast<float>(band.w),
+                    static_cast<float>(band.h));
 
     // This panel measures its body by drawing it, so the scroll bounds are
     // last frame's -- as they are in the reference, whose pointer handlers read
     // the contentHeight the previous render left behind.
     const double visible = band.h;
     const double maxScroll = std::max(0.0, scroll_.contentHeight - visible);
-    const Rect track{panel.right() - kThumbRight - kThumbWidth, band.y + kThumbInset,
-                     kThumbWidth, std::max(0.0, band.h - kThumbInset * 2)};
+    const Rect track{panel.right() - kThumbRight - kThumbWidth, band.y + kThumbInset, kThumbWidth,
+                     std::max(0.0, band.h - kThumbInset * 2)};
     // A finger-wide grab zone around the thumb's column.
     const Rect grab{track.x - 6.0, band.y, track.w + 12.0, band.h};
 
@@ -531,9 +528,9 @@ bool GuildPanel::render(MenuContext& ctx) {
     if (!ctx.window.mouseDown(MouseButton::Left)) drag.active = false;
     // The thumb's size from last frame's content, as everything here is.
     const double thumbHeight =
-        scrollable ? std::min(track.h, std::max(kThumbMinHeight,
-                                                track.h * visible / scroll_.contentHeight))
-                   : track.h;
+        scrollable
+            ? std::min(track.h, std::max(kThumbMinHeight, track.h * visible / scroll_.contentHeight))
+            : track.h;
     if (drag.active) {
         // A thumb dragged its whole travel scrolls the whole list.
         const double travel = std::max(1.0, track.h - thumbHeight);
@@ -553,16 +550,15 @@ bool GuildPanel::render(MenuContext& ctx) {
     double contentHeight = 0;
     // Row hover only counts where rows are drawn, and only while the footer is
     // not already asking something.
-    const bool pointing =
-        listView.contains(mouse) && !grab.contains(mouse) && f.mode == Mode::View;
+    const bool pointing = listView.contains(mouse) && !grab.contains(mouse) && f.mode == Mode::View;
 
     if (!guild.joined) {
         if (pending.waiting) {
             const Rect card{panel.x + kButtonMargin, band.y + 12.0 - scroll_.offset,
                             panel.w - kButtonMargin * 2, 58.0};
             fillRound(canvas, card, 6.0, kGuildThumb);
-            textAtAlpha(canvas, "@" + pending.fromUsername + " invited you to join",
-                        card.x + 14.0, card.y + 18.0, cardText(kDetailTextSize), 0.9);
+            textAtAlpha(canvas, "@" + pending.fromUsername + " invited you to join", card.x + 14.0,
+                        card.y + 18.0, cardText(kDetailTextSize), 0.9);
             text(canvas, pending.displayName + " [" + pending.guildName + "]", card.x + 14.0,
                  card.y + 39.0, cardText(kTagSize));
 
@@ -588,7 +584,8 @@ bool GuildPanel::render(MenuContext& ctx) {
     } else {
         std::vector<const GuildState::Member*> sorted;
         sorted.reserve(guild.members.size());
-        for (const GuildState::Member& member : guild.members) sorted.push_back(&member);
+        for (const GuildState::Member& member : guild.members)
+            sorted.push_back(&member);
         // The leader first, online or not; then everyone online, then everyone
         // else, each by name. localeCompare orders case-insensitively, and a
         // raw byte compare would file every capitalised name ahead of every
@@ -608,8 +605,7 @@ bool GuildPanel::render(MenuContext& ctx) {
         for (std::size_t i = 0; i < sorted.size(); ++i) {
             const GuildState::Member& member = *sorted[i];
             const Rect row{panel.x + kMenuBorder,
-                           band.y + kRowLead + static_cast<double>(i) * kRowPitch -
-                               scroll_.offset,
+                           band.y + kRowLead + static_cast<double>(i) * kRowPitch - scroll_.offset,
                            panel.w - kMenuBorder * 2, kRowPitch};
             if (row.bottom() < band.y || row.y > band.bottom()) continue;
             const double midY = row.y + row.h * 0.5;
@@ -626,8 +622,7 @@ bool GuildPanel::render(MenuContext& ctx) {
             presenceDot(canvas, panel.x + kDotX, midY, member.online);
             text(canvas, member.name, panel.x + kNameX, textY, cardText(kNameTextSize));
             if (!member.location.empty()) {
-                text(canvas, member.location, panel.x + kLocationX, textY,
-                     cardText(kDetailTextSize));
+                text(canvas, member.location, panel.x + kLocationX, textY, cardText(kDetailTextSize));
             }
             if (member.officer && !hovered) {
                 text(canvas, "(Officer)", panel.x + kLeaderX, midY, cardText(kDetailTextSize));
@@ -658,8 +653,8 @@ bool GuildPanel::render(MenuContext& ctx) {
                 const Rect role{buttonRight - w, buttonY, w, kRowButtonHeight};
                 cardButton(canvas, role, label, kAcceptFace, kAcceptRim, role.contains(mouse),
                            kRowButtonTextSize);
-                regions.push_back({role, member.officer ? GuildAction::Demote : GuildAction::Promote,
-                                   member.name});
+                regions.push_back(
+                    {role, member.officer ? GuildAction::Demote : GuildAction::Promote, member.name});
                 buttonRight = role.x - 6.0;
             }
             if (canSquad) {
@@ -681,8 +676,8 @@ bool GuildPanel::render(MenuContext& ctx) {
         const double size =
             std::min(track.h, std::max(kThumbMinHeight, track.h * visible / contentHeight));
         const double travel = std::max(1.0, contentHeight - visible);
-        const Rect thumb{track.x, track.y + (scroll_.offset / travel) * (track.h - size),
-                         track.w, size};
+        const Rect thumb{track.x, track.y + (scroll_.offset / travel) * (track.h - size), track.w,
+                         size};
         fillRound(canvas, thumb, kThumbWidth * 0.5, kGuildThumb);
     }
 
@@ -705,8 +700,8 @@ bool GuildPanel::render(MenuContext& ctx) {
         bool first = true;
         for (const auto& [label, action] : row) {
             x -= buttonWidth(label);
-            footerButton(x, label, first ? outerFace : kGuildFrame,
-                         first ? outerRim : kGuildThumb, action);
+            footerButton(x, label, first ? outerFace : kGuildFrame, first ? outerRim : kGuildThumb,
+                         action);
             x -= kButtonGap;
             first = false;
         }
@@ -727,8 +722,7 @@ bool GuildPanel::render(MenuContext& ctx) {
                 // of one that is not.
                 rightButtons({{"Leave", GuildAction::Leave}}, kCloseFace, kCloseRim);
                 double x = panel.x + kButtonMargin;
-                x = footerButton(x, "Squad", kGuildFrame, kGuildThumb, GuildAction::SquadAll)
-                        .right() +
+                x = footerButton(x, "Squad", kGuildFrame, kGuildThumb, GuildAction::SquadAll).right() +
                     kButtonGap;
                 if (canManage) {
                     x = footerButton(x, "Invite", kGuildFrame, kGuildThumb, GuildAction::Invite)
@@ -743,9 +737,9 @@ bool GuildPanel::render(MenuContext& ctx) {
                              kConfirmFace, kConfirmRim);
                 break;
             case Mode::Invite: {
-                const double left = rightButtons(
-                    {{"Send", GuildAction::SendInvite}, {"Cancel", GuildAction::Cancel}},
-                    kConfirmFace, kConfirmRim);
+                const double left =
+                    rightButtons({{"Send", GuildAction::SendInvite}, {"Cancel", GuildAction::Cancel}},
+                                 kConfirmFace, kConfirmRim);
                 const Rect field{panel.x + kButtonMargin, buttonY,
                                  left - kButtonGap - (panel.x + kButtonMargin), kFieldHeight};
                 inputField(canvas, field, f.invitee.value, "Username to invite",
@@ -827,8 +821,10 @@ bool GuildPanel::render(MenuContext& ctx) {
         // The footer is asking: Enter answers yes, Escape no, and neither
         // reaches the menu system's own Escape-to-close.
         ctx.wantsText = true;
-        if (ctx.window.keyPressed(Key::Enter)) confirm();
-        else if (ctx.window.keyPressed(Key::Escape)) f.view();
+        if (ctx.window.keyPressed(Key::Enter))
+            confirm();
+        else if (ctx.window.keyPressed(Key::Escape))
+            f.view();
     }
 
     for (std::size_t i = 0; i < fields.size(); ++i) {
@@ -857,14 +853,19 @@ bool GuildPanel::render(MenuContext& ctx) {
             live.field->state.blur();
             next.field->state.focusAtEnd(next.field->value, ctx.timeSeconds);
         } else if (ctx.window.keyPressed(Key::Enter)) {
-            if (!guild.joined) submitCreate();
-            else if (f.mode == Mode::Edit) saveEdit();
-            else if (f.mode == Mode::Invite) sendInvite();
+            if (!guild.joined)
+                submitCreate();
+            else if (f.mode == Mode::Edit)
+                saveEdit();
+            else if (f.mode == Mode::Invite)
+                sendInvite();
         } else if (ctx.window.keyPressed(Key::Escape)) {
             // Out of an edit or an invite entirely; the create form just lets
             // the caret go, since there is nothing to back out of.
-            if (guild.joined) f.view();
-            else live.field->state.blur();
+            if (guild.joined)
+                f.view();
+            else
+                live.field->state.blur();
         }
         break;
     }
@@ -886,8 +887,10 @@ bool GuildPanel::render(MenuContext& ctx) {
                 f.mode = Mode::Edit;
                 f.editName.value = guild.name.substr(0, kNameLimit);
                 f.editAbout.value = guild.description.substr(0, kDescriptionLimit);
-                if (leaderIsMe) f.editName.state.focusAtEnd(f.editName.value, ctx.timeSeconds);
-                else f.editAbout.state.focusAtEnd(f.editAbout.value, ctx.timeSeconds);
+                if (leaderIsMe)
+                    f.editName.state.focusAtEnd(f.editName.value, ctx.timeSeconds);
+                else
+                    f.editAbout.state.focusAtEnd(f.editAbout.value, ctx.timeSeconds);
                 break;
             case GuildAction::Save:
                 saveEdit();

@@ -64,8 +64,7 @@ Rect ContextMenu::bounds() const {
     for (const Item& item : items_) {
         width = std::max(width, measure(item.label, kTextSize) + kPadX * 2);
     }
-    return {at_.x, at_.y, width,
-            kPadY * 2 + static_cast<double>(items_.size()) * kRowHeight};
+    return {at_.x, at_.y, width, kPadY * 2 + static_cast<double>(items_.size()) * kRowHeight};
 }
 
 bool ContextMenu::contains(Vec2 point) const {
@@ -84,8 +83,8 @@ ContextAction ContextMenu::update(Canvas& canvas, Window& window) {
     const bool inside = card.contains(mouse);
     // A press anywhere else dismisses. The frame asks `contains` first and
     // swallows that press, so it never also reaches the panel underneath.
-    if (!inside && (window.mousePressed(MouseButton::Left) ||
-                    window.mousePressed(MouseButton::Right))) {
+    if (!inside &&
+        (window.mousePressed(MouseButton::Left) || window.mousePressed(MouseButton::Right))) {
         close();
         return ContextAction::None;
     }

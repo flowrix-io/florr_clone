@@ -101,11 +101,21 @@ TEST(the_discovered_areas_table_is_a_few_bytes_a_zone_and_reads_back_whole) {
         for (int i = -10; i <= 10; ++i) zones.push_back({i, j});
     zones.push_back({1000, -2000});
     zones.push_back({-3000000, 4000000});
-    zones.push_back({(1 << 27) - 1, -(1 << 27)});
+    const int edge = kEndlessReachTiles / kSectionZoneTiles;
+    zones.push_back({edge - 1, -edge});
     for (const auto& zone : zones)
         for (const GeneratedSection& section : world->zoneSections(zone.first, zone.second))
             keys.push_back(section.key);
     CHECK(keys.size() > zones.size());
+
+    // The save format covers a wider range than the generator. Round-trip
+    // both signed extremes, but never generate terrain for an off-map key.
+    constexpr int lo = -(1 << 27);
+    constexpr int hi = (1 << 27) - 1;
+    CHECK(world->zoneSections(hi, lo).empty());
+    CHECK(world->zoneSections(lo, hi).empty());
+    keys.push_back(sectionKey(hi, lo, 0));
+    keys.push_back(sectionKey(lo, hi, 1));
 
     // Shuffled and doubled: the order and the repeats do not matter.
     std::vector<std::uint64_t> messy = keys;

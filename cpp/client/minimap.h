@@ -45,16 +45,16 @@ namespace flix {
 /// white and magenta, and a band read against the wrong one names the wrong
 /// tier.
 inline constexpr std::array<std::uint32_t, kLadderRarityCount> kMinimapSpawnColors = {
-    0x7EEF6Du,  // common
-    0xFFE65Du,  // uncommon
-    0x4D52E3u,  // rare
-    0x861FDEu,  // epic
-    0xDE1F1Fu,  // legendary
-    0x1FDBDEu,  // mythic
-    0xDE1F65u,  // ultra
-    0x2BFFA4u,  // super
-    0xBF00FFu,  // eternal
-    0x00FFFFu,  // apex
+    0x7EEF6Du, // common
+    0xFFE65Du, // uncommon
+    0x4D52E3u, // rare
+    0x861FDEu, // epic
+    0xDE1F1Fu, // legendary
+    0x1FDBDEu, // mythic
+    0xDE1F65u, // ultra
+    0x2BFFA4u, // super
+    0xBF00FFu, // eternal
+    0x00FFFFu, // apex
 };
 
 /// The world -> box transform for one map: `scale` is box units per world
@@ -70,9 +70,7 @@ struct MinimapFit {
     /// the box (or in its letterbox bars), which is what the callers clip
     /// against -- this does no clamping of its own, because a dot just off the
     /// edge and a dot far away have to be told apart.
-    Vec2 toBox(Vec2 world) const {
-        return {offsetX + world.x * scale, offsetY + world.y * scale};
-    }
+    Vec2 toBox(Vec2 world) const { return {offsetX + world.x * scale, offsetY + world.y * scale}; }
 };
 
 /// Fits a world rectangle spanning (0, 0)..(extent) into a `box` square.
@@ -160,10 +158,8 @@ void eachMinimapSolid(const Terrain& terrain, Realm realm, Fn&& emit, int x0 = 0
             }
             for (const Terrain::CellCollisionRing& ring : rings) {
                 if (ring.points == nullptr || ring.points->size() < 3) continue;
-                const int ownerX =
-                    static_cast<int>(std::lround(ring.origin.x / kTileSize));
-                const int ownerY =
-                    static_cast<int>(std::lround(ring.origin.y / kTileSize));
+                const int ownerX = static_cast<int>(std::lround(ring.origin.x / kTileSize));
+                const int ownerY = static_cast<int>(std::lround(ring.origin.y / kTileSize));
                 if (!drawn.emplace(ring.points, ownerX, ownerY).second) continue;
                 MinimapSolid solid;
                 solid.ring = ring.points;
@@ -175,10 +171,9 @@ void eachMinimapSolid(const Terrain& terrain, Realm realm, Fn&& emit, int x0 = 0
     }
     std::stable_sort(solids.begin(), solids.end(),
                      [](const std::pair<std::uint16_t, MinimapSolid>& a,
-                        const std::pair<std::uint16_t, MinimapSolid>& b) {
-                         return a.first < b.first;
-                     });
-    for (const std::pair<std::uint16_t, MinimapSolid>& solid : solids) emit(solid.second);
+                        const std::pair<std::uint16_t, MinimapSolid>& b) { return a.first < b.first; });
+    for (const std::pair<std::uint16_t, MinimapSolid>& solid : solids)
+        emit(solid.second);
 }
 
 } // namespace flix

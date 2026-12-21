@@ -76,8 +76,11 @@ std::array<WangPick, 16> wangPicks(const std::array<int, 4>& kBaseMasks) {
         for (int flags = 0; flags < 8; ++flags) {
             int mask = 0;
             for (int c = 0; c < 4; ++c) {
-                if (!(kBaseMasks[static_cast<std::size_t>(base)] & kCornerBits[static_cast<std::size_t>(c)])) continue;
-                const Vec2 to = orientInTile(corners[static_cast<std::size_t>(c)], static_cast<std::uint8_t>(flags));
+                if (!(kBaseMasks[static_cast<std::size_t>(base)] &
+                      kCornerBits[static_cast<std::size_t>(c)]))
+                    continue;
+                const Vec2 to = orientInTile(corners[static_cast<std::size_t>(c)],
+                                             static_cast<std::uint8_t>(flags));
                 for (int k = 0; k < 4; ++k) {
                     if (std::abs(to.x - corners[static_cast<std::size_t>(k)].x) < 1.0 &&
                         std::abs(to.y - corners[static_cast<std::size_t>(k)].y) < 1.0) {
@@ -86,7 +89,7 @@ std::array<WangPick, 16> wangPicks(const std::array<int, 4>& kBaseMasks) {
                 }
             }
             WangPick& pick = picks[static_cast<std::size_t>(mask)];
-            if (pick.base >= 0) continue;   // the first, least turned, wins
+            if (pick.base >= 0) continue; // the first, least turned, wins
             pick.base = base;
             pick.flipBits = ((flags & kTileFlipHorizontal) ? kGidFlipH : 0u) |
                             ((flags & kTileFlipVertical) ? kGidFlipV : 0u) |
@@ -155,16 +158,18 @@ bool bridgeCell(int biome, int kind) {
 /// Each pass reads the corners as they were when it started, as
 /// openDiagonals' do, so a corner's fate depends only on cells within reach.
 void joinGround(GeneratedCorners& c) {
-    const int n = c.side;           // corners a side
-    const int tiles = n - 1;        // tiles a side
+    const int n = c.side;    // corners a side
+    const int tiles = n - 1; // tiles a side
     const auto biome = [&](int x, int y) { return c.biome[c.at(x, y)]; };
     const auto corners = [&](int x, int y) {
-        return std::array<std::size_t, 4>{{c.at(x, y), c.at(x + 1, y), c.at(x + 1, y + 1), c.at(x, y + 1)}};
+        return std::array<std::size_t, 4>{
+            {c.at(x, y), c.at(x + 1, y), c.at(x + 1, y + 1), c.at(x, y + 1)}};
     };
     const auto bridge = [&](std::size_t i) { return (c.bridge[i] & kBridgeCorner) != 0; };
     const auto closed = [&](int x, int y) {
         int k = 0;
-        for (std::size_t i : corners(x, y)) k += c.open[i] ? 0 : 1;
+        for (std::size_t i : corners(x, y))
+            k += c.open[i] ? 0 : 1;
         return k;
     };
     const auto bridged = [&](int x, int y) {
@@ -211,8 +216,10 @@ void joinGround(GeneratedCorners& c) {
         if (!hasA && !hasB) return;
         const auto walkable = [&](int x, int y) { return walkableAt(x, y, i) && walkableAt(x, y, j); };
         if ((hasA && walkable(ax, ay)) || (hasB && walkable(bx, by))) return;
-        if (hasB && (!hasA || cost(bx, by) <= cost(ax, ay))) open(bx, by);
-        else open(ax, ay);
+        if (hasB && (!hasA || cost(bx, by) <= cost(ax, ay)))
+            open(bx, by);
+        else
+            open(ax, ay);
     };
     for (int y = 0; y < n; ++y) {
         for (int x = 0; x < n; ++x) {
@@ -236,12 +243,23 @@ void joinGround(GeneratedCorners& c) {
                 const bool br = walkableAt(x, y, i), bl = walkableAt(x - 1, y, i);
                 // The two tiles between, the upper first.
                 int ux, uy, lx, ly;
-                if (tl && br && !tr && !bl) { ux = x; uy = y - 1; lx = x - 1; ly = y; }
-                else if (tr && bl && !tl && !br) { ux = x - 1; uy = y - 1; lx = x; ly = y; }
-                else continue;
+                if (tl && br && !tr && !bl) {
+                    ux = x;
+                    uy = y - 1;
+                    lx = x - 1;
+                    ly = y;
+                } else if (tr && bl && !tl && !br) {
+                    ux = x - 1;
+                    uy = y - 1;
+                    lx = x;
+                    ly = y;
+                } else
+                    continue;
                 if (!bridge(i) && biome(ux, uy) != Sewers && biome(lx, ly) != Sewers) continue;
-                if (cost(ux, uy) <= cost(lx, ly)) open(ux, uy);
-                else open(lx, ly);
+                if (cost(ux, uy) <= cost(lx, ly))
+                    open(ux, uy);
+                else
+                    open(lx, ly);
             }
         }
         if (opens.empty()) break;
@@ -271,14 +289,18 @@ void openDiagonals(GeneratedCorners& c) {
                                   bl = c.at(x, y + 1);
                 const std::uint8_t ta = t(tl), tb = t(tr), td = t(br), te = t(bl);
                 for (int terrain = 0; terrain < kTerrainCount; ++terrain) {
-                    const bool a = ta == terrain, b = tb == terrain, d = td == terrain, e = te == terrain;
-                    if (a && d && !b && !e) opens.push_back(br);
-                    else if (b && e && !a && !d) opens.push_back(bl);
+                    const bool a = ta == terrain, b = tb == terrain, d = td == terrain,
+                               e = te == terrain;
+                    if (a && d && !b && !e)
+                        opens.push_back(br);
+                    else if (b && e && !a && !d)
+                        opens.push_back(bl);
                 }
             }
         }
         if (opens.empty()) break;
-        for (std::size_t i : opens) c.open[i] = 1;
+        for (std::size_t i : opens)
+            c.open[i] = 1;
     }
 }
 
@@ -295,7 +317,8 @@ void markBridges(GeneratedCorners& c) {
     const auto in = [&](int x, int y) { return x >= 0 && y >= 0 && x < n && y < n; };
     const auto planked = [&](int x, int y) {
         if (!in(x, y) || !in(x + 1, y + 1)) return false;
-        const std::array<std::size_t, 4> k{{c.at(x, y), c.at(x + 1, y), c.at(x + 1, y + 1), c.at(x, y + 1)}};
+        const std::array<std::size_t, 4> k{
+            {c.at(x, y), c.at(x + 1, y), c.at(x + 1, y + 1), c.at(x, y + 1)}};
         bool bridge = false;
         int open = 0;
         for (std::size_t i : k) {
@@ -318,8 +341,10 @@ void markBridges(GeneratedCorners& c) {
     for (int y = 0; y + 1 < n; ++y) {
         for (int x = 0; x + 1 < n; ++x) {
             if (!isTile(x, y)) continue;
-            const bool across = river(x, y - 1) || river(x + 1, y - 1) || river(x, y + 2) || river(x + 1, y + 2);
-            const bool down = river(x - 1, y) || river(x - 1, y + 1) || river(x + 2, y) || river(x + 2, y + 1);
+            const bool across =
+                river(x, y - 1) || river(x + 1, y - 1) || river(x, y + 2) || river(x + 1, y + 2);
+            const bool down =
+                river(x - 1, y) || river(x - 1, y + 1) || river(x + 2, y) || river(x + 2, y + 1);
             const bool vertical = down && !across;
             std::uint8_t f = kBridgeTile;
             // An end has nothing planked past it, nor to either side: a tile
@@ -342,23 +367,55 @@ void markBridges(GeneratedCorners& c) {
 /// The outline of a set of lattice cells, as closed loops of lattice corners:
 /// every loop wound the same way round its inside, so a hole comes out wound
 /// the other way.
-std::vector<std::vector<std::array<int, 2>>> traceLoops(const std::vector<std::uint8_t>& mask, int w, int h) {
+std::vector<std::vector<std::array<int, 2>>> traceLoops(const std::vector<std::uint8_t>& mask, int w,
+                                                        int h) {
     const auto in = [&](int x, int y) {
         return x >= 0 && y >= 0 && x < w && y < h && mask[static_cast<std::size_t>(y) * w + x];
     };
     // Directed boundary edges, keyed by their start corner. Directions: 0 +x,
     // 1 +y, 2 -x, 3 -y (y down), so the inside is always on the right.
     const int cw = w + 1;
-    std::vector<std::vector<int>> out(static_cast<std::size_t>(cw) * (h + 1));   // corner -> directions
-    const auto add = [&](int x, int y, int dir) { out[static_cast<std::size_t>(y) * cw + x].push_back(dir); };
+    // At most two filled cells can leave an edge at a corner. Preserve
+    // insertion order when two cells touch diagonally.
+    struct Corner {
+        std::array<std::uint8_t, 2> directions{};
+        std::uint8_t size = 0;
+
+        bool take(int direction) {
+            for (int i = 0; i < size; ++i) {
+                if (directions[i] == direction) {
+                    directions[i] = directions[--size];
+                    return true;
+                }
+            }
+            return false;
+        }
+    };
+    std::vector<Corner> out(static_cast<std::size_t>(cw) * (h + 1));
+    const auto add = [&](int x, int y, int dir) {
+        Corner& corner = out[static_cast<std::size_t>(y) * cw + x];
+        corner.directions[corner.size++] = static_cast<std::uint8_t>(dir);
+    };
     int edges = 0;
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
             if (!in(x, y)) continue;
-            if (!in(x, y - 1)) { add(x, y, 0); ++edges; }
-            if (!in(x + 1, y)) { add(x + 1, y, 1); ++edges; }
-            if (!in(x, y + 1)) { add(x + 1, y + 1, 2); ++edges; }
-            if (!in(x - 1, y)) { add(x, y + 1, 3); ++edges; }
+            if (!in(x, y - 1)) {
+                add(x, y, 0);
+                ++edges;
+            }
+            if (!in(x + 1, y)) {
+                add(x + 1, y, 1);
+                ++edges;
+            }
+            if (!in(x, y + 1)) {
+                add(x + 1, y + 1, 2);
+                ++edges;
+            }
+            if (!in(x - 1, y)) {
+                add(x, y + 1, 3);
+                ++edges;
+            }
         }
     }
     constexpr std::array<int, 4> dx{{1, 0, -1, 0}};
@@ -367,11 +424,12 @@ std::vector<std::vector<std::array<int, 2>>> traceLoops(const std::vector<std::u
     std::size_t scan = 0;
     while (edges > 0) {
         // The first corner, in reading order, with an edge left starts a loop.
-        while (out[scan].empty()) ++scan;
+        while (!out[scan].size)
+            ++scan;
         const int sx = static_cast<int>(scan % cw), sy = static_cast<int>(scan / cw);
         int x = sx, y = sy;
-        int dir = out[scan].front();
-        out[scan].erase(out[scan].begin());
+        int dir = out[scan].directions[0];
+        out[scan].take(dir);
         --edges;
         std::vector<std::array<int, 2>> loop;
         loop.push_back({x, y});
@@ -379,16 +437,18 @@ std::vector<std::vector<std::array<int, 2>>> traceLoops(const std::vector<std::u
             x += dx[static_cast<std::size_t>(dir)];
             y += dy[static_cast<std::size_t>(dir)];
             if (x == sx && y == sy) break;
-            std::vector<int>& next = out[static_cast<std::size_t>(y) * cw + x];
+            Corner& next = out[static_cast<std::size_t>(y) * cw + x];
             // At a corner two cells only touch at, keep turning right: the
             // inside stays on one side whichever loop the corner is put in.
             int pick = -1;
             for (int turn : {1, 0, 3}) {
                 const int want = (dir + turn) % 4;
-                const auto found = std::find(next.begin(), next.end(), want);
-                if (found != next.end()) { pick = want; next.erase(found); break; }
+                if (next.take(want)) {
+                    pick = want;
+                    break;
+                }
             }
-            if (pick < 0) break;   // cannot happen on a closed boundary
+            if (pick < 0) break; // cannot happen on a closed boundary
             --edges;
             if (pick != dir) loop.push_back({x, y});
             dir = pick;
@@ -415,9 +475,10 @@ std::string base64(const std::vector<std::uint32_t>& gids) {
     std::string out;
     out.reserve((bytes.size() + 2) / 3 * 4);
     for (std::size_t i = 0; i < bytes.size(); i += 3) {
-        const std::uint32_t n = (static_cast<std::uint32_t>(bytes[i]) << 16) |
-                                (i + 1 < bytes.size() ? static_cast<std::uint32_t>(bytes[i + 1]) << 8 : 0u) |
-                                (i + 2 < bytes.size() ? static_cast<std::uint32_t>(bytes[i + 2]) : 0u);
+        const std::uint32_t n =
+            (static_cast<std::uint32_t>(bytes[i]) << 16) |
+            (i + 1 < bytes.size() ? static_cast<std::uint32_t>(bytes[i + 1]) << 8 : 0u) |
+            (i + 2 < bytes.size() ? static_cast<std::uint32_t>(bytes[i + 2]) : 0u);
         out.push_back(kAlphabet[(n >> 18) & 63]);
         out.push_back(kAlphabet[(n >> 12) & 63]);
         out.push_back(i + 1 < bytes.size() ? kAlphabet[(n >> 6) & 63] : '=');
@@ -434,8 +495,8 @@ Json property(const char* name, const char* type, Json value) {
     return p;
 }
 
-Json tileLayer(int id, const char* name, bool collides, const std::vector<std::uint32_t>& gids, int size,
-               bool negates = false) {
+Json tileLayer(int id, const char* name, bool collides, const std::vector<std::uint32_t>& gids,
+               int size, bool negates = false) {
     Json layer = Json::object();
     layer["id"] = id;
     layer["name"] = name;
@@ -466,11 +527,11 @@ constexpr std::array<FloorArt, kBiomeCount> kFloors{{
     {{"ocean_c_1.svg", "ocean_c_2.svg", "ocean_c_3.svg"}, 3},
     {{"computer_ground_black.svg"}, 1},
     {{"dirt2_c_0.svg", "dirt2_c_1.svg"}, 2},
-    {{"dirt2_c_0.svg", "dirt2_c_1.svg"}, 2},   // ant_hell.tmj's ground, as the Ant Hell's
-    {{"dirt2_c_0.svg", "dirt2_c_1.svg"}, 2},   // termite_mound.tmj's ground
+    {{"dirt2_c_0.svg", "dirt2_c_1.svg"}, 2}, // ant_hell.tmj's ground, as the Ant Hell's
+    {{"dirt2_c_0.svg", "dirt2_c_1.svg"}, 2}, // termite_mound.tmj's ground
     {{"sewage_c_0.svg"}, 1},
-    {{"rainbow_c_0.svg"}, 1},   // the Infinite's turns through kRainbowTiles
-    {{"grass2_c_0.svg", "grass2_c_1.svg", "grass2_c_2.svg", "grass2_c_3.svg"}, 4},   // jungle.tmj's
+    {{"rainbow_c_0.svg"}, 1}, // the Infinite's turns through kRainbowTiles
+    {{"grass2_c_0.svg", "grass2_c_1.svg", "grass2_c_2.svg", "grass2_c_3.svg"}, 4}, // jungle.tmj's
 }};
 constexpr int kRainbowTiles = 12;
 
@@ -478,8 +539,8 @@ constexpr int kRainbowTiles = 12;
 // The sections
 // ---------------------------------------------------------------------------
 
-constexpr int kBlock = 4;            // tiles per section-lattice block
-constexpr int kZone = 8;             // blocks between zone seeds (32 tiles)
+constexpr int kBlock = 4; // tiles per section-lattice block
+constexpr int kZone = 8;  // blocks between zone seeds (32 tiles)
 /// How far a block can be from its zone's lattice cell, in blocks: a block
 /// joins one of the nine seeds round the lattice cell its nudged point is in,
 /// and the nudge is under a block, so a zone's blocks lie within a lattice
@@ -620,31 +681,34 @@ constexpr std::array<const char*, 8> kAnyDescribing{
 // start ends in a vowel, every join is consonant-vowel, every end begins with a
 // consonant ("Thessa", "Kelwyn", "Halidor").
 constexpr std::array<const char*, 32> kNameStarts{
-    {"A", "E", "O", "Ma", "Ja", "Ca", "Li", "Lu", "Be", "Bra", "Cha", "Cla", "Co", "Da", "De", "Ga",
-     "Gre", "Ha", "He", "Jo", "Ju", "Ka", "Ke", "Mi", "Na", "No", "Ro", "Sa", "Se", "Ta", "The", "Vi"}};
+    {"A",   "E",  "O",  "Ma", "Ja", "Ca",  "Li", "Lu", "Be",  "Bra", "Cha",
+     "Cla", "Co", "Da", "De", "Ga", "Gre", "Ha", "He", "Jo",  "Ju",  "Ka",
+     "Ke",  "Mi", "Na", "No", "Ro", "Sa",  "Se", "Ta", "The", "Vi"}};
 constexpr std::array<const char*, 8> kNameJoins{{"li", "ri", "na", "la", "le", "ni", "ti", "mi"}};
-constexpr std::array<const char*, 20> kNameEnds{
-    {"na", "la", "ra", "ssa", "ny", "ly", "ry", "lie", "rie", "nah", "len", "ran", "wen", "son",
-     "ton", "rin", "lyn", "van", "dor", "lwyn"}};
+constexpr std::array<const char*, 20> kNameEnds{{"na",  "la",  "ra",  "ssa", "ny",  "ly",  "ry",
+                                                 "lie", "rie", "nah", "len", "ran", "wen", "son",
+                                                 "ton", "rin", "lyn", "van", "dor", "lwyn"}};
 constexpr std::array<const char*, 32> kLocationNameStarts{
     {"Ma", "Ka", "Sa", "Ta", "Na", "Ra", "Am", "An", "Ar", "Da", "Di", "Fa", "Ha", "Hi", "In", "Ja",
      "Ji", "Ke", "Ki", "La", "Le", "Lu", "Me", "Mi", "Mo", "Ni", "No", "Om", "Pa", "Re", "Ro", "Su"}};
 constexpr std::array<const char*, 32> kLocationNameJoins{
-    {"ri", "na", "la", "ra", "mi", "ni", "ta", "ka", "sa", "ya", "va", "da", "ma", "no", "ro", "to",
+    {"ri", "na", "la", "ra",  "mi", "ni", "ta", "ka", "sa", "ya", "va", "da", "ma", "no", "ro", "to",
      "ki", "si", "zi", "sha", "li", "di", "ha", "ja", "ku", "mu", "nu", "ru", "su", "te", "ti", "vi"}};
 constexpr std::array<const char*, 32> kLocationNameEnds{
-    {"a", "o", "i", "ra", "na", "la", "ta", "ka", "ya", "ma", "sa", "ri", "ni", "li", "ki", "mi",
+    {"a",  "o",  "i",  "ra", "na", "la", "ta", "ka", "ya", "ma", "sa", "ri", "ni", "li", "ki", "mi",
      "ro", "to", "no", "lo", "ko", "do", "an", "in", "en", "ar", "ir", "al", "el", "im", "am", "os"}};
 
 std::string areaName(int biome, std::uint64_t key, std::uint32_t seed) {
     // A fresh draw per choice, all from the key.
-    std::uint32_t h = hash2(static_cast<std::int32_t>(static_cast<std::uint32_t>(key)),
-                            static_cast<std::int32_t>(static_cast<std::uint32_t>(key >> 32)), seed ^ 0xa4ea5u);
+    std::uint32_t h =
+        hash2(static_cast<std::int32_t>(static_cast<std::uint32_t>(key)),
+              static_cast<std::int32_t>(static_cast<std::uint32_t>(key >> 32)), seed ^ 0xa4ea5u);
     const auto draw = [&](std::size_t n) {
         h = hash2(static_cast<std::int32_t>(h), 0x7a3e, seed);
         return static_cast<std::size_t>(h % n);
     };
-    const AreaWords& words = kAreaWords[static_cast<std::size_t>(std::clamp(biome, 0, kBiomeCount - 1))];
+    const AreaWords& words =
+        kAreaWords[static_cast<std::size_t>(std::clamp(biome, 0, kBiomeCount - 1))];
     const std::string place = words.places[draw(words.places.size())];
     const auto describing = [&]() -> std::string {
         // Two in three of the biome's own, else one said of anywhere.
@@ -668,39 +732,42 @@ std::string areaName(int biome, std::uint64_t key, std::uint32_t seed) {
     // right-hand word first would name the area differently (worldgen.html
     // draws them left to right).
     switch (draw(8)) {
-        case 0: case 1: case 2: {                                            // Verdant Plains (Marika)
+        case 0:
+        case 1:
+        case 2: { // Verdant Plains (Marika)
             const std::string first = describing();
             return first + " " + place + " (" + country() + ")";
         }
-        case 3: case 4: return country() + " " + place;                      // Marika Plains
-        case 5: return "The " + place + " of " + country();                  // The Dunes of Korvalen
-        case 6: return proper() + "'s " + place;                             // Thessa's Mainframe
-        case 7: {                                                            // Kelwyn Molten Furnace
+        case 3:
+        case 4:
+            return country() + " " + place; // Marika Plains
+        case 5:
+            return "The " + place + " of " + country(); // The Dunes of Korvalen
+        case 6:
+            return proper() + "'s " + place; // Thessa's Mainframe
+        case 7: {                            // Kelwyn Molten Furnace
             const std::string first = proper();
             return first + " " + describing() + " " + place;
         }
-        default: return "The " + describing() + " " + place;                 // The Molten Furnace
+        default:
+            return "The " + describing() + " " + place; // The Molten Furnace
     }
 }
 
-int floorDiv(int a, int b) { return a / b - ((a % b != 0) && ((a < 0) != (b < 0)) ? 1 : 0); }
-
-std::uint64_t pairKey(int x, int y) {
-    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(x)) << 32) | static_cast<std::uint32_t>(y);
+int floorDiv(int a, int b) {
+    return a / b - ((a % b != 0) && ((a < 0) != (b < 0)) ? 1 : 0);
 }
 
-/// A section's key: its zone and its biome, never 0.
-/// 28 bits a zone axis: a zone is 32 tiles, so the realm's 2^31 tiles a side
-/// are 2^26 zones, with room over.
-std::uint64_t sectionKey(int i, int j, int biome) {
-    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(i) & 0xfffffffu) << 36) |
-           (static_cast<std::uint64_t>(static_cast<std::uint32_t>(j) & 0xfffffffu) << 8) |
-           static_cast<std::uint64_t>(biome + 1);
+std::uint64_t pairKey(int x, int y) {
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(x)) << 32) |
+           static_cast<std::uint32_t>(y);
 }
 
 /// Realm coordinates of generator corner (gx, gy). The realm's (0, 0) is the
 /// generator's: tiles and chunks are the same numbers in both.
-Vec2 realmOfCorner(double gx, double gy) { return {gx * kTileSize, gy * kTileSize}; }
+Vec2 realmOfCorner(double gx, double gy) {
+    return {gx * kTileSize, gy * kTileSize};
+}
 
 } // namespace
 
@@ -718,7 +785,7 @@ struct GeneratedWorld::Palette {
     /// cancelling it; and the railings round the decks, picked from the
     /// tileset's corner Wang set of grates.
     std::uint32_t sewage = 0;
-    std::array<std::uint32_t, 4> grate{};   // edge, one corner, three corners, deck
+    std::array<std::uint32_t, 4> grate{}; // edge, one corner, three corners, deck
     std::array<WangPick, 16> gratePicks{};
     /// A bridge's planks: its end piece and its two middles (garden.tmj).
     std::uint32_t bridgeEnd = 0;
@@ -749,7 +816,8 @@ bool parseGeneratedMapEntry(const Json& entry, GeneratedMapSpec& out, std::strin
 GeneratedWorld::GeneratedWorld() = default;
 GeneratedWorld::~GeneratedWorld() = default;
 
-std::shared_ptr<GeneratedWorld> GeneratedWorld::create(const GeneratedMapSpec& spec, const std::string& dataDir,
+std::shared_ptr<GeneratedWorld> GeneratedWorld::create(const GeneratedMapSpec& spec,
+                                                       const std::string& dataDir,
                                                        std::string& errorOut) {
     std::shared_ptr<GeneratedWorld> world(new GeneratedWorld());
     world->spec_ = spec;
@@ -772,13 +840,15 @@ std::shared_ptr<GeneratedWorld> GeneratedWorld::create(const GeneratedMapSpec& s
     }
     auto palette = std::make_unique<Palette>();
     for (const Json& tile : tileset["tiles"].items()) {
-        palette->gidByArt[fileNameOf(tile["image"].asString())] = static_cast<std::uint32_t>(1 + tile["id"].asInt());
+        palette->gidByArt[fileNameOf(tile["image"].asString())] =
+            static_cast<std::uint32_t>(1 + tile["id"].asInt());
     }
     std::string missing;
     for (int t = 0; t < kTerrainCount; ++t) {
         const WangTerrain& w = kWang[static_cast<std::size_t>(t)];
-        palette->wang[static_cast<std::size_t>(t)] = {palette->gid(w.edge, missing), palette->gid(w.outer, missing),
-                                                      palette->gid(w.inner, missing), palette->gid(w.centre, missing)};
+        palette->wang[static_cast<std::size_t>(t)] = {
+            palette->gid(w.edge, missing), palette->gid(w.outer, missing),
+            palette->gid(w.inner, missing), palette->gid(w.centre, missing)};
     }
     for (int b = 0; b < kBiomeCount; ++b) {
         auto& floor = palette->floors[static_cast<std::size_t>(b)];
@@ -788,14 +858,16 @@ std::shared_ptr<GeneratedWorld> GeneratedWorld::create(const GeneratedMapSpec& s
             continue;
         }
         const FloorArt& f = kFloors[static_cast<std::size_t>(b)];
-        for (int k = 0; k < f.count; ++k) floor.push_back(palette->gid(f.variants[static_cast<std::size_t>(k)], missing));
+        for (int k = 0; k < f.count; ++k)
+            floor.push_back(palette->gid(f.variants[static_cast<std::size_t>(k)], missing));
     }
     palette->sewage = palette->gid("sewage_c_0.svg", missing);
     palette->grate = {palette->gid("grate_l_0.svg", missing), palette->gid("grate_tr_0.svg", missing),
                       palette->gid("grate_tli_0.svg", missing), palette->gid("grate_c_0.svg", missing)};
     palette->gratePicks = wangPicks(kGratePieceMasks);
     palette->bridgeEnd = palette->gid("bridge_r_0.svg", missing);
-    palette->bridgeMiddle = {palette->gid("bridge_c_0.svg", missing), palette->gid("bridge_c_1.svg", missing)};
+    palette->bridgeMiddle = {palette->gid("bridge_c_0.svg", missing),
+                             palette->gid("bridge_c_1.svg", missing)};
     palette->chip = palette->gid("microchip.svg", missing);
     palette->board = palette->gid("computer_ground_green.svg", missing);
     palette->boardWater = palette->gid("water_computer.svg", missing);
@@ -830,17 +902,24 @@ std::shared_ptr<GeneratedWorld> GeneratedWorld::create(const GeneratedMapSpec& s
                 if (b != Garden && b != Desert && b != Ocean) continue;
                 if (!roomy(x, y)) continue;
                 const double d = std::hypot(x, y);
-                if (d < best) { best = d; doorX = x; doorY = y; found = true; }
+                if (d < best) {
+                    best = d;
+                    doorX = x;
+                    doorY = y;
+                    found = true;
+                }
             }
         }
     }
     if (!found) {
-        errorOut = "generated realm " + spec.id + ": the seed leaves no open plain, desert or reef within " +
+        errorOut = "generated realm " + spec.id +
+                   ": the seed leaves no open plain, desert or reef within " +
                    std::to_string(kDoorSearch) + " cells of its origin (try another seed)";
         return nullptr;
     }
     world->door_ = realmOfCorner(doorX, doorY);
-    world->zoneOf(floorDiv(doorX, kBlock), floorDiv(doorY, kBlock), world->doorZoneI_, world->doorZoneJ_);
+    world->zoneOf(floorDiv(doorX, kBlock), floorDiv(doorY, kBlock), world->doorZoneI_,
+                  world->doorZoneJ_);
     return world;
 }
 
@@ -857,12 +936,14 @@ const Chunk& GeneratedWorld::genChunk(int gcx, int gcy) {
 GeneratedWorld::Cell GeneratedWorld::cell(int gx, int gy) {
     const int gcx = floorDiv(gx, kChunk), gcy = floorDiv(gy, kChunk);
     const Chunk& c = genChunk(gcx, gcy);
-    const std::size_t i = static_cast<std::size_t>(gy - gcy * kChunk) * kChunk + static_cast<std::size_t>(gx - gcx * kChunk);
+    const std::size_t i = static_cast<std::size_t>(gy - gcy * kChunk) * kChunk +
+                          static_cast<std::size_t>(gx - gcx * kChunk);
     return Cell{c.cells[i], c.biome[i], c.kind[i]};
 }
 
 void GeneratedWorld::ground(int x0, int y0, int w, int h, std::vector<Ground>& out) {
-    out.assign(static_cast<std::size_t>(std::max(0, w)) * static_cast<std::size_t>(std::max(0, h)), Ground{});
+    out.assign(static_cast<std::size_t>(std::max(0, w)) * static_cast<std::size_t>(std::max(0, h)),
+               Ground{});
     if (w <= 0 || h <= 0) return;
     // A generator chunk at a time, rather than a cache lookup a tile.
     const int gcx0 = floorDiv(x0, kChunk), gcx1 = floorDiv(x0 + w - 1, kChunk);
@@ -950,7 +1031,8 @@ bool GeneratedWorld::bakeChunk(int cx, int cy, TiledMap& out, std::string& error
     std::vector<std::uint32_t> floor(tiles, 0), chips(tiles, 0), board(tiles, 0), boardWater(tiles, 0);
     std::vector<std::uint32_t> sewage(tiles, 0), decks(tiles, 0), rails(tiles, 0), bridges(tiles, 0);
     std::array<std::vector<std::uint32_t>, kTerrainCount> wang;
-    for (auto& layer : wang) layer.assign(tiles, 0);
+    for (auto& layer : wang)
+        layer.assign(tiles, 0);
     for (int y = 0; y < size; ++y) {
         for (int x = 0; x < size; ++x) {
             const std::size_t t = static_cast<std::size_t>(y) * size + x;
@@ -962,10 +1044,11 @@ bool GeneratedWorld::bakeChunk(int cx, int cy, TiledMap& out, std::string& error
             // The rainbow turns along the diagonal (each tile spans two steps
             // of hue corner to corner, so neighbours meet in one colour); the
             // other floors scatter their variants.
-            floor[t] = b == Infinite
-                           ? variants[static_cast<std::size_t>(((gx + gy) % kRainbowTiles + kRainbowTiles) % kRainbowTiles)]
-                           : variants[hash2(gx, gy, variantSeed_) % variants.size()];
-            const std::array<std::size_t, 4> corner{{tl, c.at(x + 1, y), c.at(x + 1, y + 1), c.at(x, y + 1)}};
+            floor[t] = b == Infinite ? variants[static_cast<std::size_t>(
+                                           ((gx + gy) % kRainbowTiles + kRainbowTiles) % kRainbowTiles)]
+                                     : variants[hash2(gx, gy, variantSeed_) % variants.size()];
+            const std::array<std::size_t, 4> corner{
+                {tl, c.at(x + 1, y), c.at(x + 1, y + 1), c.at(x, y + 1)}};
             constexpr std::array<int, 4> kBits{{kTL, kTR, kBR, kBL}};
             if (b == Sewers) {
                 // Sewage under everything, walked on only where a deck covers
@@ -975,14 +1058,16 @@ bool GeneratedWorld::bakeChunk(int cx, int cy, TiledMap& out, std::string& error
                 sewage[t] = p.sewage;
                 int walk = 0;
                 for (int k = 0; k < 4; ++k)
-                    if (c.open[corner[static_cast<std::size_t>(k)]]) walk |= kBits[static_cast<std::size_t>(k)];
+                    if (c.open[corner[static_cast<std::size_t>(k)]])
+                        walk |= kBits[static_cast<std::size_t>(k)];
                 if (walk == (kTL | kBR)) walk = kTL;
                 if (walk == (kTR | kBL)) walk = kTR;
                 if (walk == 15) {
                     decks[t] = p.grate[3];
                 } else if (walk != 0) {
                     const WangPick& pick = p.gratePicks[static_cast<std::size_t>(walk)];
-                    if (pick.base >= 0) rails[t] = p.grate[static_cast<std::size_t>(pick.base)] | pick.flipBits;
+                    if (pick.base >= 0)
+                        rails[t] = p.grate[static_cast<std::size_t>(pick.base)] | pick.flipBits;
                 }
             }
             // Planks, as garden.tmj lays them: an end piece on each bank and
@@ -997,7 +1082,8 @@ bool GeneratedWorld::bakeChunk(int cx, int cy, TiledMap& out, std::string& error
                 } else if (f & kBridgeEnd) {
                     gid = p.bridgeEnd | (vertical ? kGidFlipV : kGidFlipH);
                 } else {
-                    gid = p.bridgeMiddle[roll & 1u] | ((roll & 2u) ? (vertical ? kGidFlipV : kGidFlipH) : 0u);
+                    gid = p.bridgeMiddle[roll & 1u] |
+                          ((roll & 2u) ? (vertical ? kGidFlipV : kGidFlipH) : 0u);
                 }
                 // A turn across the run is the same piece the other way up.
                 if (roll & 4u) gid ^= vertical ? kGidFlipH : kGidFlipV;
@@ -1007,9 +1093,12 @@ bool GeneratedWorld::bakeChunk(int cx, int cy, TiledMap& out, std::string& error
             // The board's walls are square, each on the tile whose top-left
             // corner it is: a chip, a water trace or a green one.
             if (!c.open[tl] && b == Computer) {
-                if (c.kind[tl] == KindChip) chips[t] = p.chip;
-                else if (c.kind[tl] == KindWater) boardWater[t] = p.boardWater;
-                else board[t] = p.board;
+                if (c.kind[tl] == KindChip)
+                    chips[t] = p.chip;
+                else if (c.kind[tl] == KindWater)
+                    boardWater[t] = p.boardWater;
+                else
+                    board[t] = p.board;
             }
 
             for (int terrain = 0; terrain < kTerrainCount; ++terrain) {
@@ -1020,7 +1109,8 @@ bool GeneratedWorld::bakeChunk(int cx, int cy, TiledMap& out, std::string& error
                     const std::size_t i = corner[static_cast<std::size_t>(k)];
                     // Under a bridge the river runs on.
                     const bool open = c.open[i] != 0 && !(c.bridge[i] & kBridgeCorner);
-                    if (terrainOf(open, c.biome[i], c.kind[i]) == terrain) mask |= kBits[static_cast<std::size_t>(k)];
+                    if (terrainOf(open, c.biome[i], c.kind[i]) == terrain)
+                        mask |= kBits[static_cast<std::size_t>(k)];
                 }
                 if (mask == 0) continue;
                 // A diagonal pair the passes left standing: draw one corner.
@@ -1029,7 +1119,8 @@ bool GeneratedWorld::bakeChunk(int cx, int cy, TiledMap& out, std::string& error
                 const WangPick& pick = p.picks[static_cast<std::size_t>(mask)];
                 if (pick.base < 0) continue;
                 wang[static_cast<std::size_t>(terrain)][t] =
-                    p.wang[static_cast<std::size_t>(terrain)][static_cast<std::size_t>(pick.base)] | pick.flipBits;
+                    p.wang[static_cast<std::size_t>(terrain)][static_cast<std::size_t>(pick.base)] |
+                    pick.flipBits;
             }
         }
     }
@@ -1096,23 +1187,50 @@ void GeneratedWorld::trim(std::size_t keepChunks) {
     // chunk reads nine; sections are read in zones of a few chunks.
     genChunks_.trim(keepChunks * 4 + 64);
     zones_.trim(keepChunks * 2 + 32);
-    blockBiomes_.trim((keepChunks * 4 + 64) * 144);
+    blockBiomes_.trim(keepChunks * 4 + 64);
 }
 
 // ---------------------------------------------------------------------------
 // Sections
 // ---------------------------------------------------------------------------
 
+namespace {
+
+static_assert(kChunk % kBlock == 0);
+constexpr int kBlocksPerSide = kChunk / kBlock;
+
+// Each block votes once. max_element picks the first biome when votes tie.
+std::vector<std::uint8_t> majorityBiomes(const std::vector<std::uint8_t>& tiles) {
+    std::vector<std::uint8_t> result;
+    result.reserve(kBlocksPerSide * kBlocksPerSide);
+    for (int by = 0; by < kChunk; by += kBlock) {
+        for (int bx = 0; bx < kChunk; bx += kBlock) {
+            std::array<int, kBiomeCount> votes{};
+            for (int y = by; y < by + kBlock; ++y) {
+                for (int x = bx; x < bx + kBlock; ++x)
+                    ++votes[tiles[y * kChunk + x]];
+            }
+            const auto best = std::max_element(votes.begin(), votes.end());
+            result.push_back(static_cast<std::uint8_t>(best - votes.begin()));
+        }
+    }
+    return result;
+}
+
+} // namespace
+
 int GeneratedWorld::blockBiome(int bx, int by) {
-    const std::uint64_t key = pairKey(bx, by);
-    if (const auto* had = blockBiomes_.find(key)) return *had;
-    std::array<int, kBiomeCount> votes{};
-    for (int y = 0; y < kBlock; ++y)
-        for (int x = 0; x < kBlock; ++x) ++votes[cell(bx * kBlock + x, by * kBlock + y).biome];
-    int best = 0;
-    for (int b = 1; b < kBiomeCount; ++b)
-        if (votes[static_cast<std::size_t>(b)] > votes[static_cast<std::size_t>(best)]) best = b;
-    return blockBiomes_.put(key, static_cast<std::uint8_t>(best));
+    const int cx = floorDiv(bx, kBlocksPerSide);
+    const int cy = floorDiv(by, kBlocksPerSide);
+    const auto key = pairKey(cx, cy);
+    const auto x = bx - cx * kBlocksPerSide;
+    const auto y = by - cy * kBlocksPerSide;
+    const auto at = static_cast<std::size_t>(y * kBlocksPerSide + x);
+    if (const auto* blocks = blockBiomes_.find(key)) return (*blocks)[at];
+
+    const auto* chunk = genChunks_.find(key);
+    auto blocks = chunk ? majorityBiomes((*chunk)->biome) : majorityBiomes(gen_->chunkBiomes(cx, cy));
+    return blockBiomes_.put(key, std::move(blocks))[at];
 }
 
 Vec2 GeneratedWorld::zoneSeed(int i, int j) const {
@@ -1147,7 +1265,8 @@ double GeneratedWorld::zoneDifficulty(int zi, int zj, int biome) const {
     // In zones, from the zone's seed.
     const Vec2 seed = zoneSeed(zi, zj);
     const double x = seed.x / kZone, y = seed.y / kZone;
-    const double noise = fractalNoise(x / kDifficultyWavelengthZones, y / kDifficultyWavelengthZones, difficultySeed_);
+    const double noise =
+        fractalNoise(x / kDifficultyWavelengthZones, y / kDifficultyWavelengthZones, difficultySeed_);
     double d = kEndlessTopDifficulty * std::clamp(0.5 + 0.5 * kDifficultyContrast * noise, 0.0, 1.0);
     if (biome == Infinite) d = std::min(kEndlessTopDifficulty, d + kInfiniteDifficultyBonus);
     // Eased in round the door: smoothstep from the calm to the ramp's end.
@@ -1161,7 +1280,8 @@ double GeneratedWorld::zoneDifficulty(int zi, int zj, int biome) const {
 double GeneratedWorld::zoneDensity(int zi, int zj) const {
     const Vec2 seed = zoneSeed(zi, zj);
     const double x = seed.x / kZone, y = seed.y / kZone;
-    const double noise = fractalNoise(x / kDensityWavelengthZones, y / kDensityWavelengthZones, densitySeed_);
+    const double noise =
+        fractalNoise(x / kDensityWavelengthZones, y / kDensityWavelengthZones, densitySeed_);
     const double t = std::clamp(0.5 + 0.5 * kDensityContrast * noise, 0.0, 1.0);
     const double d = kMinMobDensity + (kMaxMobDensity - kMinMobDensity) * (t * t);
     // To the hundredth, as the page shows it.
@@ -1169,6 +1289,14 @@ double GeneratedWorld::zoneDensity(int zi, int zj) const {
 }
 
 const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj) {
+    // Saved keys have more coordinate bits than the world uses. Check them
+    // before multiplying by the block and tile widths. Keep the neighboring
+    // seeds whose irregular boundaries can still reach into the realm.
+    constexpr int limit = (kEndlessReachTiles + kSectionZoneTiles - 1) / kSectionZoneTiles + 2;
+    if (zi < -limit || zi >= limit || zj < -limit || zj >= limit) {
+        static const std::vector<GeneratedSection> empty;
+        return empty;
+    }
     const std::uint64_t zoneKey = pairKey(zi, zj);
     if (const auto* had = zones_.find(zoneKey)) return *had;
 
@@ -1177,6 +1305,7 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
     const int w = kZone + 2 * kZoneReach, h = w;
     std::array<std::vector<std::uint8_t>, kBiomeCount> masks;
     std::array<int, kBiomeCount> count{};
+    std::array<double, kBiomeCount> sumX{}, sumY{};
     std::array<int, kBiomeCount> minX, minY, maxX, maxY;
     minX.fill(w);
     minY.fill(h);
@@ -1193,6 +1322,8 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
             if (mask.empty()) mask.assign(static_cast<std::size_t>(w) * h, 0);
             mask[static_cast<std::size_t>(y) * w + x] = 1;
             ++count[k];
+            sumX[k] += x + 0.5;
+            sumY[k] += y + 0.5;
             minX[k] = std::min(minX[k], x);
             minY[k] = std::min(minY[k], y);
             maxX[k] = std::max(maxX[k], x);
@@ -1201,6 +1332,7 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
     }
 
     std::vector<GeneratedSection> sections;
+    const double density = zoneDensity(zi, zj);
     const bool doorZone = zi == doorZoneI_ && zj == doorZoneJ_;
     for (int b = 0; b < kBiomeCount; ++b) {
         const std::size_t k = static_cast<std::size_t>(b);
@@ -1215,7 +1347,7 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
         s.name = doorZone && b != Infinite ? "Infinite Beginnings" : areaName(b, s.key, raritySeed_);
         s.difficulty = zoneDifficulty(zi, zj, b);
         s.tier = rarityIndex(dominantTierForDifficulty(s.difficulty));
-        s.density = zoneDensity(zi, zj);
+        s.density = density;
         s.mobs = biomeInfo(b).mobs;
         s.noRareMobs = biomeInfo(b).noRareMobs;
 
@@ -1227,36 +1359,35 @@ const std::vector<GeneratedSection>& GeneratedWorld::zoneSections(int zi, int zj
         std::vector<std::uint8_t> mask(static_cast<std::size_t>(mw) * mh, 0);
         for (int y = 0; y < mh; ++y)
             for (int x = 0; x < mw; ++x)
-                mask[static_cast<std::size_t>(y) * mw + x] = masks[k][static_cast<std::size_t>(y0 + y) * w + x0 + x];
+                mask[static_cast<std::size_t>(y) * mw + x] =
+                    masks[k][static_cast<std::size_t>(y0 + y) * w + x0 + x];
         const auto loops = traceLoops(mask, mw, mh);
         if (loops.empty()) continue;
         const auto point = [&](const std::array<int, 2>& at) {
             s.polygon.push_back(realmOfCorner(static_cast<double>(bx0 + x0 + at[0]) * kBlock,
                                               static_cast<double>(by0 + y0 + at[1]) * kBlock));
         };
-        for (const auto& at : loops[0]) point(at);
+        for (const auto& at : loops[0])
+            point(at);
         point(loops[0][0]);
         for (std::size_t l = 1; l < loops.size(); ++l) {
-            for (const auto& at : loops[l]) point(at);
+            for (const auto& at : loops[l])
+                point(at);
             point(loops[l][0]);
             point(loops[0][0]);
         }
-        const Vec2 lo = realmOfCorner(static_cast<double>(bx0 + x0) * kBlock, static_cast<double>(by0 + y0) * kBlock);
+        const Vec2 lo = realmOfCorner(static_cast<double>(bx0 + x0) * kBlock,
+                                      static_cast<double>(by0 + y0) * kBlock);
         s.bounds = {lo.x, lo.y, mw * kBlock * kTileSize, mh * kBlock * kTileSize};
-        // The label: the section's own block nearest the middle of its blocks.
-        double sumX = 0.0, sumY = 0.0;
-        for (int y = 0; y < mh; ++y)
-            for (int x = 0; x < mw; ++x)
-                if (mask[static_cast<std::size_t>(y) * mw + x] != 0) {
-                    sumX += x + 0.5;
-                    sumY += y + 0.5;
-                }
-        const double meanX = sumX / count[k], meanY = sumY / count[k];
+        // Keep the same order of operations for ties at half-block boundaries.
+        const double meanX = (sumX[k] - x0 * count[k]) / count[k];
+        const double meanY = (sumY[k] - y0 * count[k]) / count[k];
         double nearest = 1e18;
         for (int y = 0; y < mh; ++y) {
             for (int x = 0; x < mw; ++x) {
                 if (mask[static_cast<std::size_t>(y) * mw + x] == 0) continue;
-                const double d = (x + 0.5 - meanX) * (x + 0.5 - meanX) + (y + 0.5 - meanY) * (y + 0.5 - meanY);
+                const double d =
+                    (x + 0.5 - meanX) * (x + 0.5 - meanX) + (y + 0.5 - meanY) * (y + 0.5 - meanY);
                 if (d >= nearest) continue;
                 nearest = d;
                 s.label = realmOfCorner((bx0 + x0 + x + 0.5) * kBlock, (by0 + y0 + y + 0.5) * kBlock);
@@ -1282,7 +1413,8 @@ std::vector<GeneratedSection> GeneratedWorld::sectionsNear(Vec2 at, double radiu
         for (int i = i0; i <= i1; ++i) {
             const Vec2 s = zoneSeed(i, j);
             if ((s.x - bx) * (s.x - bx) + (s.y - by) * (s.y - by) > r * r) continue;
-            for (const GeneratedSection& section : zoneSections(i, j)) out.push_back(section);
+            for (const GeneratedSection& section : zoneSections(i, j))
+                out.push_back(section);
         }
     }
     return out;

@@ -69,8 +69,7 @@ void NpcSystem::addFixedSite(const Site& site) {
     sites_.push_back(fixed);
 }
 
-double NpcSystem::npcRadius(const ContentRegistry& content, std::uint16_t mobIndex,
-                            Rarity rarity) {
+double NpcSystem::npcRadius(const ContentRegistry& content, std::uint16_t mobIndex, Rarity rarity) {
     if (mobIndex >= content.mobCount()) return kMobBaseRadius;
     const MobConfig& config = content.mob(mobIndex);
     rarity = clampRarity(std::max(rarityIndex(rarity), rarityIndex(config.minRarity)));
@@ -81,7 +80,7 @@ double NpcSystem::npcRadius(const ContentRegistry& content, std::uint16_t mobInd
 }
 
 Vec2 NpcSystem::pickRoamingSpot(const Terrain& terrain, const ContentRegistry& content,
-                                 const Site& site) {
+                                const Site& site) {
     // Open, dry ground, clear of walls for the body and -- for one that
     // cruises -- a margin to wander in; then, failing that, for the body
     // alone, then any open point at all. Each pass is a fixed number of
@@ -172,7 +171,8 @@ Entity NpcSystem::spawnNpc(World& world, const Terrain& terrain, const ContentRe
     npc.service = config.npc.service;
     npc.home = position;
     npc.nextGlanceMillis = nowMillis;
-    if(npc.service==NpcService::Market)npc.nextMarketGiftMillis=nowMillis+180000+rng_.unit()*180000;
+    if (npc.service == NpcService::Market)
+        npc.nextMarketGiftMillis = nowMillis + 180000 + rng_.unit() * 180000;
     // Flies like its mob does when its mob flies like a bee, starting off on
     // a heading and a weave of its own.
     npc.still = still;
@@ -198,7 +198,8 @@ std::size_t NpcSystem::reset(World& world, const Terrain& terrain, const WorldMa
     Query<NpcTag> all{world};
     all.each([&](Entity e, NpcTag&) { removed.push_back(e); });
     // Mutate only after iteration; reset gives no drops or kill credit.
-    for (Entity e : removed) world.destroy(e);
+    for (Entity e : removed)
+        world.destroy(e);
     std::vector<std::string> warnings;
     loadSites(maps, content, warnings);
     placeMissing(world, terrain, content, nowMillis);
@@ -208,7 +209,8 @@ std::size_t NpcSystem::reset(World& world, const Terrain& terrain, const WorldMa
 void NpcSystem::placeMissing(World& world, const Terrain& terrain, const ContentRegistry& content,
                              double nowMillis) {
     for (Site& site : sites_) {
-        if (site.entity != NULL_ENTITY && world.isAlive(site.entity) && world.has<NpcTag>(site.entity)) {
+        if (site.entity != NULL_ENTITY && world.isAlive(site.entity) &&
+            world.has<NpcTag>(site.entity)) {
             continue;
         }
         if (hosted != nullptr && !hosted->hosts(site.realm)) continue;
@@ -218,12 +220,13 @@ void NpcSystem::placeMissing(World& world, const Terrain& terrain, const Content
     }
 }
 
-std::vector<RealmPoint> NpcSystem::marketGiftSites(World& world,double nowMillis) {
-    bind(world);std::vector<RealmPoint> gifts;
-    npcs_->each([&](Entity,NpcTag&,Npc& npc,Transform& at){
-        if(npc.service!=NpcService::Market||nowMillis<npc.nextMarketGiftMillis)return;
-        npc.nextMarketGiftMillis=nowMillis+180000+rng_.unit()*180000;
-        gifts.push_back({at.position,at.realm});
+std::vector<RealmPoint> NpcSystem::marketGiftSites(World& world, double nowMillis) {
+    bind(world);
+    std::vector<RealmPoint> gifts;
+    npcs_->each([&](Entity, NpcTag&, Npc& npc, Transform& at) {
+        if (npc.service != NpcService::Market || nowMillis < npc.nextMarketGiftMillis) return;
+        npc.nextMarketGiftMillis = nowMillis + 180000 + rng_.unit() * 180000;
+        gifts.push_back({at.position, at.realm});
     });
     return gifts;
 }
@@ -243,15 +246,13 @@ void NpcSystem::run(World& world, const Terrain& terrain, const ContentRegistry&
             // little each tick, and the weave the cruise lays over it goes on.
             const Vec2 fromHome = transform.position - npc.home;
             if (fromHome.lengthSq() > kNpcLeashRadius * kNpcLeashRadius) {
-                npc.cruise.heading =
-                    lerpAngle(npc.cruise.heading, (npc.home - transform.position).angle(),
-                              kNpcLeashTurn);
+                npc.cruise.heading = lerpAngle(npc.cruise.heading,
+                                               (npc.home - transform.position).angle(), kNpcLeashTurn);
             }
             // The fixed step, as the mob half of the tick is: the cruise's
             // friction is stated per tick.
-            const Vec2 velocity =
-                stepBeeCruise(npc.cruise, npc.speed, npc.cruiseCeiling, nowMillis,
-                              net::kTickSeconds, rng_);
+            const Vec2 velocity = stepBeeCruise(npc.cruise, npc.speed, npc.cruiseCeiling, nowMillis,
+                                                net::kTickSeconds, rng_);
             // Against walls as a point, and stepped as a mob's move is, so a
             // point cannot plunge through a thin wall in one go.
             const Vec2 from = transform.position;
@@ -263,8 +264,9 @@ void NpcSystem::run(World& world, const Terrain& terrain, const ContentRegistry&
             // tick that went nowhere, rather than snapping to east.
             // The market host never leaves the spawn neighborhood, even after
             // a long outward cruise. Terrain collision is still applied above.
-            if(npc.service==NpcService::Market && distanceSq(transform.position,npc.home)>kNpcLeashRadius*kNpcLeashRadius)
-                transform.position=from;
+            if (npc.service == NpcService::Market &&
+                distanceSq(transform.position, npc.home) > kNpcLeashRadius * kNpcLeashRadius)
+                transform.position = from;
             const Vec2 step = transform.position - from;
             if (step.lengthSq() > 1e-12) transform.angle = step.angle();
             return;
@@ -303,8 +305,8 @@ void NpcSystem::run(World& world, const Terrain& terrain, const ContentRegistry&
     });
 }
 
-Entity NpcSystem::findService(World& world, NpcService service, Vec2 at, Realm realm,
-                              double reach, std::optional<Rarity> tier) {
+Entity NpcSystem::findService(World& world, NpcService service, Vec2 at, Realm realm, double reach,
+                              std::optional<Rarity> tier) {
     bind(world);
     Entity best = NULL_ENTITY;
     double bestGap = 0.0;

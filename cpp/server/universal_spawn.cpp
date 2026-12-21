@@ -29,10 +29,9 @@ double remainingCooldown(const Json& state, double now) {
 }
 
 std::string cooldownLabel(double remaining) {
-    const auto seconds = static_cast<long long>(std::ceil(
-        std::min(remaining, kUniversalSpawnCooldown) / 1000.0));
-    return std::to_string(seconds / 3600) + "h " +
-           std::to_string((seconds / 60) % 60) + "m " +
+    const auto seconds =
+        static_cast<long long>(std::ceil(std::min(remaining, kUniversalSpawnCooldown) / 1000.0));
+    return std::to_string(seconds / 3600) + "h " + std::to_string((seconds / 60) % 60) + "m " +
            std::to_string(seconds % 60) + "s";
 }
 
@@ -71,9 +70,8 @@ std::string GameServer::adminUniversal(Session& session, const std::string& argu
         if (!requested.empty()) requested += ' ';
         requested += words[i];
     }
-    if (requested.size() >= 2 &&
-        ((requested.front() == '"' && requested.back() == '"') ||
-         (requested.front() == '\'' && requested.back() == '\''))) {
+    if (requested.size() >= 2 && ((requested.front() == '"' && requested.back() == '"') ||
+                                  (requested.front() == '\'' && requested.back() == '\''))) {
         requested = requested.substr(1, requested.size() - 2);
     }
     const std::string requestedKey = mobChoiceKey(requested);
@@ -81,8 +79,9 @@ std::string GameServer::adminUniversal(Session& session, const std::string& argu
     const double now = static_cast<double>(database_.nowMillis());
     const double remaining = remainingCooldown(database_.storedTable(kUniversalSpawnTable), now);
     if (action == "status") {
-        return remaining > 0.0 ? "Universal cooldown: " + cooldownLabel(remaining) + " remaining."
-                               : "Universal event ready. Use /admin universal spawn [mob], or /admin universal list.";
+        return remaining > 0.0
+                   ? "Universal cooldown: " + cooldownLabel(remaining) + " remaining."
+                   : "Universal event ready. Use /admin universal spawn [mob], or /admin universal list.";
     }
 
     // Both random and chosen mobs use native maps with Ultra ground. A mob
@@ -119,7 +118,8 @@ std::string GameServer::adminUniversal(Session& session, const std::string& argu
                 const auto index = static_cast<std::uint16_t>(i);
                 const auto& config = content().mob(index);
                 if (mobChoiceKey(config.id) != requestedKey &&
-                    mobChoiceKey(config.name) != requestedKey) continue;
+                    mobChoiceKey(config.name) != requestedKey)
+                    continue;
                 if (mob != kInvalidIndex) {
                     return "That mob name is ambiguous. Use an exact mob ID from /admin universal list.";
                 }
@@ -141,9 +141,11 @@ std::string GameServer::adminUniversal(Session& session, const std::string& argu
     }
     if (random) std::advance(selected, rng_.below(static_cast<std::uint32_t>(choices.size())));
     const std::uint16_t mob = selected->first;
-    const Realm realm = selected->second[rng_.below(static_cast<std::uint32_t>(selected->second.size()))];
+    const Realm realm =
+        selected->second[rng_.below(static_cast<std::uint32_t>(selected->second.size()))];
     const int slot = gateway_ ? gwSlotOfRealm(realm) : 0;
-    const std::string request = std::to_string(database_.nowMillis()) + "-" + std::to_string(rng_.next());
+    const std::string request =
+        std::to_string(database_.nowMillis()) + "-" + std::to_string(rng_.next());
 
     Json state = Json::object();
     if (!bypass) state["readyAt"] = now + kUniversalSpawnCooldown;
@@ -180,10 +182,11 @@ std::string GameServer::adminUniversal(Session& session, const std::string& argu
         return bypass ? "Universal bypass requested. The normal cooldown is unchanged."
                       : "Universal spawn requested. The global 72-hour cooldown is reserved.";
     }
-    const Entity spawned = spawning_->spawnUniversalMob(world_, *terrain_, content(), mob, realm,
-                                                        clockMillis_, rng_);
+    const Entity spawned =
+        spawning_->spawnUniversalMob(world_, *terrain_, content(), mob, realm, clockMillis_, rng_);
     if (spawned != NULL_ENTITY) {
-        world_.ensure<UniversalDamageLedger>(spawned).initialMaxHealth = world_.get<Health>(spawned).max;
+        world_.ensure<UniversalDamageLedger>(spawned).initialMaxHealth =
+            world_.get<Health>(spawned).max;
     }
     completeUniversalSpawn(request, spawned != NULL_ENTITY, 0);
     return {};
@@ -197,7 +200,8 @@ void GameServer::completeUniversalSpawn(const std::string& request, bool placed,
     const bool bypass = state["requestId"].asString() != request;
     if (bypass) state = database_.storedTable(kUniversalBypassTable)[request];
     if (state["requestId"].asString() != request || !state["pending"].asBool() ||
-        state["slot"].asInt() != slot) return;
+        state["slot"].asInt() != slot)
+        return;
     state["pending"] = false;
     state["placed"] = placed;
     if (!placed && !bypass) state["readyAt"] = 0;
@@ -206,15 +210,17 @@ void GameServer::completeUniversalSpawn(const std::string& request, bool placed,
     const std::uint16_t mob = content().mobIndex(state["mob"].asString());
     std::string answer;
     if (placed && mob != kInvalidIndex) {
-        const std::string message = "A Universal " + content().mob(mob).name + " has spawned in an Ultra zone in " +
+        const std::string message = "A Universal " + content().mob(mob).name +
+                                    " has spawned in an Ultra zone in " +
                                     biomeLabel(biomeOfRealm(realm)) + "!";
         addNotification("universal_spawn", message, content().mob(mob).id);
         answer = message + (bypass ? " Cooldown bypassed; the normal Universal cooldown is unchanged."
                                    : " The next Universal event is available in 72 hours.");
     } else {
-        answer = bypass
-            ? "No safe spawn point was found in an Ultra zone. The normal Universal cooldown is unchanged; try again."
-            : "No safe spawn point was found in an Ultra zone. The Universal cooldown was not spent; try again.";
+        answer =
+            bypass
+                ? "No safe spawn point was found in an Ultra zone. The normal Universal cooldown is unchanged; try again."
+                : "No safe spawn point was found in an Ultra zone. The Universal cooldown was not spent; try again.";
     }
     if (bypass) {
         // A duplicate result finds no pending row and cannot announce twice.
@@ -242,11 +248,13 @@ void GameServer::shUniversalSpawn(ByteReader& reader) {
     auto result = universalSpawnResults_.find(request);
     if (result == universalSpawnResults_.end()) {
         const Entity spawned = hosted_.hosts(realm)
-            ? spawning_->spawnUniversalMob(world_, *terrain_, content(), mob, realm, clockMillis_, rng_)
-            : NULL_ENTITY;
+                                   ? spawning_->spawnUniversalMob(world_, *terrain_, content(), mob,
+                                                                  realm, clockMillis_, rng_)
+                                   : NULL_ENTITY;
         result = universalSpawnResults_.emplace(request, spawned != NULL_ENTITY).first;
         if (spawned != NULL_ENTITY) {
-            world_.ensure<UniversalDamageLedger>(spawned).initialMaxHealth = world_.get<Health>(spawned).max;
+            world_.ensure<UniversalDamageLedger>(spawned).initialMaxHealth =
+                world_.get<Health>(spawned).max;
         }
     }
     ByteWriter w;

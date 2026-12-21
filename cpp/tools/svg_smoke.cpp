@@ -35,9 +35,9 @@
 namespace {
 
 constexpr int kColumns = 12;
-constexpr float kCell = 106.0f;      // cell pitch
-constexpr float kTile = 88.0f;       // sprite box inside the cell
-constexpr float kRow = 126.0f;       // cell pitch including the label
+constexpr float kCell = 106.0f; // cell pitch
+constexpr float kTile = 88.0f;  // sprite box inside the cell
+constexpr float kRow = 126.0f;  // cell pitch including the label
 constexpr float kMargin = 16.0f;
 constexpr float kHeader = 30.0f;
 
@@ -53,15 +53,22 @@ struct Sprite {
 
 const char* marker(Kind kind) {
     switch (kind) {
-        case Kind::Empty:      return "empty";
-        case Kind::Procedural: return "$proc";
-        case Kind::Raster:     return "raster";
-        case Kind::Failed:     return "FAILED";
-        default:               return "";
+        case Kind::Empty:
+            return "empty";
+        case Kind::Procedural:
+            return "$proc";
+        case Kind::Raster:
+            return "raster";
+        case Kind::Failed:
+            return "FAILED";
+        default:
+            return "";
     }
 }
 
-int rowsFor(std::size_t count) { return static_cast<int>((count + kColumns - 1) / kColumns); }
+int rowsFor(std::size_t count) {
+    return static_cast<int>((count + kColumns - 1) / kColumns);
+}
 
 bool mentionsRaster(const SvgDocument& doc) {
     for (const std::string& warning : doc.warnings())
@@ -69,20 +76,29 @@ bool mentionsRaster(const SvgDocument& doc) {
     return false;
 }
 
-void load(const flix::Json& table, std::vector<Sprite>& out, std::map<std::string,int>& warnings) {
+void load(const flix::Json& table, std::vector<Sprite>& out, std::map<std::string, int>& warnings) {
     for (const std::string& key : table.keys()) {
         std::string source = table[key]["image"].asString();
         std::size_t begin = source.find_first_not_of(" \t\r\n");
-        if (begin == std::string::npos) { out.push_back({key, SvgDocument(), Kind::Empty}); continue; }
+        if (begin == std::string::npos) {
+            out.push_back({key, SvgDocument(), Kind::Empty});
+            continue;
+        }
 
         // The configs also carry a non-SVG procedural form, "$sponge:a,b,id".
         // Handing that to the SVG parser would report a bogus failure.
-        if (source[begin] == '$') { out.push_back({key, SvgDocument(), Kind::Procedural}); continue; }
+        if (source[begin] == '$') {
+            out.push_back({key, SvgDocument(), Kind::Procedural});
+            continue;
+        }
 
         Sprite sprite{key, SvgDocument::fromString(source), Kind::Drawn};
-        for (const std::string& warning : sprite.doc.warnings()) ++warnings[warning];
-        if (mentionsRaster(sprite.doc)) sprite.kind = Kind::Raster;
-        else if (sprite.doc.empty()) sprite.kind = Kind::Empty;
+        for (const std::string& warning : sprite.doc.warnings())
+            ++warnings[warning];
+        if (mentionsRaster(sprite.doc))
+            sprite.kind = Kind::Raster;
+        else if (sprite.doc.empty())
+            sprite.kind = Kind::Empty;
         out.push_back(std::move(sprite));
     }
 }
@@ -92,7 +108,7 @@ void section(Canvas& canvas, const char* title, float y) {
     canvas.setFont("17px sans-serif");
     canvas.setTextAlign("left");
     canvas.setTextBaseline("middle");
-    canvas.fillText(title, kMargin, y + kHeader/2);
+    canvas.fillText(title, kMargin, y + kHeader / 2);
 }
 
 void drawGrid(Canvas& canvas, std::vector<Sprite>& sprites, float top, float time) {
@@ -107,29 +123,33 @@ void drawGrid(Canvas& canvas, std::vector<Sprite>& sprites, float top, float tim
         canvas.roundRect(tileX, y, kTile, kTile, 6);
         canvas.fill();
 
-        if (sprite.kind == Kind::Drawn && !sprite.doc.renderFitted(canvas, tileX, y, kTile, kTile, time))
+        if (sprite.kind == Kind::Drawn &&
+            !sprite.doc.renderFitted(canvas, tileX, y, kTile, kTile, time))
             sprite.kind = Kind::Failed;
 
         if (sprite.kind != Kind::Drawn) {
-            canvas.setFillStyle(sprite.kind == Kind::Failed ? Color{198, 72, 72} : Color{108, 115, 124});
+            canvas.setFillStyle(sprite.kind == Kind::Failed ? Color{198, 72, 72}
+                                                            : Color{108, 115, 124});
             canvas.setFont("12px sans-serif");
             canvas.setTextAlign("center");
             canvas.setTextBaseline("middle");
-            canvas.fillText(marker(sprite.kind), tileX + kTile/2, y + kTile/2, kTile - 8);
+            canvas.fillText(marker(sprite.kind), tileX + kTile / 2, y + kTile / 2, kTile - 8);
         }
 
         canvas.setFillStyle(Color{200, 207, 216});
         canvas.setFont("12px sans-serif");
         canvas.setTextAlign("center");
         canvas.setTextBaseline("top");
-        canvas.fillText(sprite.id, x + kCell/2, y + kTile + 7, kCell - 4);
+        canvas.fillText(sprite.id, x + kCell / 2, y + kTile + 7, kCell - 4);
     }
 }
 
 int countOf(const std::vector<Sprite>& a, const std::vector<Sprite>& b, Kind kind) {
     int n = 0;
-    for (const Sprite& s : a) n += s.kind == kind;
-    for (const Sprite& s : b) n += s.kind == kind;
+    for (const Sprite& s : a)
+        n += s.kind == kind;
+    for (const Sprite& s : b)
+        n += s.kind == kind;
     return n;
 }
 
@@ -155,42 +175,48 @@ int main(int argc, char** argv) {
     }
 
     std::vector<Sprite> mobSprites, petalSprites;
-    std::map<std::string,int> warnings;
+    std::map<std::string, int> warnings;
     const auto compileStart = std::chrono::steady_clock::now();
     load(mobs, mobSprites, warnings);
     load(petals, petalSprites, warnings);
-    const double compileMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileStart).count();
+    const double compileMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compileStart)
+            .count();
 
     const int mobRows = rowsFor(mobSprites.size()), petalRows = rowsFor(petalSprites.size());
-    const int width = static_cast<int>(kMargin*2 + kColumns*kCell);
-    const int height = static_cast<int>(kMargin*2 + kHeader*2 + (mobRows + petalRows)*kRow);
+    const int width = static_cast<int>(kMargin * 2 + kColumns * kCell);
+    const int height = static_cast<int>(kMargin * 2 + kHeader * 2 + (mobRows + petalRows) * kRow);
 
     Canvas canvas(width, height);
     canvas.clear(Color{44, 49, 57});
 
     const float mobsTop = kMargin + kHeader;
-    const float petalsTop = mobsTop + mobRows*kRow + kHeader;
+    const float petalsTop = mobsTop + mobRows * kRow + kHeader;
     section(canvas, "MOBS  (mobs.json)", kMargin);
-    section(canvas, "PETALS  (petals.json)", mobsTop + mobRows*kRow);
+    section(canvas, "PETALS  (petals.json)", mobsTop + mobRows * kRow);
 
     const auto renderStart = std::chrono::steady_clock::now();
     drawGrid(canvas, mobSprites, mobsTop, time);
     drawGrid(canvas, petalSprites, petalsTop, time);
-    const double renderMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - renderStart).count();
+    const double renderMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - renderStart)
+            .count();
 
     const std::size_t total = mobSprites.size() + petalSprites.size();
     const int drawn = countOf(mobSprites, petalSprites, Kind::Drawn);
     const int failed = countOf(mobSprites, petalSprites, Kind::Failed);
     std::printf("mobs %zu   petals %zu   compiled %.1f ms   one full frame %.1f ms\n",
                 mobSprites.size(), petalSprites.size(), compileMs, renderMs);
-    std::printf("drawn %d / %zu   (empty %d, procedural %d, raster %d, FAILED %d)\n",
-                drawn, total, countOf(mobSprites, petalSprites, Kind::Empty),
+    std::printf("drawn %d / %zu   (empty %d, procedural %d, raster %d, FAILED %d)\n", drawn, total,
+                countOf(mobSprites, petalSprites, Kind::Empty),
                 countOf(mobSprites, petalSprites, Kind::Procedural),
                 countOf(mobSprites, petalSprites, Kind::Raster), failed);
-    if (warnings.empty()) std::printf("no warnings\n");
+    if (warnings.empty())
+        std::printf("no warnings\n");
     else {
         std::printf("warnings:\n");
-        for (const auto& entry : warnings) std::printf("  %4d x  %s\n", entry.second, entry.first.c_str());
+        for (const auto& entry : warnings)
+            std::printf("  %4d x  %s\n", entry.second, entry.first.c_str());
     }
 
     if (!canvas.savePPM("svg-smoke.ppm")) {

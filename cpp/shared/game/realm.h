@@ -26,9 +26,9 @@
 namespace flix {
 
 enum class Realm : std::uint8_t {
-    Overworld = 0,   ///< the first entry of maps/maps.json (garden.tmj today)
-    Arena = 1,       ///< the PVP ring
-    Maze = 2,        ///< the daily maze
+    Overworld = 0, ///< the first entry of maps/maps.json (garden.tmj today)
+    Arena = 1,     ///< the PVP ring
+    Maze = 2,      ///< the daily maze
     // 3 and up are the OTHER world maps, one realm each, in the order
     // WorldMaps loaded them. See worldRealm() below.
 };
@@ -77,8 +77,12 @@ inline constexpr int kCustomReachTiles = 40;
 /// The Custom mode plays as florr's Rift does (its maps' disable_levels and
 /// disable_talents): a flower's level and talent tree count for nothing
 /// there, so everybody fights on the same footing.
-inline constexpr bool levelsCountIn(Realm realm) { return realm != kCustomRealm; }
-inline constexpr bool talentsCountIn(Realm realm) { return realm != kCustomRealm; }
+inline constexpr bool levelsCountIn(Realm realm) {
+    return realm != kCustomRealm;
+}
+inline constexpr bool talentsCountIn(Realm realm) {
+    return realm != kCustomRealm;
+}
 /// The level a flower's health and body damage are figured at in `realm`:
 /// its own, or level 1 where levels do not count.
 inline constexpr int statLevel(Realm realm, int level) {
@@ -93,11 +97,12 @@ inline constexpr StatScaling scalingIn(Realm realm) {
 
 /// A byte off the wire or out of a file, made safe.
 inline constexpr Realm realmFromByte(std::uint8_t value) {
-    return value < static_cast<std::uint8_t>(kMaxRealms) ? static_cast<Realm>(value)
-                                                         : Realm::Overworld;
+    return value < static_cast<std::uint8_t>(kMaxRealms) ? static_cast<Realm>(value) : Realm::Overworld;
 }
 
-inline constexpr std::size_t realmIndex(Realm realm) { return static_cast<std::size_t>(realm); }
+inline constexpr std::size_t realmIndex(Realm realm) {
+    return static_cast<std::size_t>(realm);
+}
 
 inline constexpr bool isTrialRealm(Realm realm) {
     const int value = static_cast<int>(realm);
@@ -125,13 +130,16 @@ inline constexpr Realm worldRealm(int mapSlot) {
 inline constexpr int worldMapSlot(Realm realm) {
     if (realm == Realm::Overworld) return 0;
     if (realm == Realm::Arena || realm == Realm::Maze || realm == kWavesRealm ||
-        realm == kCustomRealm || realm == kAdminArenaRealm || isTrialRealm(realm)) return -1;
+        realm == kCustomRealm || realm == kAdminArenaRealm || isTrialRealm(realm))
+        return -1;
     return static_cast<int>(realm) - 2;
 }
 
 /// True when a realm is one of the authored maps, i.e. has a tile grid and an
 /// annotation layer of its own.
-inline constexpr bool isWorldRealm(Realm realm) { return worldMapSlot(realm) >= 0; }
+inline constexpr bool isWorldRealm(Realm realm) {
+    return worldMapSlot(realm) >= 0;
+}
 
 /// True when a realm's ground is a TILE MAP -- a grid with Tiled layers and
 /// authored collision shapes behind it: every world map, and the admin arena,

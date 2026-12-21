@@ -72,8 +72,10 @@ void fillStar(Canvas& canvas, Vec2 centre, double radius, std::uint32_t rgb) {
         // Five points and five notches, alternating, starting at the top.
         const double r = (i % 2 == 0) ? radius : radius * 0.45;
         const Vec2 p = centre + Vec2::fromAngle(-kPi * 0.5 + i * kPi / 5.0, r);
-        if (i == 0) canvas.moveTo(static_cast<float>(p.x), static_cast<float>(p.y));
-        else canvas.lineTo(static_cast<float>(p.x), static_cast<float>(p.y));
+        if (i == 0)
+            canvas.moveTo(static_cast<float>(p.x), static_cast<float>(p.y));
+        else
+            canvas.lineTo(static_cast<float>(p.x), static_cast<float>(p.y));
     }
     canvas.closePath();
     canvas.fill();
@@ -92,8 +94,8 @@ void cardFrame(Canvas& canvas, Rect r, std::uint32_t fill, double borderWidth, d
                     static_cast<float>(r.w - inset * 2), static_cast<float>(r.h - inset * 2));
 }
 
-void inlaid(Canvas& canvas, Rect r, std::uint32_t fill, double borderWidth, double radius,
-            double alpha, std::uint32_t face) {
+void inlaid(Canvas& canvas, Rect r, std::uint32_t fill, double borderWidth, double radius, double alpha,
+            std::uint32_t face) {
     if (r.w <= 0 || r.h <= 0) return;
     canvas.setGlobalAlpha(static_cast<float>(clamp(alpha, 0.0, 1.0)));
     setFill(canvas, borderOf(fill));
@@ -112,8 +114,7 @@ void panelCard(Canvas& canvas, Rect r, const PanelSkin& skin, double borderWidth
     cardFrame(canvas, r, skin.fill, borderWidth, radius);
 }
 
-void panelTitle(Canvas& canvas, Rect panel, const std::string& title,
-                const std::string& subtitle) {
+void panelTitle(Canvas& canvas, Rect panel, const std::string& title, const std::string& subtitle) {
     // Round-joined: every panel sets ctx.lineJoin = 'round' before its title
     // and drawText inherits it. At a 4px stroke a miter grows spikes off the
     // sharp corners of 'v' and 'y'.
@@ -128,8 +129,7 @@ void panelTitle(Canvas& canvas, Rect panel, const std::string& title,
     sub.align = Align::Centre;
     sub.baseline = Baseline::Top;
     sub.roundJoin = true;
-    text(canvas, subtitle, panel.x + panel.w * 0.5, panel.y + kMenuTitleTop + kMenuSubtitleDrop,
-         sub);
+    text(canvas, subtitle, panel.x + panel.w * 0.5, panel.y + kMenuTitleTop + kMenuSubtitleDrop, sub);
 }
 
 void panelHeading(Canvas& canvas, Rect panel, const std::string& title) {
@@ -180,14 +180,12 @@ void panelClose(Canvas& canvas, Rect r, bool hovered) {
     // button's face is one step inside its outer 4 rather than two.
     const double rim = std::max(2.0, r.w * kCloseRimRatio);
     fillRound(canvas, r, kCloseRadius, kCloseRim);
-    fillRound(canvas, Rect{r.x + rim, r.y + rim, r.w - rim * 2, r.h - rim * 2},
-              kCloseRadius - 1.0, hovered ? lighten(kCloseFace, kCloseHoverLift) : kCloseFace);
-    closeCross(canvas, r, r.w * (0.5 - kCrossPadRatio), std::max(2.0, r.w * kCloseCrossRatio),
-               true);
+    fillRound(canvas, Rect{r.x + rim, r.y + rim, r.w - rim * 2, r.h - rim * 2}, kCloseRadius - 1.0,
+              hovered ? lighten(kCloseFace, kCloseHoverLift) : kCloseFace);
+    closeCross(canvas, r, r.w * (0.5 - kCrossPadRatio), std::max(2.0, r.w * kCloseCrossRatio), true);
 }
 
-void pillButton(Canvas& canvas, Rect r, const std::string& label, std::uint32_t fill,
-                double textSize) {
+void pillButton(Canvas& canvas, Rect r, const std::string& label, std::uint32_t fill, double textSize) {
     TextCaptureScope off(false);
     fillRound(canvas, r, 5.0, fill);
 
@@ -229,8 +227,8 @@ TextStyle labelStyle(double size, std::uint32_t fill) {
 /// own, at the pen text() would have used. Round join throughout: every text
 /// call site in the browser panel sets it, and a mitred outline grows spikes
 /// off sharp letter corners at width 3.
-void outlinedText(Canvas& canvas, const std::string& s, double x, double y,
-                  const TextStyle& style, double strokeAlpha) {
+void outlinedText(Canvas& canvas, const std::string& s, double x, double y, const TextStyle& style,
+                  double strokeAlpha) {
     if (s.empty() || !Fonts::ready()) return;
     const Vec2 pen = textPen(s, x, y, style);
 

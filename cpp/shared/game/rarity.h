@@ -14,18 +14,26 @@
 namespace flix {
 
 enum class Rarity : std::uint8_t {
-    Common = 0, Uncommon, Rare, Epic, Legendary,
-    Mythic, Ultra, Super, Eternal, Apex,
-    Universal, Admin,
+    Common = 0,
+    Uncommon,
+    Rare,
+    Epic,
+    Legendary,
+    Mythic,
+    Ultra,
+    Super,
+    Eternal,
+    Apex,
+    Universal,
+    Admin,
     Count
 };
 
 inline constexpr int kRarityCount = static_cast<int>(Rarity::Count);
 
 inline constexpr std::array<const char*, kRarityCount> kRarityNames = {
-    "common", "uncommon", "rare", "epic", "legendary",
-    "mythic", "ultra", "super", "eternal", "apex",
-    "universal", "admin",
+    "common", "uncommon", "rare",    "epic", "legendary", "mythic",
+    "ultra",  "super",    "eternal", "apex", "universal", "admin",
 };
 
 /// The names the account database files items, skills and kill counts under.
@@ -36,37 +44,37 @@ inline constexpr std::array<const char*, kRarityCount> kRarityNames = {
 /// key. Only the database's own reads and writes use this; everything a
 /// person types or sees says eternal, and tryParseRarity takes both.
 inline constexpr std::array<const char*, kRarityCount> kRaritySaveKeys = {
-    "common", "uncommon", "rare", "epic", "legendary",
-    "mythic", "ultra", "super", "unique", "apex",
-    "universal", "admin",
+    "common", "uncommon", "rare",   "epic", "legendary", "mythic",
+    "ultra",  "super",    "unique", "apex", "universal", "admin",
 };
 
 /// Display names, used on drop labels and inventory tooltips.
 inline constexpr std::array<const char*, kRarityCount> kRarityLabels = {
-    "Common", "Uncommon", "Rare", "Epic", "Legendary",
-    "Mythic", "Ultra", "Super", "Eternal", "Apex",
-    "Universal", "Admin",
+    "Common", "Uncommon", "Rare",    "Epic", "Legendary", "Mythic",
+    "Ultra",  "Super",    "Eternal", "Apex", "Universal", "Admin",
 };
 
 /// Tier colours. These carry meaning at a glance -- a player reads rarity from
 /// the border colour long before the label -- so they are shared verbatim by
 /// the drop glow, the inventory border, and the mob outline.
 inline constexpr std::array<std::uint32_t, kRarityCount> kRarityColors = {
-    0x7EEF6Du,  // common     green
-    0xFFE65Du,  // uncommon   yellow
-    0x4D52E3u,  // rare       blue
-    0x861FDEu,  // epic       purple
-    0xDE1F1Fu,  // legendary  red
-    0x1FDBDEu,  // mythic     cyan
-    0xFF2B75u,  // ultra      pink
-    0x2BFFA3u,  // super      mint
-    0xEEEEEEu,  // eternal     white
-    0xFF00FFu,  // apex       magenta
-    0x555555u,  // universal  grey
-    0xFFB020u,  // admin      gold
+    0x7EEF6Du, // common     green
+    0xFFE65Du, // uncommon   yellow
+    0x4D52E3u, // rare       blue
+    0x861FDEu, // epic       purple
+    0xDE1F1Fu, // legendary  red
+    0x1FDBDEu, // mythic     cyan
+    0xFF2B75u, // ultra      pink
+    0x2BFFA3u, // super      mint
+    0xEEEEEEu, // eternal     white
+    0xFF00FFu, // apex       magenta
+    0x555555u, // universal  grey
+    0xFFB020u, // admin      gold
 };
 
-inline constexpr int rarityIndex(Rarity r) { return static_cast<int>(r); }
+inline constexpr int rarityIndex(Rarity r) {
+    return static_cast<int>(r);
+}
 inline constexpr const char* rarityName(Rarity r) {
     return rarityIndex(r) < kRarityCount ? kRarityNames[rarityIndex(r)] : "common";
 }
@@ -100,9 +108,9 @@ inline constexpr int kLadderRarityCount = rarityIndex(kTopLadderRarity) + 1;
 /// apex -- and two of one tier still part evenly. See
 /// MovementSystem::separateMobs; knockback and flowers do not read it.
 inline constexpr std::array<double, kRarityCount> kRarityMass = {
-    1.0, 1.25, 1.5, 2.0, 2.5,  // common .. legendary
-    3.0, 4.0, 6.5, 9.0, 14.0,  // mythic .. apex
-    20.0, 20.0,                // universal, admin
+    1.0,  1.25, 1.5, 2.0, 2.5,  // common .. legendary
+    3.0,  4.0,  6.5, 9.0, 14.0, // mythic .. apex
+    20.0, 20.0,                 // universal, admin
 };
 inline constexpr double rarityMass(Rarity rarity) {
     return kRarityMass[static_cast<std::size_t>(rarityIndex(rarity))];
@@ -113,7 +121,9 @@ inline constexpr double rarityMass(Rarity rarity) {
 inline constexpr Rarity ladderRarity(Rarity r) {
     return rarityIndex(r) < kLadderRarityCount ? r : kTopLadderRarity;
 }
-inline constexpr int ladderIndex(Rarity r) { return rarityIndex(ladderRarity(r)); }
+inline constexpr int ladderIndex(Rarity r) {
+    return rarityIndex(ladderRarity(r));
+}
 
 /// Parses a rarity name exactly as the tier table spells it ("epic", not
 /// "Epic"). False, with `out` untouched, for anything else: for the readers
@@ -259,11 +269,17 @@ inline constexpr int icosahedronMaxHits(Rarity r) {
 /// -- two at common, eleven at apex. Universal and Admin read apex's, as every
 /// other non-strength figure does. The glitch form, the cutter and the battery
 /// are not capped; this is the plain lightning petal's alone.
-inline constexpr int lightningStrikeTargets(Rarity r) { return ladderIndex(r) + 2; }
+inline constexpr int lightningStrikeTargets(Rarity r) {
+    return ladderIndex(r) + 2;
+}
 
 /// Multipliers for scripted effects that do not read PetalStats.
-inline constexpr double adminEffectScale(Rarity r) { return r == Rarity::Admin ? 10.0 : 1.0; }
-inline constexpr double adminReachScale(Rarity r) { return r == Rarity::Admin ? 3.0 : 1.0; }
+inline constexpr double adminEffectScale(Rarity r) {
+    return r == Rarity::Admin ? 10.0 : 1.0;
+}
+inline constexpr double adminReachScale(Rarity r) {
+    return r == Rarity::Admin ? 3.0 : 1.0;
+}
 
 /// Universal is one more step of the ladder past apex: 3x, like every tier
 /// before it (user's rule, 2026-12-02; it was sqrt(2)).
@@ -279,8 +295,9 @@ inline constexpr double kAdminStrengthBoost = 1.4142135623730951 * 25.0;
 /// What a tier's health and damage are over its ladder rung's: 3 for
 /// universal, kAdminStrengthBoost for Admin, 1 on the ladder.
 inline double strengthBoost(Rarity r) {
-    return r == Rarity::Admin ? kAdminStrengthBoost
-         : r == Rarity::Universal ? kUniversalStrengthBoost : 1.0;
+    return r == Rarity::Admin       ? kAdminStrengthBoost
+           : r == Rarity::Universal ? kUniversalStrengthBoost
+                                    : 1.0;
 }
 
 /// Which set of rarity ladders a stat is figured on. Normal is the game's;
@@ -358,8 +375,7 @@ inline double petalZoomScale(Rarity r) {
 /// table. Apex keeps the eternal-tier cap.
 inline double antennaeVisionRangeScale(Rarity r) {
     static constexpr std::array<double, kLadderRarityCount> kVisionScale = {
-        1.0, 1.0, 1.25, 4.0 / 3.0, 10.0 / 7.0,
-        2.0, 20.0 / 7.0, 5.0, 10.0, 10.0,
+        1.0, 1.0, 1.25, 4.0 / 3.0, 10.0 / 7.0, 2.0, 20.0 / 7.0, 5.0, 10.0, 10.0,
     };
     return kVisionScale[static_cast<std::size_t>(ladderIndex(clampRarity(rarityIndex(r))))];
 }
@@ -459,18 +475,18 @@ inline constexpr bool craftsOutOf(Rarity from) {
 /// certain with a premium on top. Apex and universal are zero: nothing crafts
 /// out of either, the same reason the forge refuses them (craftsOutOf).
 inline constexpr std::array<int, kRarityCount> kOracleCraftCost = {
-    7,     // common    -> uncommon
-    11,    // uncommon  -> rare
-    19,    // rare      -> epic
-    34,    // epic      -> legendary
-    65,    // legendary -> mythic
-    128,   // mythic    -> ultra
-    253,   // ultra     -> super
-    506,   // super     -> eternal
-    1012,  // eternal    -> apex
-    0,     // apex: nothing above it
-    0,     // universal: only ever given
-    0,     // admin: give command only
+    7,    // common    -> uncommon
+    11,   // uncommon  -> rare
+    19,   // rare      -> epic
+    34,   // epic      -> legendary
+    65,   // legendary -> mythic
+    128,  // mythic    -> ultra
+    253,  // ultra     -> super
+    506,  // super     -> eternal
+    1012, // eternal    -> apex
+    0,    // apex: nothing above it
+    0,    // universal: only ever given
+    0,    // admin: give command only
 };
 
 inline constexpr int oracleCraftCost(Rarity from) {
@@ -508,15 +524,22 @@ inline constexpr double kMaxDropUpgradeChance = 0.75;
 
 inline double dropUpgradeMultiplier(Rarity mobRarity) {
     switch (mobRarity) {
-        case Rarity::Uncommon: return 2.0;
+        case Rarity::Uncommon:
+            return 2.0;
         case Rarity::Rare:
         case Rarity::Epic:
-        case Rarity::Legendary: return 5.0;
-        case Rarity::Mythic: return 51.0;
-        case Rarity::Ultra: return 112.5;
-        case Rarity::Super: return 150.0;
-        case Rarity::Eternal: return 180.0;
-        default: return 1.0;
+        case Rarity::Legendary:
+            return 5.0;
+        case Rarity::Mythic:
+            return 51.0;
+        case Rarity::Ultra:
+            return 112.5;
+        case Rarity::Super:
+            return 150.0;
+        case Rarity::Eternal:
+            return 180.0;
+        default:
+            return 1.0;
     }
 }
 
@@ -574,8 +597,7 @@ inline double dropDowngradeChance(Rarity mobRarity) {
     // The TypeScript formula uses the crafting ladder as a percentage (64,
     // 32, ...), then uses the result as a probability. craftSuccessChance()
     // is stored as a fraction for actual crafting, so restore that scale here.
-    return 1.0 /
-           (1.0 + dropLadderChance(static_cast<Rarity>(i - 1)) * 100.0);
+    return 1.0 / (1.0 + dropLadderChance(static_cast<Rarity>(i - 1)) * 100.0);
 }
 
 /// How much of a slow lands on a mob: full at equal rarity, a third per tier

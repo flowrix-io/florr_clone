@@ -656,13 +656,14 @@ TEST(an_admin_blocks_an_address_from_making_any_account) {
     CHECK(std::as_const(h.server.database()).findUser("Newcomer") == nullptr);
 
     // Logging in to an account that already exists is not held to it.
+    // Signing in again replaces the first session. Use the new connection.
     NetClient again;
     CHECK(loginAs(h, again, "boss", "password7"));
 
-    CHECK(say(h, boss, "/admin list_signup_blocks"));
-    CHECK(sawText(boss, "Blocked from making accounts (1):"));
-    CHECK(say(h, boss, "/admin unblock_signups " + first.profile().username));
-    CHECK(sawText(boss, "may make accounts again."));
+    CHECK(say(h, again, "/admin list_signup_blocks"));
+    CHECK(sawText(again, "Blocked from making accounts (1):"));
+    CHECK(say(h, again, "/admin unblock_signups " + first.profile().username));
+    CHECK(sawText(again, "may make accounts again."));
     CHECK(h.server.database().signupBlocks().empty());
 
     NetClient after;

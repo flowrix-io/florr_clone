@@ -37,11 +37,10 @@ void ChatBubbles::remove(std::uint64_t messageId) {
 }
 
 void ChatBubbles::update(double dtSeconds) {
-    for (ChatBubble& bubble : bubbles_) bubble.ageSeconds += dtSeconds;
+    for (ChatBubble& bubble : bubbles_)
+        bubble.ageSeconds += dtSeconds;
     bubbles_.erase(std::remove_if(bubbles_.begin(), bubbles_.end(),
-                                  [](const ChatBubble& b) {
-                                      return b.ageSeconds >= kLifetimeSeconds;
-                                  }),
+                                  [](const ChatBubble& b) { return b.ageSeconds >= kLifetimeSeconds; }),
                    bubbles_.end());
 }
 

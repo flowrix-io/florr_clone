@@ -145,11 +145,6 @@ TEST(bots_spread_out_and_stay_in_the_world) {
 }
 
 TEST(bots_are_spread_evenly_over_the_biomes) {
-    // The population exists so a player does not meet an empty world -- and
-    // the world is eight biomes a bot can live in. A population that all stood
-    // in the first one left seven biomes a player could walk into and find
-    // nothing alive, nobody playing, and (because a band is only stocked while
-    // somebody is looking at it) not even mobs.
     Harness h("bots-biomes");
     CHECK(h.ready);
     if (!h.ready) return;
@@ -171,13 +166,9 @@ TEST(bots_are_spread_evenly_over_the_biomes) {
     CHECK(expected.size() > 1);
     if (expected.size() < 2) return;
 
-    // Hel is deliberately NOT one of them. Its only band is random
-    // difficulty, which reaches mythic anywhere on the map: a bot posted
-    // there is a corpse on a three-second timer, not an inhabitant. The
-    // shipped maps have a door into it, so this is the one biome the "every
-    // door is a home" rule has to be able to say no to.
-    CHECK(expected.count("hel") == 0);
-    CHECK(h.server.worldMaps().choice("hel") != nullptr);   // and it IS joinable
+    // Hel now has safe spawn bands. Its pickable door should get a share of the bots.
+    CHECK(h.server.worldMaps().choice("hel") != nullptr);
+    CHECK_EQ(expected.count("hel"), 1u);
 
     int total = 0;
     for (const Entity bot : botBodies(world)) {

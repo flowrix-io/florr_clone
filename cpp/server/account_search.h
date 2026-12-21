@@ -63,10 +63,18 @@ struct PlayerRecord;
 namespace account_search {
 
 enum class Field : std::uint8_t {
-    Level, Stars, Xp, Streak,
-    Created, Active,
-    Admin, Muted, Guest, Moderator,
-    Owned, Loadout,
+    Level,
+    Stars,
+    Xp,
+    Streak,
+    Created,
+    Active,
+    Admin,
+    Muted,
+    Guest,
+    Moderator,
+    Owned,
+    Loadout,
     /// A field of the account record, by name: Term::key.
     Stored,
 };
@@ -119,8 +127,7 @@ struct Query {
 
 /// Parses a search box's text. False, with a sentence for the admin in
 /// `error`, on a word that names nothing or a comparison with no number.
-bool parse(const std::string& text, const ContentRegistry& content, Query& out,
-           std::string& error);
+bool parse(const std::string& text, const ContentRegistry& content, Query& out, std::string& error);
 
 /// One account, as a search reads it.
 struct Subject {

@@ -52,7 +52,8 @@ void GameServer::restoreDiscoveredAreas() {
         if (stored.isString()) {
             std::vector<std::uint64_t> keys;
             if (!decodeDiscoveredAreas(stored.asString(), keys)) {
-                std::fprintf(stderr, "[discovery] %s: the stored areas are damaged; keeping the %zu read\n",
+                std::fprintf(stderr,
+                             "[discovery] %s: the stored areas are damaged; keeping the %zu read\n",
                              map.c_str(), keys.size());
             }
             areas.keys.insert(keys.begin(), keys.end());
@@ -76,8 +77,8 @@ void GameServer::persistDiscoveredAreas() {
         areas.dirty = false;
         // The same set always encodes to the same string, in whatever order
         // it was found.
-        database_.rawTable(kDiscoveredAreasTable)[entry.first] =
-            Json(encodeDiscoveredAreas(std::vector<std::uint64_t>(areas.keys.begin(), areas.keys.end())));
+        database_.rawTable(kDiscoveredAreasTable)[entry.first] = Json(
+            encodeDiscoveredAreas(std::vector<std::uint64_t>(areas.keys.begin(), areas.keys.end())));
         database_.markDirty();
     }
 }
@@ -167,7 +168,8 @@ void GameServer::handleRequestDiscoveredAreas(Session& session, net::Connection&
     w.i32(y1);
     w.u32(total);
     w.u32(static_cast<std::uint32_t>(keys.size()));
-    for (const std::uint64_t key : keys) w.u64(key);
+    for (const std::uint64_t key : keys)
+        w.u64(key);
     connection.send(w);
 }
 

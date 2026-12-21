@@ -23,6 +23,7 @@
 // (offline/main.cpp); the Listener and Dialer above cannot tell the difference,
 // and neither can the protocol.
 
+// clang-format off
 EM_JS(void, flix_net_init, (), {
   if (Module.flixNet) return;
 
@@ -107,9 +108,11 @@ EM_JS(void, flix_net_init, (), {
 
   Module.flixNet = net;
 });
+// clang-format on
 
 // --- client ----------------------------------------------------------------
 
+// clang-format off
 EM_JS(int, flix_ch_connect, (const char* hostPtr, int port, const char* pathPtr, int wss), {
   const net = Module.flixNet;
   const host = UTF8ToString(hostPtr);
@@ -325,9 +328,11 @@ EM_JS(int, flix_ch_connect, (const char* hostPtr, int port, const char* pathPtr,
 
   return id;
 });
+// clang-format on
 
 // --- server ----------------------------------------------------------------
 
+// clang-format off
 EM_JS(int, flix_ch_listen,
       (int port, const char* hostPtr, const char* certPtr, const char* keyPtr, const char* rootPtr), {
   const net = Module.flixNet;
@@ -1065,20 +1070,26 @@ EM_JS(int, flix_ch_listen,
 
   return id;
 });
+// clang-format on
 
+// clang-format off
 EM_JS(int, flix_ch_accept, (int listenerId), {
   const listener = Module.flixNet.get(listenerId);
   if (!listener || !listener.listener || listener.pending.length === 0) return -1;
   return listener.pending.shift();
 });
+// clang-format on
 
 // --- both ------------------------------------------------------------------
 
+// clang-format off
 EM_JS(int, flix_ch_state, (int id), {
   const slot = Module.flixNet.get(id);
   return slot ? slot.state : 2;
 });
+// clang-format on
 
+// clang-format off
 EM_JS(int, flix_ch_recv, (int id, char* out, int capacity, double* agePtr), {
   const channel = Module.flixNet.get(id);
   if (!channel || channel.listener) return -1;
@@ -1100,7 +1111,9 @@ EM_JS(int, flix_ch_recv, (int id, char* out, int capacity, double* agePtr), {
   }
   return take;
 });
+// clang-format on
 
+// clang-format off
 EM_JS(int, flix_ch_send, (int id, const char* data, int size), {
   const channel = Module.flixNet.get(id);
   if (!channel || channel.listener || channel.state !== 1 || !channel.sender) return 0;
@@ -1118,13 +1131,17 @@ EM_JS(int, flix_ch_send, (int id, const char* data, int size), {
     return 0;
   }
 });
+// clang-format on
 
+// clang-format off
 EM_JS(double, flix_ch_buffered, (int id), {
   const channel = Module.flixNet.get(id);
   if (!channel || channel.listener || !channel.bufferedFn) return 0;
   try { return channel.bufferedFn(); } catch (e) { return 0; }
 });
+// clang-format on
 
+// clang-format off
 EM_JS(void, flix_ch_close, (int id), {
   const net = Module.flixNet;
   const slot = net.get(id);
@@ -1143,16 +1160,19 @@ EM_JS(void, flix_ch_close, (int id), {
   slot.state = 2;
   net.release(id);
 });
+// clang-format on
 
 // The caller owns the buffer. The obvious shape -- return a malloc'd string --
 // needs _malloc exported to JavaScript, which is a link setting a caller of
 // this header would have no reason to expect it imposes.
+// clang-format off
 EM_JS(void, flix_ch_text, (int id, int which, char* out, int capacity), {
   const slot = Module.flixNet.get(id);
   const fields = ["peer", "error", "forwardedFor", "realIp", "cfConnectingIp", "path"];
   const value = !slot || !fields[which] ? "" : String(slot[fields[which]] || "");
   stringToUTF8(value, out, capacity);
 });
+// clang-format on
 
 namespace flix::net::web {
 
@@ -1187,13 +1207,17 @@ int connect(const std::string& host, std::uint16_t port, const std::string& path
 int listen(std::uint16_t port, const std::string& bindHost, const std::string& certPath,
            const std::string& keyPath, const std::string& webRoot) {
     ensureInit();
-    return flix_ch_listen(static_cast<int>(port), bindHost.c_str(), certPath.c_str(),
-                         keyPath.c_str(), webRoot.c_str());
+    return flix_ch_listen(static_cast<int>(port), bindHost.c_str(), certPath.c_str(), keyPath.c_str(),
+                          webRoot.c_str());
 }
 
-int accept(int listener) { return flix_ch_accept(listener); }
+int accept(int listener) {
+    return flix_ch_accept(listener);
+}
 
-State state(int channel) { return static_cast<State>(flix_ch_state(channel)); }
+State state(int channel) {
+    return static_cast<State>(flix_ch_state(channel));
+}
 
 int recv(int channel, void* buffer, int capacity, double& ageMillis) {
     return flix_ch_recv(channel, static_cast<char*>(buffer), capacity, &ageMillis);
@@ -1208,10 +1232,16 @@ std::size_t buffered(int channel) {
     return bytes > 0 ? static_cast<std::size_t>(bytes) : 0;
 }
 
-void close(int channel) { flix_ch_close(channel); }
+void close(int channel) {
+    flix_ch_close(channel);
+}
 
-std::string peer(int channel) { return text(channel, 0); }
-std::string error(int channel) { return text(channel, 1); }
+std::string peer(int channel) {
+    return text(channel, 0);
+}
+std::string error(int channel) {
+    return text(channel, 1);
+}
 
 ForwardedHeaders forwarded(int channel) {
     ForwardedHeaders headers;
@@ -1221,32 +1251,55 @@ ForwardedHeaders forwarded(int channel) {
     return headers;
 }
 
-std::string path(int channel) { return text(channel, 5); }
+std::string path(int channel) {
+    return text(channel, 5);
+}
 
 } // namespace flix::net::web
 
-#else   // !__EMSCRIPTEN__
+#else // !__EMSCRIPTEN__
 
 namespace flix::net::web {
 
 // Natively there is no JavaScript runtime and transport.cpp uses real sockets;
 // these exist so the API links on both builds and a caller can use it without
 // an #ifdef of its own. Every one of them fails.
-int connect(const std::string&, std::uint16_t, const std::string&, bool) { return kInvalid; }
+int connect(const std::string&, std::uint16_t, const std::string&, bool) {
+    return kInvalid;
+}
 int listen(std::uint16_t, const std::string&, const std::string&, const std::string&,
            const std::string&) {
     return kInvalid;
 }
-int accept(int) { return kInvalid; }
-State state(int) { return State::Closed; }
-int recv(int, void*, int) { return -1; }
-bool send(int, const void*, int) { return false; }
-std::size_t buffered(int) { return 0; }
-void close(int) {}
-std::string peer(int) { return {}; }
-std::string error(int) { return {}; }
-ForwardedHeaders forwarded(int) { return {}; }
-std::string path(int) { return {}; }
+int accept(int) {
+    return kInvalid;
+}
+State state(int) {
+    return State::Closed;
+}
+int recv(int, void*, int) {
+    return -1;
+}
+bool send(int, const void*, int) {
+    return false;
+}
+std::size_t buffered(int) {
+    return 0;
+}
+void close(int) {
+}
+std::string peer(int) {
+    return {};
+}
+std::string error(int) {
+    return {};
+}
+ForwardedHeaders forwarded(int) {
+    return {};
+}
+std::string path(int) {
+    return {};
+}
 
 } // namespace flix::net::web
 

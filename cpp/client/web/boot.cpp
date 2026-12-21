@@ -15,11 +15,14 @@ namespace flix::web {
 
 EM_JS_DEPS(flix_boot, "$stringToUTF8,$lengthBytesUTF8");
 
+// clang-format off
 EM_JS(int, flix_boot_supported, (), { return Module.flixBoot ? 1 : 0; });
+// clang-format on
 
 // The path in two calls -- its length, then the bytes into a buffer the caller
 // sized -- rather than one that returns a malloc'd string, which would need
 // _malloc exported to JavaScript for this alone. See persist.cpp's storedSize.
+// clang-format off
 EM_JS(int, flix_boot_path_length, (), {
   const path = (Module.flixBoot && Module.flixBoot.path) || "";
   return lengthBytesUTF8(path);
@@ -28,8 +31,11 @@ EM_JS(void, flix_boot_path_copy, (char* out, int capacity), {
   const path = (Module.flixBoot && Module.flixBoot.path) || "";
   stringToUTF8(path, out, capacity);
 });
+// clang-format on
 
+// clang-format off
 EM_JS(void, flix_reload_page, (), { location.reload(); });
+// clang-format on
 
 namespace {
 
@@ -56,7 +62,9 @@ bool writeStored(const char* name, const std::string& bytes) {
 
 } // namespace
 
-bool bootScriptsSupported() { return flix_boot_supported() != 0; }
+bool bootScriptsSupported() {
+    return flix_boot_supported() != 0;
+}
 
 std::string bootUnavailableReason() {
     if (!bootScriptsSupported()) return "this page does not run boot scripts";
@@ -104,14 +112,24 @@ bool clearBootChoice(std::string& error) {
     return true;
 }
 
-void reloadPage() { flix_reload_page(); }
+void reloadPage() {
+    flix_reload_page();
+}
 
 #else
 
-bool bootScriptsSupported() { return false; }
-std::string bootUnavailableReason() { return "boot scripts are a feature of the browser build"; }
-std::string bootedThrough() { return {}; }
-BootChoice storedBootChoice() { return {}; }
+bool bootScriptsSupported() {
+    return false;
+}
+std::string bootUnavailableReason() {
+    return "boot scripts are a feature of the browser build";
+}
+std::string bootedThrough() {
+    return {};
+}
+BootChoice storedBootChoice() {
+    return {};
+}
 
 bool storeBootChoice(const std::string&, const std::string&, std::string& error) {
     error = bootUnavailableReason();
@@ -123,7 +141,8 @@ bool clearBootChoice(std::string& error) {
     return false;
 }
 
-void reloadPage() {}
+void reloadPage() {
+}
 
 #endif
 

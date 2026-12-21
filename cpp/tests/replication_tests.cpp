@@ -2126,3 +2126,30 @@ TEST(universal_laser_playback_uses_server_clock_even_with_an_unrelated_client_cl
     client.clear();
     CHECK_NEAR(client.serverRenderMillis(), 0, .001);
 }
+
+TEST(snapshot_keeps_appearance_only_for_players_still_in_view) {
+    Fixture f;
+    WorldView client;
+    const auto first = f.addPlayer("first", {1020, 1020});
+    const auto other = f.addPlayer("other", {1040, 1040});
+    const auto id = netIdOf(f.world, other);
+    f.world.add<PlayerVisuals>(other);
+    f.world.get<PlayerVisuals>(other).guildTag = "FIRST";
+    for (int i = 0; i < 120; ++i) f.addMob({1050, 1050});
+    f.tick(client, 1, 1000);
+    CHECK_EQ(f.view.players.size(), 3u);
+    CHECK_EQ(client.entities().at(id).guildName, std::string("FIRST"));
+
+    // Removing the earlier player shifts the other player's slot.
+    f.world.destroy(first);
+    f.world.get<PlayerVisuals>(other).guildTag = "SECOND";
+    f.tick(client, 2, 1040);
+    CHECK_EQ(f.view.players.size(), 2u);
+    CHECK_EQ(client.entities().at(id).guildName, std::string("SECOND"));
+
+    f.world.get<Transform>(other).position = {40000, 40000};
+    f.tick(client, 3, 1080);
+    CHECK_EQ(f.view.players.size(), 1u);
+    f.view.reset();
+    CHECK(f.view.players.empty());
+}

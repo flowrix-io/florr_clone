@@ -33,7 +33,7 @@
 namespace flix {
 
 class Camera {
-public:
+  public:
     /// Centres the camera on `target`. The only way the camera moves: it is
     /// called every frame with the flower's drawn position, and again on
     /// respawn and teleport.
@@ -96,7 +96,7 @@ public:
     /// (claimableViewport, server/players.cpp).
     double loadoutZoom = 1.0;
 
-private:
+  private:
     Vec2 centre_;
     int viewportWidth_ = 1280;
     int viewportHeight_ = 720;

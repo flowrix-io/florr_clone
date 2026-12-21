@@ -20,7 +20,10 @@ inline bool shouldLogRoutineActivity(std::string_view accountUsername) {
         for (std::size_t i = 0; i < excluded.size(); ++i) {
             char c = accountUsername[i];
             if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-            if (c != excluded[i]) { matches = false; break; }
+            if (c != excluded[i]) {
+                matches = false;
+                break;
+            }
         }
         if (matches) return false;
     }

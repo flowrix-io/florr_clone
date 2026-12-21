@@ -29,11 +29,11 @@
 namespace flix {
 
 enum class NameEffect : std::uint8_t {
-    Solid,    ///< the whole name in `a`
-    Duo,      ///< `a` at the first glyph blending to `b` at the last
-    Pulse,    ///< the whole name swinging between `a` and `b`
-    Shimmer,  ///< `a`, with a band of `b` sweeping along it
-    Rainbow,  ///< every hue, rolling along the name
+    Solid,   ///< the whole name in `a`
+    Duo,     ///< `a` at the first glyph blending to `b` at the last
+    Pulse,   ///< the whole name swinging between `a` and `b`
+    Shimmer, ///< `a`, with a band of `b` sweeping along it
+    Rainbow, ///< every hue, rolling along the name
 };
 
 struct NameStyle {
@@ -117,7 +117,10 @@ inline constexpr int kNameStyleCount = static_cast<int>(sizeof(kNameStyles) / si
 
 namespace name_style_detail {
 constexpr bool sameId(const char* a, const char* b) {
-    while (*a != '\0' && *a == *b) { ++a; ++b; }
+    while (*a != '\0' && *a == *b) {
+        ++a;
+        ++b;
+    }
     return *a == *b;
 }
 constexpr bool tableMatches() {
@@ -178,16 +181,36 @@ inline std::uint32_t hue(double turn) {
     const double x = 1.0 - std::fabs(std::fmod(h, 2.0) - 1.0);
     double r = 0, g = 0, b = 0;
     switch (static_cast<int>(h)) {
-        case 0: r = 1; g = x; break;
-        case 1: r = x; g = 1; break;
-        case 2: g = 1; b = x; break;
-        case 3: g = x; b = 1; break;
-        case 4: r = x; b = 1; break;
-        default: r = 1; b = x; break;
+        case 0:
+            r = 1;
+            g = x;
+            break;
+        case 1:
+            r = x;
+            g = 1;
+            break;
+        case 2:
+            g = 1;
+            b = x;
+            break;
+        case 3:
+            g = x;
+            b = 1;
+            break;
+        case 4:
+            r = x;
+            b = 1;
+            break;
+        default:
+            r = 1;
+            b = x;
+            break;
     }
     // Lifted toward white a little, so the darkest hues stay legible on the
     // black outline.
-    const auto byte = [](double v) { return static_cast<std::uint32_t>(std::lround(70.0 + v * 185.0)); };
+    const auto byte = [](double v) {
+        return static_cast<std::uint32_t>(std::lround(70.0 + v * 185.0));
+    };
     return (byte(r) << 16) | (byte(g) << 8) | byte(b);
 }
 } // namespace name_style_detail
@@ -212,8 +235,10 @@ inline std::uint32_t nameStyleColor(const NameStyle& style, double along, double
     using namespace name_style_detail;
     const double phase = nameStylePhase(timeSeconds);
     switch (style.effect) {
-        case NameEffect::Solid: return style.a;
-        case NameEffect::Duo: return mix(style.a, style.b, along);
+        case NameEffect::Solid:
+            return style.a;
+        case NameEffect::Duo:
+            return mix(style.a, style.b, along);
         case NameEffect::Pulse: {
             // There and back once a cycle.
             const double swing = 0.5 - 0.5 * std::cos(phase * 2.0 * 3.14159265358979323846);

@@ -137,8 +137,8 @@ Vec2 velocityAfterStep(Vec2 attempted, const StepOutcome& out, double dt, double
 /// all -- an NPC, a mob that cannot walk -- in which case the slab takes it
 /// all by being given a share of 1.
 void softLooseContact(const Terrain& terrain, Realm realm, Vec2& slab, double slabRadius,
-                      double slabShare, Vec2& other, double otherWallRadius, bool otherMoves,
-                      Vec2 out, double push, bool otherCollidesTerrain = true) {
+                      double slabShare, Vec2& other, double otherWallRadius, bool otherMoves, Vec2 out,
+                      double push, bool otherCollidesTerrain = true) {
     if (!(push > 0.0)) return;
     const Vec2 before = slab;
     stepCollide(terrain, realm, slab, out * (-push * slabShare), slabRadius, 1.0, true, true);
@@ -147,8 +147,8 @@ void softLooseContact(const Terrain& terrain, Realm realm, Vec2& slab, double sl
     const double taken = std::max(0.0, moved.x * out.x + moved.y * out.y);
     const double rest = push - taken;
     if (rest > 0.0) {
-        stepCollide(terrain, realm, other, out * rest, otherWallRadius, 1.0,
-                    otherCollidesTerrain, otherCollidesTerrain);
+        stepCollide(terrain, realm, other, out * rest, otherWallRadius, 1.0, otherCollidesTerrain,
+                    otherCollidesTerrain);
     }
 }
 
@@ -174,7 +174,7 @@ bool anchoredAgainstKnockback(World& world, const ContentRegistry& registry, Ent
 // ---------------------------------------------------------------------------
 
 double sanitizeCollisionRadius(double radius) {
-    if (!(radius > 0.0)) return 0.0;                 // negative, zero, or NaN
+    if (!(radius > 0.0)) return 0.0; // negative, zero, or NaN
     return radius < kMaxCollisionRadius ? radius : kMaxCollisionRadius;
 }
 
@@ -184,8 +184,7 @@ Vec2 sanitizeMovementVelocity(Vec2 velocity) {
 }
 
 StepOutcome stepCollide(const Terrain& terrain, Realm realm, Vec2& position, Vec2 velocity,
-                        double radius, double dt, bool collideTerrain,
-                        bool refuseWallCrossing) {
+                        double radius, double dt, bool collideTerrain, bool refuseWallCrossing) {
     StepOutcome out;
     const double r = sanitizeCollisionRadius(radius);
     const double hull = r > kMinCollisionRadius ? r : kMinCollisionRadius;
@@ -212,7 +211,7 @@ StepOutcome stepCollide(const Terrain& terrain, Realm realm, Vec2& position, Vec
     int steps = 1;
     if (distance > stepLength) {
         steps = static_cast<int>(std::ceil(distance / stepLength));
-        if (steps > maxSteps) steps = maxSteps;   // ceil() rounding
+        if (steps > maxSteps) steps = maxSteps; // ceil() rounding
     }
 
     const Vec2 stepDelta = delta / static_cast<double>(steps);
@@ -245,8 +244,8 @@ StepOutcome stepCollide(const Terrain& terrain, Realm realm, Vec2& position, Vec
                     // the tick's movement there. A body pressed into a tight
                     // notch stops at its mouth; it is never relocated.
                     const Terrain::WallResolution back = terrain.resolveWall(from, hull, realm);
-                    if (!back.unresolved
-                        && !centerPathCrossesWall(terrain, from, back.position, realm)) {
+                    if (!back.unresolved &&
+                        !centerPathCrossesWall(terrain, from, back.position, realm)) {
                         position = terrain.clampInside(back.position, hull, realm);
                     }
                     out.blocked = true;
@@ -264,13 +263,12 @@ StepOutcome stepCollide(const Terrain& terrain, Realm realm, Vec2& position, Vec
         // nothing else: the maze's resolver slides along its own geometry and
         // the arena has nothing to cross. Same geometry, same physics,
         // whichever realm id the map was loaded into.
-        if (refuseWallCrossing && collideTerrain && hasTileMap(realm)
-            && distanceSq(got, want) > kContactEpsilon * kContactEpsilon
+        if (refuseWallCrossing && collideTerrain && hasTileMap(realm) &&
+            distanceSq(got, want) > kContactEpsilon * kContactEpsilon
             // A centre already inside a blocking tile is exempt: the
             // resolver's output is its only way out, arbitrary as the
             // direction may be.
-            && !terrain.blocked(from, realm)
-            && centerPathCrossesWall(terrain, from, got, realm)) {
+            && !terrain.blocked(from, realm) && centerPathCrossesWall(terrain, from, got, realm)) {
             // The ejection would carry the centre across solid. Refuse it and
             // end the tick's movement where this substep started.
             out.blocked = true;
@@ -291,9 +289,8 @@ StepOutcome stepCollide(const Terrain& terrain, Realm realm, Vec2& position, Vec
 // ---------------------------------------------------------------------------
 
 MovementSystem::Queries::Queries(World& world)
-    : players(world), mobs(world), projectiles(world),
-      mobTargets(world), npcTargets(world), mobBodies(world),
-      npcBodies(world), looseBodies(world), ringAnchors(world) {
+    : players(world), mobs(world), projectiles(world), mobTargets(world), npcTargets(world),
+      mobBodies(world), npcBodies(world), looseBodies(world), ringAnchors(world) {
     // A body marked Dead is still in the world so later systems can see it die,
     // but a corpse must not keep walking.
     players.without<Dead>();
@@ -320,8 +317,7 @@ void MovementSystem::run(World& world, const Terrain& terrain, double nowMillis,
     runWorldPhase(world, terrain, nowMillis, dt);
 }
 
-void MovementSystem::runPlayerPhase(World& world, const Terrain& terrain,
-                                    double nowMillis, double dt) {
+void MovementSystem::runPlayerPhase(World& world, const Terrain& terrain, double nowMillis, double dt) {
     bind(world);
     // Before the flowers, so the moon a flower walks into is where its own
     // momentum has already carried it this tick.
@@ -337,8 +333,7 @@ void MovementSystem::runPlayerPhase(World& world, const Terrain& terrain,
     }
 }
 
-void MovementSystem::runWorldPhase(World& world, const Terrain& terrain,
-                                   double nowMillis, double dt) {
+void MovementSystem::runWorldPhase(World& world, const Terrain& terrain, double nowMillis, double dt) {
     bind(world);
     seekTargetsReady_ = false;
     collectViewBoxes(world, observerReach, observers_);
@@ -390,34 +385,33 @@ void MovementSystem::storeLooseDiscs(World& world) const {
 }
 
 void MovementSystem::coastRingAnchors(World& world, const Terrain& terrain, double dt) {
-    queries_->ringAnchors.each([&](Entity, RingAnchor&, Transform& transform, Motion& motion,
-                                   Body& body) {
-        if (motion.velocity.lengthSq() <= 0.0) return;
-        MoveState state{transform.position, motion.velocity};
-        integrateVelocity(state, Vec2{0, 0}, dt);
-        const Vec2 velocity = sanitizeMovementVelocity(state.velocity);
-        // Stopped, rather than stepped through the walls forever at a speed
-        // too small to draw.
-        if (velocity.lengthSq() < kMinCoastSpeed * kMinCoastSpeed) {
-            motion.velocity = Vec2{0, 0};
-            return;
-        }
-        const StepOutcome out = stepCollide(terrain, transform.realm, transform.position, velocity,
-                                            body.radius, dt, true, true);
-        // Rebuilt from what it achieved, unlike a flower's: a moon thrown into
-        // a wall slides along it and loses what it had going into it, rather
-        // than pressing on with no one steering.
-        motion.velocity = velocityAfterStep(velocity, out, dt, 1.0);
-    });
+    queries_->ringAnchors.each(
+        [&](Entity, RingAnchor&, Transform& transform, Motion& motion, Body& body) {
+            if (motion.velocity.lengthSq() <= 0.0) return;
+            MoveState state{transform.position, motion.velocity};
+            integrateVelocity(state, Vec2{0, 0}, dt);
+            const Vec2 velocity = sanitizeMovementVelocity(state.velocity);
+            // Stopped, rather than stepped through the walls forever at a speed
+            // too small to draw.
+            if (velocity.lengthSq() < kMinCoastSpeed * kMinCoastSpeed) {
+                motion.velocity = Vec2{0, 0};
+                return;
+            }
+            const StepOutcome out = stepCollide(terrain, transform.realm, transform.position, velocity,
+                                                body.radius, dt, true, true);
+            // Rebuilt from what it achieved, unlike a flower's: a moon thrown into
+            // a wall slides along it and loses what it had going into it, rather
+            // than pressing on with no one steering.
+            motion.velocity = velocityAfterStep(velocity, out, dt, 1.0);
+        });
 }
 
-void MovementSystem::movePlayers(World& world, const Terrain& terrain,
-                                 double nowMillis, double dt) {
+void MovementSystem::movePlayers(World& world, const Terrain& terrain, double nowMillis, double dt) {
     collectNpcDiscs();
     collectLooseDiscs(world);
 
-    queries_->players.each([&](Entity e, PlayerTag&, Transform& transform, Motion& motion,
-                               Body& body, PlayerInput& input) {
+    queries_->players.each([&](Entity e, PlayerTag&, Transform& transform, Motion& motion, Body& body,
+                               PlayerInput& input) {
         // Here rather than where the packet lands, because a bot never sends
         // one: it writes `current` straight into this component.
         input.trackStillness(dt * 1000.0);
@@ -456,8 +450,8 @@ void MovementSystem::movePlayers(World& world, const Terrain& terrain,
         if (terrain.inWater(transform.position, transform.realm)) maxSpeed *= kWaterSpeedScale;
 
         MoveState state{transform.position, motion.velocity};
-        integrateVelocity(state, desiredVelocity(input.current.moveAngle,
-                                                 input.current.moveStrength, maxSpeed), dt);
+        integrateVelocity(
+            state, desiredVelocity(input.current.moveAngle, input.current.moveStrength, maxSpeed), dt);
 
         // A pending shove becomes momentum that the same friction spends, so
         // the flower slides the distance out over the next few ticks instead
@@ -497,8 +491,8 @@ void MovementSystem::movePlayers(World& world, const Terrain& terrain,
     storeLooseDiscs(world);
 }
 
-void MovementSystem::shoveLooseBodies(const Terrain& terrain, Transform& transform,
-                                      const Body& body, bool phase) {
+void MovementSystem::shoveLooseBodies(const Terrain& terrain, Transform& transform, const Body& body,
+                                      bool phase) {
     const double radius = sanitizeCollisionRadius(body.radius);
     const double mass = bodyMass(&body);
     for (LooseDisc& disc : looseDiscs_) {
@@ -559,9 +553,8 @@ void MovementSystem::collideLooseBodies(World& world, const Terrain& terrain) {
             const bool anchored = anchoredAgainstKnockback(world, registry, mob);
             const double mobMass = bodyMass(world.tryGet<Body>(mob));
             softLooseContact(terrain, disc.realm, disc.position, disc.radius,
-                             anchored ? 1.0 : mobMass / (mobMass + disc.mass),
-                             transform->position, kMobWallRadius, !anchored, out,
-                             loosePetalContactPush(reach - gap));
+                             anchored ? 1.0 : mobMass / (mobMass + disc.mass), transform->position,
+                             kMobWallRadius, !anchored, out, loosePetalContactPush(reach - gap));
         }
 
         // NPCs never give way, to a flower or to anything else.
@@ -601,8 +594,8 @@ void MovementSystem::collideLooseBodies(World& world, const Terrain& terrain) {
     storeLooseDiscs(world);
 }
 
-void MovementSystem::pushOutOfNpcs(const Terrain& terrain, Transform& transform,
-                                   double radius, bool phase) const {
+void MovementSystem::pushOutOfNpcs(const Terrain& terrain, Transform& transform, double radius,
+                                   bool phase) const {
     bool moved = false;
     for (const NpcDisc& npc : npcDiscs_) {
         if (npc.realm != transform.realm) continue;
@@ -620,9 +613,9 @@ void MovementSystem::pushOutOfNpcs(const Terrain& terrain, Transform& transform,
     }
     // A wall still wins: an NPC parked against one must not be able to shove
     // a flower into it.
-    if (moved) transform.position = phase
-        ? terrain.clampInside(transform.position, radius, transform.realm)
-        : terrain.resolveCircle(transform.position, radius, transform.realm);
+    if (moved)
+        transform.position = phase ? terrain.clampInside(transform.position, radius, transform.realm)
+                                   : terrain.resolveCircle(transform.position, radius, transform.realm);
 }
 
 void MovementSystem::stepTeleporters(World& world, double nowMillis, double dt) {
@@ -672,7 +665,7 @@ void MovementSystem::stepTeleporters(World& world, double nowMillis, double dt) 
         // ground, and refusing to send them because a mob is standing on the
         // pad would leave them charging it forever.
         if (!worldMaps->resolveTeleporter(pad, teleportRng_, *teleportTerrain_, destination)) {
-            continue;   // reported at load; nothing to do per tick
+            continue; // reported at load; nothing to do per tick
         }
         onTeleport(e, destination.realm, destination.position);
     }
@@ -696,8 +689,7 @@ bool MovementSystem::universalPhasesWalls(const World& world, const Terrain& ter
     return map != nullptr && map->id() == kUniversalPhaseMap;
 }
 
-void MovementSystem::moveMobs(World& world, const Terrain& terrain,
-                              double nowMillis, double dt) {
+void MovementSystem::moveMobs(World& world, const Terrain& terrain, double nowMillis, double dt) {
     const ContentRegistry& registry = content();
     queries_->mobs.each([&](Entity e, MobTag&, Transform& transform, Motion& motion, Body& body) {
         // Unseen: it does not move at all, under its own power or anything
@@ -729,8 +721,8 @@ void MovementSystem::moveMobs(World& world, const Terrain& terrain,
         // whole recoil.
         if (Knockback* kb = world.tryGet<Knockback>(e)) {
             const Vec2 fresh = takeKnockback(world, e);
-            if (anchoredAgainstKnockback(world, registry, e) ||
-                !std::isfinite(kb->carry.x) || !std::isfinite(kb->carry.y)) {
+            if (anchoredAgainstKnockback(world, registry, e) || !std::isfinite(kb->carry.x) ||
+                !std::isfinite(kb->carry.y)) {
                 kb->carry = Vec2{0, 0};
             } else {
                 kb->carry += fresh;
@@ -743,9 +735,8 @@ void MovementSystem::moveMobs(World& world, const Terrain& terrain,
                         dt > 0.0 ? std::pow(kKnockbackSpendDecay, dt * kKnockbackSpendRate) : 0.0;
                     const Vec2 spend = kb->carry * (1.0 - kept);
                     const bool walls = !universalPhasesWalls(world, terrain, e, transform);
-                    const StepOutcome out = stepCollide(terrain, transform.realm,
-                                                        transform.position, spend, kMobWallRadius,
-                                                        1.0, walls, walls);
+                    const StepOutcome out = stepCollide(terrain, transform.realm, transform.position,
+                                                        spend, kMobWallRadius, 1.0, walls, walls);
                     kb->carry = out.blocked ? Vec2{0, 0} : kb->carry * kept;
                 }
             }
@@ -781,15 +772,14 @@ void MovementSystem::moveMobs(World& world, const Terrain& terrain,
         // published raw, or carried under gardn's friction or the drift
         // machine's own (mob_ai.h) -- and a knockback is positional, so it
         // does not alter this stored velocity at all.
-        motion.velocity = out.blocked ? velocityAfterStep(attempted, out, dt, envScale)
-                                      : velocity;
+        motion.velocity = out.blocked ? velocityAfterStep(attempted, out, dt, envScale) : velocity;
     });
 }
 
 void MovementSystem::moveProjectiles(World& world, const Terrain& terrain, double dt) {
     spentProjectiles_.clear();
-    queries_->projectiles.each([&](Entity e, ProjectileTag&, Transform& transform,
-                                   Motion& motion, Projectile& projectile) {
+    queries_->projectiles.each([&](Entity e, ProjectileTag&, Transform& transform, Motion& motion,
+                                   Projectile& projectile) {
         if (!(projectile.remainingDistance > 0.0)) {
             // Park immediately so a spent shot cannot move or hit anything
             // else before the lifecycle phase reaps it below.
@@ -824,7 +814,8 @@ void MovementSystem::moveProjectiles(World& world, const Terrain& terrain, doubl
         // the shot on the petal's orbit bearing; this runs on the shot's first
         // step, before it has moved, so it still measures from the petal's
         // own position. Consuming seekRange is what makes it one-shot.
-        if (projectile.seekRange > 0.0 && velocity.lengthSq() > kMinProjectileSpeed * kMinProjectileSpeed) {
+        if (projectile.seekRange > 0.0 &&
+            velocity.lengthSq() > kMinProjectileSpeed * kMinProjectileSpeed) {
             velocity = aimAtLaunch(world, e, transform.position, projectile, velocity);
             projectile.seekRange = 0.0;
         }
@@ -854,8 +845,8 @@ void MovementSystem::moveProjectiles(World& world, const Terrain& terrain, doubl
             // numbers. The midpoint sum telescopes to exactly
             // amplitude * sin(phase), which is the curve this is meant to be.
             const Vec2 across{-velocity.y / speed, velocity.x / speed};
-            step += across * (projectile.waveAmplitude * omega *
-                              std::cos(projectile.wavePhase + turn * 0.5));
+            step += across *
+                    (projectile.waveAmplitude * omega * std::cos(projectile.wavePhase + turn * 0.5));
             projectile.wavePhase = wrapAngle(projectile.wavePhase + turn);
         }
         const double stepSpeed = step.length();
@@ -886,8 +877,8 @@ void MovementSystem::moveProjectiles(World& world, const Terrain& terrain, doubl
         // into the surface is turned round, the part along it kept. The
         // surface's normal is the way the resolver pushed it back out.
         const bool bounces = projectile.bouncesOffWalls;
-        const StepOutcome out = stepCollide(terrain, transform.realm, transform.position,
-                                            attempted, radius, dt, /*collideTerrain=*/bounces);
+        const StepOutcome out = stepCollide(terrain, transform.realm, transform.position, attempted,
+                                            radius, dt, /*collideTerrain=*/bounces);
         projectile.remainingDistance -= out.displacement.length();
         if (!(projectile.remainingDistance > kSpentRangeEpsilon)) projectile.remainingDistance = 0.0;
 
@@ -1003,15 +994,17 @@ Entity MovementSystem::findSeekTarget(Entity self, const Projectile& projectile,
     return best;
 }
 
-Vec2 MovementSystem::aimAtLaunch(World& world, Entity self, Vec2 position,
-                                 const Projectile& projectile, Vec2 velocity) {
+Vec2 MovementSystem::aimAtLaunch(World& world, Entity self, Vec2 position, const Projectile& projectile,
+                                 Vec2 velocity) {
     if (!seekTargetsReady_) collectSeekTargets();
 
     // A shot inherits its owner's team when it has none of its own, so a mob's
     // volley does not lock onto the mobs beside it.
     Team team = Team::Players;
-    if (const Faction* faction = world.tryGet<Faction>(self)) team = faction->team;
-    else if (const Faction* owner = world.tryGet<Faction>(projectile.owner)) team = owner->team;
+    if (const Faction* faction = world.tryGet<Faction>(self))
+        team = faction->team;
+    else if (const Faction* owner = world.tryGet<Faction>(projectile.owner))
+        team = owner->team;
 
     const double speed = velocity.length();
     const double heading = velocity.angle();
@@ -1027,8 +1020,7 @@ Vec2 MovementSystem::aimAtLaunch(World& world, Entity self, Vec2 position,
 // Mob separation
 // ---------------------------------------------------------------------------
 
-bool MovementSystem::mobSeen(World& world, Entity e, Vec2 position, double radius,
-                             Realm realm) const {
+bool MovementSystem::mobSeen(World& world, Entity e, Vec2 position, double radius, Realm realm) const {
     return mobSimulated(world, e, position, radius, realm, observers_);
 }
 
@@ -1043,8 +1035,7 @@ void MovementSystem::buildSeparationSet(World& world) {
     separationGrid_.clear();
 
     const ContentRegistry& registry = content();
-    queries_->mobBodies.each([&](Entity e, MobTag&, Transform& transform, Body& body,
-                                 MobType&) {
+    queries_->mobBodies.each([&](Entity e, MobTag&, Transform& transform, Body& body, MobType&) {
         const Vec2 position = transform.position;
         // A degenerate coordinate makes the cell walks non-terminating and
         // would put a NaN into every push the mob takes part in. Such a mob
@@ -1132,8 +1123,7 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
             // storm). Symmetric, so both sides of the pair agree.
             if (self.noCollision || other.noCollision) {
                 const bool ownKind = self.collidesWithOwnKind && other.collidesWithOwnKind &&
-                                     self.configIndex == other.configIndex &&
-                                     self.team == other.team;
+                                     self.configIndex == other.configIndex && self.team == other.team;
                 if (!ownKind) continue;
             }
             const Vec2 toOther = other.position - self.position;
@@ -1164,8 +1154,9 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
             // pair's weight -- 1 for two of one tier, as before; less when it
             // is the heavier, so a Universal moves a crowd and is not moved.
             const double share = 2.0 * other.mass / (self.mass + other.mass);
-            const double push = std::min((minDistance - distance) * kSeparationShare,
-                                         kMobSeparationMaxPushPerPair) * share;
+            const double push =
+                std::min((minDistance - distance) * kSeparationShare, kMobSeparationMaxPushPerPair) *
+                share;
             self.push -= toOther * (push / distance);
         }
     }
@@ -1181,7 +1172,8 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
             }
         }
         if (entry.push.x == 0.0 && entry.push.y == 0.0 && entry.hardPush.x == 0.0 &&
-            entry.hardPush.y == 0.0) continue;
+            entry.hardPush.y == 0.0)
+            continue;
         Transform* transform = world.tryGet<Transform>(entry.entity);
         if (!transform) continue;
         // Separation must not shove a mob into a wall. This runs after the
@@ -1189,8 +1181,8 @@ void MovementSystem::separateMobs(World& world, const Terrain& terrain) {
         // push is stepped, not resolved in one go: it can be longer than a
         // point is allowed to plunge into a thin wall in one substep.
         Vec2 position = entry.position;
-        stepCollide(terrain, entry.realm, position,
-                    entry.push.clampedLength(cap) + entry.hardPush, kMobWallRadius, 1.0);
+        stepCollide(terrain, entry.realm, position, entry.push.clampedLength(cap) + entry.hardPush,
+                    kMobWallRadius, 1.0);
         transform->position = position;
     }
 

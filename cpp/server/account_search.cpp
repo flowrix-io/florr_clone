@@ -61,12 +61,30 @@ const PetalConfig* findPetal(const std::string& word, const ContentRegistry& con
 
 /// The comparison at the front of `text`, and how many characters it took.
 std::size_t readCompare(const std::string& text, Compare& out) {
-    if (text.rfind(">=", 0) == 0) { out = Compare::AtLeast; return 2; }
-    if (text.rfind("<=", 0) == 0) { out = Compare::AtMost; return 2; }
-    if (text.rfind("==", 0) == 0) { out = Compare::Equal; return 2; }
-    if (text.rfind(">", 0) == 0) { out = Compare::Greater; return 1; }
-    if (text.rfind("<", 0) == 0) { out = Compare::Less; return 1; }
-    if (text.rfind("=", 0) == 0) { out = Compare::Equal; return 1; }
+    if (text.rfind(">=", 0) == 0) {
+        out = Compare::AtLeast;
+        return 2;
+    }
+    if (text.rfind("<=", 0) == 0) {
+        out = Compare::AtMost;
+        return 2;
+    }
+    if (text.rfind("==", 0) == 0) {
+        out = Compare::Equal;
+        return 2;
+    }
+    if (text.rfind(">", 0) == 0) {
+        out = Compare::Greater;
+        return 1;
+    }
+    if (text.rfind("<", 0) == 0) {
+        out = Compare::Less;
+        return 1;
+    }
+    if (text.rfind("=", 0) == 0) {
+        out = Compare::Equal;
+        return 1;
+    }
     return 0;
 }
 
@@ -133,7 +151,10 @@ constexpr double kDayMillis = 24 * 60 * kMinuteMillis;
 /// "2026-10-01t18:30", the text being lowercased -- which names its whole
 /// month, day or minute.
 bool readWhen(const std::string& text, Term& term) {
-    static constexpr struct { char unit; double millis; } kUnits[] = {
+    static constexpr struct {
+        char unit;
+        double millis;
+    } kUnits[] = {
         {'m', kMinuteMillis}, {'h', 60 * kMinuteMillis}, {'d', kDayMillis}, {'w', 7 * kDayMillis}};
     for (const auto& unit : kUnits) {
         if (text.empty() || text.back() != unit.unit) continue;
@@ -157,8 +178,7 @@ bool readWhen(const std::string& text, Term& term) {
         return true;
     };
     int year = 0, month = 0, day = 1, hour = 0, minute = 0;
-    if (!digits(0, 4, year) || text[4] != '-' || !digits(5, 2, month) || month < 1 ||
-        month > 12) {
+    if (!digits(0, 4, year) || text[4] != '-' || !digits(5, 2, month) || month < 1 || month > 12) {
         return false;
     }
     if (size >= 10 && (text[7] != '-' || !digits(8, 2, day) || day < 1 || day > 31)) return false;
@@ -169,8 +189,8 @@ bool readWhen(const std::string& text, Term& term) {
     const std::int64_t first =
         daysFromCivil(year, static_cast<unsigned>(month), static_cast<unsigned>(day));
     term.ago = false;
-    term.value = static_cast<double>(first) * kDayMillis + hour * 60 * kMinuteMillis +
-                 minute * kMinuteMillis;
+    term.value =
+        static_cast<double>(first) * kDayMillis + hour * 60 * kMinuteMillis + minute * kMinuteMillis;
     if (size == 7) {
         const std::int64_t next = daysFromCivil(month == 12 ? year + 1 : year,
                                                 month == 12 ? 1u : static_cast<unsigned>(month + 1), 1);
@@ -196,7 +216,9 @@ struct StoredField {
     const std::string& (*text)(const Account&);
 };
 
-double noNumber(const Account&) { return 0; }
+double noNumber(const Account&) {
+    return 0;
+}
 const std::string& noText(const Account&) {
     static const std::string kEmpty;
     return kEmpty;
@@ -206,7 +228,8 @@ const std::string& noText(const Account&) {
 // struct rather than the JSON so an unset field reads its default
 // (passwordChosen true, adminTier 1) instead of "absent".
 constexpr StoredField kStoredFields[] = {
-    {"id", "id", StoredKind::Text, noNumber, [](const Account& a) -> const std::string& { return a.id; }},
+    {"id", "id", StoredKind::Text, noNumber,
+     [](const Account& a) -> const std::string& { return a.id; }},
     {"username", "username", StoredKind::Text, noNumber,
      [](const Account& a) -> const std::string& { return a.username; }},
     {"isplaintext", "isPlainText", StoredKind::Flag,
@@ -253,8 +276,14 @@ const StoredField* findStoredField(const std::string& folded) {
 
 /// true/false, yes/no, on/off, 1/0.
 bool readFlagWord(const std::string& text, double& out) {
-    if (text == "true" || text == "yes" || text == "on" || text == "1") { out = 1; return true; }
-    if (text == "false" || text == "no" || text == "off" || text == "0") { out = 0; return true; }
+    if (text == "true" || text == "yes" || text == "on" || text == "1") {
+        out = 1;
+        return true;
+    }
+    if (text == "false" || text == "no" || text == "off" || text == "0") {
+        out = 0;
+        return true;
+    }
     return false;
 }
 
@@ -301,9 +330,14 @@ bool readStored(const StoredField& field, const std::string& word, bool compared
 /// is:admin, not:guest.
 bool readFlag(const std::string& word, Term& term, std::string& error) {
     const bool is = word.rfind("is:", 0) == 0;
-    static constexpr struct { const char* name; Field field; const char* label; } kFlags[] = {
-        {"admin", Field::Admin, "Admin"}, {"muted", Field::Muted, "Muted"},
-        {"guest", Field::Guest, "Guest"}, {"mod", Field::Moderator, "Chat moderator"}};
+    static constexpr struct {
+        const char* name;
+        Field field;
+        const char* label;
+    } kFlags[] = {{"admin", Field::Admin, "Admin"},
+                  {"muted", Field::Muted, "Muted"},
+                  {"guest", Field::Guest, "Guest"},
+                  {"mod", Field::Moderator, "Chat moderator"}};
     const std::string flag = word.substr(is ? 3 : 4);
     for (const auto& known : kFlags) {
         if (flag != known.name) continue;
@@ -317,8 +351,7 @@ bool readFlag(const std::string& word, Term& term, std::string& error) {
     return false;
 }
 
-bool readTerm(const std::string& word, const ContentRegistry& content, Term& term,
-              std::string& error) {
+bool readTerm(const std::string& word, const ContentRegistry& content, Term& term, std::string& error) {
     if (word.rfind("is:", 0) == 0 || word.rfind("not:", 0) == 0) {
         return readFlag(word, term, error);
     }
@@ -344,20 +377,24 @@ bool readTerm(const std::string& word, const ContentRegistry& content, Term& ter
             term.field = name == "created" ? Field::Created : Field::Active;
             term.label = name == "created" ? "Created" : "Active";
             if (compared && readWhen(operand, term)) return true;
-            error = "\"" + word + "\" needs a date or a time ago after the comparison, like " +
-                    spec + ">=2026-10-01 or " + spec + "<7d.";
+            error = "\"" + word + "\" needs a date or a time ago after the comparison, like " + spec +
+                    ">=2026-10-01 or " + spec + "<7d.";
             return false;
         }
-        static constexpr struct { const char* name; Field field; const char* label; } kNumbers[] = {
-            {"level", Field::Level, "Level"}, {"stars", Field::Stars, "Stars"},
-            {"xp", Field::Xp, "XP"}, {"streak", Field::Streak, "Streak"}};
+        static constexpr struct {
+            const char* name;
+            Field field;
+            const char* label;
+        } kNumbers[] = {{"level", Field::Level, "Level"},
+                        {"stars", Field::Stars, "Stars"},
+                        {"xp", Field::Xp, "XP"},
+                        {"streak", Field::Streak, "Streak"}};
         for (const auto& number : kNumbers) {
             if (name != number.name) continue;
             term.field = number.field;
             term.label = number.label;
             if (compared && readNumber(operand, term.value)) return true;
-            error = "\"" + word + "\" needs a number after the comparison, like " + spec +
-                    ">=10.";
+            error = "\"" + word + "\" needs a number after the comparison, like " + spec + ">=10.";
             return false;
         }
         // Any other field of the account record, by its name.
@@ -406,8 +443,7 @@ std::string agoText(double millis) {
 
 } // namespace
 
-bool parse(const std::string& text, const ContentRegistry& content, Query& out,
-           std::string& error) {
+bool parse(const std::string& text, const ContentRegistry& content, Query& out, std::string& error) {
     out = Query{};
     const std::string lowered = lowerCase(text);
     std::size_t at = 0;
@@ -442,17 +478,25 @@ double valueOf(const Term& term, const Subject& subject, int level) {
     const Account* account = subject.account;
     const PlayerRecord* record = subject.record;
     switch (term.field) {
-        case Field::Level: return level;
-        case Field::Stars: return record != nullptr ? record->stars : 0;
-        case Field::Xp: return record != nullptr ? record->totalXp : 0;
-        case Field::Streak: return record != nullptr ? record->dailyStreak : 0;
-        case Field::Admin: return account != nullptr && account->admin ? 1 : 0;
-        case Field::Muted: return account != nullptr && account->muted ? 1 : 0;
-        case Field::Guest: return account != nullptr && account->guest ? 1 : 0;
-        case Field::Moderator: return account != nullptr && account->chatModerator ? 1 : 0;
+        case Field::Level:
+            return level;
+        case Field::Stars:
+            return record != nullptr ? record->stars : 0;
+        case Field::Xp:
+            return record != nullptr ? record->totalXp : 0;
+        case Field::Streak:
+            return record != nullptr ? record->dailyStreak : 0;
+        case Field::Admin:
+            return account != nullptr && account->admin ? 1 : 0;
+        case Field::Muted:
+            return account != nullptr && account->muted ? 1 : 0;
+        case Field::Guest:
+            return account != nullptr && account->guest ? 1 : 0;
+        case Field::Moderator:
+            return account != nullptr && account->chatModerator ? 1 : 0;
         case Field::Created:
         case Field::Active: {
-            const std::int64_t at = account == nullptr            ? 0
+            const std::int64_t at = account == nullptr             ? 0
                                     : term.field == Field::Created ? account->createdAtMillis
                                                                    : account->lastActiveAtMillis;
             if (!term.ago) return static_cast<double>(at);
@@ -469,9 +513,12 @@ double valueOf(const Term& term, const Subject& subject, int level) {
             if (field->kind == StoredKind::Text) {
                 const std::string text = lowerCase(field->text(read));
                 switch (term.match) {
-                    case StoredMatch::Contains: return text.find(term.text) != std::string::npos;
-                    case StoredMatch::Equals: return text == term.text;
-                    default: return !text.empty();
+                    case StoredMatch::Contains:
+                        return text.find(term.text) != std::string::npos;
+                    case StoredMatch::Equals:
+                        return text == term.text;
+                    default:
+                        return !text.empty();
                 }
             }
             const double number = field->number(read);
@@ -513,7 +560,8 @@ double valueOf(const Term& term, const Subject& subject, int level) {
     if (!term.anyRarity) {
         countBucket(record->inventory[std::string(raritySaveKey(term.rarity))]);
     } else if (record->inventory.isObject()) {
-        for (const auto& entry : record->inventory.members()) countBucket(entry.second);
+        for (const auto& entry : record->inventory.members())
+            countBucket(entry.second);
     }
     return total;
 }
@@ -522,20 +570,30 @@ bool satisfies(const Term& term, double value) {
     if (term.span > 0) {
         const double end = term.value + term.span;
         switch (term.compare) {
-            case Compare::Greater: return value >= end;
-            case Compare::AtLeast: return value >= term.value;
-            case Compare::Less: return value < term.value;
-            case Compare::AtMost: return value < end;
-            case Compare::Equal: return value >= term.value && value < end;
+            case Compare::Greater:
+                return value >= end;
+            case Compare::AtLeast:
+                return value >= term.value;
+            case Compare::Less:
+                return value < term.value;
+            case Compare::AtMost:
+                return value < end;
+            case Compare::Equal:
+                return value >= term.value && value < end;
         }
         return false;
     }
     switch (term.compare) {
-        case Compare::Greater: return value > term.value;
-        case Compare::AtLeast: return value >= term.value;
-        case Compare::Less: return value < term.value;
-        case Compare::AtMost: return value <= term.value;
-        case Compare::Equal: return value == term.value;
+        case Compare::Greater:
+            return value > term.value;
+        case Compare::AtLeast:
+            return value >= term.value;
+        case Compare::Less:
+            return value < term.value;
+        case Compare::AtMost:
+            return value <= term.value;
+        case Compare::Equal:
+            return value == term.value;
     }
     return false;
 }
@@ -547,14 +605,13 @@ bool namesMatch(const Query& query, const Account& account) {
                        [&](const std::string& part) {
                            return name.find(part) != std::string::npos || id == part;
                        }) &&
-           std::all_of(query.ids.begin(), query.ids.end(), [&](const std::string& part) {
-               return id.find(part) != std::string::npos;
-           });
+           std::all_of(query.ids.begin(), query.ids.end(),
+                       [&](const std::string& part) { return id.find(part) != std::string::npos; });
 }
 
 bool exactMatch(const Query& query, const Account& account) {
-    return query.names.size() == 1 && (lowerCase(account.username) == query.names[0] ||
-                                       lowerCase(account.id) == query.names[0]);
+    return query.names.size() == 1 &&
+           (lowerCase(account.username) == query.names[0] || lowerCase(account.id) == query.names[0]);
 }
 
 bool termsMatch(const Query& query, const Subject& subject, std::vector<double>& values) {
@@ -591,15 +648,15 @@ std::string valueText(const Term& term, double value, const Account* account) {
             const StoredField* field = findStoredField(term.key);
             if (field == nullptr) return std::string();
             switch (field->kind) {
-                case StoredKind::Flag: return std::string();
+                case StoredKind::Flag:
+                    return std::string();
                 case StoredKind::Number:
-                    return account != nullptr ? countText(field->number(*account))
-                                              : countText(value);
+                    return account != nullptr ? countText(field->number(*account)) : countText(value);
                 case StoredKind::Time: {
                     if (term.match == StoredMatch::Number && term.ago) {
                         return std::isinf(value) ? "unset" : agoText(value);
                     }
-                    const double at = account != nullptr ? field->number(*account)
+                    const double at = account != nullptr                  ? field->number(*account)
                                       : term.match == StoredMatch::Number ? value
                                                                           : 0;
                     return at <= 0 ? "unset" : dateText(at);

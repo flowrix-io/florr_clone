@@ -193,7 +193,7 @@ void GameServer::sendDashboardPlayers(net::Connection& connection, const std::st
 
     struct Row {
         const Session* session;
-        std::string key;   ///< the account name, lower-cased, which is the order
+        std::string key; ///< the account name, lower-cased, which is the order
     };
     std::vector<Row> rows;
     for (const auto& entry : sessions_) {
@@ -297,12 +297,12 @@ void GameServer::sendDashboardInventory(net::Connection& connection, net::Connec
     w.u32(static_cast<std::uint32_t>(first));
     w.u32(static_cast<std::uint32_t>(total));
     w.u16(static_cast<std::uint16_t>(count));
-    for (std::size_t i = first; i < first + count; ++i) net::writeAdminDashboardStack(w, stacks[i]);
+    for (std::size_t i = first; i < first + count; ++i)
+        net::writeAdminDashboardStack(w, stacks[i]);
     connection.send(w);
 }
 
-void GameServer::sendDashboardResult(net::Connection& connection, bool ok,
-                                     const std::string& message) {
+void GameServer::sendDashboardResult(net::Connection& connection, bool ok, const std::string& message) {
     ByteWriter w = beginReply(AdminDashboardReply::Result);
     w.boolean(ok);
     w.str(message);
@@ -312,8 +312,8 @@ void GameServer::sendDashboardResult(net::Connection& connection, bool ok,
 void GameServer::sendControlState(const Session& controller) {
     net::Connection* connection = listener_.find(controller.connection);
     if (connection == nullptr) return;
-    const auto it = controller.controlling != 0 ? sessions_.find(controller.controlling)
-                                                : sessions_.end();
+    const auto it =
+        controller.controlling != 0 ? sessions_.find(controller.controlling) : sessions_.end();
     const bool active = it != sessions_.end();
     ByteWriter w = beginReply(AdminDashboardReply::Control);
     w.boolean(active);
@@ -403,8 +403,7 @@ bool GameServer::releaseFlower(Session& admin, std::string& answer) {
     const auto it = sessions_.find(admin.controlling);
     const std::string name = it != sessions_.end() ? it->second.username : std::string();
     endControl(admin, std::string(), true);
-    answer = name.empty() ? std::string("Flower control released.")
-                          : "Released " + name + "'s flower.";
+    answer = name.empty() ? std::string("Flower control released.") : "Released " + name + "'s flower.";
     return true;
 }
 
@@ -521,8 +520,7 @@ void GameServer::releaseOnAccountChange(Session& session, const std::string& inc
     // account is installed, so the line the squad is told names whoever
     // actually left; with the connection, because a sign-in as somebody else
     // is no forgetAccount() on the client and its party bar has to be told.
-    departSquad(session, listener_.find(session.connection),
-                squadDisplayName(squadIdOf(session)));
+    departSquad(session, listener_.find(session.connection), squadDisplayName(squadIdOf(session)));
 }
 
 } // namespace flix

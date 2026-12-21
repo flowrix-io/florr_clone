@@ -36,8 +36,7 @@ constexpr double kPetalDeathSeconds = 0.125;
 constexpr double kDpsWindowSeconds = 10.0;
 
 /// An explosion's smoke: white and three greys, white the most common.
-constexpr std::uint32_t kExplosionSmoke[] = {0xFFFFFFu, 0xFFFFFFu, 0xDCDCDCu, 0xB4B4B4u,
-                                             0x8C8C8Cu};
+constexpr std::uint32_t kExplosionSmoke[] = {0xFFFFFFu, 0xFFFFFFu, 0xDCDCDCu, 0xB4B4B4u, 0x8C8C8Cu};
 /// Its sparks: red, orange and yellow.
 constexpr std::uint32_t kExplosionSparks[] = {0xFF3B1Fu, 0xFF8A1Eu, 0xFFD43Bu};
 
@@ -113,7 +112,7 @@ inline double hash01(std::uint32_t a, std::uint32_t b) {
 /// Paints with `tint` on for as long as it lives, then puts back whatever the
 /// canvas had. A tint of alpha zero changes nothing.
 class ScopedColorTint {
-public:
+  public:
     ScopedColorTint(Canvas& canvas, Color tint) : canvas_(canvas), saved_(canvas.colorTint()) {
         if (tint.a != 0) canvas.setColorTint(tint);
     }
@@ -121,7 +120,7 @@ public:
     ScopedColorTint(const ScopedColorTint&) = delete;
     ScopedColorTint& operator=(const ScopedColorTint&) = delete;
 
-private:
+  private:
     Canvas& canvas_;
     Color saved_;
 };

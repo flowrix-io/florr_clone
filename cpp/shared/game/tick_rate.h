@@ -17,7 +17,8 @@ namespace detail {
 
 constexpr double ipow(double x, int n) {
     double r = 1.0;
-    for (int i = 0; i < n; ++i) r *= x;
+    for (int i = 0; i < n; ++i)
+        r *= x;
     return r;
 }
 
@@ -36,7 +37,9 @@ constexpr double iroot(double x, int n) {
     return y;
 }
 
-constexpr int gcd(int a, int b) { return b == 0 ? a : gcd(b, a % b); }
+constexpr int gcd(int a, int b) {
+    return b == 0 ? a : gcd(b, a % b);
+}
 
 /// x^(num/den) for a positive x.
 constexpr double rationalPow(double x, int num, int den) {
@@ -48,8 +51,10 @@ constexpr double kPi = 3.14159265358979323846;
 
 /// Taylor series after reducing to [-pi, pi]; exact enough for a constant.
 constexpr double cos(double x) {
-    while (x > kPi) x -= 2.0 * kPi;
-    while (x < -kPi) x += 2.0 * kPi;
+    while (x > kPi)
+        x -= 2.0 * kPi;
+    while (x < -kPi)
+        x += 2.0 * kPi;
     double term = 1.0, sum = 1.0;
     for (int k = 1; k < 30; ++k) {
         term *= -x * x / ((2.0 * k - 1.0) * (2.0 * k));
@@ -63,12 +68,17 @@ constexpr double acos(double c) {
     double lo = 0.0, hi = kPi;
     for (int i = 0; i < 100; ++i) {
         const double mid = 0.5 * (lo + hi);
-        if (cos(mid) > c) lo = mid; else hi = mid;
+        if (cos(mid) > c)
+            lo = mid;
+        else
+            hi = mid;
     }
     return 0.5 * (lo + hi);
 }
 
-constexpr double sqrt(double x) { return iroot(x, 2); }
+constexpr double sqrt(double x) {
+    return iroot(x, 2);
+}
 
 } // namespace detail
 
@@ -86,10 +96,8 @@ constexpr double frictionPerTick(double frictionAtReference, int referenceRate) 
 /// A push added every tick against a friction, restated from `referenceRate`
 /// so it settles at the same speed against frictionPerTick() of the same
 /// friction: what it settles at is push / friction.
-constexpr double pushPerTick(double pushAtReference, double frictionAtReference,
-                             int referenceRate) {
-    return pushAtReference / frictionAtReference *
-           frictionPerTick(frictionAtReference, referenceRate);
+constexpr double pushPerTick(double pushAtReference, double frictionAtReference, int referenceRate) {
+    return pushAtReference / frictionAtReference * frictionPerTick(frictionAtReference, referenceRate);
 }
 
 /// A kick applied on every tick a condition holds -- velocity added per tick,
@@ -104,8 +112,7 @@ constexpr double everyTickPerTick(double perTickAtReference, int referenceRate) 
 /// restating keeps the modulus over a second (retainedPerTick) and the angle
 /// turned through in a second, so the swing settles as fast and at the same
 /// frequency. The reference must be under-damped (a real swing).
-constexpr double ringPullPerTick(double keepAtReference, double pullAtReference,
-                                 int referenceRate) {
+constexpr double ringPullPerTick(double keepAtReference, double pullAtReference, int referenceRate) {
     const double theta = detail::acos((1.0 + keepAtReference - pullAtReference) /
                                       (2.0 * detail::sqrt(keepAtReference))) *
                          referenceRate / net::kTicksPerSecond;

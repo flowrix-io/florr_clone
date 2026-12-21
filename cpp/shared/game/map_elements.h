@@ -23,6 +23,8 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "shared/core/json.h"
@@ -84,11 +86,11 @@ double zoneArea(const Rect& bounds, const std::vector<Vec2>& polygon);
 
 enum class MapElementKind : std::uint8_t {
     Other = 0,
-    Spawn,         ///< a mob band: a tier and a distribution over some ground
-    PlayerSpawn,   ///< a rectangle a PLAYER may be put down in
-    Teleporter,    ///< a pad, which leads to another map
-    Npc,           ///< where a friendly NPC stands -- a point, or an area it
-                   ///< stands somewhere in
+    Spawn,       ///< a mob band: a tier and a distribution over some ground
+    PlayerSpawn, ///< a rectangle a PLAYER may be put down in
+    Teleporter,  ///< a pad, which leads to another map
+    Npc,         ///< where a friendly NPC stands -- a point, or an area it
+                 ///< stands somewhere in
 };
 
 /// One annotation, in world coordinates. The numbers are already world units --
@@ -303,9 +305,13 @@ struct MobDisc {
     double radius = 0.0;
 };
 
+// A server builds its collision shapes before the source map goes away.
+// Only the renderer needs the original layers and artwork after that.
+enum class MapArt { Keep, Discard };
+
 /// The annotation layer of ONE world map, loaded once beside its tile grid.
 class MapData {
-public:
+  public:
     /// Reads the object layers and the art of a Tiled `.tmj`. The one map
     /// loader there is; see shared/game/tiled_map.h.
     ///
@@ -316,13 +322,13 @@ public:
     /// The map's id is its file stem unless setId() already named it, so a map
     /// loaded straight off a path -- a test, a tool -- still resolves the
     /// defaults below rather than falling back to an empty string.
-    bool loadTiled(const std::string& path, std::string& errorOut,
-                   Realm realm = Realm::Overworld);
+    bool loadTiled(const std::string& path, std::string& errorOut, Realm realm = Realm::Overworld,
+                   MapArt art = MapArt::Keep);
     /// The same, from a map already read (see Terrain::loadTiledMap). `path`
     /// is still where it came from: the id defaults to its stem, and
     /// sourcePath() reports it.
     bool loadTiled(const TiledMap& map, const std::string& path, std::string& errorOut,
-                   Realm realm = Realm::Overworld);
+                   Realm realm = Realm::Overworld, MapArt art = MapArt::Keep);
 
     bool loaded() const { return !elements_.empty(); }
     const std::vector<MapElement>& elements() const { return elements_; }
@@ -517,7 +523,7 @@ public:
     TeleportStep stepTeleporters(Vec2 centre, double deltaSeconds, double nowMillis,
                                  TeleporterState& state) const;
 
-private:
+  private:
     /// WorldMaps resolves pad-to-pad links (`to`) into ordinary destinations
     /// once every map is loaded, which is the one write after adopt().
     friend class WorldMaps;
@@ -604,7 +610,7 @@ struct SpawnChoice {
 /// a file system, and a client and a server that disagree about which realm is
 /// which put players in the wrong world.
 class WorldMaps {
-public:
+  public:
     /// Loads every map named by `<dataDir>/maps.json` into `terrain` and into
     /// a MapData of its own.
     ///
@@ -618,7 +624,8 @@ public:
     /// A directory without maps.json is refused: the manifest is what names
     /// the maps and their realm order. The test harnesses and the offline
     /// build stage one like any other data directory.
-    bool load(const std::string& dataDir, Terrain* terrain, std::string& errorOut);
+    bool load(const std::string& dataDir, Terrain* terrain, std::string& errorOut,
+              MapArt art = MapArt::Keep);
 
     /// Installs a single already-loaded map as the overworld. For harnesses
     /// that build their world in memory rather than from a directory.
@@ -699,7 +706,7 @@ public:
     /// generated realm. The client bakes the same ground from its own.
     const std::shared_ptr<GeneratedWorld>& customWorld() const { return customWorld_; }
 
-private:
+  private:
     /// Rebuilds spawnChoices_ and warnings_ from the loaded maps.
     void index();
 
@@ -708,7 +715,7 @@ private:
     /// names no pad is reported and leaves the pad leading nowhere. Returns
     /// every pad some link arrives at, so an arrival-only pad is not reported
     /// as leading nowhere.
-    std::vector<const MapElement*> linkPads();
+    std::unordered_set<const MapElement*> linkPads();
 
     /// Points every pad on a prestige twin that leads to a plain map with a
     /// twin of its own at that twin instead, so a flower in the prestige world
@@ -716,6 +723,7 @@ private:
     void retargetPrestigePads();
 
     std::vector<MapData> maps_;
+    std::unordered_map<std::string, Realm> realmById_;
     /// Per map slot: the slot of its prestige twin, or -1.
     std::vector<int> twinSlot_;
     std::vector<SpawnChoice> spawnChoices_;

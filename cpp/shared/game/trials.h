@@ -37,14 +37,7 @@ inline constexpr double kTrialArenaRadius = 1200.0;
 inline constexpr double kTrialMinArenaRadius = 1000.0;
 inline constexpr const char* kTrialsSpawnChoice = "trials";
 
-enum class TrialPhase : std::uint8_t {
-    Idle = 0,
-    Active,
-    Intermission,
-    Preparing,
-    Complete,
-    Failed
-};
+enum class TrialPhase : std::uint8_t { Idle = 0, Active, Intermission, Preparing, Complete, Failed };
 enum class TrialChallenge : std::uint8_t { Defeat = 0, Timed };
 enum class TrialBuffKind : std::uint8_t {
     ProjectileDamage = 0,
@@ -71,15 +64,15 @@ inline double trialMobHealthScale(Rarity r) {
 inline int trialRarityIndex(int floor) {
     return std::clamp((floor - 1) / kTrialFloorsPerRarity, 0, kTrialRarityCount - 1);
 }
-inline Rarity trialRarity(int floor) { return static_cast<Rarity>(trialRarityIndex(floor)); }
+inline Rarity trialRarity(int floor) {
+    return static_cast<Rarity>(trialRarityIndex(floor));
+}
 /// How far from the centre a wave's mobs spawn: clear of the flower and its
 /// loadout, and far enough round the ring that `count` of them do not touch.
 inline double trialSpawnRadius(double mobRadius, int count) {
     const double clearance = 25.0 /* kPlayerBaseRadius */ + mobRadius + 500.0;
     constexpr double kPi = 3.14159265358979323846;
-    const double spacing = count > 1
-                               ? (mobRadius + 200.0) / std::sin(kPi / (2.0 * (count - 1)))
-                               : 0.0;
+    const double spacing = count > 1 ? (mobRadius + 200.0) / std::sin(kPi / (2.0 * (count - 1))) : 0.0;
     return std::max(clearance, spacing);
 }
 /// The chamber's disc for a wave: sized from the mobs actually in it, so small
@@ -91,7 +84,8 @@ inline double trialChamberRadius(double mobRadius, int count) {
 }
 inline double trialRewardPower(double base, int floor) {
     double result = 1.0;
-    for (int rung = 0; rung < trialRarityIndex(floor); ++rung) result *= base;
+    for (int rung = 0; rung < trialRarityIndex(floor); ++rung)
+        result *= base;
     return result;
 }
 inline double trialRewardFloorMultiplier(int floor) {
@@ -100,16 +94,19 @@ inline double trialRewardFloorMultiplier(int floor) {
 inline int trialBaseRewardStars(int floor) {
     // Star-shop prices grow by rarity too. A linear reward becomes irrelevant
     // at the top of the ladder, so each rarity triples the previous payout.
-    return static_cast<int>(25.0 * trialRewardPower(3.0, floor) *
-                            trialRewardFloorMultiplier(floor));
+    return static_cast<int>(25.0 * trialRewardPower(3.0, floor) * trialRewardFloorMultiplier(floor));
 }
 inline double trialBaseRewardXp(int floor) {
     // XP requirements span many orders of magnitude. Four times per rarity
     // keeps Eternal and Apex trials meaningful to endgame accounts.
     return 1500.0 * trialRewardPower(4.0, floor) * trialRewardFloorMultiplier(floor);
 }
-inline int trialFullRewardStars(int floor) { return trialBaseRewardStars(floor) / 2; }
-inline double trialFullRewardXp(int floor) { return trialBaseRewardXp(floor) * 0.5; }
+inline int trialFullRewardStars(int floor) {
+    return trialBaseRewardStars(floor) / 2;
+}
+inline double trialFullRewardXp(int floor) {
+    return trialBaseRewardXp(floor) * 0.5;
+}
 inline Rarity trialRewardRarity(int floor) {
     // Apex petals are too valuable for a repeatable monthly reward. One Apex
     // petal is represented by twenty of the same Eternal petal instead.
@@ -121,10 +118,11 @@ inline int trialRewardPetalMultiplier(int floor) {
 inline int trialBaseRewardPetals(int floor) {
     return (1 + std::max(1, floor) / 5) * trialRewardPetalMultiplier(floor);
 }
-inline int trialFullRewardPetals(int floor) { return trialRewardPetalMultiplier(floor); }
+inline int trialFullRewardPetals(int floor) {
+    return trialRewardPetalMultiplier(floor);
+}
 inline constexpr std::array<std::string_view, 10> kTrialRewardPetals{
-    "basic", "rose", "stinger", "light", "rock",
-    "cactus", "lightning", "missile", "jelly", "cutter",
+    "basic", "rose", "stinger", "light", "rock", "cactus", "lightning", "missile", "jelly", "cutter",
 };
 inline std::string_view trialRewardPetal(int floor) {
     if (floor >= 19) return "rock";
@@ -135,8 +133,12 @@ inline std::string_view trialRewardPetal(int floor) {
     const int offset = trialRarityIndex(floor) + kPermanentTrialEdition;
     return kTrialRewardPetals[static_cast<std::size_t>(offset) % kTrialRewardPetals.size()];
 }
-inline bool trialIsWaveFloor(int floor) { return floor % 2 == 0; }
-inline bool trialIsRefreshing(int floor) { return floor > kTrialPermanentFloorCount; }
+inline bool trialIsWaveFloor(int floor) {
+    return floor % 2 == 0;
+}
+inline bool trialIsRefreshing(int floor) {
+    return floor > kTrialPermanentFloorCount;
+}
 inline TrialChallenge trialChallenge(int floor, int chamber) {
     // Apex health makes a clock a loadout check rather than a fair challenge.
     // Its difficulty comes from survival and the deliberate multi-Apex waves.
@@ -201,18 +203,21 @@ inline double trialFailureSeconds(int floor, int chamber) {
 }
 inline const char* trialBuffLabel(TrialBuffKind buff) {
     switch (buff) {
-        case TrialBuffKind::ProjectileDamage: return "+20% projectile damage";
-        case TrialBuffKind::LightningDamage: return "+20% lightning damage";
+        case TrialBuffKind::ProjectileDamage:
+            return "+20% projectile damage";
+        case TrialBuffKind::LightningDamage:
+            return "+20% lightning damage";
         case TrialBuffKind::ProjectileCritical:
             return "Projectile hits crit for 1.5x damage once every 4 seconds";
-        case TrialBuffKind::AllDamage: return "+10% petal damage";
-        case TrialBuffKind::Count: break;
+        case TrialBuffKind::AllDamage:
+            return "+10% petal damage";
+        case TrialBuffKind::Count:
+            break;
     }
     return "No active blessing";
 }
 inline std::string trialFloorLabel(int floor) {
-    return std::string(rarityLabel(trialRarity(floor))) +
-           (trialIsWaveFloor(floor) ? " II" : " I");
+    return std::string(rarityLabel(trialRarity(floor))) + (trialIsWaveFloor(floor) ? " II" : " I");
 }
 
 } // namespace flix

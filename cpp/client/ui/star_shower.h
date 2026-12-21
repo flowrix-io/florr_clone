@@ -20,7 +20,7 @@
 namespace flix::ui {
 
 class StarShower {
-public:
+  public:
     /// Tops the sky up to twenty stars above the top edge of a view
     /// `viewWidth` wide. A shower already falling gets no more than that.
     void spawn(double viewWidth);
@@ -32,15 +32,15 @@ public:
     /// drops it rather than resuming it mid-air when it next opens.
     void clear() { stars_.clear(); }
 
-private:
+  private:
     struct Star {
         Vec2 at;
-        double vy = 0;          ///< pixels per frame at 60fps, as the reference stores it
+        double vy = 0; ///< pixels per frame at 60fps, as the reference stores it
         double rotation = 0;
         double spin = 0;
         double size = 0;
         double alpha = 0;
-        double life = 0;        ///< seconds left
+        double life = 0; ///< seconds left
         double maxLife = 0;
     };
 

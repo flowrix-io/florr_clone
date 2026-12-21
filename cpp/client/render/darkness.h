@@ -100,7 +100,7 @@ void gatherLights(const WorldView& view, Vec2 selfDrawn, const ContentRegistry* 
                   std::vector<LightSource>& out);
 
 class DarkMap {
-public:
+  public:
     struct Light {
         Vec2 position;
         double reach = 0;
@@ -126,8 +126,7 @@ public:
     /// Stage 2: multiplies everything `canvas` holds by the dark, `floor` out
     /// in it (see darknessFloor), lifted by `discs`. `camera` is the one the
     /// world was drawn through.
-    void shade(Canvas& canvas, const Camera& camera, const std::vector<LightDisc>& discs,
-               Color floor);
+    void shade(Canvas& canvas, const Camera& camera, const std::vector<LightDisc>& discs, Color floor);
 
     /// florr's breathe at `timeSeconds`: 1 to 1 + kLightBreathe.
     static double breathe(double timeSeconds);
@@ -139,7 +138,7 @@ public:
     void dropCanvasCaches() { layer_.reset(); }
 #endif
 
-private:
+  private:
     std::unordered_map<std::uint32_t, Light> lights_;
 #ifdef __EMSCRIPTEN__
     std::unique_ptr<Canvas> layer_;

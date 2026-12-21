@@ -46,16 +46,19 @@ void layDisc(std::vector<std::uint8_t>& mask, int width, int height, double cx, 
         const auto rim = [&](int x) {
             const double dx = x + 0.5 - cx;
             const double cover = clamp(outer - std::sqrt(dx * dx + dy2), 0.0, 1.0);
-            row[x] = static_cast<std::uint8_t>(
-                std::lround(row[x] * (1.0 - cover * kLightDiscAlpha)));
+            row[x] = static_cast<std::uint8_t>(std::lround(row[x] * (1.0 - cover * kLightDiscAlpha)));
         };
         if (ca > cb) {
-            for (int x = xa; x <= xb; ++x) rim(x);
+            for (int x = xa; x <= xb; ++x)
+                rim(x);
             continue;
         }
-        for (int x = xa; x < ca; ++x) rim(x);
-        for (int x = ca; x <= cb; ++x) row[x] = static_cast<std::uint8_t>((row[x] + 1) >> 1);
-        for (int x = cb + 1; x <= xb; ++x) rim(x);
+        for (int x = xa; x < ca; ++x)
+            rim(x);
+        for (int x = ca; x <= cb; ++x)
+            row[x] = static_cast<std::uint8_t>((row[x] + 1) >> 1);
+        for (int x = cb + 1; x <= xb; ++x)
+            rim(x);
     }
 }
 #endif
@@ -86,8 +89,8 @@ double lightReach(const RemoteEntity& entity, const ContentRegistry* content) {
             if ((entity.spawnFlags & net::SpawnIsPet) != 0) light = kPetLight;
             const MobConfig* config = content ? &content->mob(entity.typeIndex) : nullptr;
             if (config && config->emissive) {
-                light = std::max(light, config->lightRadius > 0 ? config->lightRadius
-                                                                 : kEmissiveMobLight);
+                light =
+                    std::max(light, config->lightRadius > 0 ? config->lightRadius : kEmissiveMobLight);
             }
             break;
         }
@@ -117,7 +120,8 @@ DarkMap::DarkMap() = default;
 DarkMap::~DarkMap() = default;
 
 void DarkMap::step(const std::vector<LightSource>& sources, double stepSeconds, bool snap) {
-    for (auto& [id, light] : lights_) light.present = false;
+    for (auto& [id, light] : lights_)
+        light.present = false;
     for (const LightSource& source : sources) {
         // A new light starts dark and eases in, as florr's does.
         Light& light = lights_[source.netId];
@@ -128,8 +132,10 @@ void DarkMap::step(const std::vector<LightSource>& sources, double stepSeconds, 
     for (auto it = lights_.begin(); it != lights_.end();) {
         Light& light = it->second;
         const double target = light.present ? 1.0 : 0.0;
-        if (snap) light.fade = target;
-        else easeToward(light.fade, target, kLightFadeSeconds, stepSeconds);
+        if (snap)
+            light.fade = target;
+        else
+            easeToward(light.fade, target, kLightFadeSeconds, stepSeconds);
         if (!light.present && light.fade < kLightForgottenBelow) {
             it = lights_.erase(it);
         } else {

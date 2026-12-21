@@ -96,12 +96,6 @@ void forEachBagStack(const Json& bag, Visit&& visit, std::optional<Rarity> only 
     }
 }
 
-// --- the Profile (profile.cpp) ----------------------------------------------
-
-/// Lists the bag or ledger cell (`index`, `rarity`) among `due` once, for the
-/// next ProfileDelta.
-void noteDue(std::vector<Session::ProfileCell>& due, std::uint16_t index, Rarity rarity);
-
 // --- the body (players.cpp) -------------------------------------------------
 
 /// The viewport a flower may claim: what its client reported, clamped to what

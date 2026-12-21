@@ -113,10 +113,13 @@ constexpr double kWorldMapFooter = 40.0;
 constexpr double kWorldMapButton = 34.0;
 
 std::uint64_t zoneKey(int i, int j) {
-    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(i)) << 32) | static_cast<std::uint32_t>(j);
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(i)) << 32) |
+           static_cast<std::uint32_t>(j);
 }
 
-int floorDivInt(int a, int b) { return a / b - ((a % b != 0) && ((a < 0) != (b < 0)) ? 1 : 0); }
+int floorDivInt(int a, int b) {
+    return a / b - ((a % b != 0) && ((a < 0) != (b < 0)) ? 1 : 0);
+}
 
 int zoneOfWorld(double at) {
     return static_cast<int>(std::clamp(std::floor(at / kZoneWorld), -1e9, 1e9));
@@ -137,32 +140,41 @@ std::uint32_t groundColour(const GeneratedWorld::Ground& g, int tx, int ty) {
     };
     const auto floorOf = [&](int biome) -> std::uint32_t {
         switch (biome) {
-            case Garden: return 0x1EA761u;        // grass_c_*.svg
-            case Desert: return 0xEADBB8u;        // desert_c_*.svg
-            case Ocean: return 0x88B0C9u;         // ocean_c_*.svg
-            case Computer: return 0x161616u;      // computer_ground_black.svg
+            case Garden:
+                return 0x1EA761u; // grass_c_*.svg
+            case Desert:
+                return 0xEADBB8u; // desert_c_*.svg
+            case Ocean:
+                return 0x88B0C9u; // ocean_c_*.svg
+            case Computer:
+                return 0x161616u; // computer_ground_black.svg
             case AntHell:
             case FireAntHell:
-            case Termite: return 0x8F5E3Eu;       // dirt2_c_*.svg
-            case Sewers: return 0x3A3A3Au;        // grate_c_0.svg, the walkway
-            case Infinite: return kRainbow[static_cast<std::size_t>(((tx + ty) % 12 + 12) % 12)];
-            case Jungle: return 0x3AA049u;        // grass2_c_*.svg
-            default: return 0x1EA761u;
+            case Termite:
+                return 0x8F5E3Eu; // dirt2_c_*.svg
+            case Sewers:
+                return 0x3A3A3Au; // grate_c_0.svg, the walkway
+            case Infinite:
+                return kRainbow[static_cast<std::size_t>(((tx + ty) % 12 + 12) % 12)];
+            case Jungle:
+                return 0x3AA049u; // grass2_c_*.svg
+            default:
+                return 0x1EA761u;
         }
     };
     if (g.cell == Wall) {
-        if (g.kind == KindChip) return 0x1F2A35u;                      // microchip.svg
+        if (g.kind == KindChip) return 0x1F2A35u; // microchip.svg
         if (g.kind == KindWater) {
-            if (g.biome == Sewers) return 0x666633u;                   // sewage_c_0.svg
-            if (g.biome == Computer) return 0x00A8D4u;                 // water_computer.svg
-            return 0x3F91CCu;                                          // water_c_0.svg
+            if (g.biome == Sewers) return 0x666633u;   // sewage_c_0.svg
+            if (g.biome == Computer) return 0x00A8D4u; // water_computer.svg
+            return 0x3F91CCu;                          // water_c_0.svg
         }
-        if (g.biome == Computer) return 0x1FB81Fu;                     // computer_ground_green.svg
-        if (g.biome == Infinite) return 0xF1EDFCu;                     // prism_c_0.svg
-        return 0x4F3422u;                                              // dirt_c_0.svg
+        if (g.biome == Computer) return 0x1FB81Fu; // computer_ground_green.svg
+        if (g.biome == Infinite) return 0xF1EDFCu; // prism_c_0.svg
+        return 0x4F3422u;                          // dirt_c_0.svg
     }
     if (g.cell == Tunnel && g.kind == KindWater && g.biome != Sewers && g.biome != Computer)
-        return 0x6E4B1Au;                                              // bridge_c_*.svg
+        return 0x6E4B1Au; // bridge_c_*.svg
     return floorOf(g.biome);
 }
 
@@ -200,9 +212,10 @@ void eachOutlineLoop(const std::vector<Vec2>& polygon, Fn&& loop) {
     while (i < polygon.size()) {
         const std::size_t start = i;
         std::size_t k = i + 1;
-        while (k < polygon.size() && !same(polygon[k], polygon[start])) ++k;
-        if (k >= polygon.size()) return;   // a loop that never closes: nothing to draw
-        loop(start, k);                    // [start, k]: k repeats the loop's head
+        while (k < polygon.size() && !same(polygon[k], polygon[start]))
+            ++k;
+        if (k >= polygon.size()) return; // a loop that never closes: nothing to draw
+        loop(start, k);                  // [start, k]: k repeats the loop's head
         i = k + 1;
         // After every loop but the first, the bridge back to its head.
         if (!firstLoop && i < polygon.size() && same(polygon[i], first)) ++i;
@@ -213,7 +226,8 @@ void eachOutlineLoop(const std::vector<Vec2>& polygon, Fn&& loop) {
 } // namespace
 
 Rect App::minimapRect() const {
-    return Rect{window_.width() - kMinimapSize - kMinimapPadding, kMinimapPadding, kMinimapSize, kMinimapSize};
+    return Rect{window_.width() - kMinimapSize - kMinimapPadding, kMinimapPadding, kMinimapSize,
+                kMinimapSize};
 }
 
 bool App::worldMapAvailable() const {
@@ -227,14 +241,16 @@ App::WorldMapLayout App::worldMapLayout() const {
     const double h = std::max(280.0, window_.height() - kWorldMapMargin * 2.0);
     layout.panel = Rect{window_.width() * 0.5 - w * 0.5, window_.height() * 0.5 - h * 0.5, w, h};
     const double inset = kMenuBorder + 12.0;
-    layout.map = Rect{layout.panel.x + inset, layout.panel.y + kWorldMapHeader, layout.panel.w - inset * 2.0,
-                      layout.panel.h - kWorldMapHeader - kWorldMapFooter - kMenuBorder};
+    layout.map =
+        Rect{layout.panel.x + inset, layout.panel.y + kWorldMapHeader, layout.panel.w - inset * 2.0,
+             layout.panel.h - kWorldMapHeader - kWorldMapFooter - kMenuBorder};
     const double bx = layout.map.right() - 10.0 - kWorldMapButton;
     layout.zoomIn = Rect{bx, layout.map.y + 10.0, kWorldMapButton, kWorldMapButton};
     layout.zoomOut = Rect{bx, layout.zoomIn.bottom() + 6.0, kWorldMapButton, kWorldMapButton};
     layout.recentre = Rect{bx, layout.zoomOut.bottom() + 6.0, kWorldMapButton, kWorldMapButton};
-    layout.explore = Rect{layout.panel.x + inset, layout.panel.y + (kWorldMapHeader - kExploreChipH) * 0.5,
-                          kExploreChipW, kExploreChipH};
+    layout.explore =
+        Rect{layout.panel.x + inset, layout.panel.y + (kWorldMapHeader - kExploreChipH) * 0.5,
+             kExploreChipW, kExploreChipH};
     return layout;
 }
 
@@ -257,7 +273,8 @@ double worldMapOpenScale(const Rect& map) {
 
 /// The zones the map draws for an inset of `map` centred on `centre` at
 /// `scale`: those in view and a zone round them, as drawWorldMap bakes.
-void worldMapZonesInView(const Rect& map, Vec2 centre, double scale, int& zx0, int& zy0, int& zx1, int& zy1) {
+void worldMapZonesInView(const Rect& map, Vec2 centre, double scale, int& zx0, int& zy0, int& zx1,
+                         int& zy1) {
     const Vec2 middle{map.x + map.w * 0.5, map.y + map.h * 0.5};
     const auto toWorld = [&](Vec2 screen) { return centre + (screen - middle) * (1.0 / scale); };
     const Vec2 topLeft = toWorld({map.x, map.y});
@@ -347,13 +364,15 @@ bool App::updateWorldMap() {
     }
     if (worldMapDragging_) {
         if (window_.mouseDown(MouseButton::Left)) {
-            worldMapCentre_ = worldMapDragCentre_ - (mouse - worldMapDragFrom_) * (1.0 / worldMapScale_);
+            worldMapCentre_ =
+                worldMapDragCentre_ - (mouse - worldMapDragFrom_) * (1.0 / worldMapScale_);
         } else {
             worldMapDragging_ = false;
         }
     }
     const double wheel = window_.wheelDelta();
-    if (wheel != 0.0 && hit(layout.map, mouse)) zoomAbout(std::pow(kWorldMapZoomStep, std::clamp(wheel, -4.0, 4.0)), mouse);
+    if (wheel != 0.0 && hit(layout.map, mouse))
+        zoomAbout(std::pow(kWorldMapZoomStep, std::clamp(wheel, -4.0, 4.0)), mouse);
 
     // Kept on the realm: the view never wanders past the world's edge.
     const double reach = kEndlessReachTiles * kTileSize;
@@ -366,8 +385,8 @@ void App::prebakeWorldMap() {
     if (worldMapOpen_ || !worldMapAvailable() || !net_.selfPlaced()) return;
     const WorldMapLayout layout = worldMapLayout();
     int zx0 = 0, zy0 = 0, zx1 = 0, zy1 = 0;
-    worldMapZonesInView(layout.map, net_.view().selfDrawnPosition(), worldMapOpenScale(layout.map), zx0, zy0, zx1,
-                        zy1);
+    worldMapZonesInView(layout.map, net_.view().selfDrawnPosition(), worldMapOpenScale(layout.map), zx0,
+                        zy0, zx1, zy1);
     bakeWorldMapZones(zx0, zy0, zx1, zy1, kWorldMapPrebakeMillis);
 }
 
@@ -387,14 +406,16 @@ void App::noteWorldMapAnswers() {
         discovered.y1 == noted[3]) {
         return;
     }
-    noted[0] = discovered.x0, noted[1] = discovered.y0, noted[2] = discovered.x1, noted[3] = discovered.y1;
+    noted[0] = discovered.x0, noted[1] = discovered.y0, noted[2] = discovered.x1,
+    noted[3] = discovered.y1;
     if (discovered.x1 < discovered.x0 || discovered.y1 < discovered.y0) return;
     // Bounded by the query's own cap; the set is let go once it grows large.
     if (worldMapAnswered_.size() > 200000) worldMapAnswered_.clear();
     const int x1 = std::min(discovered.x1, discovered.x0 + kDiscoveryQueryMaxZones - 1);
     const int y1 = std::min(discovered.y1, discovered.y0 + kDiscoveryQueryMaxZones - 1);
     for (int j = discovered.y0; j <= y1; ++j)
-        for (int i = discovered.x0; i <= x1; ++i) worldMapAnswered_.insert(zoneKey(i, j));
+        for (int i = discovered.x0; i <= x1; ++i)
+            worldMapAnswered_.insert(zoneKey(i, j));
     ++worldMapAnsweredGeneration_;
 }
 
@@ -415,7 +436,8 @@ void App::bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1, double budgetMil
         const int tx = floorDivInt(i, kWorldMapTileZones), ty = floorDivInt(j, kWorldMapTileZones);
         const auto found = worldMapGround_.find(zoneKey(tx, ty));
         if (found == worldMapGround_.end()) return false;
-        const int bit = (i - tx * kWorldMapTileZones) + (j - ty * kWorldMapTileZones) * kWorldMapTileZones;
+        const int bit =
+            (i - tx * kWorldMapTileZones) + (j - ty * kWorldMapTileZones) * kWorldMapTileZones;
         return ((found->second.painted >> bit) & 1u) != 0;
     };
     const int cx = (zx0 + zx1) / 2, cy = (zy0 + zy1) / 2;
@@ -434,10 +456,12 @@ void App::bakeWorldMapZones(int zx0, int zy0, int zx1, int zy1, double budgetMil
         const int i = zone.second.first, j = zone.second.second;
         // The areas, then the ground under them: the areas read the same
         // generator chunks, so the ground finds them still cached.
-        if (worldMapZones_.count(zoneKey(i, j)) == 0) worldMapZones_.emplace(zoneKey(i, j), world.zoneSections(i, j));
+        if (worldMapZones_.count(zoneKey(i, j)) == 0)
+            worldMapZones_.emplace(zoneKey(i, j), world.zoneSections(i, j));
         if (!groundPainted(i, j)) paintWorldMapGround(i, j);
         const double spent =
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
+                .count();
         if (spent >= budgetMillis) break;
     }
     // Let go of zones far from the view once too many are kept.
@@ -508,7 +532,8 @@ void App::celebrateDiscoveries() {
             }
         }
         const Rarity rarity = static_cast<Rarity>(std::clamp(tier, 0, kLadderRarityCount - 1));
-        captionFx_.burst({0.0, 0.0}, rarity, kDiscoveryBurstMultiplier * slotBurstGrains(rarity), kDiscoveryBurst);
+        captionFx_.burst({0.0, 0.0}, rarity, kDiscoveryBurstMultiplier * slotBurstGrains(rarity),
+                         kDiscoveryBurst);
         captionPopAt_ = renderClockMillis();
         if (worldMapCelebrations_.size() >= kMaxDiscoveryCelebrations)
             worldMapCelebrations_.erase(worldMapCelebrations_.begin());
@@ -545,7 +570,9 @@ void App::drawWorldMap(Canvas& canvas) {
     const double scale = worldMapScale_ > 0.0 ? worldMapScale_ : 1e-3;
     const Vec2 middle{map.x + map.w * 0.5, map.y + map.h * 0.5};
     const auto toScreen = [&](Vec2 world) { return middle + (world - worldMapCentre_) * scale; };
-    const auto toWorld = [&](Vec2 screen) { return worldMapCentre_ + (screen - middle) * (1.0 / scale); };
+    const auto toWorld = [&](Vec2 screen) {
+        return worldMapCentre_ + (screen - middle) * (1.0 / scale);
+    };
 
     canvas.save();
     // The world behind is dimmed, as every modal card dims it.
@@ -600,7 +627,8 @@ void App::drawWorldMap(Canvas& canvas) {
             const auto found = worldMapGround_.find(zoneKey(tx, ty));
             if (found == worldMapGround_.end() || !found->second.picture) continue;
             found->second.drawnOn = worldMapFrame_;
-            const Vec2 at = toScreen({tx * kWorldMapTileZones * kZoneWorld, ty * kWorldMapTileZones * kZoneWorld});
+            const Vec2 at =
+                toScreen({tx * kWorldMapTileZones * kZoneWorld, ty * kWorldMapTileZones * kZoneWorld});
             canvas.save();
             canvas.translate(static_cast<float>(at.x), static_cast<float>(at.y));
             canvas.scale(pixelsPerTile, pixelsPerTile);
@@ -622,9 +650,10 @@ void App::drawWorldMap(Canvas& canvas) {
             int baked = 0;
             for (int j = 0; j < kWorldMapTileZones; ++j)
                 for (int i = 0; i < kWorldMapTileZones; ++i)
-                    baked += static_cast<int>(
-                        worldMapZones_.count(zoneKey(tx * kWorldMapTileZones + i, ty * kWorldMapTileZones + j)));
-            const Vec2 origin{tx * kWorldMapTileZones * kZoneWorld, ty * kWorldMapTileZones * kZoneWorld};
+                    baked += static_cast<int>(worldMapZones_.count(
+                        zoneKey(tx * kWorldMapTileZones + i, ty * kWorldMapTileZones + j)));
+            const Vec2 origin{tx * kWorldMapTileZones * kZoneWorld,
+                              ty * kWorldMapTileZones * kZoneWorld};
             if (tile.zonesBaked != baked || tile.discoveredSeen != discovered.keys.size() ||
                 tile.answeredSeen != worldMapAnsweredGeneration_) {
                 tile.zonesBaked = baked;
@@ -644,8 +673,8 @@ void App::drawWorldMap(Canvas& canvas) {
                 };
                 for (int j = 0; j < kWorldMapTileZones; ++j) {
                     for (int i = 0; i < kWorldMapTileZones; ++i) {
-                        const auto found =
-                            worldMapZones_.find(zoneKey(tx * kWorldMapTileZones + i, ty * kWorldMapTileZones + j));
+                        const auto found = worldMapZones_.find(
+                            zoneKey(tx * kWorldMapTileZones + i, ty * kWorldMapTileZones + j));
                         if (found == worldMapZones_.end()) continue;
                         // Not yet answered for: an area found already is
                         // shown, the rest are black until the answer comes.
@@ -658,17 +687,24 @@ void App::drawWorldMap(Canvas& canvas) {
                                                               : kNotLoadedFill);
                             for (std::size_t k = 0; k < section.polygon.size(); ++k) {
                                 const Vec2 p = local(section.polygon[k]);
-                                if (k == 0) fill.moveTo(static_cast<float>(p.x), static_cast<float>(p.y));
-                                else fill.lineTo(static_cast<float>(p.x), static_cast<float>(p.y));
+                                if (k == 0)
+                                    fill.moveTo(static_cast<float>(p.x), static_cast<float>(p.y));
+                                else
+                                    fill.lineTo(static_cast<float>(p.x), static_cast<float>(p.y));
                             }
                             eachOutlineLoop(section.polygon, [&](std::size_t from, std::size_t to) {
                                 for (std::size_t k = from; k <= to; ++k) {
                                     const Vec2 p = local(section.polygon[k]);
-                                    if (k == from) tile.outlines.moveTo(static_cast<float>(p.x), static_cast<float>(p.y));
-                                    else tile.outlines.lineTo(static_cast<float>(p.x), static_cast<float>(p.y));
+                                    if (k == from)
+                                        tile.outlines.moveTo(static_cast<float>(p.x),
+                                                             static_cast<float>(p.y));
+                                    else
+                                        tile.outlines.lineTo(static_cast<float>(p.x),
+                                                             static_cast<float>(p.y));
                                 }
                             });
-                            if (known) tile.labels.push_back({section.label, section.name, section.tier});
+                            if (known)
+                                tile.labels.push_back({section.label, section.name, section.tier});
                         }
                     }
                 }
@@ -679,8 +715,9 @@ void App::drawWorldMap(Canvas& canvas) {
             canvas.scale(pixelsPerTile, pixelsPerTile);
             for (const auto& fill : tile.fills) {
                 setFill(canvas, fill.first,
-                        fill.first == kUndiscoveredFill || fill.first == kNotLoadedFill ? kUndiscoveredAlpha
-                                                                                        : kDiscoveredAlpha);
+                        fill.first == kUndiscoveredFill || fill.first == kNotLoadedFill
+                            ? kUndiscoveredAlpha
+                            : kDiscoveredAlpha);
                 canvas.fill(fill.second, "evenodd");
             }
             setStroke(canvas, kInk, 0.35);
@@ -696,7 +733,8 @@ void App::drawWorldMap(Canvas& canvas) {
     // time the map shows it, and its outline glowing in the tier's colour.
     {
         const double fxNow = renderClockMillis();
-        const double dtMs = worldMapFxClock_ < 0.0 ? 0.0 : std::clamp(fxNow - worldMapFxClock_, 0.0, 100.0);
+        const double dtMs =
+            worldMapFxClock_ < 0.0 ? 0.0 : std::clamp(fxNow - worldMapFxClock_, 0.0, 100.0);
         worldMapFxClock_ = fxNow;
         const auto sectionOf = [&](std::uint64_t key) -> const GeneratedSection* {
             int i = 0, j = 0;
@@ -714,23 +752,28 @@ void App::drawWorldMap(Canvas& canvas) {
                 if (section == nullptr) continue;
                 const Vec2 at = toScreen(section->label);
                 if (!hit(map, at)) continue;
-                const Rarity rarity = static_cast<Rarity>(std::clamp(section->tier, 0, kLadderRarityCount - 1));
+                const Rarity rarity =
+                    static_cast<Rarity>(std::clamp(section->tier, 0, kLadderRarityCount - 1));
                 c.burst = true;
                 c.burstAt = fxNow;
                 c.label = section->label;
-                c.fx.burst({0.0, 0.0}, rarity, kDiscoveryBurstMultiplier * slotBurstGrains(rarity), kDiscoveryBurst);
+                c.fx.burst({0.0, 0.0}, rarity, kDiscoveryBurstMultiplier * slotBurstGrains(rarity),
+                           kDiscoveryBurst);
             }
             const double since = fxNow - c.burstAt;
             if (section != nullptr && since < kDiscoveryGlowMillis && section->polygon.size() >= 3) {
                 const double glow = 1.0 - since / kDiscoveryGlowMillis;
-                const Rarity rarity = static_cast<Rarity>(std::clamp(section->tier, 0, kLadderRarityCount - 1));
+                const Rarity rarity =
+                    static_cast<Rarity>(std::clamp(section->tier, 0, kLadderRarityCount - 1));
                 canvas.save();
                 canvas.beginPath();
                 eachOutlineLoop(section->polygon, [&](std::size_t from, std::size_t to) {
                     for (std::size_t k = from; k <= to; ++k) {
                         const Vec2 p = toScreen(section->polygon[k]);
-                        if (k == from) canvas.moveTo(static_cast<float>(p.x), static_cast<float>(p.y));
-                        else canvas.lineTo(static_cast<float>(p.x), static_cast<float>(p.y));
+                        if (k == from)
+                            canvas.moveTo(static_cast<float>(p.x), static_cast<float>(p.y));
+                        else
+                            canvas.lineTo(static_cast<float>(p.x), static_cast<float>(p.y));
                     }
                 });
                 setStroke(canvas, rarityColor(rarity), glow);
@@ -796,10 +839,12 @@ void App::drawWorldMap(Canvas& canvas) {
             return;
         }
         setFill(canvas, fill);
-        canvas.fillCircle(static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(radius));
+        canvas.fillCircle(static_cast<float>(at.x), static_cast<float>(at.y),
+                          static_cast<float>(radius));
         setStroke(canvas, kInk);
         canvas.setLineWidth(1.5f);
-        canvas.strokeCircle(static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(radius));
+        canvas.strokeCircle(static_cast<float>(at.x), static_cast<float>(at.y),
+                            static_cast<float>(radius));
     };
     dot(endlessMap->endless()->door(), 6.0, 0x00FF00u);
     if (net_.checkpoints().known) {
@@ -810,13 +855,16 @@ void App::drawWorldMap(Canvas& canvas) {
     for (const auto& entry : net_.view().entities()) {
         const RemoteEntity& entity = entry.second;
         if (entity.kind != net::EntityKind::Player || entity.isSelf()) continue;
-        if (squad.contains(entry.first)) dot(entity.position, 5.0, 0xFF69B4u);
-        else if (net_.isGuildmate(entry.first)) dot(entity.position, 5.0, 0xFFA726u);
+        if (squad.contains(entry.first))
+            dot(entity.position, 5.0, 0xFF69B4u);
+        else if (net_.isGuildmate(entry.first))
+            dot(entity.position, 5.0, 0xFFA726u);
     }
     dot(net_.view().selfDrawnPosition(), 7.0, kMinimapSelfColor);
 
     // What is under the pointer, in a tag beside it.
-    const bool overButtons = hit(layout.zoomIn, mouse) || hit(layout.zoomOut, mouse) || hit(layout.recentre, mouse);
+    const bool overButtons =
+        hit(layout.zoomIn, mouse) || hit(layout.zoomOut, mouse) || hit(layout.recentre, mouse);
     if (hit(map, mouse) && !overButtons && !worldMapDragging_) {
         const Vec2 world = toWorld(mouse);
         const int zi = zoneOfWorld(world.x), zj = zoneOfWorld(world.y);
@@ -836,8 +884,11 @@ void App::drawWorldMap(Canvas& canvas) {
         if (under != nullptr) {
             const bool known = discovered.keys.count(under->key) != 0;
             const std::string label =
-                known ? under->name + "  -  Difficulty " + std::to_string(static_cast<int>(under->difficulty)) + " (" +
-                            rarityLabel(static_cast<Rarity>(std::clamp(under->tier, 0, kLadderRarityCount - 1))) + ")"
+                known ? under->name + "  -  Difficulty " +
+                            std::to_string(static_cast<int>(under->difficulty)) + " (" +
+                            rarityLabel(static_cast<Rarity>(
+                                std::clamp(under->tier, 0, kLadderRarityCount - 1))) +
+                            ")"
                       : std::string("Undiscovered area");
             TextStyle tagText = labelStyle(13.0, kPaper);
             tagText.align = Align::Left;
@@ -851,7 +902,7 @@ void App::drawWorldMap(Canvas& canvas) {
             text(canvas, label, tag.x + 8.0, tag.y + tag.h * 0.5, tagText);
         }
     }
-    canvas.restore();   // the inset's clip
+    canvas.restore(); // the inset's clip
 
     // The zoom and recentre buttons, in the inset's corner.
     ButtonStyle control;
@@ -874,8 +925,9 @@ void App::drawWorldMap(Canvas& canvas) {
         const bool over = hit(layout.explore, mouse);
         chip(canvas, layout.explore, exploring ? "Exploring: On" : "Exploring: Off", over, style);
         if (over) {
-            const std::string tip = exploring ? "The areas you walk into are discovered for everybody's map"
-                                              : "Turn on to discover the areas you walk into";
+            const std::string tip = exploring
+                                        ? "The areas you walk into are discovered for everybody's map"
+                                        : "Turn on to discover the areas you walk into";
             TextStyle tipText = labelStyle(13.0, kPaper);
             tipText.align = Align::Left;
             const double tipW = textWidth(canvas, tip, tipText.size) + 16.0;
@@ -895,10 +947,10 @@ void App::drawWorldMap(Canvas& canvas) {
     footer.align = Align::Left;
     const double footerY = map.bottom() + kWorldMapFooter * 0.5;
     double x = map.x;
-    const std::string count = discovered.known
-                                  ? std::to_string(discovered.total) +
-                                        (discovered.total == 1 ? " area" : " areas") + " discovered by all players"
-                                  : std::string("Loading discovered areas...");
+    const std::string count = discovered.known ? std::to_string(discovered.total) +
+                                                     (discovered.total == 1 ? " area" : " areas") +
+                                                     " discovered by all players"
+                                               : std::string("Loading discovered areas...");
     text(canvas, count, x, footerY, footer);
     x += textWidth(canvas, count, footer.size) + 24.0;
     const auto swatch = [&](std::uint32_t colour, const std::string& label) {
@@ -915,7 +967,8 @@ void App::drawWorldMap(Canvas& canvas) {
     TextStyle hint = footer;
     hint.align = Align::Right;
     hint.size = 12.0;
-    if (x + 200.0 < map.right()) text(canvas, "Drag to move, scroll to zoom", map.right(), footerY, hint);
+    if (x + 200.0 < map.right())
+        text(canvas, "Drag to move, scroll to zoom", map.right(), footerY, hint);
 
     panelClose(canvas, closeButtonRect(panel), hit(closeButtonHit(panel, window_), mouse));
     canvas.restore();

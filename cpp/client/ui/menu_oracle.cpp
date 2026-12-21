@@ -143,10 +143,10 @@ bool OraclePanel::render(MenuContext& ctx) {
     // frame ahead of the result would empty the slot under its own animation.
     if (phase_ != Phase::Pulsing && knownPetal(stagedPetal_)) {
         const int cost = oracleCraftCost(stagedRarity_);
-        const int affordable =
-            cost > 0 ? static_cast<int>(profile.stackCount(stagedPetal_, stagedRarity_) /
-                                        static_cast<std::uint32_t>(cost))
-                     : 0;
+        const int affordable = cost > 0
+                                   ? static_cast<int>(profile.stackCount(stagedPetal_, stagedRarity_) /
+                                                      static_cast<std::uint32_t>(cost))
+                                   : 0;
         if (affordable < crafts_) {
             crafts_ = affordable;
             if (crafts_ <= 0) stagedPetal_ = kNoPetal;
@@ -181,8 +181,7 @@ bool OraclePanel::render(MenuContext& ctx) {
     }
     shownTile.timeSeconds = now;
     // Lit under the cursor only while the slot is at rest.
-    shownTile.hovered =
-        motion_.spin() < 0.05 && phase_ == Phase::Idle && card.slotRect.contains(mouse);
+    shownTile.hovered = motion_.spin() < 0.05 && phase_ == Phase::Idle && card.slotRect.contains(mouse);
     ItemTile upgradeTile;
     upgradeTile.petalIndex = resultPetal_;
     upgradeTile.rarity = resultRarity_;
@@ -192,8 +191,8 @@ bool OraclePanel::render(MenuContext& ctx) {
         return (static_cast<std::uint32_t>(petal) << 8) |
                static_cast<std::uint32_t>(rarityIndex(rarity));
     };
-    motion_.drawSlotScene(canvas, ctx.sprites, card, kOracleSkin, (now - phaseStarted_) * 1000.0,
-                          dtMs, !upgraded && knownPetal(shown) ? &shownTile : nullptr,
+    motion_.drawSlotScene(canvas, ctx.sprites, card, kOracleSkin, (now - phaseStarted_) * 1000.0, dtMs,
+                          !upgraded && knownPetal(shown) ? &shownTile : nullptr,
                           key(shown, shownRarity), upgraded ? &upgradeTile : nullptr,
                           key(resultPetal_, resultRarity_) | 0x80000000u, kBurst);
 
@@ -210,8 +209,7 @@ bool OraclePanel::render(MenuContext& ctx) {
     // florr's grey button at rest, and the colour of the tier being bought
     // once there is something to buy -- the forge's rule, so the faces of the
     // menu answer "is anything staged" the same way.
-    const bool canCraft =
-        !waiting && phase_ == Phase::Idle && knownPetal(stagedPetal_) && crafts_ > 0;
+    const bool canCraft = !waiting && phase_ == Phase::Idle && knownPetal(stagedPetal_) && crafts_ > 0;
     const bool overButton = card.button.contains(mouse);
     drawSlotButton(canvas, card.button, "Craft",
                    canCraft ? std::optional<std::uint32_t>(rarityColor(upgradeRarity(stagedRarity_)))
@@ -232,27 +230,27 @@ bool OraclePanel::render(MenuContext& ctx) {
     // While the oracle is not taking crafts, EVERY stack is on grey and says
     // only how many there are: there is no price to be short of until the
     // wait is over.
-    const std::uint32_t held =
-        knownPetal(stagedPetal_)
-            ? static_cast<std::uint32_t>(std::max(0, crafts_)) *
-                  static_cast<std::uint32_t>(oracleCraftCost(stagedRarity_))
-            : 0u;
-    const std::optional<SlotGrid::Pick> hovered = grid_.render(
-        ctx, card, kOracleSkin, false,
-        [&](std::uint16_t petalIndex, Rarity rarity, std::uint32_t owned) {
-            SlotCell cell;
-            cell.count = owned;
-            if (petalIndex == stagedPetal_ && rarity == stagedRarity_) {
-                cell.count = owned > held ? owned - held : 0;
-            }
-            const std::uint32_t price =
-                static_cast<std::uint32_t>(std::max(1, oracleCraftCost(rarity)));
-            cell.greyed = waiting || cell.count < price;
-            cell.badge = waiting ? "x" + stackCountText(cell.count)
-                                 : stackCountText(cell.count) + "/" + std::to_string(price);
-            cell.badgeCentred = true;
-            return cell;
-        });
+    const std::uint32_t held = knownPetal(stagedPetal_)
+                                   ? static_cast<std::uint32_t>(std::max(0, crafts_)) *
+                                         static_cast<std::uint32_t>(oracleCraftCost(stagedRarity_))
+                                   : 0u;
+    const std::optional<SlotGrid::Pick> hovered =
+        grid_.render(ctx, card, kOracleSkin, false,
+                     [&](std::uint16_t petalIndex, Rarity rarity, std::uint32_t owned) {
+                         SlotCell cell;
+                         cell.count = owned;
+                         if (petalIndex == stagedPetal_ && rarity == stagedRarity_) {
+                             cell.count = owned > held ? owned - held : 0;
+                         }
+                         const std::uint32_t price =
+                             static_cast<std::uint32_t>(std::max(1, oracleCraftCost(rarity)));
+                         cell.greyed = waiting || cell.count < price;
+                         cell.badge = waiting
+                                          ? "x" + stackCountText(cell.count)
+                                          : stackCountText(cell.count) + "/" + std::to_string(price);
+                         cell.badgeCentred = true;
+                         return cell;
+                     });
 
     // Tiles on their way out go over everything but the words.
     motion_.drawVanishing(canvas, ctx.sprites, dtMs);

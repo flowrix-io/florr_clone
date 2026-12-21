@@ -69,15 +69,18 @@ bool parseCssColor(const std::string& in, std::uint32_t& out) {
         return true;
     }
 
-    struct Named { const char* name; std::uint32_t rgb; };
+    struct Named {
+        const char* name;
+        std::uint32_t rgb;
+    };
     static const Named kNamed[] = {
-        {"black", 0x000000u},   {"white", 0xFFFFFFu},   {"red", 0xFF0000u},
-        {"lime", 0x00FF00u},    {"green", 0x008000u},   {"blue", 0x0000FFu},
-        {"yellow", 0xFFFF00u},  {"cyan", 0x00FFFFu},    {"aqua", 0x00FFFFu},
-        {"magenta", 0xFF00FFu}, {"fuchsia", 0xFF00FFu}, {"orange", 0xFFA500u},
-        {"gray", 0x808080u},    {"grey", 0x808080u},    {"silver", 0xC0C0C0u},
-        {"purple", 0x800080u},  {"pink", 0xFFC0CBu},    {"gold", 0xFFD700u},
-        {"navy", 0x000080u},    {"teal", 0x008080u},    {"olive", 0x808000u},
+        {"black", 0x000000u},   {"white", 0xFFFFFFu},          {"red", 0xFF0000u},
+        {"lime", 0x00FF00u},    {"green", 0x008000u},          {"blue", 0x0000FFu},
+        {"yellow", 0xFFFF00u},  {"cyan", 0x00FFFFu},           {"aqua", 0x00FFFFu},
+        {"magenta", 0xFF00FFu}, {"fuchsia", 0xFF00FFu},        {"orange", 0xFFA500u},
+        {"gray", 0x808080u},    {"grey", 0x808080u},           {"silver", 0xC0C0C0u},
+        {"purple", 0x800080u},  {"pink", 0xFFC0CBu},           {"gold", 0xFFD700u},
+        {"navy", 0x000080u},    {"teal", 0x008080u},           {"olive", 0x808000u},
         {"maroon", 0x800000u},  {"cornflowerblue", 0x6495EDu},
     };
     for (const Named& named : kNamed) {
@@ -95,13 +98,13 @@ bool parseCssColor(const std::string& in, std::uint32_t& out) {
 
 /// One parsed `<...>`.
 struct Tag {
-    std::string name;       ///< lower-cased, empty when this was not a tag
+    std::string name; ///< lower-cased, empty when this was not a tag
     bool closing = false;
     bool selfClosing = false;
     /// Only the attributes markup is allowed to carry meaning in, already
     /// lower-cased on the name side and raw on the value side.
     std::vector<std::pair<std::string, std::string>> attributes;
-    std::size_t end = 0;    ///< index just past the '>'
+    std::size_t end = 0; ///< index just past the '>'
 };
 
 /// Reads the tag starting at `at` (which indexes the '<'). Returns false when
@@ -115,10 +118,12 @@ bool readTag(const std::string& s, std::size_t at, Tag& out) {
         ++i;
     }
     if (i >= s.size() || std::isalpha(static_cast<unsigned char>(s[i])) == 0) return false;
-    while (i < s.size() && nameChar(s[i])) out.name.push_back(lowerCase(s[i++]));
+    while (i < s.size() && nameChar(s[i]))
+        out.name.push_back(lowerCase(s[i++]));
 
     while (i < s.size() && s[i] != '>') {
-        while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
+        while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i])))
+            ++i;
         if (i < s.size() && s[i] == '/') {
             out.selfClosing = true;
             ++i;
@@ -127,24 +132,27 @@ bool readTag(const std::string& s, std::size_t at, Tag& out) {
         if (i >= s.size() || s[i] == '>') break;
 
         std::string name;
-        while (i < s.size() && nameChar(s[i])) name.push_back(lowerCase(s[i++]));
+        while (i < s.size() && nameChar(s[i]))
+            name.push_back(lowerCase(s[i++]));
         if (name.empty()) {
             // Junk inside the tag. Skip the byte rather than spinning.
             ++i;
             continue;
         }
-        while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
+        while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i])))
+            ++i;
         std::string value;
         if (i < s.size() && s[i] == '=') {
             ++i;
-            while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
+            while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i])))
+                ++i;
             if (i < s.size() && (s[i] == '"' || s[i] == '\'')) {
                 const char quote = s[i++];
-                while (i < s.size() && s[i] != quote) value.push_back(s[i++]);
+                while (i < s.size() && s[i] != quote)
+                    value.push_back(s[i++]);
                 if (i < s.size()) ++i;
             } else {
-                while (i < s.size() && !std::isspace(static_cast<unsigned char>(s[i])) &&
-                       s[i] != '>') {
+                while (i < s.size() && !std::isspace(static_cast<unsigned char>(s[i])) && s[i] != '>') {
                     value.push_back(s[i++]);
                 }
             }
@@ -154,23 +162,23 @@ bool readTag(const std::string& s, std::size_t at, Tag& out) {
         // the attribute rule (html_entities.h).
         out.attributes.emplace_back(std::move(name), decodeCharacterReferences(value, true));
     }
-    if (i >= s.size()) return false;   // unterminated: not a tag
+    if (i >= s.size()) return false; // unterminated: not a tag
     out.end = i + 1;
     return true;
 }
 
 enum class TagKind {
-    Styling,    ///< push a style, pop it at the close
-    Break,      ///< a hard line break, no content of its own
-    Rich,       ///< <a>: styling in a web build, dropped in a native one
-    Image,      ///< <img>: a span of its own carrying the src
-    Dropped,    ///< dropped with its content, in every build
+    Styling, ///< push a style, pop it at the close
+    Break,   ///< a hard line break, no content of its own
+    Rich,    ///< <a>: styling in a web build, dropped in a native one
+    Image,   ///< <img>: a span of its own carrying the src
+    Dropped, ///< dropped with its content, in every build
 };
 
 TagKind classify(const std::string& name) {
     if (name == "b" || name == "strong" || name == "i" || name == "em" || name == "u" ||
-        name == "blink" || name == "span" || name == "font" || name == "color" ||
-        name == "code" || name == "pre") {
+        name == "blink" || name == "span" || name == "font" || name == "color" || name == "code" ||
+        name == "pre") {
         return TagKind::Styling;
     }
     if (name == "br" || name == "wbr") return TagKind::Break;
@@ -182,13 +190,16 @@ TagKind classify(const std::string& name) {
     return TagKind::Dropped;
 }
 
-bool voidTag(const std::string& name) { return name == "br" || name == "wbr" || name == "img"; }
+bool voidTag(const std::string& name) {
+    return name == "br" || name == "wbr" || name == "img";
+}
 
 /// Whether `url` is one a page may fetch: http(s), and nothing a browser
 /// would run or read off the disk.
 bool fetchableUrl(const std::string& url) {
     std::string scheme;
-    for (const char c : url.substr(0, 8)) scheme.push_back(lowerCase(c));
+    for (const char c : url.substr(0, 8))
+        scheme.push_back(lowerCase(c));
     return scheme.rfind("http://", 0) == 0 || scheme.rfind("https://", 0) == 0;
 }
 
@@ -214,9 +225,8 @@ void applyAttributes(const Tag& tag, const MarkupOptions& options, MarkupSpan& s
             std::size_t at = 0;
             while (at < value.size()) {
                 const std::size_t semicolon = value.find(';', at);
-                const std::string declaration =
-                    value.substr(at, semicolon == std::string::npos ? std::string::npos
-                                                                    : semicolon - at);
+                const std::string declaration = value.substr(
+                    at, semicolon == std::string::npos ? std::string::npos : semicolon - at);
                 const std::size_t colon = declaration.find(':');
                 if (colon != std::string::npos) {
                     std::string property;
@@ -299,8 +309,8 @@ std::vector<MarkupSpan> parseMarkup(const std::string& source, const MarkupOptio
             std::size_t at = 0;
             while (true) {
                 const std::size_t newline = pending.find('\n', at);
-                std::string line = pending.substr(
-                    at, newline == std::string::npos ? std::string::npos : newline - at);
+                std::string line =
+                    pending.substr(at, newline == std::string::npos ? std::string::npos : newline - at);
                 line.erase(std::remove(line.begin(), line.end(), '\r'), line.end());
                 emitText(std::move(line));
                 if (newline == std::string::npos) break;
@@ -336,8 +346,10 @@ std::vector<MarkupSpan> parseMarkup(const std::string& source, const MarkupOptio
                 // Inside dropped content: the only thing that matters is
                 // finding the close that ends it.
                 if (tag.name == suppressed && !voidTag(tag.name)) {
-                    if (tag.closing) --suppressDepth;
-                    else if (!tag.selfClosing) ++suppressDepth;
+                    if (tag.closing)
+                        --suppressDepth;
+                    else if (!tag.selfClosing)
+                        ++suppressDepth;
                 }
                 continue;
             }
@@ -411,8 +423,10 @@ std::vector<MarkupSpan> parseMarkup(const std::string& source, const MarkupOptio
                 frame.style.preformatted = true;
                 // A browser ignores the newline straight after <pre>, so the
                 // block can open on a line of its own in the source.
-                if (source.compare(at, 2, "\r\n") == 0) at += 2;
-                else if (at < source.size() && source[at] == '\n') ++at;
+                if (source.compare(at, 2, "\r\n") == 0)
+                    at += 2;
+                else if (at < source.size() && source[at] == '\n')
+                    ++at;
             }
             if (tag.name == "b" || tag.name == "strong") frame.style.bold = true;
             if (tag.name == "i" || tag.name == "em") frame.style.italic = true;
@@ -448,9 +462,12 @@ std::vector<MarkupSpan> parseMarkup(const std::string& source, const MarkupOptio
 std::string markupPlainText(const std::string& source) {
     std::string out;
     for (const MarkupSpan& span : parseMarkup(source)) {
-        if (span.lineBreak) out.push_back('\n');
-        else if (!span.image.empty()) out += "[image]";
-        else out += span.text;
+        if (span.lineBreak)
+            out.push_back('\n');
+        else if (!span.image.empty())
+            out += "[image]";
+        else
+            out += span.text;
     }
     // A flat string has no row to keep "&nbsp;" from breaking across, and its
     // reader may not have the glyph: it goes back to being a space.

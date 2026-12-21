@@ -4,6 +4,7 @@
 // once a frame.
 
 #include "client/render/world_renderer_internal.h"
+#include <unordered_map>
 
 #include <algorithm>
 #include <cmath>
@@ -180,9 +181,7 @@ constexpr std::uint32_t kGlitchTextColor = ui::kStatGlitch;
 /// throttle. Sharing one bucket would let a poison tick land inside a petal
 /// hit's window and repaint the whole total purple -- or a strike's cyan repaint
 /// the ring damage that arrived beside it -- and the reverse.
-enum class NumberChannel : std::uint8_t {
-    Hit, Poison, Lightning, Glitch, Elemental
-};
+enum class NumberChannel : std::uint8_t { Hit, Poison, Lightning, Glitch, Elemental };
 
 constexpr int kElementalChannel = static_cast<int>(NumberChannel::Elemental);
 constexpr int kNumberChannelCount = kElementalChannel + static_cast<int>(ElementalDamage::Count);
@@ -190,18 +189,23 @@ constexpr int kNumberChannelCount = kElementalChannel + static_cast<int>(Element
 ElementalDamage damageElement(NumberChannel channel) {
     const int index = static_cast<int>(channel) - kElementalChannel;
     return index > 0 && index < static_cast<int>(ElementalDamage::Count)
-               ? static_cast<ElementalDamage>(index) : ElementalDamage::None;
+               ? static_cast<ElementalDamage>(index)
+               : ElementalDamage::None;
 }
 
 std::uint32_t numberColor(NumberChannel channel) {
     const auto element = damageElement(channel);
     if (element != ElementalDamage::None) return elementalLabel(element).color;
     switch (channel) {
-        case NumberChannel::Poison: return kPoisonTextColor;
-        case NumberChannel::Lightning: return kLightningTextColor;
-        case NumberChannel::Glitch: return kGlitchTextColor;
+        case NumberChannel::Poison:
+            return kPoisonTextColor;
+        case NumberChannel::Lightning:
+            return kLightningTextColor;
+        case NumberChannel::Glitch:
+            return kGlitchTextColor;
         case NumberChannel::Elemental:
-        case NumberChannel::Hit: break;
+        case NumberChannel::Hit:
+            break;
     }
     return kDamageTextColor;
 }
@@ -209,8 +213,7 @@ std::uint32_t numberColor(NumberChannel channel) {
 /// The throttle bucket one channel's numbers accumulate in for one body. The
 /// channel rides above the 32-bit net id, which is the whole of the key.
 std::uint64_t numberKey(std::uint32_t netId, NumberChannel channel) {
-    return static_cast<std::uint64_t>(netId) |
-           (static_cast<std::uint64_t>(channel) << 32);
+    return static_cast<std::uint64_t>(netId) | (static_cast<std::uint64_t>(channel) << 32);
 }
 
 /// The channel a Damage event's flag byte names.
@@ -284,8 +287,7 @@ EffectParticle florrGrain(Vec2 at, Rarity rarity) {
 /// per drop for this; a phase gives the same steady 50 a second with nothing
 /// stored per drop, and keeps drops that landed together from throwing in step.
 int grainsDue(std::uint32_t netId, double from, double to) {
-    const double phase =
-        static_cast<double>((netId * 2654435761u) >> 8) * (kGrainSeconds / 16777216.0);
+    const double phase = static_cast<double>((netId * 2654435761u) >> 8) * (kGrainSeconds / 16777216.0);
     return static_cast<int>(std::floor((to + phase) / kGrainSeconds) -
                             std::floor((from + phase) / kGrainSeconds));
 }
@@ -447,8 +449,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
             const double speed = (speedBase + randomUnit() * speedSpread) * kFramesPerSecond;
             const double life = (lifeBase + randomUnit() * lifeSpread) / 1000.0;
             EffectParticle particle;
-            particle.position = {at.x + (randomUnit() - 0.5) * 4.0,
-                                 at.y + (randomUnit() - 0.5) * 4.0};
+            particle.position = {at.x + (randomUnit() - 0.5) * 4.0, at.y + (randomUnit() - 0.5) * 4.0};
             particle.velocity = {std::cos(angle) * speed, std::sin(angle) * speed};
             particle.lifeSeconds = particle.maxLifeSeconds = life;
             particle.size = sizeBase + randomUnit() * sizeSpread;
@@ -472,6 +473,11 @@ void WorldRenderer::ingestEvents(WorldView& view) {
         if (dropSparkles_.size() < budget) dropSparkles_.push_back(florrGrain(at, rarity));
     };
 
+    // Snapshots can remove several petals before their death events arrive.
+    // Build the index only if this frame actually animates a death.
+    auto& removed = view.removedPetals();
+    std::unordered_map<std::uint32_t, std::size_t> removedById;
+    bool indexed = false;
     for (const ViewEvent& event : view.events()) {
         if (event.kind == net::EventKind::UniversalPhase) {
             if (event.flag == 3 && std::isfinite(event.radius) && event.radius > 0 &&
@@ -485,8 +491,7 @@ void WorldRenderer::ingestEvents(WorldView& view) {
                 {
                     // florr carries the share as a byte, and a hit under 1/255
                     // of the bar is a zero that flashes at the floor.
-                    const double share =
-                        std::floor(clamp(event.radius, 0.0, 1.0) * 255.0) / 255.0;
+                    const double share = std::floor(clamp(event.radius, 0.0, 1.0) * 255.0) / 255.0;
                     // Everything a body takes before the next frame is ONE
                     // flash, for the total. A colony splits each swing over
                     // every termite in reach and reports each share as its
@@ -580,21 +585,19 @@ void WorldRenderer::ingestEvents(WorldView& view) {
                 }
                 dummyDamage_.erase(event.netId);
 
-                // The snapshot erased the entity before this event was read, so
-                // the death animation replays the last state it was DRAWN in:
-                // a petal's or a shot's the view set aside as it erased it,
-                // a mob's the shadow kept below. A drop has no death.
-                std::vector<RemoteEntity>& removed = view.removedPetals();
-                const auto petal =
-                    std::find_if(removed.begin(), removed.end(), [&](const RemoteEntity& e) {
-                        return e.netId == event.netId;
-                    });
-                if (petal != removed.end()) {
-                    if (dyingPetals_.size() < kMaxDyingPetals && !hiddenInWorld(*petal)) {
-                        dyingPetals_.push_back(DyingPetal{std::move(*petal), 0.0});
+                if (!indexed) {
+                    for (std::size_t i = removed.size(); i > 0; --i) {
+                        removedById[removed[i - 1].netId] = i - 1;
                     }
-                    // Moved from, so it must not be found a second time.
-                    petal->netId = 0;
+                    indexed = true;
+                }
+                const auto found = removedById.find(event.netId);
+                if (found != removedById.end()) {
+                    auto& petal = removed[found->second];
+                    if (dyingPetals_.size() < kMaxDyingPetals && !hiddenInWorld(petal)) {
+                        dyingPetals_.push_back(DyingPetal{std::move(petal), 0.0});
+                    }
+                    removedById.erase(found);
                     break;
                 }
                 const auto shadow = mobShadows_.find(event.netId);
@@ -827,8 +830,8 @@ void WorldRenderer::ingestEvents(WorldView& view) {
 
         if (entity.kind != net::EntityKind::Petal || hiddenInWorld(entity)) continue;
         if (randomUnit() >= chance) continue;
-        pushSparkle(entity.position, entity.rarity, kSparkleCount, 0.5, 0.5, 2000.0, 1000.0, 1.0,
-                    2.0, kSparkleLifeSeconds);
+        pushSparkle(entity.position, entity.rarity, kSparkleCount, 0.5, 0.5, 2000.0, 1000.0, 1.0, 2.0,
+                    kSparkleLifeSeconds);
     }
 }
 
@@ -838,15 +841,15 @@ void WorldRenderer::update(double dt) {
         ageFlashes(it->second);
         it = it->second.empty() ? hitFlashes_.erase(it) : std::next(it);
     }
-    for (std::vector<HitFlash>& hits : slotFlashes_) ageFlashes(hits);
+    for (std::vector<HitFlash>& hits : slotFlashes_)
+        ageFlashes(hits);
 
     // The rituals the last frame showed still tracing: each pushes the shake
     // on its own 100 ms pace, the way florr's does every frame it draws one.
     for (const auto& [netId, traced] : ritualsTracing_) {
         double& next = ritualNextPush_[netId];
         while (nowSeconds_ >= next) {
-            next = std::max(next + kRitualShakePushSeconds,
-                            nowSeconds_ - kRitualShakeCatchUpSeconds);
+            next = std::max(next + kRitualShakePushSeconds, nowSeconds_ - kRitualShakeCatchUpSeconds);
             shakePool_ += kRitualShakePerTraced * traced;
             shakeHitSeconds_ = nowSeconds_;
             shakeHeld_ = true;
@@ -864,14 +867,16 @@ void WorldRenderer::update(double dt) {
         const double ms = nowSeconds_ * 1000.0;
         const double reach = kShakeReach * std::sin(ms * kShakeSwingPerMs) * shakeLevel_ *
                              std::min(1.0, kShakePoolGain * shakePool_);
-        shakeOffset_ = {std::cos(ms * kShakeTurnPerMs) * reach,
-                        std::sin(ms * kShakeTurnPerMs) * reach};
+        shakeOffset_ = {std::cos(ms * kShakeTurnPerMs) * reach, std::sin(ms * kShakeTurnPerMs) * reach};
     } else {
         shakeOffset_ = {};
     }
-    for (UniversalEcho& echo : universalEchoes_) echo.ageSeconds += dt;
-    universalEchoes_.erase(std::remove_if(universalEchoes_.begin(), universalEchoes_.end(),
-        [](const UniversalEcho& echo) { return echo.ageSeconds >= 1.6; }), universalEchoes_.end());
+    for (UniversalEcho& echo : universalEchoes_)
+        echo.ageSeconds += dt;
+    universalEchoes_.erase(
+        std::remove_if(universalEchoes_.begin(), universalEchoes_.end(),
+                       [](const UniversalEcho& echo) { return echo.ageSeconds >= 1.6; }),
+        universalEchoes_.end());
     for (Effect& e : effects_) {
         e.ageSeconds += dt;
         for (EffectParticle& p : e.particles) {
@@ -884,20 +889,22 @@ void WorldRenderer::update(double dt) {
                                   [](const Effect& e) { return e.ageSeconds >= e.lifeSeconds; }),
                    effects_.end());
 
-    for (LightningBolt& bolt : bolts_) bolt.ageSeconds += dt;
-    bolts_.erase(std::remove_if(bolts_.begin(), bolts_.end(),
-                                [](const LightningBolt& b) {
-                                    return b.ageSeconds >= kLightningLifeSeconds;
-                                }),
-                 bolts_.end());
+    for (LightningBolt& bolt : bolts_)
+        bolt.ageSeconds += dt;
+    bolts_.erase(
+        std::remove_if(bolts_.begin(), bolts_.end(),
+                       [](const LightningBolt& b) { return b.ageSeconds >= kLightningLifeSeconds; }),
+        bolts_.end());
 
     stepGrains(dropSparkles_, dt);
 
-    for (auto& entry : dropSpawns_) entry.second.ageSeconds += dt;
+    for (auto& entry : dropSpawns_)
+        entry.second.ageSeconds += dt;
     for (auto it = dropSpawns_.begin(); it != dropSpawns_.end();) {
         it = it->second.ageSeconds >= kDropSpawnSeconds ? dropSpawns_.erase(it) : std::next(it);
     }
-    for (DyingDrop& drop : dyingDrops_) drop.ageSeconds += dt;
+    for (DyingDrop& drop : dyingDrops_)
+        drop.ageSeconds += dt;
     dyingDrops_.erase(std::remove_if(dyingDrops_.begin(), dyingDrops_.end(),
                                      [](const DyingDrop& d) {
                                          return d.ageSeconds >= (d.takerNetId != 0
@@ -906,19 +913,19 @@ void WorldRenderer::update(double dt) {
                                      }),
                       dyingDrops_.end());
 
-    for (DyingPetal& petal : dyingPetals_) petal.ageSeconds += dt;
-    dyingPetals_.erase(std::remove_if(dyingPetals_.begin(), dyingPetals_.end(),
-                                      [](const DyingPetal& p) {
-                                          return p.ageSeconds >= kPetalDeathSeconds;
-                                      }),
-                       dyingPetals_.end());
+    for (DyingPetal& petal : dyingPetals_)
+        petal.ageSeconds += dt;
+    dyingPetals_.erase(
+        std::remove_if(dyingPetals_.begin(), dyingPetals_.end(),
+                       [](const DyingPetal& p) { return p.ageSeconds >= kPetalDeathSeconds; }),
+        dyingPetals_.end());
 
-    for (DyingMob& mob : dying_) mob.ageSeconds += dt;
-    dying_.erase(std::remove_if(dying_.begin(), dying_.end(),
-                                [](const DyingMob& m) {
-                                    return m.ageSeconds >= kDeathAnimationSeconds;
-                                }),
-                 dying_.end());
+    for (DyingMob& mob : dying_)
+        mob.ageSeconds += dt;
+    dying_.erase(
+        std::remove_if(dying_.begin(), dying_.end(),
+                       [](const DyingMob& m) { return m.ageSeconds >= kDeathAnimationSeconds; }),
+        dying_.end());
 
     // A target that left view mid-throttle would otherwise keep its bucket for
     // the session. Long past the window nothing more can arrive for it, and

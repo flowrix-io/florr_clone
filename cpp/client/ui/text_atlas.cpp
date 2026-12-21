@@ -60,6 +60,7 @@ std::string fontSpec(double size) {
 // face and keep showing it after the real one arrives. 2 once a font has
 // finished loading since the last call, which makes every bake so far suspect.
 // 1 otherwise.
+// clang-format off
 EM_JS(int, text_atlas_fonts, (), {
   const fs = typeof document !== 'undefined' ? document.fonts : null;
   if (!fs) return 1;
@@ -71,7 +72,9 @@ EM_JS(int, text_atlas_fonts, (), {
   if (Module.textAtlasFontsChanged) { Module.textAtlasFontsChanged = false; return 2; }
   return 1;
 });
+// clang-format on
 // Whether the faces `font` needs for `text` are loaded; asks for them if not.
+// clang-format off
 EM_JS(int, text_atlas_font_ready, (const char* font, const char* text), {
   try {
     const f = UTF8ToString(font), t = UTF8ToString(text);
@@ -82,6 +85,7 @@ EM_JS(int, text_atlas_font_ready, (const char* font, const char* text), {
     return 1;
   }
 });
+// clang-format on
 // The ink box the page's own engine gives a run, left-aligned on an alphabetic
 // baseline: left, right, ascent, descent. Measured by the browser, once per
 // bake, rather than from the face's compiled-in numbers, so kerning and
@@ -89,6 +93,7 @@ EM_JS(int, text_atlas_font_ready, (const char* font, const char* text), {
 // Ubuntu's kerning is not only ever a tightening: "AA" draws 3.7px wider per
 // pair at 100px than its advances say and "(j" 8.5px, so a box built from the
 // advances alone crops the end of a long run.
+// clang-format off
 EM_JS(void, text_atlas_measure, (const char* font, const char* text, float* out), {
   let x = Module.textAtlasMeasure;
   if (!x) {
@@ -105,6 +110,7 @@ EM_JS(void, text_atlas_measure, (const char* font, const char* text, float* out)
   HEAPF32[o + 2] = m.actualBoundingBoxAscent;
   HEAPF32[o + 3] = m.actualBoundingBoxDescent;
 });
+// clang-format on
 
 /// Where a baked run sits in the atlas, and where its pen pixel is inside it.
 struct Cell {
@@ -116,7 +122,7 @@ struct Cell {
 struct Waiting {
     std::string text;
     TextStyle style;
-    double strokeWidth = 0;   // as asked for, before the transform
+    double strokeWidth = 0; // as asked for, before the transform
     double scale = 1, deviceSize = 0, deviceStroke = 0, angle = 0;
     double strokeAlpha = 1, fillAlpha = 1, ambientAlpha = 1;
     int bucketX = 0, bucketY = 0;
@@ -231,8 +237,8 @@ Baked bake(Atlas& a, const Key& key, const Waiting& run) {
     // have; fading the finished bitmap instead would let less of the outline
     // show through the fill than the live draw does.
     canvas.setGlobalAlpha(static_cast<float>(run.ambientAlpha));
-    paintRunLive(canvas, run.text, 0.0, 0.0, run.style, run.strokeWidth, run.strokeAlpha,
-                 run.fillAlpha, run.fillFirst);
+    paintRunLive(canvas, run.text, 0.0, 0.0, run.style, run.strokeWidth, run.strokeAlpha, run.fillAlpha,
+                 run.fillFirst);
     canvas.restore();
 
     a.cells.emplace(key, cell);
@@ -281,14 +287,20 @@ void paintRunLive(Canvas& canvas, const std::string& s, double penX, double base
         setFill(canvas, style.fill, fillAlpha);
         canvas.fillText(s, static_cast<float>(penX), static_cast<float>(baseline));
     };
-    if (fillFirst) { fillPass(); strokePass(); } else { strokePass(); fillPass(); }
+    if (fillFirst) {
+        fillPass();
+        strokePass();
+    } else {
+        strokePass();
+        fillPass();
+    }
 }
 
 bool paintRunFromAtlas(Canvas& canvas, const std::string& s, double penX, double baseline,
-                       const TextStyle& style, double strokeWidth, double strokeAlpha,
-                       double fillAlpha, bool fillFirst) {
+                       const TextStyle& style, double strokeWidth, double strokeAlpha, double fillAlpha,
+                       bool fillFirst) {
 #ifdef CPP_CANVAS_SKIA
-    return false;   // see the header
+    return false; // see the header
 #endif
     // A copy reproduces a drawing only when nothing is applied to the copy as
     // a whole that would have applied to each pass on its own. A blend mode or
@@ -381,7 +393,10 @@ void prepareTextAtlas() {
     if (!a.canvas) a.canvas = std::make_unique<Canvas>(Canvas::createVirtual(kAtlasSide, kAtlasSide));
 
     for (auto it = a.waiting.begin(); it != a.waiting.end() && a.bakedLastFrame < kMaxBakesPerFrame;) {
-        if (a.cells.count(it->first)) { it = a.waiting.erase(it); continue; }
+        if (a.cells.count(it->first)) {
+            it = a.waiting.erase(it);
+            continue;
+        }
         Baked result = bake(a, it->first, it->second);
         if (result == Baked::Full) {
             if (a.everReset && a.frame - a.lastReset < kMinFramesBetweenResets) break;
@@ -389,7 +404,7 @@ void prepareTextAtlas() {
             a.lastReset = a.frame;
             a.everReset = true;
             result = bake(a, it->first, it->second);
-            if (result == Baked::Full) result = Baked::Skip;   // too big for an empty atlas
+            if (result == Baked::Full) result = Baked::Skip; // too big for an empty atlas
         }
         if (result == Baked::Done) ++a.bakedLastFrame;
         it = a.waiting.erase(it);
@@ -415,4 +430,4 @@ TextAtlasStats textAtlasStats() {
 
 } // namespace flix::ui
 
-#endif   // __EMSCRIPTEN__
+#endif // __EMSCRIPTEN__

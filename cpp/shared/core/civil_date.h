@@ -32,8 +32,7 @@ inline std::string civilFromDays(std::int64_t days) {
     const std::uint64_t d = doy - (153 * mp + 2) / 5 + 1;
     const std::uint64_t m = mp + (mp < 10 ? 3 : -9);
     char buffer[16];
-    std::snprintf(buffer, sizeof buffer, "%04lld-%02llu-%02llu",
-                  static_cast<long long>(y + (m <= 2)),
+    std::snprintf(buffer, sizeof buffer, "%04lld-%02llu-%02llu", static_cast<long long>(y + (m <= 2)),
                   static_cast<unsigned long long>(m), static_cast<unsigned long long>(d));
     return buffer;
 }

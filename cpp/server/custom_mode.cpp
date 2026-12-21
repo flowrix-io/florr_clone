@@ -75,7 +75,6 @@ constexpr int kCustomStarterPetals = kLoadoutActiveSlots;
 /// A reply's designs are packed under this, like the skin catalogue's.
 constexpr std::size_t kCreationFrameBudget = net::kMaxFrameBytes - 64 * 1024;
 
-
 std::uint8_t designKind(SkinKind kind) {
     return kind == SkinKind::Petal ? net::kCreationDesignPetal : net::kCreationDesignMob;
 }
@@ -116,7 +115,8 @@ std::vector<std::uint16_t> livePetalDesigns() {
 
 Rarity rollCustomPetalDropTier(Rng& rng) {
     double total = 0.0;
-    for (const double w : kCustomPetalDropTierWeights) total += w;
+    for (const double w : kCustomPetalDropTierWeights)
+        total += w;
     double roll = rng.unit() * total;
     for (std::size_t i = 0; i < kCustomPetalDropTierWeights.size(); ++i) {
         roll -= kCustomPetalDropTierWeights[i];
@@ -154,16 +154,15 @@ bool GameServer::putCreationDesign(const CustomSkin& skin, std::string* problemO
     std::string error;
     std::uint16_t index = kInvalidIndex;
     if (skin.kind == SkinKind::Petal) {
-        index = mutableContent().putCreationPetal(content().creationPetalIndex(skin.id), skin.id,
-                                                  entry, /*retired=*/false, error);
+        index = mutableContent().putCreationPetal(content().creationPetalIndex(skin.id), skin.id, entry,
+                                                  /*retired=*/false, error);
     } else {
-        index = mutableContent().putCreationMob(content().creationMobIndex(skin.id), skin.id,
-                                                entry, /*retired=*/false, skin.stats.drops,
-                                                error);
+        index = mutableContent().putCreationMob(content().creationMobIndex(skin.id), skin.id, entry,
+                                                /*retired=*/false, skin.stats.drops, error);
     }
     if (index == kInvalidIndex) {
-        std::printf("[custom] %s design \"%s\" (%s) was not added: %s\n",
-                    skinKindName(skin.kind), skin.name.c_str(), skin.id.c_str(), error.c_str());
+        std::printf("[custom] %s design \"%s\" (%s) was not added: %s\n", skinKindName(skin.kind),
+                    skin.name.c_str(), skin.id.c_str(), error.c_str());
         if (problemOut != nullptr) *problemOut = error;
         return false;
     }
@@ -229,9 +228,8 @@ void GameServer::retireCreationDesign(const std::string& skinId) {
 
 void GameServer::broadcastCreationDesign(std::uint8_t kind, std::uint16_t index,
                                          const CustomSkin* skin) {
-    const bool retired = kind == net::kCreationDesignPetal
-                             ? content().petal(index).creationRetired
-                             : content().mob(index).creationRetired;
+    const bool retired = kind == net::kCreationDesignPetal ? content().petal(index).creationRetired
+                                                           : content().mob(index).creationRetired;
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::CreationDesigns));
     w.u16(1);
@@ -386,8 +384,7 @@ void GameServer::runCustomPetalDrops(double nowMillis) {
     const std::uint16_t petal = designs[rng_.below(static_cast<std::uint32_t>(designs.size()))];
     const Rarity rarity = rollCustomPetalDropTier(rng_);
     // One copy in all, like a death's: whoever reaches it first.
-    const Entity drop =
-        loot_->spawnDrop(world_, petal, rarity, customSpawnPoint(), kCustomRealm, {});
+    const Entity drop = loot_->spawnDrop(world_, petal, rarity, customSpawnPoint(), kCustomRealm, {});
     if (drop != NULL_ENTITY) {
         if (DropItem* item = world_.tryGet<DropItem>(drop)) item->singleCopy = true;
     }
@@ -407,16 +404,15 @@ int GameServer::takeCustomUniversals(std::uint16_t petalIndex, const std::string
         // A forge refunds, as the main game's does; a find was paid for by
         // nobody, and simply changes hands.
         if (forged) {
-            refund = static_cast<int>(std::min<std::int64_t>(lost * kTitanForgeRefund,
-                                                             kMaxStackCount));
+            refund = static_cast<int>(std::min<std::int64_t>(lost * kTitanForgeRefund, kMaxStackCount));
             giveToInventory(run, petalIndex, Rarity::Apex, refund);
         }
         return lost;
     };
     const auto told = [&](int refund) {
         return forged ? "Another player forged the Universal " + name +
-                            " in the Custom mode. You received " + std::to_string(refund) +
-                            " Apex " + name + " back there."
+                            " in the Custom mode. You received " + std::to_string(refund) + " Apex " +
+                            name + " back there."
                       : "Another player found the Universal " + name +
                             " in the Custom mode. It has been taken from your run there.";
     };
@@ -489,7 +485,7 @@ void GameServer::settleCustomDeath(Session& victim) {
     struct Held {
         std::uint16_t petal = kInvalidIndex;
         Rarity rarity = Rarity::Common;
-        int slot = -1;   ///< the loadout slot it is worn in, -1 for the bag
+        int slot = -1; ///< the loadout slot it is worn in, -1 for the bag
     };
     std::vector<Held> held;
     forEachBagStack(run.inventory, [&](Rarity rarity, const std::string& key, int count) {

@@ -61,18 +61,28 @@ void clipCanvas(Canvas& canvas, Rect r) {
     canvas.clip();
 }
 
-bool isLead(char byte) { return (static_cast<unsigned char>(byte) & 0xC0) != 0x80; }
+bool isLead(char byte) {
+    return (static_cast<unsigned char>(byte) & 0xC0) != 0x80;
+}
 
 std::uint32_t tokenInk(assets::Token token) {
     switch (token) {
-        case assets::Token::String: return kStringInk;
-        case assets::Token::Number: return kNumberInk;
-        case assets::Token::Keyword: return kKeywordInk;
-        case assets::Token::Comment: return kCommentInk;
-        case assets::Token::Punctuation: return kPunctuationInk;
-        case assets::Token::Tag: return kTagInk;
-        case assets::Token::Attribute: return kAttributeInk;
-        case assets::Token::Text: break;
+        case assets::Token::String:
+            return kStringInk;
+        case assets::Token::Number:
+            return kNumberInk;
+        case assets::Token::Keyword:
+            return kKeywordInk;
+        case assets::Token::Comment:
+            return kCommentInk;
+        case assets::Token::Punctuation:
+            return kPunctuationInk;
+        case assets::Token::Tag:
+            return kTagInk;
+        case assets::Token::Attribute:
+            return kAttributeInk;
+        case assets::Token::Text:
+            break;
     }
     return kTextInk;
 }
@@ -83,8 +93,8 @@ double asciiAdvance(unsigned char c) {
     static bool ready = false;
     if (!ready) {
         for (int i = 0x20; i < 0x7F; ++i) {
-            table[static_cast<std::size_t>(i)] = measure(std::string(1, static_cast<char>(i)),
-                                                         kCodeSize);
+            table[static_cast<std::size_t>(i)] =
+                measure(std::string(1, static_cast<char>(i)), kCodeSize);
         }
         // Not kept until the face could measure: a zero width is a font that
         // has not loaded, not a space that takes no room.
@@ -108,8 +118,7 @@ double advanceAt(const std::string& buffer, std::size_t at, std::size_t& next) {
 }
 
 /// The width of [from, to), stopping early once it passes `cap`.
-double widthOf(const std::string& buffer, std::size_t from, std::size_t to,
-               double cap = 1e300) {
+double widthOf(const std::string& buffer, std::size_t from, std::size_t to, double cap = 1e300) {
     double width = 0;
     std::size_t at = from;
     while (at < to && width <= cap) {
@@ -127,21 +136,24 @@ std::string displayed(const std::string& buffer, std::size_t from, std::size_t t
     out.reserve(to - from);
     for (std::size_t i = from; i < to; ++i) {
         const char c = buffer[i];
-        if (c == '\t') out.append(static_cast<std::size_t>(kTabSpaces), ' ');
-        else if (static_cast<unsigned char>(c) >= 0x20 && c != 0x7F) out += c;
+        if (c == '\t')
+            out.append(static_cast<std::size_t>(kTabSpaces), ' ');
+        else if (static_cast<unsigned char>(c) >= 0x20 && c != 0x7F)
+            out += c;
     }
     return out;
 }
 
 /// Draws [from, to) of `buffer` with its left edge at `x`, in short pieces --
 /// see kRunChunk.
-void drawRun(Canvas& canvas, const std::string& buffer, std::size_t from, std::size_t to,
-             double x, double y, std::uint32_t ink) {
+void drawRun(Canvas& canvas, const std::string& buffer, std::size_t from, std::size_t to, double x,
+             double y, std::uint32_t ink) {
     const TextStyle style = codeStyle(ink);
     std::size_t at = from;
     while (at < to) {
         std::size_t end = std::min(to, at + kRunChunk);
-        while (end < to && !isLead(buffer[end])) ++end;
+        while (end < to && !isLead(buffer[end]))
+            ++end;
         const std::string piece = displayed(buffer, at, end);
         if (!piece.empty()) text(canvas, piece, x, y, style);
         x += widthOf(buffer, at, end);
@@ -157,7 +169,8 @@ std::string indentOf(const std::string& buffer) {
         const std::size_t end = std::min(buffer.find('\n', at), buffer.size());
         if (at < end && buffer[at] == '\t') return "\t";
         std::size_t spaces = 0;
-        while (at + spaces < end && buffer[at + spaces] == ' ') ++spaces;
+        while (at + spaces < end && buffer[at + spaces] == ' ')
+            ++spaces;
         if (spaces > 0 && at + spaces < end) return std::string(std::min<std::size_t>(spaces, 8), ' ');
         at = end + 1;
     }
@@ -209,7 +222,8 @@ std::size_t CodeEditor::caretLine() const {
 std::size_t CodeEditor::caretColumn() const {
     const std::size_t caret = std::min(field_.selection.caret, text_.size());
     std::size_t column = 1;
-    for (std::size_t i = lines_[caretLine() - 1]; i < caret; i = utf8Next(text_, i)) ++column;
+    for (std::size_t i = lines_[caretLine() - 1]; i < caret; i = utf8Next(text_, i))
+        ++column;
     return column;
 }
 
@@ -236,7 +250,8 @@ std::size_t CodeEditor::lineEnd(std::size_t line) const {
 std::size_t CodeEditor::visibleStart(std::size_t line) const {
     const std::size_t stop = lineEnd(line);
     std::size_t at = std::min(lines_[line] + scrollCol_, stop);
-    while (at < stop && !isLead(text_[at])) ++at;
+    while (at < stop && !isLead(text_[at]))
+        ++at;
     return at;
 }
 
@@ -254,9 +269,11 @@ void CodeEditor::carryIndent() {
     const std::size_t caret = field_.selection.caret;
     if (caret == 0 || caret > text_.size() || text_[caret - 1] != '\n') return;
     std::size_t start = caret - 1;
-    while (start > 0 && text_[start - 1] != '\n') --start;
+    while (start > 0 && text_[start - 1] != '\n')
+        --start;
     std::size_t end = start;
-    while (end < caret - 1 && (text_[end] == ' ' || text_[end] == '\t')) ++end;
+    while (end < caret - 1 && (text_[end] == ' ' || text_[end] == '\t'))
+        ++end;
     if (end == start || text_.size() + (end - start) > kEditLimit) return;
     const std::string indent = text_.substr(start, end - start);
     text_.insert(caret, indent);
@@ -273,7 +290,8 @@ CodeEditor::Layout CodeEditor::layout(Rect box) const {
         gutterW = widthOf("00000000", 0, 8) + 16.0;
     } else {
         int digits = 3;
-        for (std::size_t n = lines_.size(); n >= 1000; n /= 10) ++digits;
+        for (std::size_t n = lines_.size(); n >= 1000; n /= 10)
+            ++digits;
         gutterW = digits * asciiAdvance('0') + 18.0;
     }
     out.gutter = Rect{box.x, box.y, gutterW, box.h};
@@ -284,8 +302,8 @@ CodeEditor::Layout CodeEditor::layout(Rect box) const {
 }
 
 double CodeEditor::maxScrollY(const Layout& layout) const {
-    return std::max(0.0, static_cast<double>(rowCount()) * kLineHeight + kLineHeight * 0.5 -
-                             layout.view.h);
+    return std::max(0.0,
+                    static_cast<double>(rowCount()) * kLineHeight + kLineHeight * 0.5 - layout.view.h);
 }
 
 void CodeEditor::clampScroll(const Layout& layout) {
@@ -307,8 +325,7 @@ CodeEditor::Thumb CodeEditor::thumbOf(const Layout& layout) const {
 std::size_t CodeEditor::offsetAt(const Layout& layout, Vec2 point) const {
     if (lines_.empty()) return 0;
     const double row = std::floor((point.y - layout.view.y + scrollY_) / kLineHeight);
-    const std::size_t line =
-        row < 0 ? 0 : std::min(static_cast<std::size_t>(row), lines_.size() - 1);
+    const std::size_t line = row < 0 ? 0 : std::min(static_cast<std::size_t>(row), lines_.size() - 1);
     const std::size_t stop = lineEnd(line);
     std::size_t at = visibleStart(line);
     double x = layout.view.x;
@@ -421,8 +438,8 @@ CodeEditor::Input CodeEditor::update(MenuContext& ctx, const Layout& layout, Rec
         bool rewound = false;
         if (ctrl && window.keyPressed(Key::S)) {
             result.saveRequested = true;
-        } else if (ctrl && (window.keyPressed(Key::Y) ||
-                            (window.keyPressed(Key::Z) && window.shiftHeld()))) {
+        } else if (ctrl &&
+                   (window.keyPressed(Key::Y) || (window.keyPressed(Key::Z) && window.shiftHeld()))) {
             rewound = history_.redo(text_, field_.selection);
         } else if (ctrl && window.keyPressed(Key::Z)) {
             rewound = history_.undo(text_, field_.selection);
@@ -474,7 +491,8 @@ CodeEditor::Input CodeEditor::update(MenuContext& ctx, const Layout& layout, Rec
 
 void CodeEditor::drawText(Canvas& canvas, const Layout& layout, double now) const {
     const std::size_t rows = rowCount();
-    const std::size_t first = static_cast<std::size_t>(std::max(0.0, std::floor(scrollY_ / kLineHeight)));
+    const std::size_t first =
+        static_cast<std::size_t>(std::max(0.0, std::floor(scrollY_ / kLineHeight)));
     const std::size_t shown = static_cast<std::size_t>(layout.view.h / kLineHeight) + 2;
     const std::size_t last = std::min(rows, first + shown);
     const TextSelection& selection = field_.selection;
@@ -492,8 +510,7 @@ void CodeEditor::drawText(Canvas& canvas, const Layout& layout, double now) cons
         if (line == caretLine && field_.focused) {
             setFill(canvas, kCurrentLineFill);
             canvas.fillRect(static_cast<float>(layout.view.x - 4.0), static_cast<float>(top),
-                            static_cast<float>(layout.view.w + 4.0),
-                            static_cast<float>(kLineHeight));
+                            static_cast<float>(layout.view.w + 4.0), static_cast<float>(kLineHeight));
         }
 
         // The selection, cut to this line; a selected newline shows as a
@@ -506,8 +523,8 @@ void CodeEditor::drawText(Canvas& canvas, const Layout& layout, double now) cons
             if (selection.end() > stop) x1 = std::min(right, x1 + 6.0);
             if (x1 > x0) {
                 setFill(canvas, kSelectionFill);
-                canvas.fillRect(static_cast<float>(x0), static_cast<float>(top), static_cast<float>(x1 - x0),
-                                static_cast<float>(kLineHeight));
+                canvas.fillRect(static_cast<float>(x0), static_cast<float>(top),
+                                static_cast<float>(x1 - x0), static_cast<float>(kLineHeight));
             }
         }
 
@@ -541,28 +558,31 @@ void CodeEditor::drawText(Canvas& canvas, const Layout& layout, double now) cons
 
 void CodeEditor::drawGutter(Canvas& canvas, const Layout& layout) const {
     const std::size_t rows = rowCount();
-    const std::size_t first = static_cast<std::size_t>(std::max(0.0, std::floor(scrollY_ / kLineHeight)));
-    const std::size_t last = std::min(rows, first + static_cast<std::size_t>(layout.view.h / kLineHeight) + 2);
+    const std::size_t first =
+        static_cast<std::size_t>(std::max(0.0, std::floor(scrollY_ / kLineHeight)));
+    const std::size_t last =
+        std::min(rows, first + static_cast<std::size_t>(layout.view.h / kLineHeight) + 2);
     const std::size_t caretLine =
         hex_ ? rows : assets::lineOf(lines_, std::min(field_.selection.caret, text_.size()));
     for (std::size_t row = first; row < last; ++row) {
-        const double cy = layout.view.y + static_cast<double>(row) * kLineHeight - scrollY_ +
-                          kLineHeight * 0.5;
+        const double cy =
+            layout.view.y + static_cast<double>(row) * kLineHeight - scrollY_ + kLineHeight * 0.5;
         if (hex_) {
             ui::text(canvas, assets::hexRow(text_, row * 16).substr(0, 8), layout.gutter.x + 8.0, cy,
-                 codeStyle(kGutterInk));
+                     codeStyle(kGutterInk));
         } else {
             ui::text(canvas, std::to_string(row + 1), layout.gutter.right() - 8.0, cy,
-                 codeStyle(row == caretLine && field_.focused ? kPaper : kGutterInk,
-                           Align::Right));
+                     codeStyle(row == caretLine && field_.focused ? kPaper : kGutterInk, Align::Right));
         }
     }
 }
 
 void CodeEditor::drawHex(Canvas& canvas, const Layout& layout) const {
     const std::size_t rows = rowCount();
-    const std::size_t first = static_cast<std::size_t>(std::max(0.0, std::floor(scrollY_ / kLineHeight)));
-    const std::size_t last = std::min(rows, first + static_cast<std::size_t>(layout.view.h / kLineHeight) + 2);
+    const std::size_t first =
+        static_cast<std::size_t>(std::max(0.0, std::floor(scrollY_ / kLineHeight)));
+    const std::size_t last =
+        std::min(rows, first + static_cast<std::size_t>(layout.view.h / kLineHeight) + 2);
     // Four groups of four bytes, each at a fixed place: the face is not a
     // monospace one, and the columns would wander from row to row otherwise.
     double group = 0;
@@ -571,19 +591,19 @@ void CodeEditor::drawHex(Canvas& canvas, const Layout& layout) const {
     }
     group += 12.0;
     for (std::size_t row = first; row < last; ++row) {
-        const double cy = layout.view.y + static_cast<double>(row) * kLineHeight - scrollY_ +
-                          kLineHeight * 0.5;
+        const double cy =
+            layout.view.y + static_cast<double>(row) * kLineHeight - scrollY_ + kLineHeight * 0.5;
         const std::string line = assets::hexRow(text_, row * 16);
         for (int g = 0; g < 4; ++g) {
             const std::size_t at = 10 + static_cast<std::size_t>(g) * 12 + (g >= 2 ? 1 : 0);
             if (at < line.size()) {
                 ui::text(canvas, line.substr(at, 11), layout.view.x + g * group, cy,
-                     codeStyle(g % 2 == 0 ? kTextInk : kNumberInk));
+                         codeStyle(g % 2 == 0 ? kTextInk : kNumberInk));
             }
         }
         if (line.size() > 60) {
             ui::text(canvas, line.substr(60), layout.view.x + 4 * group + 8.0, cy,
-                 codeStyle(kStringInk));
+                     codeStyle(kStringInk));
         }
     }
 }
@@ -604,9 +624,12 @@ void CodeEditor::draw(Canvas& canvas, const Layout& layout, Vec2 mouse, double n
         drawGutter(canvas, layout);
         canvas.restore();
         canvas.save();
-        clipCanvas(canvas, Rect{layout.view.x - 4.0, layout.view.y, layout.view.w + 4.0, layout.view.h});
-        if (hex_) drawHex(canvas, layout);
-        else drawText(canvas, layout, now);
+        clipCanvas(canvas,
+                   Rect{layout.view.x - 4.0, layout.view.y, layout.view.w + 4.0, layout.view.h});
+        if (hex_)
+            drawHex(canvas, layout);
+        else
+            drawText(canvas, layout, now);
         canvas.restore();
         canvas.restore();
     }

@@ -20,28 +20,47 @@ namespace {
 /// rotation, as the path below is built -- which is what a gradient spans.
 void shapeBounds(const SkinShape& s, double& x0, double& y0, double& x1, double& y1) {
     const auto take = [&](double x, double y) {
-        x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x); y1 = std::max(y1, y);
+        x0 = std::min(x0, x);
+        y0 = std::min(y0, y);
+        x1 = std::max(x1, x);
+        y1 = std::max(y1, y);
     };
-    x0 = y0 = 1e9; x1 = y1 = -1e9;
+    x0 = y0 = 1e9;
+    x1 = y1 = -1e9;
     switch (s.t) {
-        case SkinShapeType::Circle: { const double r = s.r != 0 ? s.r : 1.0; take(-r, -r); take(r, r); break; }
+        case SkinShapeType::Circle: {
+            const double r = s.r != 0 ? s.r : 1.0;
+            take(-r, -r);
+            take(r, r);
+            break;
+        }
         case SkinShapeType::Ellipse:
         case SkinShapeType::Rect: {
             const double rx = s.rx != 0 ? s.rx : 1.0, ry = s.ry != 0 ? s.ry : 1.0;
-            take(-rx, -ry); take(rx, ry);
+            take(-rx, -ry);
+            take(rx, ry);
             break;
         }
-        case SkinShapeType::Line: take(0, 0); take(s.x2 - s.x, s.y2 - s.y); break;
+        case SkinShapeType::Line:
+            take(0, 0);
+            take(s.x2 - s.x, s.y2 - s.y);
+            break;
         case SkinShapeType::Curve:
             // The control points bound a cubic, so their box holds it.
-            take(0, 0); take(s.x2 - s.x, s.y2 - s.y);
-            take(s.cx1 - s.x, s.cy1 - s.y); take(s.cx2 - s.x, s.cy2 - s.y);
+            take(0, 0);
+            take(s.x2 - s.x, s.y2 - s.y);
+            take(s.cx1 - s.x, s.cy1 - s.y);
+            take(s.cx2 - s.x, s.cy2 - s.y);
             break;
         case SkinShapeType::Polygon:
-            for (std::size_t j = 0; j + 1 < s.points.size(); j += 2) take(s.points[j], s.points[j + 1]);
+            for (std::size_t j = 0; j + 1 < s.points.size(); j += 2)
+                take(s.points[j], s.points[j + 1]);
             break;
     }
-    if (x0 > x1) { x0 = y0 = -1; x1 = y1 = 1; }
+    if (x0 > x1) {
+        x0 = y0 = -1;
+        x1 = y1 = 1;
+    }
 }
 
 /// `fill` into `fill2` across the shape: along `gangle` for Linear, out from
@@ -61,8 +80,9 @@ CanvasGradient shapeGradient(Canvas& canvas, const SkinShape& s) {
         const double dx = std::cos(a), dy = std::sin(a);
         // Far enough along the direction to reach the box's corners.
         const double reach = std::max(0.5, std::abs(dx) * hw + std::abs(dy) * hh);
-        g = canvas.createLinearGradient(static_cast<float>(cx - dx * reach), static_cast<float>(cy - dy * reach),
-                                        static_cast<float>(cx + dx * reach), static_cast<float>(cy + dy * reach));
+        g = canvas.createLinearGradient(
+            static_cast<float>(cx - dx * reach), static_cast<float>(cy - dy * reach),
+            static_cast<float>(cx + dx * reach), static_cast<float>(cy + dy * reach));
     }
     g.addColorStop(0.0f, s.fill);
     g.addColorStop(1.0f, s.fill2);
@@ -110,10 +130,9 @@ void renderSkinShapes(Canvas& canvas, const std::vector<SkinShape>& shapes, doub
                 // too. A fill closes the path implicitly, chord from end back
                 // to start, which is what turns a curve into a blob.
                 canvas.moveTo(0.0f, 0.0f);
-                canvas.bezierCurveTo(
-                    static_cast<float>(s.cx1 - s.x), static_cast<float>(s.cy1 - s.y),
-                    static_cast<float>(s.cx2 - s.x), static_cast<float>(s.cy2 - s.y),
-                    static_cast<float>(s.x2 - s.x), static_cast<float>(s.y2 - s.y));
+                canvas.bezierCurveTo(static_cast<float>(s.cx1 - s.x), static_cast<float>(s.cy1 - s.y),
+                                     static_cast<float>(s.cx2 - s.x), static_cast<float>(s.cy2 - s.y),
+                                     static_cast<float>(s.x2 - s.x), static_cast<float>(s.y2 - s.y));
                 break;
             case SkinShapeType::Polygon:
                 if (s.points.size() >= 6) {

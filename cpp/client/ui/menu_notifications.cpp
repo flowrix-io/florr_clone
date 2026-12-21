@@ -157,13 +157,19 @@ ThumbDrag& thumbDrag() {
 
 std::uint32_t kindColor(net::NotificationKind kind) {
     switch (kind) {
-        case net::NotificationKind::SuperCraft: return rarityColor(Rarity::Super);
-        case net::NotificationKind::EternalCraft: return rarityColor(Rarity::Eternal);
-        case net::NotificationKind::ApexCraft: return rarityColor(Rarity::Apex);
+        case net::NotificationKind::SuperCraft:
+            return rarityColor(Rarity::Super);
+        case net::NotificationKind::EternalCraft:
+            return rarityColor(Rarity::Eternal);
+        case net::NotificationKind::ApexCraft:
+            return rarityColor(Rarity::Apex);
         case net::NotificationKind::UniversalCraft:
-        case net::NotificationKind::UniversalSpawn: return rarityColor(Rarity::Universal);
-        case net::NotificationKind::StarCode: return kStarGold;
-        case net::NotificationKind::Generic: break;
+        case net::NotificationKind::UniversalSpawn:
+            return rarityColor(Rarity::Universal);
+        case net::NotificationKind::StarCode:
+            return kStarGold;
+        case net::NotificationKind::Generic:
+            break;
     }
     // A plain notice is a white disc with the bell in the card's own blue.
     return kPaper;
@@ -171,13 +177,20 @@ std::uint32_t kindColor(net::NotificationKind kind) {
 
 const char* kindTitle(net::NotificationKind kind) {
     switch (kind) {
-        case net::NotificationKind::SuperCraft: return "Super Crafted";
-        case net::NotificationKind::EternalCraft: return "Eternal Crafted";
-        case net::NotificationKind::ApexCraft: return "Apex Crafted";
-        case net::NotificationKind::UniversalCraft: return "Universal Forged";
-        case net::NotificationKind::UniversalSpawn: return "Universal Spawned";
-        case net::NotificationKind::StarCode: return "Star Code";
-        case net::NotificationKind::Generic: break;
+        case net::NotificationKind::SuperCraft:
+            return "Super Crafted";
+        case net::NotificationKind::EternalCraft:
+            return "Eternal Crafted";
+        case net::NotificationKind::ApexCraft:
+            return "Apex Crafted";
+        case net::NotificationKind::UniversalCraft:
+            return "Universal Forged";
+        case net::NotificationKind::UniversalSpawn:
+            return "Universal Spawned";
+        case net::NotificationKind::StarCode:
+            return "Star Code";
+        case net::NotificationKind::Generic:
+            break;
     }
     return "";
 }
@@ -219,18 +232,20 @@ void fillGem(Canvas& canvas, Vec2 c, double s, std::uint32_t rgb) {
 /// stands at.
 Rarity subjectRarity(net::NotificationKind kind) {
     switch (kind) {
-        case net::NotificationKind::SuperCraft: return Rarity::Super;
-        case net::NotificationKind::EternalCraft: return Rarity::Eternal;
-        case net::NotificationKind::ApexCraft: return Rarity::Apex;
-        default: return Rarity::Universal;
+        case net::NotificationKind::SuperCraft:
+            return Rarity::Super;
+        case net::NotificationKind::EternalCraft:
+            return Rarity::Eternal;
+        case net::NotificationKind::ApexCraft:
+            return Rarity::Apex;
+        default:
+            return Rarity::Universal;
     }
 }
 
 bool isCraft(net::NotificationKind kind) {
-    return kind == net::NotificationKind::SuperCraft ||
-           kind == net::NotificationKind::EternalCraft ||
-           kind == net::NotificationKind::ApexCraft ||
-           kind == net::NotificationKind::UniversalCraft;
+    return kind == net::NotificationKind::SuperCraft || kind == net::NotificationKind::EternalCraft ||
+           kind == net::NotificationKind::ApexCraft || kind == net::NotificationKind::UniversalCraft;
 }
 
 void drawKindIcon(Canvas& canvas, Vec2 centre, double radius, net::NotificationKind kind) {
@@ -238,8 +253,8 @@ void drawKindIcon(Canvas& canvas, Vec2 centre, double radius, net::NotificationK
     disc(canvas, centre, radius, color, borderOf(color), 3.0);
     // White on the disc unless the disc is itself near white (a notice, an
     // eternal), where the glyph takes the disc's own border shade instead.
-    const double luma = 0.299 * ((color >> 16) & 0xFF) + 0.587 * ((color >> 8) & 0xFF) +
-                        0.114 * (color & 0xFF);
+    const double luma =
+        0.299 * ((color >> 16) & 0xFF) + 0.587 * ((color >> 8) & 0xFF) + 0.114 * (color & 0xFF);
     const std::uint32_t ink = kind == net::NotificationKind::Generic ? kSkin.fill
                               : luma > 200.0                         ? borderOf(color)
                                                                      : kPaper;
@@ -272,8 +287,7 @@ void drawNoticeIcon(MenuContext& ctx, Rect box, const NotificationEntry& notice)
         drawItemTile(canvas, ctx.sprites, box, tile);
         return;
     }
-    if (notice.kind == net::NotificationKind::UniversalSpawn &&
-        notice.subject < registry.mobCount()) {
+    if (notice.kind == net::NotificationKind::UniversalSpawn && notice.subject < registry.mobCount()) {
         const Rarity rarity = subjectRarity(notice.kind);
         // The gallery's 60-unit cell, scaled down to the icon: its rim, its
         // corner and its picture of the mob, all in proportion.
@@ -297,8 +311,7 @@ void drawNoticeIcon(MenuContext& ctx, Rect box, const NotificationEntry& notice)
         canvas.stroke();
         return;
     }
-    drawKindIcon(canvas, Vec2{box.x + box.w * 0.5, box.y + box.h * 0.5}, kIconRadius,
-                 notice.kind);
+    drawKindIcon(canvas, Vec2{box.x + box.w * 0.5, box.y + box.h * 0.5}, kIconRadius, notice.kind);
 }
 
 // --- the star in a star code's message ---------------------------------------
@@ -337,8 +350,7 @@ double measureMessage(const std::string& s, double size) {
 
 /// text(), with the star drawn where the face has nothing to type. Left
 /// aligned, middle baseline: `y` is the line's centre.
-void messageText(Canvas& canvas, const std::string& s, double x, double y,
-                 const TextStyle& style) {
+void messageText(Canvas& canvas, const std::string& s, double x, double y, const TextStyle& style) {
     if (s.find(kStar) == std::string::npos) {
         text(canvas, s, x, y, style);
         return;
@@ -353,8 +365,7 @@ void messageText(Canvas& canvas, const std::string& s, double x, double y,
         },
         [&] {
             const double advance = style.size * kStarAdvance;
-            fillStar(canvas, {pen + advance * 0.5, y}, style.size * kStarDiameter * 0.5,
-                     kStarGold);
+            fillStar(canvas, {pen + advance * 0.5, y}, style.size * kStarDiameter * 0.5, kStarGold);
             pen += advance;
         });
 }
@@ -375,8 +386,8 @@ std::vector<std::string> wrapMessage(const std::string& message, double maxWidth
         std::size_t word = 0;
         for (;;) {
             const std::size_t space = paragraph.find(' ', word);
-            const std::string piece = paragraph.substr(
-                word, space == std::string::npos ? std::string::npos : space - word);
+            const std::string piece =
+                paragraph.substr(word, space == std::string::npos ? std::string::npos : space - word);
             if (!piece.empty()) {
                 const std::string candidate = current.empty() ? piece : current + " " + piece;
                 if (current.empty() || measureMessage(candidate, kMessageSize) <= maxWidth) {
@@ -402,8 +413,7 @@ std::vector<std::string> wrapMessage(const std::string& message, double maxWidth
 
 /// "now", "5m ago", "3h ago", "2d ago", "6w ago".
 std::string timeAgo(double stampMillis, double nowMillis) {
-    const long long seconds =
-        std::max(0LL, static_cast<long long>((nowMillis - stampMillis) / 1000.0));
+    const long long seconds = std::max(0LL, static_cast<long long>((nowMillis - stampMillis) / 1000.0));
     const long long minutes = seconds / 60;
     const long long hours = minutes / 60;
     const long long days = hours / 24;
@@ -418,10 +428,14 @@ enum class Day { Today, Yesterday, ThisWeek, Earlier };
 
 const char* dayLabel(Day day) {
     switch (day) {
-        case Day::Today: return "Today";
-        case Day::Yesterday: return "Yesterday";
-        case Day::ThisWeek: return "This Week";
-        case Day::Earlier: break;
+        case Day::Today:
+            return "Today";
+        case Day::Yesterday:
+            return "Yesterday";
+        case Day::ThisWeek:
+            return "This Week";
+        case Day::Earlier:
+            break;
     }
     return "Much Earlier";
 }
@@ -486,9 +500,9 @@ FeedLayout layoutFeed(const std::vector<const NotificationEntry*>& shown, double
         row.notice = notice;
         row.day = day;
         row.lines = wrapMessage(notice->message, textWidth);
-        row.height = std::max(kRowPad * 2.0 + kIconSize,
-                              kRowPad * 2.0 + kTitleLine +
-                                  static_cast<double>(row.lines.size()) * kLinePitch);
+        row.height =
+            std::max(kRowPad * 2.0 + kIconSize,
+                     kRowPad * 2.0 + kTitleLine + static_cast<double>(row.lines.size()) * kLinePitch);
         y += row.height;
         layout.items.push_back(std::move(row));
         y += kRowGap;
@@ -500,7 +514,9 @@ FeedLayout layoutFeed(const std::vector<const NotificationEntry*>& shown, double
 
 } // namespace
 
-double NotificationsPanel::preferredWidth() { return 600.0; }
+double NotificationsPanel::preferredWidth() {
+    return 600.0;
+}
 
 void NotificationsPanel::reset() {
     scroll_ = {};
@@ -551,8 +567,7 @@ bool NotificationsPanel::render(MenuContext& ctx) {
     const Rect allTab{left, panel.y + kTabTop, kTabWidth, kTabHeight};
     const Rect unreadTab{allTab.right() + kTabGap, allTab.y, kTabWidth, kTabHeight};
     const Rect view{left, panel.y + kFeedTop, panel.w - (kMenuBorder + kFeedInset) * 2.0,
-                    std::max(0.0, panel.bottom() - kMenuBorder - kFeedInset -
-                                      (panel.y + kFeedTop))};
+                    std::max(0.0, panel.bottom() - kMenuBorder - kFeedInset - (panel.y + kFeedTop))};
     const Rect track{view.right() - kScrollbarWidth, view.y, kScrollbarWidth,
                      std::max(0.0, view.h - kTrackBottomInset)};
 
@@ -612,8 +627,8 @@ bool NotificationsPanel::render(MenuContext& ctx) {
         TextStyle badgeText = labelStyle(12.0, kPaper);
         badgeText.align = Align::Centre;
         const std::string label = std::to_string(unread) + " new";
-        const Rect badge{headingRight, panel.y + kMenuPadding + 6.0 + 1.0,
-                         measure(label, 12.0) + 18.0, kBadgeHeight};
+        const Rect badge{headingRight, panel.y + kMenuPadding + 6.0 + 1.0, measure(label, 12.0) + 18.0,
+                         kBadgeHeight};
         fillRound(canvas, badge, kBadgeHeight * 0.5, kSkin.border);
         text(canvas, label, badge.x + badge.w * 0.5, badge.y + badge.h * 0.5, badgeText);
     }
@@ -626,8 +641,8 @@ bool NotificationsPanel::render(MenuContext& ctx) {
         style.fill = canMark ? kContinue : kControlMid;
         style.outlineWidth = 3.0;
         style.textSize = 13.0;
-        button(canvas, markAllRect, "Mark All Read", canMark && markAllRect.contains(mouse),
-               false, style);
+        button(canvas, markAllRect, "Mark All Read", canMark && markAllRect.contains(mouse), false,
+               style);
     }
     panelClose(canvas, closeRect, closeRect.contains(mouse));
 
@@ -641,8 +656,7 @@ bool NotificationsPanel::render(MenuContext& ctx) {
         button(canvas, r, label, !active && r.contains(mouse), false, style);
     };
     tab(allTab, "All", !state.unreadOnly);
-    tab(unreadTab, unread > 0 ? "Unread (" + std::to_string(unread) + ")" : "Unread",
-        state.unreadOnly);
+    tab(unreadTab, unread > 0 ? "Unread (" + std::to_string(unread) + ")" : "Unread", state.unreadOnly);
 
     // --- feed ---
 
@@ -692,8 +706,7 @@ bool NotificationsPanel::render(MenuContext& ctx) {
             text(canvas, dayLabel(item.day), box.x + 2.0, mid, label);
             const double ruleX = box.x + 2.0 + measure(dayLabel(item.day), 13.0) + 10.0;
             if (ruleX < box.right()) {
-                fillRound(canvas, Rect{ruleX, mid - 1.5, box.right() - ruleX, 3.0}, 1.5,
-                          kSkin.accent);
+                fillRound(canvas, Rect{ruleX, mid - 1.5, box.right() - ruleX, 3.0}, 1.5, kSkin.accent);
             }
             continue;
         }
@@ -718,8 +731,7 @@ bool NotificationsPanel::render(MenuContext& ctx) {
             canvas.stroke();
         }
 
-        drawNoticeIcon(ctx, Rect{box.x + kIconLeft, box.y + kRowPad, kIconSize, kIconSize},
-                       notice);
+        drawNoticeIcon(ctx, Rect{box.x + kIconLeft, box.y + kRowPad, kIconSize, kIconSize}, notice);
 
         const double textX = box.x + kTextLeft;
         const double titleY = box.y + kRowPad + kTitleLine * 0.5;
@@ -731,8 +743,7 @@ bool NotificationsPanel::render(MenuContext& ctx) {
         const double stampRight = box.right() - kTextRight;
         textAtAlpha(canvas, ago, stampRight, titleY, stamp, 0.8);
         if (!isRead) {
-            disc(canvas,
-                 Vec2{stampRight - measure(ago, kStampSize) - 8.0 - kUnreadDot, titleY},
+            disc(canvas, Vec2{stampRight - measure(ago, kStampSize) - 8.0 - kUnreadDot, titleY},
                  kUnreadDot, kWarning, borderOf(kWarning), 1.5);
         }
 
@@ -755,8 +766,7 @@ bool NotificationsPanel::render(MenuContext& ctx) {
     }
     canvas.restore();
 
-    scrollbar(canvas, track, layout.contentHeight, scroll_.offset, kSkin.accent,
-              kScrollbarWidth);
+    scrollbar(canvas, track, layout.contentHeight, scroll_.offset, kSkin.accent, kScrollbarWidth);
 
     // --- clicks ---
 
@@ -764,7 +774,8 @@ bool NotificationsPanel::render(MenuContext& ctx) {
     if (closeButtonHit(panel, ctx.window).contains(mouse)) return false;
     if (markAllRect.contains(mouse)) {
         // Every LOADED id: a page never fetched was never shown as unread.
-        for (const NotificationEntry& notice : entries) markRead(notice.id);
+        for (const NotificationEntry& notice : entries)
+            markRead(notice.id);
         return true;
     }
     if (allTab.contains(mouse) || unreadTab.contains(mouse)) {

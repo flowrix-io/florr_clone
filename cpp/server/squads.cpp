@@ -13,7 +13,8 @@ std::string mintSquadId(Rng& rng) {
     static const char kAlphabet[] = "0123456789abcdefghijklmnopqrstuvwxyz";
     std::string id = "squad_";
     id.reserve(15);
-    for (int i = 0; i < 9; ++i) id.push_back(kAlphabet[rng.below(36)]);
+    for (int i = 0; i < 9; ++i)
+        id.push_back(kAlphabet[rng.below(36)]);
     return id;
 }
 
@@ -108,8 +109,7 @@ std::vector<const Squad*> SquadRoster::publicSquads() const {
     }
     // The map's own order is an implementation detail and the listing is read
     // by a person, so it is sorted into something stable.
-    std::sort(out.begin(), out.end(),
-              [](const Squad* a, const Squad* b) { return a->id < b->id; });
+    std::sort(out.begin(), out.end(), [](const Squad* a, const Squad* b) { return a->id < b->id; });
     return out;
 }
 
@@ -129,16 +129,14 @@ std::string SquadRoster::invite(SquadMemberId from, SquadMemberId to, std::int64
     return {};
 }
 
-const Squad* SquadRoster::pendingInviteSquad(SquadMemberId target,
-                                            std::int64_t nowMillis) const {
+const Squad* SquadRoster::pendingInviteSquad(SquadMemberId target, std::int64_t nowMillis) const {
     const auto it = invites_.find(target.connection);
     if (it == invites_.end() || nowMillis > it->second.expiresAtMillis) return nullptr;
     const auto squad = squads_.find(it->second.squadId);
     return squad == squads_.end() ? nullptr : &squad->second;
 }
 
-std::string SquadRoster::accept(SquadMemberId target, std::int64_t nowMillis,
-                                std::string& squadIdOut) {
+std::string SquadRoster::accept(SquadMemberId target, std::int64_t nowMillis, std::string& squadIdOut) {
     const auto it = invites_.find(target.connection);
     if (it == invites_.end()) return "No pending invite.";
     if (nowMillis > it->second.expiresAtMillis) {
@@ -194,8 +192,10 @@ SquadRoster::Departure SquadRoster::leave(SquadMemberId who) {
 
 void SquadRoster::expire(std::int64_t nowMillis) {
     for (auto it = invites_.begin(); it != invites_.end();) {
-        if (it->second.expiresAtMillis <= nowMillis) it = invites_.erase(it);
-        else ++it;
+        if (it->second.expiresAtMillis <= nowMillis)
+            it = invites_.erase(it);
+        else
+            ++it;
     }
 }
 

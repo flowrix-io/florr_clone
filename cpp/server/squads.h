@@ -50,7 +50,9 @@ struct SquadMemberId {
 inline bool operator==(const SquadMemberId& a, const SquadMemberId& b) {
     return a.connection == b.connection && a.entity == b.entity;
 }
-inline bool operator!=(const SquadMemberId& a, const SquadMemberId& b) { return !(a == b); }
+inline bool operator!=(const SquadMemberId& a, const SquadMemberId& b) {
+    return !(a == b);
+}
 
 struct Squad {
     /// "squad_" plus nine base-36 characters, which is the shape the reference
@@ -72,7 +74,7 @@ struct Squad {
 /// the rule that produced it, not spread over the four call sites that print
 /// it.
 class SquadRoster {
-public:
+  public:
     /// Creates a squad led by `leader`. Null when they are already in one,
     /// which is the reference's "You are already in a squad."
     Squad* create(SquadMemberId leader, bool isPublic, Rng& rng);
@@ -138,7 +140,7 @@ public:
     const std::unordered_map<std::string, Squad>& all() const { return squads_; }
     bool empty() const { return squads_.empty(); }
 
-private:
+  private:
     struct Invite {
         std::string squadId;
         std::int64_t expiresAtMillis = 0;

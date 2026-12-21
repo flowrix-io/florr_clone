@@ -23,7 +23,8 @@ std::string secondsText(double millis) {
 } // namespace
 
 const MapData* GameServer::checkpointMap(const Session& session, Vec2* position) const {
-    if (!session.playing() || !world_.isAlive(session.entity) || world_.has<Dead>(session.entity)) return nullptr;
+    if (!session.playing() || !world_.isAlive(session.entity) || world_.has<Dead>(session.entity))
+        return nullptr;
     const Transform* body = world_.tryGet<Transform>(session.entity);
     if (body == nullptr) return nullptr;
     const MapData* map = worldMaps_.forRealm(body->realm);
@@ -32,7 +33,8 @@ const MapData* GameServer::checkpointMap(const Session& session, Vec2* position)
     return map;
 }
 
-std::vector<std::size_t> GameServer::checkpointSlots(const Session& session, const std::string& map) const {
+std::vector<std::size_t> GameServer::checkpointSlots(const Session& session,
+                                                     const std::string& map) const {
     std::vector<std::size_t> slots;
     const PlayerRecord* record = database_.findProgress(session.userId);
     if (record == nullptr) return slots;
@@ -70,7 +72,9 @@ void GameServer::handleCheckpoint(Session& session, net::Connection& connection,
     const auto op = static_cast<CheckpointOp>(reader.u8());
     const std::uint8_t slot = reader.u8();
     if (!reader.ok() || !session.authenticated()) return;
-    const auto refuse = [&](const std::string& reason) { sendCheckpoints(session, connection, false, reason); };
+    const auto refuse = [&](const std::string& reason) {
+        sendCheckpoints(session, connection, false, reason);
+    };
 
     Vec2 at;
     const MapData* map = checkpointMap(session, &at);
@@ -80,7 +84,8 @@ void GameServer::handleCheckpoint(Session& session, net::Connection& connection,
     }
     if (map == nullptr) {
         // Short: the answer is shown on one line under the dropdown.
-        const bool corpse = session.playing() && world_.isAlive(session.entity) && world_.has<Dead>(session.entity);
+        const bool corpse =
+            session.playing() && world_.isAlive(session.entity) && world_.has<Dead>(session.entity);
         refuse(corpse ? "Not while dead" : "Only in the Infinite");
         return;
     }
@@ -90,7 +95,8 @@ void GameServer::handleCheckpoint(Session& session, net::Connection& connection,
         case CheckpointOp::Place: {
             // The record's whole list, not this realm's: the cap is per account.
             const PlayerRecord* stored = database_.findProgress(session.userId);
-            if (stored != nullptr && stored->checkpoints.size() >= static_cast<std::size_t>(kMaxCheckpoints)) {
+            if (stored != nullptr &&
+                stored->checkpoints.size() >= static_cast<std::size_t>(kMaxCheckpoints)) {
                 refuse("All " + std::to_string(kMaxCheckpoints) + " checkpoints used");
                 return;
             }
@@ -100,7 +106,8 @@ void GameServer::handleCheckpoint(Session& session, net::Connection& connection,
                 return;
             }
             if (section.difficulty >= kCheckpointDifficultyLimit) {
-                refuse("Difficulty must be under " + std::to_string(static_cast<int>(kCheckpointDifficultyLimit)));
+                refuse("Difficulty must be under " +
+                       std::to_string(static_cast<int>(kCheckpointDifficultyLimit)));
                 return;
             }
             if (stored != nullptr) {

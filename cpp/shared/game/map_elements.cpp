@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <limits>
 #include <stdexcept>
+#include <unordered_map>
 
 #include "shared/core/file.h"
 #include "shared/core/json.h"
@@ -199,8 +200,7 @@ std::string titleCase(const std::string& id) {
             boundary = true;
             continue;
         }
-        out.push_back(boundary ? static_cast<char>(std::toupper(static_cast<unsigned char>(c)))
-                               : c);
+        out.push_back(boundary ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c);
         boundary = false;
     }
     return out;
@@ -293,8 +293,8 @@ std::vector<ZoneMobEntry> parseMobDistribution(const std::string& text, std::str
     const auto skipSeparators = [&] {
         while (at < text.size()) {
             const char c = text[at];
-            const bool part = std::isalnum(static_cast<unsigned char>(c)) || c == '_' ||
-                              c == '.' || c == '-';
+            const bool part =
+                std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '-';
             if (part) break;
             ++at;
         }
@@ -307,7 +307,8 @@ std::vector<ZoneMobEntry> parseMobDistribution(const std::string& text, std::str
         // A name: letters, digits and underscores, starting with a letter.
         if (!std::isalpha(static_cast<unsigned char>(text[at]))) {
             const std::size_t start = at;
-            while (at < text.size() && !std::isspace(static_cast<unsigned char>(text[at]))) ++at;
+            while (at < text.size() && !std::isspace(static_cast<unsigned char>(text[at])))
+                ++at;
             warn("expected a mob or group name, found \"" + text.substr(start, at - start) + "\"");
             continue;
         }
@@ -322,9 +323,8 @@ std::vector<ZoneMobEntry> parseMobDistribution(const std::string& text, std::str
         // nothing but that.
         double weight = 1.0;
         std::size_t lookahead = at;
-        while (lookahead < text.size() &&
-               (text[lookahead] == ' ' || text[lookahead] == '\t' || text[lookahead] == '=' ||
-                text[lookahead] == ':')) {
+        while (lookahead < text.size() && (text[lookahead] == ' ' || text[lookahead] == '\t' ||
+                                           text[lookahead] == '=' || text[lookahead] == ':')) {
             ++lookahead;
         }
         if (lookahead < text.size() &&
@@ -361,8 +361,8 @@ std::vector<ZoneMobEntry> parseMobDistribution(const std::string& text, std::str
 
 bool zoneContains(const Rect& bounds, const std::vector<Vec2>& polygon, Vec2 at) {
     // Inclusive on every edge, as the reference's own rectangle test is.
-    const bool inBox = at.x >= bounds.left() && at.x <= bounds.right() &&
-                       at.y >= bounds.top() && at.y <= bounds.bottom();
+    const bool inBox = at.x >= bounds.left() && at.x <= bounds.right() && at.y >= bounds.top() &&
+                       at.y <= bounds.bottom();
     if (polygon.size() < 3) return inBox;
     // The box first: this is asked of every mob on the map against every zone
     // on it, and eight ninths of those pairs are nowhere near each other.
@@ -373,8 +373,7 @@ bool zoneContains(const Rect& bounds, const std::vector<Vec2>& polygon, Vec2 at)
         const Vec2 a = polygon[j];
         const Vec2 b = polygon[i];
         if (onSegment(a, b, at)) return true;
-        if ((b.y > at.y) != (a.y > at.y) &&
-            at.x < b.x + ((at.y - b.y) / (a.y - b.y)) * (a.x - b.x)) {
+        if ((b.y > at.y) != (a.y > at.y) && at.x < b.x + ((at.y - b.y) / (a.y - b.y)) * (a.x - b.x)) {
             inside = !inside;
         }
     }
@@ -402,24 +401,25 @@ void MapData::reset(Realm realm) {
     glitchDamagePerSecond_ = 0.0;
     artFiles_.clear();
     layers_.clear();
+    tileShapes_.clear();
     sourcePath_.clear();
     endless_.reset();
     width_ = height_ = 0;
     realm_ = realm;
 }
 
-bool MapData::loadTiled(const std::string& path, std::string& errorOut, Realm realm) {
+bool MapData::loadTiled(const std::string& path, std::string& errorOut, Realm realm, MapArt art) {
     TiledMap map;
     if (!map.load(path, errorOut)) {
         reset(realm);
         return false;
     }
-    return loadTiled(map, path, errorOut, realm);
+    return loadTiled(map, path, errorOut, realm, art);
 }
 
 bool MapData::loadTiled(const TiledMap& map, const std::string& path, std::string& errorOut,
-                        Realm realm) {
-    (void)errorOut;   // nothing past the read can fail
+                        Realm realm, MapArt art) {
+    (void)errorOut; // nothing past the read can fail
     reset(realm);
     sourcePath_ = path;
 
@@ -453,11 +453,13 @@ bool MapData::loadTiled(const TiledMap& map, const std::string& path, std::strin
 
     adopt(map.elements());
 
-    artFiles_ = map.artFiles();
-    layers_ = map.layers();
-    tileShapes_.clear();
-    tileShapes_.reserve(map.palette().size());
-    for (const TiledTileType& type : map.palette()) tileShapes_.push_back(type.shapes);
+    if (art == MapArt::Keep) {
+        artFiles_ = map.artFiles();
+        layers_ = map.layers();
+        tileShapes_.reserve(map.palette().size());
+        for (const TiledTileType& type : map.palette())
+            tileShapes_.push_back(type.shapes);
+    }
     width_ = map.width();
     height_ = map.height();
 
@@ -490,14 +492,16 @@ bool MapData::loadTiled(const TiledMap& map, const std::string& path, std::strin
     // so "no [map] lines on stderr" is still a meaningful thing to check.
     contentNote("[map] %s: %dx%d tiles, biome \"%s\", mobs \"%s\", %s, %d region%s, "
                 "%d art files, %d layers, doors: %s%s\n",
-                id_.c_str(), width_, height_, biome_.c_str(), defaultMobGroup_.c_str(),
-                zones.c_str(), regions, regions == 1 ? "" : "s",
-                static_cast<int>(artFiles_.size()), static_cast<int>(layers_.size()),
-                doors.empty() ? "none" : doors.c_str(), npcs.c_str());
+                id_.c_str(), width_, height_, biome_.c_str(), defaultMobGroup_.c_str(), zones.c_str(),
+                regions, regions == 1 ? "" : "s", static_cast<int>(map.artFiles().size()),
+                static_cast<int>(map.layers().size()), doors.empty() ? "none" : doors.c_str(),
+                npcs.c_str());
     return true;
 }
 
-const GeneratedMapSpec* MapData::generated() const { return endless_ ? &endless_->spec() : nullptr; }
+const GeneratedMapSpec* MapData::generated() const {
+    return endless_ ? &endless_->spec() : nullptr;
+}
 
 void MapData::setEndless(std::shared_ptr<GeneratedWorld> world) {
     endless_ = std::move(world);
@@ -528,7 +532,10 @@ std::string MapData::bandSummary() const {
         if (!element.isSpawnBand()) continue;
         ++bands;
         if (element.singular) ++singular;
-        if (isRandomDifficulty(element.difficulty)) { ++random; continue; }
+        if (isRandomDifficulty(element.difficulty)) {
+            ++random;
+            continue;
+        }
         if (graded == 0) softest = hardest = element.difficulty;
         softest = std::min(softest, element.difficulty);
         hardest = std::max(hardest, element.difficulty);
@@ -558,9 +565,8 @@ std::string MapData::bandSummary() const {
                       rarityName(hardestNaturalRarity()));
     }
     std::snprintf(text, sizeof(text), "%d band%s difficulty %g (%s)..%g (%s)%s%s", bands,
-                  bands == 1 ? "" : "s", softest,
-                  rarityName(dominantTierForDifficulty(softest)), hardest,
-                  rarityName(dominantTierForDifficulty(hardest)), randomText, singularText);
+                  bands == 1 ? "" : "s", softest, rarityName(dominantTierForDifficulty(softest)),
+                  hardest, rarityName(dominantTierForDifficulty(hardest)), randomText, singularText);
     return text;
 }
 
@@ -587,11 +593,16 @@ void MapData::adopt(const Json& array) {
         if (!value.isObject()) continue;
         MapElement element;
         const std::string kind = value["type"].asString();
-        if (kind == "spawn") element.kind = MapElementKind::Spawn;
-        else if (kind == "player_spawn") element.kind = MapElementKind::PlayerSpawn;
-        else if (kind == "teleporter") element.kind = MapElementKind::Teleporter;
-        else if (kind == "npc") element.kind = MapElementKind::Npc;
-        else continue;   // an annotation this build has no meaning for
+        if (kind == "spawn")
+            element.kind = MapElementKind::Spawn;
+        else if (kind == "player_spawn")
+            element.kind = MapElementKind::PlayerSpawn;
+        else if (kind == "teleporter")
+            element.kind = MapElementKind::Teleporter;
+        else if (kind == "npc")
+            element.kind = MapElementKind::Npc;
+        else
+            continue; // an annotation this build has no meaning for
         element.bounds = {value["x"].asDouble(), value["y"].asDouble(), value["width"].asDouble(),
                           value["height"].asDouble()};
         // An outline, when the element has one. The bounding box is recomputed
@@ -608,8 +619,10 @@ void MapData::adopt(const Json& array) {
             double minX = element.polygon[0].x, maxX = minX;
             double minY = element.polygon[0].y, maxY = minY;
             for (const Vec2 point : element.polygon) {
-                minX = std::min(minX, point.x); maxX = std::max(maxX, point.x);
-                minY = std::min(minY, point.y); maxY = std::max(maxY, point.y);
+                minX = std::min(minX, point.x);
+                maxX = std::max(maxX, point.x);
+                minY = std::min(minY, point.y);
+                maxY = std::max(maxY, point.y);
             }
             element.bounds = {minX, minY, maxX - minX, maxY - minY};
         }
@@ -651,8 +664,7 @@ void MapData::adopt(const Json& array) {
                 std::string warning;
                 element.mobDistribution = parseMobDistribution(mobs, &warning);
                 if (!warning.empty()) {
-                    contentWarning("[map] spawn band \"%s\": %s\n", mobs.c_str(),
-                                   warning.c_str());
+                    contentWarning("[map] spawn band \"%s\": %s\n", mobs.c_str(), warning.c_str());
                 }
             }
             // One mob for the whole shape instead of a population sized by its
@@ -670,8 +682,7 @@ void MapData::adopt(const Json& array) {
             }
 
             if (properties.contains("respawnSeconds")) {
-                element.respawnMillis =
-                    std::max(0.0, properties["respawnSeconds"].asDouble()) * 1000.0;
+                element.respawnMillis = std::max(0.0, properties["respawnSeconds"].asDouble()) * 1000.0;
                 if (!element.hasDifficulty) {
                     contentWarning("[map] a spawn object has `respawnSeconds` but no "
                                    "`difficulty`, so it owns no population; the property "
@@ -884,8 +895,7 @@ bool MapData::findOpenPoint(const MapElement& area, Rng& rng, const Terrain& ter
     return false;
 }
 
-Vec2 MapData::defaultSpawn(Rng& rng, const Terrain& terrain,
-                           const std::vector<MobDisc>* mobs) const {
+Vec2 MapData::defaultSpawn(Rng& rng, const Terrain& terrain, const std::vector<MobDisc>* mobs) const {
     // The map's own front door first: the first player spawn rectangle in
     // button order is what a player who picked nothing gets, and it is
     // authored rather than inferred -- which is the whole point of the layer.
@@ -920,11 +930,12 @@ Vec2 MapData::defaultSpawn(Rng& rng, const Terrain& terrain,
     }
     if (!common.empty()) return openGroundNear(terrain, realm_, rng, common.front()->bounds);
     const Rect bounds = terrain.realmBounds(realm_);
-    return terrain.findOpenSpawn(rng, {bounds.x + bounds.w * 0.5, bounds.y + bounds.h * 0.5}, 600.0, realm_);
+    return terrain.findOpenSpawn(rng, {bounds.x + bounds.w * 0.5, bounds.y + bounds.h * 0.5}, 600.0,
+                                 realm_);
 }
 
-bool MapData::spawnInElement(const MapElement& element, Rng& rng, const Terrain& terrain,
-                             Vec2& out, const std::vector<MobDisc>* mobs) const {
+bool MapData::spawnInElement(const MapElement& element, Rng& rng, const Terrain& terrain, Vec2& out,
+                             const std::vector<MobDisc>* mobs) const {
     return findOpenPoint(element, rng, terrain, out, mobs);
 }
 
@@ -954,7 +965,8 @@ bool MapData::spreadAt(const std::string& spawnId, int count, Rng& rng, const Te
             Vec2 candidate;
             if (!findOpenPoint(*point, rng, terrain, candidate, nullptr)) break;
             double gapSq = std::numeric_limits<double>::infinity();
-            for (const Vec2& placed : chosen) gapSq = std::min(gapSq, distanceSq(candidate, placed));
+            for (const Vec2& placed : chosen)
+                gapSq = std::min(gapSq, distanceSq(candidate, placed));
             if (gapSq > bestGapSq) {
                 best = candidate;
                 bestGapSq = gapSq;
@@ -987,8 +999,9 @@ void WorldMaps::adoptMaps(std::vector<MapData> maps) {
     index();
 }
 
-bool WorldMaps::load(const std::string& dataDir, Terrain* terrain, std::string& errorOut) {
+bool WorldMaps::load(const std::string& dataDir, Terrain* terrain, std::string& errorOut, MapArt art) {
     maps_.clear();
+    realmById_.clear();
     spawnChoices_.clear();
     warnings_.clear();
 
@@ -1035,8 +1048,8 @@ bool WorldMaps::load(const std::string& dataDir, Terrain* terrain, std::string& 
             if (entry.isObject() && entry.contains("copies")) {
                 count = entry["copies"].asInt(0);
                 if (count < 1) {
-                    errorOut = dataDir + "/maps.json: " + files.back() +
-                               " asks for fewer than one copy";
+                    errorOut =
+                        dataDir + "/maps.json: " + files.back() + " asks for fewer than one copy";
                     return false;
                 }
             }
@@ -1102,9 +1115,8 @@ bool WorldMaps::load(const std::string& dataDir, Terrain* terrain, std::string& 
         if (done[first]) continue;
         // A manifest entry is a file name beside the manifest; one that
         // already holds a '/' is taken as the path it is.
-        const std::string path = slots[first].find('/') == std::string::npos
-                                     ? dataDir + "/" + slots[first]
-                                     : slots[first];
+        const std::string path =
+            slots[first].find('/') == std::string::npos ? dataDir + "/" + slots[first] : slots[first];
         // A file that does not read leaves `file` null, and the loaders below
         // then read it for themselves, failing with the reason as they always
         // have.
@@ -1150,8 +1162,8 @@ bool WorldMaps::load(const std::string& dataDir, Terrain* terrain, std::string& 
             maps_[i].setId(copyOf[i] <= 0 ? stem : stem + "#" + std::to_string(copyOf[i] + 1));
             maps_[i].setTemplateId(stem);
             std::string annotationError;
-            if (!(file != nullptr ? maps_[i].loadTiled(*file, path, annotationError, realm)
-                                  : maps_[i].loadTiled(path, annotationError, realm))) {
+            if (!(file != nullptr ? maps_[i].loadTiled(*file, path, annotationError, realm, art)
+                                  : maps_[i].loadTiled(path, annotationError, realm, art))) {
                 // The annotation layer is optional: a map without one still
                 // has walls and can be walked around. Losing it silently is
                 // what is not acceptable.
@@ -1204,13 +1216,9 @@ MapData* WorldMaps::forRealm(Realm realm) {
 }
 
 Realm WorldMaps::realmOfId(const std::string& mapId, bool& found) const {
-    for (std::size_t i = 0; i < maps_.size(); ++i) {
-        if (maps_[i].id() != mapId) continue;
-        found = true;
-        return worldRealm(static_cast<int>(i));
-    }
-    found = false;
-    return Realm::Overworld;
+    const auto realm = realmById_.find(mapId);
+    found = realm != realmById_.end();
+    return found ? realm->second : Realm::Overworld;
 }
 
 std::vector<Realm> WorldMaps::copiesOf(const std::string& templateId) const {
@@ -1254,52 +1262,31 @@ void WorldMaps::index() {
     spawnChoices_.clear();
     doors_.clear();
 
-    // Each twin to the plain map it copies: the one whose id it carries
-    // behind the prefix.
+    // Joining a prestige map uses its plain map's doors. Count every plain
+    // door, even hidden ones, so pads and admin commands agree on which
+    // spawn IDs need a map prefix.
+    realmById_.clear();
+    std::unordered_map<std::string, int> twins;
+    std::unordered_map<std::string, int> idCounts;
+    for (std::size_t i = 0; i < maps_.size(); ++i) {
+        const auto& map = maps_[i];
+        realmById_.emplace(map.id(), worldRealm(static_cast<int>(i)));
+        if (map.prestige()) {
+            twins[stripPrestigePrefix(map.id())] = static_cast<int>(i);
+            continue;
+        }
+        for (const auto* spawn : map.playerSpawns())
+            ++idCounts[spawn->spawnId];
+    }
+
     twinSlot_.assign(maps_.size(), -1);
-    for (std::size_t twin = 0; twin < maps_.size(); ++twin) {
-        if (!maps_[twin].prestige()) continue;
-        const std::string plainId = stripPrestigePrefix(maps_[twin].id());
-        for (std::size_t plain = 0; plain < maps_.size(); ++plain) {
-            if (!maps_[plain].prestige() && maps_[plain].id() == plainId) {
-                twinSlot_[plain] = static_cast<int>(twin);
-            }
-        }
-    }
-
-    // A spawn id that only one map uses is offered unqualified, because that
-    // is what an author types into a teleporter and what a settings file
-    // written before a second map existed already holds. Ambiguous ids are
-    // qualified, so `garden:entrance` and `warren:entrance` stay distinct.
-    // Counted over EVERY door, pickable or not: an id is qualified by what
-    // exists, not by what is offered, so a sublevel door an admin names
-    // resolves to the same door a pad arrives at.
-    //
-    // A twin's doors are not counted, and not offered: they repeat the plain
-    // map's ids, and a join reaches them through the plain door.
-    std::vector<std::pair<std::string, int>> idCounts;
-    for (const MapData& map : maps_) {
-        if (map.prestige()) continue;
-        for (const MapElement* point : map.playerSpawns()) {
-            auto found = std::find_if(idCounts.begin(), idCounts.end(),
-                                      [&](const std::pair<std::string, int>& entry) {
-                                          return entry.first == point->spawnId;
-                                      });
-            if (found == idCounts.end()) idCounts.emplace_back(point->spawnId, 1);
-            else ++found->second;
-        }
-    }
-
     for (std::size_t slot = 0; slot < maps_.size(); ++slot) {
         const MapData& map = maps_[slot];
         if (map.prestige()) continue;
+        const auto twin = twins.find(map.id());
+        if (twin != twins.end()) twinSlot_[slot] = twin->second;
         for (const MapElement* point : map.playerSpawns()) {
-            const auto found = std::find_if(idCounts.begin(), idCounts.end(),
-                                            [&](const std::pair<std::string, int>& entry) {
-                                                return entry.first == point->spawnId;
-                                            });
-            const bool unique = found != idCounts.end() && found->second == 1;
-
+            const bool unique = idCounts.at(point->spawnId) == 1;
             SpawnChoice choice;
             choice.id = unique ? point->spawnId : map.id() + ":" + point->spawnId;
             choice.label = point->label.empty() ? titleCase(point->spawnId) : point->label;
@@ -1309,12 +1296,8 @@ void WorldMaps::index() {
             // The map's own biome already defaults to its id, so a door that
             // says nothing lands in its map's tab.
             choice.biome = point->biome.empty() ? map.biome() : point->biome;
-            for (std::size_t i = 0; i < map.elements().size(); ++i) {
-                if (&map.elements()[i] == point) {
-                    choice.element = static_cast<int>(i);
-                    break;
-                }
-            }
+            // playerSpawns() points directly into the map's element array.
+            choice.element = static_cast<int>(point - map.elements().data());
             choice.pickable = point->pickable;
             // Sublevel doors are arrival points, not buttons: every door is a
             // door, only the pickable ones are choices.
@@ -1323,7 +1306,7 @@ void WorldMaps::index() {
         }
     }
 
-    const std::vector<const MapElement*> arrivals = linkPads();
+    const auto arrivals = linkPads();
     retargetPrestigePads();
 
     // Teleporters are checked HERE, once, rather than when a player stands on
@@ -1338,8 +1321,7 @@ void WorldMaps::index() {
             if (element.targetMap.empty()) {
                 // A broken `to` was reported by linkPads; a pad that is only
                 // ever arrived at is an exit, not a mistake.
-                const bool arrivedAt =
-                    std::find(arrivals.begin(), arrivals.end(), &element) != arrivals.end();
+                const bool arrivedAt = arrivals.count(&element) != 0;
                 if (element.toPad.empty() && !arrivedAt) {
                     warnings_.push_back(where + " names no `to` and no targetMap; it leads nowhere");
                 }
@@ -1362,8 +1344,26 @@ void WorldMaps::index() {
     }
 }
 
-std::vector<const MapElement*> WorldMaps::linkPads() {
-    std::vector<const MapElement*> arrivals;
+std::unordered_set<const MapElement*> WorldMaps::linkPads() {
+    struct Pad {
+        const MapData* map;
+        const MapElement* element;
+    };
+    using Index = std::unordered_map<std::string, std::vector<Pad>>;
+    std::vector<Index> local(maps_.size());
+    Index global;
+    for (std::size_t i = 0; i < maps_.size(); ++i) {
+        const auto& map = maps_[i];
+        for (const auto& pad : map.elements()) {
+            if (pad.kind != MapElementKind::Teleporter) continue;
+            local[i][pad.padId].push_back({&map, &pad});
+            // A dungeon copy can link internally but never competes with
+            // the original for a link from another map.
+            if (map.id() == map.templateId()) global[pad.padId].push_back({&map, &pad});
+        }
+    }
+
+    std::unordered_set<const MapElement*> arrivals;
     for (std::size_t from = 0; from < maps_.size(); ++from) {
         for (MapElement& pad : maps_[from].elements_) {
             if (pad.kind != MapElementKind::Teleporter || pad.toPad.empty()) continue;
@@ -1382,53 +1382,42 @@ std::vector<const MapElement*> WorldMaps::linkPads() {
                 wantMap = wantPad.substr(0, colon);
                 wantPad = wantPad.substr(colon + 1);
             }
-            std::vector<std::size_t> order;
-            order.push_back(from);
-            for (std::size_t i = 0; i < maps_.size(); ++i) {
-                if (i != from) order.push_back(i);
-            }
-
             const MapData* targetMap = nullptr;
             const MapElement* target = nullptr;
             int matches = 0;
-            for (const std::size_t i : order) {
-                const MapData& map = maps_[i];
-                if (!wantMap.empty() && map.id() != wantMap) continue;
-                // A later copy of a map repeats the first copy's ids; it is the
-                // same pad, not a second one.
-                if (i != from && map.id() != map.templateId()) continue;
-                for (const MapElement& other : map.elements()) {
-                    if (other.kind != MapElementKind::Teleporter || other.padId != wantPad) continue;
-                    if (&other == &pad) continue;
-                    if (target == nullptr) {
-                        targetMap = &map;
-                        target = &other;
+            const auto search = [&](const Index& index) {
+                const auto candidates = index.find(wantPad);
+                if (candidates == index.end()) return;
+                for (const Pad& other : candidates->second) {
+                    if (other.element == &pad) continue;
+                    if (!wantMap.empty() && other.map->id() != wantMap) continue;
+                    if (!target) {
+                        targetMap = other.map;
+                        target = other.element;
                     }
                     ++matches;
                 }
-                // Found on the pad's own map: that is the partner, whatever
-                // other maps hold.
-                if (target != nullptr && i == from) break;
-            }
+            };
+            search(local[from]);
+            if (!target) search(global);
 
             const std::string where = "[" + maps_[from].id() + "] teleporter \"" + pad.padId +
-                                      "\" at (" +
-                                      std::to_string(static_cast<long>(pad.centre().x)) + ", " +
-                                      std::to_string(static_cast<long>(pad.centre().y)) + ")";
+                                      "\" at (" + std::to_string(static_cast<long>(pad.centre().x)) +
+                                      ", " + std::to_string(static_cast<long>(pad.centre().y)) + ")";
             if (target == nullptr) {
                 warnings_.push_back(where + " leads to pad \"" + pad.toPad +
                                     "\", which no staged map defines; it leads nowhere");
                 continue;
             }
             if (matches > 1) {
-                warnings_.push_back(where + " leads to pad \"" + pad.toPad + "\", which " +
-                                    std::to_string(matches) + " pads are called; it goes to the one in \"" +
-                                    targetMap->id() + "\"");
+                warnings_.push_back(
+                    where + " leads to pad \"" + pad.toPad + "\", which " + std::to_string(matches) +
+                    " pads are called; it goes to the one in \"" + targetMap->id() + "\"");
             }
             pad.targetMap = targetMap->id();
             pad.teleportTo = target->centre();
             pad.hasTeleportTo = true;
-            arrivals.push_back(target);
+            arrivals.insert(target);
         }
     }
     return arrivals;

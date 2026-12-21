@@ -373,8 +373,8 @@ void saveFile(MenuContext& ctx, State& s) {
         return;
     }
     f.editor.markSaved();
-    std::string message = "Saved " + assets::baseName(f.path) + " (" +
-                          assets::formatSize(f.editor.text().size()) + ")";
+    std::string message =
+        "Saved " + assets::baseName(f.path) + " (" + assets::formatSize(f.editor.text().size()) + ")";
     if (!settingsFile().empty() && f.path == settingsFile()) {
         // Or the client writes the settings it holds back over this file on
         // the way out, and the edit is gone.
@@ -410,8 +410,8 @@ void useBootScript(State& s, const std::string& path, const std::string& source,
     }
     s.choice = web::storedBootChoice();
     s.choiceChanged = true;
-    setStatus(s, "The next page load runs " + path + " instead of the game. Reload to start it.",
-              true, now);
+    setStatus(s, "The next page load runs " + path + " instead of the game. Reload to start it.", true,
+              now);
 }
 
 void useGame(State& s, double now) {
@@ -442,10 +442,14 @@ void fileIcon(Canvas& canvas, double x, double cy, std::uint32_t ink) {
 
 std::uint32_t fileInk(const std::string& name) {
     switch (assets::syntaxFor(name)) {
-        case assets::Syntax::Json: return kNumberInk;
-        case assets::Syntax::Script: return kStringInk;
-        case assets::Syntax::Markup: return kAttributeInk;
-        case assets::Syntax::Plain: break;
+        case assets::Syntax::Json:
+            return kNumberInk;
+        case assets::Syntax::Script:
+            return kStringInk;
+        case assets::Syntax::Markup:
+            return kAttributeInk;
+        case assets::Syntax::Plain:
+            break;
     }
     return 0xDDDDDDu;
 }
@@ -499,8 +503,8 @@ void filesTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) 
     double y = left.y;
     {
         const double gap = 5.0;
-        const double width = (left.w - gap * static_cast<double>(spots.size() - 1)) /
-                             static_cast<double>(spots.size());
+        const double width =
+            (left.w - gap * static_cast<double>(spots.size() - 1)) / static_cast<double>(spots.size());
         for (std::size_t i = 0; i < spots.size(); ++i) {
             const Rect r{left.x + static_cast<double>(i) * (width + gap), y, width, kChipHeight};
             ChipStyle style = static_cast<int>(i) == s.place ? kOnChip : kChip;
@@ -524,8 +528,8 @@ void filesTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) 
         chip(canvas, refresh, "Refresh", refresh.contains(mouse), refreshStyle);
         addRegion(refresh, Act::Refresh);
         const double pathX = up.right() + 8.0;
-        text(canvas, ellipsizeFront(s.dir, 13.0, refresh.x - 8.0 - pathX), pathX,
-             y + kChipHeight * 0.5, label(13.0, kMutedInk));
+        text(canvas, ellipsizeFront(s.dir, 13.0, refresh.x - 8.0 - pathX), pathX, y + kChipHeight * 0.5,
+             label(13.0, kMutedInk));
         y += kChipHeight + 6.0;
     }
 
@@ -566,8 +570,10 @@ void filesTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) 
             const bool hovered = clipTo(row, listView).contains(mouse);
             fillRound(canvas, row, 4.0, kPaper, selected ? 0.28 : hovered ? 0.14 : 0.0);
             const double cy = row.y + row.h * 0.5;
-            if (entry.directory) folderIcon(canvas, row.x + 6.0, cy);
-            else fileIcon(canvas, row.x + 5.0, cy, fileInk(entry.name));
+            if (entry.directory)
+                folderIcon(canvas, row.x + 6.0, cy);
+            else
+                fileIcon(canvas, row.x + 5.0, cy, fileInk(entry.name));
             std::string size;
             if (!entry.directory) size = assets::formatSize(entry.size);
             const double sizeW = size.empty() ? 0.0 : measure(size, 11.0) + 8.0;
@@ -608,8 +614,8 @@ void filesTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) 
     fillRound(canvas, right, 6.0, kInk, 0.18);
     OpenFile& f = s.file;
     if (!f.open) {
-        text(canvas, "Open a file on the left.", right.x + right.w * 0.5, right.y + right.h * 0.5 - 12.0,
-             label(15.0, kPaper, Align::Centre));
+        text(canvas, "Open a file on the left.", right.x + right.w * 0.5,
+             right.y + right.h * 0.5 - 12.0, label(15.0, kPaper, Align::Centre));
         text(canvas, spots[static_cast<std::size_t>(s.place)].note, right.x + right.w * 0.5,
              right.y + right.h * 0.5 + 12.0, label(12.0, kMutedInk, Align::Centre));
         return;
@@ -672,8 +678,8 @@ void filesTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) 
         TextStyle name = label(16.0);
         name.roundJoin = true;
         double x = toolbar.x;
-        const std::string title = ellipsize(assets::baseName(f.path), 16.0,
-                                            std::max(40.0, (bx - x) * 0.6));
+        const std::string title =
+            ellipsize(assets::baseName(f.path), 16.0, std::max(40.0, (bx - x) * 0.6));
         text(canvas, title, x, cy, name);
         x += measure(title, 16.0) + 10.0;
         if (f.editor.dirty()) x += badge(canvas, "MODIFIED", x, cy, kDirtyInk) + 6.0;
@@ -700,15 +706,16 @@ void bootTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) {
     fillRound(canvas, body, 6.0, kInk, 0.18);
     const double x = body.x + 18.0;
     double y = body.y + 22.0;
-    const auto line = [&](const std::string& words, std::uint32_t ink = kMutedInk,
-                          double size = 13.0) {
+    const auto line = [&](const std::string& words, std::uint32_t ink = kMutedInk, double size = 13.0) {
         text(canvas, words, x, y, label(size, ink));
         y += size + 8.0;
     };
     line("What runs when this page loads. A boot script runs INSTEAD of the game, before the "
-         "game is downloaded;", kPaper, 14.0);
+         "game is downloaded;",
+         kPaper, 14.0);
     line("the tools below set themselves up first and then start the game, or never start it "
-         "at all.", kPaper, 14.0);
+         "at all.",
+         kPaper, 14.0);
     y += 6.0;
 
     if (!web::bootScriptsSupported()) {
@@ -719,12 +726,12 @@ void bootTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) {
     const std::string reason = web::bootUnavailableReason();
     if (!reason.empty()) line("A choice cannot be kept: " + reason + ".", kBadInk);
 
-    line("This page load: " + (s.bootedFrom.empty() ? std::string("the game, started directly")
-                                                     : s.bootedFrom),
+    line("This page load: " +
+             (s.bootedFrom.empty() ? std::string("the game, started directly") : s.bootedFrom),
          kMutedInk);
-    line("Next page load: " + (s.choice.empty() ? std::string("the game")
-                                                : (s.choice.path.empty() ? std::string("a script")
-                                                                         : s.choice.path)),
+    line("Next page load: " + (s.choice.empty()
+                                   ? std::string("the game")
+                                   : (s.choice.path.empty() ? std::string("a script") : s.choice.path)),
          kOkInk);
     y += 4.0;
 
@@ -794,8 +801,8 @@ void bootTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) {
         }
 
         double bx = row.right() - 10.0;
-        const auto action = [&](const std::string& caption, Act act, const ChipStyle& style,
-                                double w, int index) {
+        const auto action = [&](const std::string& caption, Act act, const ChipStyle& style, double w,
+                                int index) {
             const Rect r{bx - w, cy - kChipHeight * 0.5, w, kChipHeight};
             ChipStyle small = style;
             small.textSize = 12.0;
@@ -805,8 +812,10 @@ void bootTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) {
         };
         if (option.open != Act::None) action("Open", option.open, kChip, 58.0, option.index);
         if (option.use != Act::None) {
-            if (!option.chosen) action("Use", option.use, kGoChip, 52.0, option.index);
-            else if (option.stale) action("Update", option.use, kGoChip, 66.0, option.index);
+            if (!option.chosen)
+                action("Use", option.use, kGoChip, 52.0, option.index);
+            else if (option.stale)
+                action("Update", option.use, kGoChip, 66.0, option.index);
         }
         if (option.chosen) {
             bx -= badge(canvas, "NEXT LOAD", bx - measure("NEXT LOAD", 10.0) - 10.0, cy, kOkInk) + 6.0;
@@ -841,8 +850,12 @@ void bootTab(MenuContext& ctx, State& s, std::vector<Hit>& regions, Rect body) {
 // The panel
 // ---------------------------------------------------------------------------
 
-double AssetsPanel::preferredWidth() { return kWidth; }
-double AssetsPanel::preferredHeight() { return kHeight; }
+double AssetsPanel::preferredWidth() {
+    return kWidth;
+}
+double AssetsPanel::preferredHeight() {
+    return kHeight;
+}
 
 void AssetsPanel::setPaths(const std::string& dataDir, const std::string& settings) {
     dataDirectory() = dataDir.empty() ? std::string("data") : dataDir;
@@ -857,8 +870,10 @@ void AssetsPanel::reset() {
     s.newField.blur();
     s.naming = false;
     s.armed.clear();
-    if (!s.started) start(s);
-    else relist(s);
+    if (!s.started)
+        start(s);
+    else
+        relist(s);
     loadBoot(s);
 }
 
@@ -908,8 +923,10 @@ bool AssetsPanel::render(MenuContext& ctx) {
 
     const Rect body{panel.x + kPad, panel.y + kHeaderHeight, panel.w - kPad * 2,
                     panel.h - kHeaderHeight - kFooterHeight};
-    if (s.tab == Tab::Files) filesTab(ctx, s, regions, body);
-    else bootTab(ctx, s, regions, body);
+    if (s.tab == Tab::Files)
+        filesTab(ctx, s, regions, body);
+    else
+        bootTab(ctx, s, regions, body);
 
     // -- the footer ----------------------------------------------------------
 
@@ -1013,8 +1030,9 @@ bool AssetsPanel::render(MenuContext& ctx) {
                     enterDirectory(s, path);
                 } else if (f.open && f.editor.dirty() && path != f.path &&
                            !confirmArmed(s, "open:" + path, now)) {
-                    setStatus(s, assets::baseName(f.path) +
-                                     " has changes that are not saved. Click again to drop them.",
+                    setStatus(s,
+                              assets::baseName(f.path) +
+                                  " has changes that are not saved. Click again to drop them.",
                               false, now);
                 } else if (!f.open || path != f.path) {
                     openFile(s, path, now);
@@ -1023,8 +1041,9 @@ bool AssetsPanel::render(MenuContext& ctx) {
             break;
         case Act::NewFile:
             if (inStorage(s.dir)) {
-                setStatus(s, "Browser storage keeps the client's own files only; a new one there "
-                             "would not survive a reload.",
+                setStatus(s,
+                          "Browser storage keeps the client's own files only; a new one there "
+                          "would not survive a reload.",
                           false, now);
                 break;
             }

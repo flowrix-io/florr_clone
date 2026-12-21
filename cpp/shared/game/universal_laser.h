@@ -41,7 +41,8 @@ inline bool universalLaserHits(Vec2 offset, double targetRadius, UniversalLaserS
         }
         for (double angle : {start, start + span}) {
             const Vec2 axis = Vec2::fromAngle(angle);
-            const double along = std::clamp(offset.x * axis.x + offset.y * axis.y, shape.inner, shape.outer);
+            const double along =
+                std::clamp(offset.x * axis.x + offset.y * axis.y, shape.inner, shape.outer);
             if (distanceSq(offset, axis * along) <= width * width) return true;
         }
     }

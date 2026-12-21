@@ -125,7 +125,7 @@ struct SkinLook {
         return rim[index(x, y)] != 0;
     }
 
-private:
+  private:
     std::size_t index(int x, int y) const {
         return static_cast<std::size_t>(y - y0) * static_cast<std::size_t>(w) +
                static_cast<std::size_t>(x - x0);

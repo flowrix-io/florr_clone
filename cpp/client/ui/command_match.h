@@ -33,7 +33,8 @@ inline int commandEditDistance(std::string_view a, std::string_view b) {
     const std::size_t n = a.size();
     const std::size_t m = b.size();
     std::vector<int> prev2(m + 1, 0), prev(m + 1, 0), cur(m + 1, 0);
-    for (std::size_t j = 0; j <= m; ++j) prev[j] = static_cast<int>(j);
+    for (std::size_t j = 0; j <= m; ++j)
+        prev[j] = static_cast<int>(j);
     for (std::size_t i = 1; i <= n; ++i) {
         cur[0] = static_cast<int>(i);
         for (std::size_t j = 1; j <= m; ++j) {

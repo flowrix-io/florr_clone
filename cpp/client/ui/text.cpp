@@ -26,6 +26,7 @@ namespace {
 // The advance the browser gives `text` in `font` -- fallback faces included,
 // which is the point. A scratch context of its own, so measuring never
 // touches the state of one being drawn on.
+// clang-format off
 EM_JS(double, text_browser_width, (const char* font, const char* text), {
   let x = Module.textBrowserMeasure;
   if (!x) {
@@ -35,6 +36,7 @@ EM_JS(double, text_browser_width, (const char* font, const char* text), {
   x.font = UTF8ToString(font);
   return x.measureText(UTF8ToString(text)).width;
 });
+// clang-format on
 
 double browserTextWidth(const std::string& text, double size) {
     // The same shorthand text_atlas.cpp draws with (its fontSpec), or the
@@ -63,9 +65,7 @@ double browserTextWidth(const std::string& text, double size) {
 struct MeasureKey {
     std::string text;
     float size = 0;
-    bool operator==(const MeasureKey& other) const {
-        return size == other.size && text == other.text;
-    }
+    bool operator==(const MeasureKey& other) const { return size == other.size && text == other.text; }
 };
 struct MeasureHash {
     std::size_t operator()(const MeasureKey& key) const {
@@ -143,8 +143,8 @@ bool Fonts::init(const std::string& dataDir, std::string& errorOut) {
         // A bold system face first; a regular one only so that a machine with
         // no bold sans at all still gets a usable client.
         static const std::vector<std::string> kFallback = {
-            "Ubuntu-B", "Ubuntu-Bold", "Arial Bold", "DejaVuSans-Bold",
-            "LiberationSans-Bold", "Arial", "Helvetica", "DejaVuSans",
+            "Ubuntu-B", "Ubuntu-Bold", "Arial Bold", "DejaVuSans-Bold", "LiberationSans-Bold",
+            "Arial",    "Helvetica",   "DejaVuSans",
         };
         std::string path;
         if (!Font::findSystemFont(kFallback, path) || !s.face.loadFromFile(path)) {
@@ -166,12 +166,15 @@ bool Fonts::init(const std::string& dataDir, std::string& errorOut) {
     return true;
 }
 
-bool Fonts::ready() { return state().ready; }
-const std::string& Fonts::dataDirectory() { return state().dataDir; }
+bool Fonts::ready() {
+    return state().ready;
+}
+const std::string& Fonts::dataDirectory() {
+    return state().dataDir;
+}
 
 #if !defined(__EMSCRIPTEN__)
-void appendGlyphs(Path2D& path, const std::string& text, double x, double baselineY,
-                  double size) {
+void appendGlyphs(Path2D& path, const std::string& text, double x, double baselineY, double size) {
     if (!state().ready || text.empty()) return;
     state().face.appendText(path, text, static_cast<float>(x), static_cast<float>(baselineY),
                             static_cast<float>(size));

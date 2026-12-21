@@ -60,8 +60,8 @@ namespace {
 // the tab strip's too.
 constexpr double kChatX = 96.0;
 constexpr double kChatPanelWidth = 558.0;
-constexpr double kChatPanelUp = 349.0;        ///< top of the panel, from the bottom edge
-constexpr double kChatPanelDown = 49.0;       ///< bottom of the panel, from the bottom edge
+constexpr double kChatPanelUp = 349.0;  ///< top of the panel, from the bottom edge
+constexpr double kChatPanelDown = 49.0; ///< bottom of the panel, from the bottom edge
 constexpr double kChatPanelRadius = 4.0;
 /// Black at this alpha, for the panel and every tab alike.
 constexpr double kChatPlateAlpha = 0.3;
@@ -81,7 +81,7 @@ constexpr double kChatLastBaselineUp = 8.0;
 constexpr double kChatFirstBaselineDown = 17.0;
 
 /// The channel strip over the panel.
-constexpr double kChatTabsUp = 378.0;         ///< top of the strip, from the bottom edge
+constexpr double kChatTabsUp = 378.0; ///< top of the strip, from the bottom edge
 constexpr double kChatTabHeight = 24.0;
 constexpr double kChatTabGap = 8.4;
 constexpr double kChatTabRadius = 3.0;
@@ -101,7 +101,7 @@ constexpr std::uint32_t kChatCheckFill = 0xDDDDDDu;
 /// The input, under the panel's left edge. Its bottom sits 20 up; the panel
 /// and the strip sit on top of it, so a change to its height moves them too.
 constexpr double kChatFieldX = 100.0;
-constexpr double kChatFieldUp = 44.0;         ///< top of the input, from the bottom edge
+constexpr double kChatFieldUp = 44.0; ///< top of the input, from the bottom edge
 constexpr double kChatFieldWidth = 257.0;
 constexpr double kChatFieldHeight = 24.0;
 
@@ -121,8 +121,7 @@ constexpr double kChatCodeRadius = 3.0;
 
 // Admin is visible as a transcript filter for everyone and sendable only to
 // full admins. Enter uses the existing server-validated announce command.
-static_assert((1u << kTabAdmin) == kChatAdminChannel &&
-                  (1u << kChatTabCount) - 1u == kChatChannelsAll);
+static_assert((1u << kTabAdmin) == kChatAdminChannel && (1u << kChatTabCount) - 1u == kChatChannelsAll);
 
 struct ChatTabStyle {
     const char* label;
@@ -142,14 +141,21 @@ constexpr ChatTabStyle kChatTabStyles[kChatTabCount] = {
 /// which no tab hides.
 int chatTabOf(net::ChatChannel channel) {
     switch (channel) {
-        case net::ChatChannel::Local:       return kTabLocal;
-        case net::ChatChannel::Admin:       return kTabAdmin;
-        case net::ChatChannel::Global:      return kTabGlobal;
-        case net::ChatChannel::Squad:       return kTabSquad;
-        case net::ChatChannel::Guild:       return kTabGuild;
+        case net::ChatChannel::Local:
+            return kTabLocal;
+        case net::ChatChannel::Admin:
+            return kTabAdmin;
+        case net::ChatChannel::Global:
+            return kTabGlobal;
+        case net::ChatChannel::Squad:
+            return kTabSquad;
+        case net::ChatChannel::Guild:
+            return kTabGuild;
         case net::ChatChannel::Whisper:
-        case net::ChatChannel::WhisperSent: return kTabWhisper;
-        case net::ChatChannel::System:      break;
+        case net::ChatChannel::WhisperSent:
+            return kTabWhisper;
+        case net::ChatChannel::System:
+            break;
     }
     return -1;
 }
@@ -193,7 +199,7 @@ constexpr std::size_t kChatDraftBytes = 180;
 /// How many sent lines Up/Down can walk back through.
 constexpr std::size_t kChatHistoryLines = 50;
 /// The suggestion list replaces the message column; these are its own metrics.
-constexpr double kChatSuggestionRowHeight = 23.0;   // 4px padding, a 15px line, 4px
+constexpr double kChatSuggestionRowHeight = 23.0; // 4px padding, a 15px line, 4px
 constexpr double kChatSuggestionSize = 13.0;
 /// One notch of the wheel, in pixels of transcript.
 constexpr double kChatWheelStep = 42.0;
@@ -248,8 +254,7 @@ struct ChatFormatBarLayout {
 /// Laid out from the input line, which is where both screens anchor the box.
 ChatFormatBarLayout chatFormatBarLayout(Rect field) {
     ChatFormatBarLayout layout;
-    layout.toggle = {field.right() + kChatFormatToggleGap, field.y, kChatFormatToggleWidth,
-                     field.h};
+    layout.toggle = {field.right() + kChatFormatToggleGap, field.y, kChatFormatToggleWidth, field.h};
 
     const double plateBottom = field.y + kChatFieldUp - kChatPanelDown;
     const double height = kChatFormatPad * 3 + kChatFormatRowHeight * 2;
@@ -269,7 +274,8 @@ ChatFormatBarLayout chatFormatBarLayout(Rect field) {
         layout.chips[i] = {at, y, w, kChatFormatRowHeight};
         at += w + kChatFormatGap;
     };
-    for (std::size_t i = 0; i < kChatFormatStyleChips; ++i) place(i);
+    for (std::size_t i = 0; i < kChatFormatStyleChips; ++i)
+        place(i);
     at += kChatFormatGroupGap - kChatFormatGap;
     const double swatchY = y + (kChatFormatRowHeight - kChatFormatSwatch) * 0.5;
     for (std::size_t i = 0; i < kChatFormatColourCount; ++i) {
@@ -277,7 +283,8 @@ ChatFormatBarLayout chatFormatBarLayout(Rect field) {
         at += kChatFormatSwatch + kChatFormatGap;
     }
     at += kChatFormatGroupGap - kChatFormatGap;
-    for (std::size_t i = kChatFormatStyleChips; i < kChatFormatChipCount; ++i) place(i);
+    for (std::size_t i = kChatFormatStyleChips; i < kChatFormatChipCount; ++i)
+        place(i);
     return layout;
 }
 
@@ -324,25 +331,31 @@ constexpr ChatCommand kChatCommands[] = {
     {"/players-online", "Show how many players are online", kForAll},
     {"/profile", "Show a player's level, stats, loadout and inventory: /profile [username]", kForAll},
     {"/admin createpoll", "Open the standalone poll creator", kForAdmins},
-    {"/admin history", "Open the admin log: every admin command run: /admin history [filter]", kForAdmins},
+    {"/admin history", "Open the admin log: every admin command run: /admin history [filter]",
+     kForAdmins},
     {"/admin save", "Save player progress", kForAdmins},
     {"/admin list-players", "List online players", kForAdmins},
     {"/admin list-sockets", "List connected sockets", kForAdmins},
     {"/admin cluster", "Link this server to another: /admin cluster help", kForAdmins},
-    {"/admin shards", "Which server has which biome: /admin shards [assign|unassign|move|balance]", kForAdmins},
+    {"/admin shards", "Which server has which biome: /admin shards [assign|unassign|move|balance]",
+     kForAdmins},
     {"/admin set_max_enemies", "Set max enemy count", kForAdmins},
     {"/admin set_bot_count", "Set bot count (0-100, or \"default\")", kForAdmins},
     {"/admin spawn", "Spawn a mob: /admin spawn <mob> <rarity> [x y] [amount] [stack]", kForAdmins},
-    {"/admin triggerspawn", "Make a biome spawn its own mob now: /admin triggerspawn [biome] [rarity]", kForAdmins},
+    {"/admin triggerspawn", "Make a biome spawn its own mob now: /admin triggerspawn [biome] [rarity]",
+     kForAdmins},
     {"/admin killall", "Kill all wild mobs (pets left intact)", kForAdmins},
-    {"/admin spawn_npc", "Any mob as an NPC where you stand: /admin spawn_npc <mob> [rarity] [players|hostile|neutral]", kForAdmins},
+    {"/admin spawn_npc",
+     "Any mob as an NPC where you stand: /admin spawn_npc <mob> [rarity] [players|hostile|neutral]",
+     kForAdmins},
     {"/admin clear_npcs", "Remove every NPC an admin spawned", kForAdmins},
     {"/admin fixnpc", "Put the map's NPCs back where they belong", kForAdmins},
     {"/admin bots", "What the bot population is doing", kForAdmins},
     {"/admin squads", "Who the loot rule pools together", kForAdmins},
     {"/admin apex", "Apex mobs alive, and who is in the Trial Grounds", kForAdmins},
     {"/admin trials", "Who is in the Trial Grounds, and apex mobs alive", kForAdmins},
-    {"/admin start_waves", "Open a rift to wave survival: /admin start_waves [biome] [starting wave]", kForAdmins},
+    {"/admin start_waves", "Open a rift to wave survival: /admin start_waves [biome] [starting wave]",
+     kForAdmins},
     {"/admin stop_waves", "Close the wave rift and bring everyone back", kForAdmins},
     {"/admin set_skin", "Set a player's skin: /admin set_skin <player> <skin|none>", kForAdmins},
     {"/admin teleport", "Teleport a player", kForAdmins},
@@ -351,9 +364,12 @@ constexpr ChatCommand kChatCommands[] = {
     {"/admin tpall", "Teleport every player (shorthand)", kForAdmins},
     {"/admin teleport_bots", "Teleport every bot only: /admin teleport_bots <x> <y>", kForAdmins},
     {"/admin tpbots", "Teleport every bot only (shorthand)", kForAdmins},
-    {"/admin corrupt", "Toggle corruption (fights players anywhere): /admin corrupt <player> [on|off|toggle]", kForAdmins},
+    {"/admin corrupt",
+     "Toggle corruption (fights players anywhere): /admin corrupt <player> [on|off|toggle]",
+     kForAdmins},
     {"/admin god", "Make yourself invulnerable: /admin god [on|off|toggle]", kForAdmins},
-    {"/admin kill", "Kill a player, a bot, or all eligible players: /admin kill <player|all>", kForAdmins},
+    {"/admin kill", "Kill a player, a bot, or all eligible players: /admin kill <player|all>",
+     kForAdmins},
     {"/admin revive", "Revive fallen players: /admin revive <player|all>", kForAdmins},
     {"/admin kick", "Send a player back to the title screen: /admin kick <player>", kForAdmins},
     {"/admin generate_code", "Generate a star code", kForAdmins},
@@ -361,7 +377,8 @@ constexpr ChatCommand kChatCommands[] = {
     {"/admin list_codes", "List all generated codes", kForAdmins},
     {"/admin delete_code", "Delete a code", kForAdmins},
     {"/admin notification", "Create a notification", kForAdmins},
-    {"/admin universal", "Universal: status | list | spawn [mob|random] in Ultra zones (72h)", kForAdmins},
+    {"/admin universal", "Universal: status | list | spawn [mob|random] in Ultra zones (72h)",
+     kForAdmins},
     {"/admin notify", "Create a notification (shorthand)", kForAdmins},
     {"/admin clear_notifications", "Clear all notifications", kForAdmins},
     {"/admin clear_notifs", "Clear notifications (shorthand)", kForAdmins},
@@ -369,20 +386,31 @@ constexpr ChatCommand kChatCommands[] = {
     {"/admin arena", "Host games: bring/return/map/empty/build/wall/floor/pvp", kForAdmins},
     {"/admin phase", "Toggle walking through walls: [on|off|toggle]", kForAdmins},
     {"/admin give_xp", "Give XP: <amount> [username], default yourself", kForAdmins},
-    {"/admin give", "Give petals: /admin give <player> <item> <rarity> [amount], or /admin give all <rarity> <amount> [player] [--exclude <petal> ...]", kForAdmins},
+    {"/admin give",
+     "Give petals: /admin give <player> <item> <rarity> [amount], or /admin give all <rarity> <amount> [player] [--exclude <petal> ...]",
+     kForAdmins},
     {"/admin take", "Take petals: /admin take <player> <petal> <rarity|all> [amount|all]", kForAdmins},
-    {"/admin grant_admin", "Lend a player the admin console until they respawn: /admin grant_admin <player> [tier]", kForAdmins},
-    {"/admin revoke_admin", "Take back a temporary admin grant: /admin revoke_admin <player>", kForAdmins},
+    {"/admin grant_admin",
+     "Lend a player the admin console until they respawn: /admin grant_admin <player> [tier]",
+     kForAdmins},
+    {"/admin revoke_admin", "Take back a temporary admin grant: /admin revoke_admin <player>",
+     kForAdmins},
     {"/admin list_admins", "List active temporary admin grants and banned admins", kForAdmins},
-    {"/admin ban_admin", "Bar a lower-tier admin from admin powers: /admin ban_admin <player>", kForAdmins},
-    {"/admin unban_admin", "Give a banned admin their powers back: /admin unban_admin <player>", kForAdmins},
-    {"/admin promote_admin", "Raise a lower-tier admin, up to your tier: /admin promote_admin <player> [tier]", kForAdmins},
-    {"/admin demote_admin", "Lower a lower-tier admin's tier: /admin demote_admin <player> [tier]", kForAdmins},
-    {"/admin rename", "Change an account's username (tier 1): /admin rename <player> <new name>", kForAdmins},
+    {"/admin ban_admin", "Bar a lower-tier admin from admin powers: /admin ban_admin <player>",
+     kForAdmins},
+    {"/admin unban_admin", "Give a banned admin their powers back: /admin unban_admin <player>",
+     kForAdmins},
+    {"/admin promote_admin",
+     "Raise a lower-tier admin, up to your tier: /admin promote_admin <player> [tier]", kForAdmins},
+    {"/admin demote_admin", "Lower a lower-tier admin's tier: /admin demote_admin <player> [tier]",
+     kForAdmins},
+    {"/admin rename", "Change an account's username (tier 1): /admin rename <player> <new name>",
+     kForAdmins},
     {"/admin mute", "Bar a player from chat until unmuted: /admin mute <player>", kForAdmins},
     {"/admin unmute", "Let a muted player chat again: /admin unmute <player>", kForAdmins},
     {"/admin unmute_all", "Lift every mute on every account", kForAdmins},
-    {"/admin mute_history", "Who muted and unmuted a player, and when (tier 1): /admin mute_history [player]", kForAdmins},
+    {"/admin mute_history",
+     "Who muted and unmuted a player, and when (tier 1): /admin mute_history [player]", kForAdmins},
     {"/admin grant_mod", "Make a player a chat moderator: /admin grant_mod <player>", kForAdmins},
     {"/admin revoke_mod", "Take chat moderator away: /admin revoke_mod <player>", kForAdmins},
     {"/admin list_mods", "List chat moderators", kForAdmins},
@@ -393,18 +421,27 @@ constexpr ChatCommand kChatCommands[] = {
     {"/mod terms list", "Every term the chat filter blocks, and the words it allows", kForMods},
     {"/mod terms block", "Block a term: /mod terms block <word> [word|start|anywhere]", kForMods},
     {"/mod terms unblock", "Stop blocking a term: /mod terms unblock <word>", kForMods},
-    {"/mod terms allow", "Let through a word that holds a blocked term: /mod terms allow <word>", kForMods},
+    {"/mod terms allow", "Let through a word that holds a blocked term: /mod terms allow <word>",
+     kForMods},
     {"/mod terms unallow", "Stop allowing a word: /mod terms unallow <word>", kForMods},
     {"/mod terms check", "What the chat filter says of a line: /mod terms check <text>", kForMods},
     {"/admin delete_guests", "Delete default guest accounts", kForAdmins},
-    {"/admin block_guests", "Stop an ip hash making guests: /admin block_guests <ip hash|username>", kForAdmins},
-    {"/admin unblock_guests", "Let an ip hash make guests again: /admin unblock_guests <ip hash|username>", kForAdmins},
+    {"/admin block_guests", "Stop an ip hash making guests: /admin block_guests <ip hash|username>",
+     kForAdmins},
+    {"/admin unblock_guests",
+     "Let an ip hash make guests again: /admin unblock_guests <ip hash|username>", kForAdmins},
     {"/admin list_guest_blocks", "List ip hashes blocked from making guests", kForAdmins},
-    {"/admin block_signups", "Stop an ip hash making any account: /admin block_signups <ip hash|username>", kForAdmins},
-    {"/admin unblock_signups", "Let an ip hash make accounts again: /admin unblock_signups <ip hash|username>", kForAdmins},
+    {"/admin block_signups",
+     "Stop an ip hash making any account: /admin block_signups <ip hash|username>", kForAdmins},
+    {"/admin unblock_signups",
+     "Let an ip hash make accounts again: /admin unblock_signups <ip hash|username>", kForAdmins},
     {"/admin list_signup_blocks", "List ip hashes blocked from making any account", kForAdmins},
-    {"/admin skin_votes", "Who voted on a skin, newest accounts first (tier 1): /admin skin_votes <skin id|name>", kForAdmins},
-    {"/admin clear_skin_votes", "Take bombers' skin votes off (tier 1): /admin clear_skin_votes <username> [username...]", kForAdmins},
+    {"/admin skin_votes",
+     "Who voted on a skin, newest accounts first (tier 1): /admin skin_votes <skin id|name>",
+     kForAdmins},
+    {"/admin clear_skin_votes",
+     "Take bombers' skin votes off (tier 1): /admin clear_skin_votes <username> [username...]",
+     kForAdmins},
     {"/admin list_today_logins", "List accounts active in last 24h", kForAdmins},
     {"/admin list_active", "List accounts active in last 24h (shorthand)", kForAdmins},
     {"/cmd", "Execute server command (alias)", kForAdmins},
@@ -443,18 +480,27 @@ constexpr ChatCommand kChatCommands[] = {
     {"/guild-menu", "Toggle the guild menu panel", kForAll},
     {"/g", "Send a message to your guild", kForAll},
     {"/admin guild_force_join", "Force a player into a guild", kForAdmins},
-    {"/admin guild rename", "Change a guild tag (owner and tier 1): /admin guild rename <old tag> <new tag>", kForAdmins},
+    {"/admin guild rename",
+     "Change a guild tag (owner and tier 1): /admin guild rename <old tag> <new tag>", kForAdmins},
     {"/admin guild_list", "List all guilds", kForAdmins},
     {"/admin guild_info", "Show info for a guild by id", kForAdmins},
-    {"/admin restart", "Restart selected biomes or schedule server restart: restart [<biome> ...|<N>(s|m|h)|cancel|status|list]", kForAdmins},
+    {"/admin restart",
+     "Restart selected biomes or schedule server restart: restart [<biome> ...|<N>(s|m|h)|cancel|status|list]",
+     kForAdmins},
     {"/admin backup_db", "Back up the database: backup_db [list]", kForAdmins},
     {"/admin db", "Open the database editor (full admins): /admin db <key> [username]", kForAdmins},
-    {"/admin gui", "Open the admin dashboard: players, bags, control, spawn, give, announce", kForAdmins},
-    {"/admin control", "Steer another player's flower with your controls: /admin control <player>", kForAdmins},
+    {"/admin gui", "Open the admin dashboard: players, bags, control, spawn, give, announce",
+     kForAdmins},
+    {"/admin control", "Steer another player's flower with your controls: /admin control <player>",
+     kForAdmins},
     {"/admin release", "Give back the flower you are steering", kForAdmins},
-    {"/admin announce", "A banner for every player (full admins): /admin announce <message>", kForAdmins},
-    {"/admin update", "Back up DB, install latest build from GitHub, restart: update [now|<N>(s|m|h)|status|cancel]", kForAdmins},
-    {"/admin change-maze", "Change the maze: change-maze [next|garden|desert|ocean|<dayNumber>]", kForAdmins},
+    {"/admin announce", "A banner for every player (full admins): /admin announce <message>",
+     kForAdmins},
+    {"/admin update",
+     "Back up DB, install latest build from GitHub, restart: update [now|<N>(s|m|h)|status|cancel]",
+     kForAdmins},
+    {"/admin change-maze", "Change the maze: change-maze [next|garden|desert|ocean|<dayNumber>]",
+     kForAdmins},
     {"/admin sacrifice", "Lay Hel's Apex Sacrifice now, or say where it lies", kForAdmins},
     {"/level-from-string", "Show what level a player named <name> would roll", kForAll},
     {"/loadout-from-string", "Show the loadout a player named <name> would roll", kForAll},
@@ -481,7 +527,8 @@ std::vector<const ChatCommand*> matchChatCommands(const std::string& typed, bool
     }
     std::vector<std::string> names;
     names.reserve(offered.size());
-    for (const ChatCommand* command : offered) names.emplace_back(command->command);
+    for (const ChatCommand* command : offered)
+        names.emplace_back(command->command);
     std::vector<const ChatCommand*> matches;
     for (const std::size_t index : ui::rankCommandMatches(typed, names)) {
         matches.push_back(offered[index]);
@@ -548,7 +595,8 @@ struct ChatRow {
 
 double messageHeight(const std::vector<ChatRow>& rows) {
     double height = 0;
-    for (const ChatRow& row : rows) height += row.height;
+    for (const ChatRow& row : rows)
+        height += row.height;
     return height;
 }
 
@@ -557,7 +605,8 @@ double messageHeight(const std::vector<ChatRow>& rows) {
 void popCodepoint(std::string& value) {
     if (value.empty()) return;
     std::size_t at = value.size() - 1;
-    while (at > 0 && (static_cast<unsigned char>(value[at]) & 0xC0) == 0x80) --at;
+    while (at > 0 && (static_cast<unsigned char>(value[at]) & 0xC0) == 0x80)
+        --at;
     value.erase(at);
 }
 
@@ -586,8 +635,8 @@ std::vector<ChatRow> layoutChatMessage(const std::vector<ChatToken>& tokens, dou
         }
         if (!token.image.empty()) {
             if (!rows.back().runs.empty() || !rows.back().image.empty()) rows.emplace_back();
-            const double scale = std::min({1.0, width / token.imageWidth,
-                                           kChatImageMaxHeight / token.imageHeight});
+            const double scale =
+                std::min({1.0, width / token.imageWidth, kChatImageMaxHeight / token.imageHeight});
             ChatRow& row = rows.back();
             row.image = token.image;
             row.imageWidth = token.imageWidth * scale;
@@ -602,13 +651,11 @@ std::vector<ChatRow> layoutChatMessage(const std::vector<ChatToken>& tokens, dou
         if (word.empty()) continue;
         rowAfterPicture = false;
         const auto place = [&](const std::string& run, double x) {
-            rows.back().runs.push_back({run, x, token.size, token.fill, token.italic,
-                                        token.underline, token.blink, measure(run, token.size),
-                                        token.code});
+            rows.back().runs.push_back({run, x, token.size, token.fill, token.italic, token.underline,
+                                        token.blink, measure(run, token.size), token.code});
             if (token.pre) rows.back().pre = true;
         };
-        double gap = (rows.back().runs.empty() || token.joinsPrevious)
-                         ? 0.0 : measure(" ", token.size);
+        double gap = (rows.back().runs.empty() || token.joinsPrevious) ? 0.0 : measure(" ", token.size);
         if (!rows.back().runs.empty() && pen + gap + measure(word, token.size) > width) {
             rows.emplace_back();
             pen = 0;
@@ -618,7 +665,8 @@ std::vector<ChatRow> layoutChatMessage(const std::vector<ChatToken>& tokens, dou
         // fits and the remainder starts the next row.
         while (measure(word, token.size) > width) {
             std::string head = word;
-            while (!head.empty() && measure(head, token.size) > width) popCodepoint(head);
+            while (!head.empty() && measure(head, token.size) > width)
+                popCodepoint(head);
             if (head.empty()) break;
             place(head, pen);
             word.erase(0, head.size());
@@ -637,7 +685,7 @@ std::vector<ChatRow> layoutChatMessage(const std::vector<ChatToken>& tokens, dou
 /// The slant a synthetic italic gets. There is one face in this build --
 /// Ubuntu Bold; italic is not shipped at all -- so <i> is drawn the way a
 /// browser draws a missing italic: by shearing the upright glyphs.
-constexpr double kItalicShear = 0.21;   // ~12 degrees
+constexpr double kItalicShear = 0.21; // ~12 degrees
 
 /// One run of chat text.
 ///
@@ -682,8 +730,7 @@ void chatRun(Canvas& canvas, const std::string& s, double x, double baseline, do
         canvas.beginPath();
         canvas.moveTo(static_cast<float>(x), static_cast<float>(y));
         canvas.lineTo(static_cast<float>(x + width), static_cast<float>(y));
-        canvas.setLineWidth(
-            static_cast<float>(std::max(1.0, size * 0.07) + size * kTextStrokeRatio));
+        canvas.setLineWidth(static_cast<float>(std::max(1.0, size * 0.07) + size * kTextStrokeRatio));
         setStroke(canvas, kInk);
         canvas.stroke();
         canvas.setLineWidth(static_cast<float>(std::max(1.0, size * 0.07)));
@@ -787,10 +834,9 @@ std::vector<ChatToken> chatLineTokens(const ChatLine& line, bool fetchImages = t
                 token.imageWidth = picture.width;
                 token.imageHeight = picture.height;
             } else {
-                token.text = picture.state == RemoteImage::State::Loading ? "[loading image]"
-                             : picture.state == RemoteImage::State::Failed
-                                 ? "[image failed to load]"
-                                 : "[image]";
+                token.text = picture.state == RemoteImage::State::Loading  ? "[loading image]"
+                             : picture.state == RemoteImage::State::Failed ? "[image failed to load]"
+                                                                           : "[image]";
                 token.fill = kChatAuthorGrey;
                 token.italic = true;
             }
@@ -815,8 +861,14 @@ std::vector<ChatToken> chatLineTokens(const ChatLine& line, bool fetchImages = t
                 if (end == std::string::npos) end = text.size();
                 end = text.find_first_not_of(' ', end);
                 if (end == std::string::npos) end = text.size();
-                ChatToken token{withSpaces(text.substr(at, end - at)), kChatTextSize, fill,
-                                span.italic, span.underline, span.blink, false, true};
+                ChatToken token{withSpaces(text.substr(at, end - at)),
+                                kChatTextSize,
+                                fill,
+                                span.italic,
+                                span.underline,
+                                span.blink,
+                                false,
+                                true};
                 token.code = span.code;
                 token.pre = true;
                 tokens.push_back(std::move(token));
@@ -828,11 +880,11 @@ std::vector<ChatToken> chatLineTokens(const ChatLine& line, bool fetchImages = t
         std::size_t at = 0;
         while (at < span.text.size()) {
             const std::size_t space = span.text.find_first_of(" \t\r\n", at);
-            const std::string text = span.text.substr(
-                at, space == std::string::npos ? std::string::npos : space - at);
+            const std::string text =
+                span.text.substr(at, space == std::string::npos ? std::string::npos : space - at);
             if (!text.empty()) {
-                ChatToken token{withSpaces(text), kChatTextSize, fill, span.italic,
-                                span.underline, span.blink, false, !afterWhitespace};
+                ChatToken token{withSpaces(text), kChatTextSize, fill,  span.italic,
+                                span.underline,   span.blink,    false, !afterWhitespace};
                 token.code = span.code;
                 tokens.push_back(std::move(token));
                 afterWhitespace = false;
@@ -854,15 +906,13 @@ std::vector<ChatToken> chatLineTokens(const ChatLine& line, bool fetchImages = t
 /// One laid-out row of a message, its last baseline at `rowBaseline`: a
 /// picture, or the <code>/<pre> plates and then the runs over them. Shared by
 /// the transcript and the format bar's preview.
-void drawChatRow(Canvas& canvas, const ChatRow& row, Rect column, double rowBaseline,
-                 double time) {
+void drawChatRow(Canvas& canvas, const ChatRow& row, Rect column, double rowBaseline, double time) {
     const double above = ascent(kChatTextSize);
     const double below = -descent(kChatTextSize);
     const double cellBottom = rowBaseline + below;
     if (!row.image.empty()) {
-        drawRemoteImage(canvas, row.image, column.x,
-                        cellBottom - kChatImageMargin - row.imageHeight, row.imageWidth,
-                        row.imageHeight);
+        drawRemoteImage(canvas, row.image, column.x, cellBottom - kChatImageMargin - row.imageHeight,
+                        row.imageWidth, row.imageHeight);
         return;
     }
 
@@ -870,10 +920,9 @@ void drawChatRow(Canvas& canvas, const ChatRow& row, Rect column, double rowBase
     // the next row's, so a block reads as one slab; a <code>'s hugs its runs.
     if (row.pre) {
         setFill(canvas, kInk, kChatCodeAlpha);
-        canvas.fillRect(static_cast<float>(column.x - kChatCodePad),
-                        static_cast<float>(cellBottom - row.height),
-                        static_cast<float>(column.w + kChatCodePad * 2),
-                        static_cast<float>(row.height));
+        canvas.fillRect(
+            static_cast<float>(column.x - kChatCodePad), static_cast<float>(cellBottom - row.height),
+            static_cast<float>(column.w + kChatCodePad * 2), static_cast<float>(row.height));
     } else {
         for (std::size_t first = 0; first < row.runs.size();) {
             std::size_t last = first;
@@ -883,14 +932,12 @@ void drawChatRow(Canvas& canvas, const ChatRow& row, Rect column, double rowBase
             }
             if (code != 0) {
                 const double left = column.x + row.runs[first].x - kChatCodePad;
-                const double right =
-                    column.x + row.runs[last].x + row.runs[last].width + kChatCodePad;
+                const double right = column.x + row.runs[last].x + row.runs[last].width + kChatCodePad;
                 canvas.beginPath();
-                canvas.roundRect(static_cast<float>(left),
-                                 static_cast<float>(rowBaseline - above - 1.0),
-                                 static_cast<float>(right - left),
-                                 static_cast<float>(above + below + 2.0),
-                                 static_cast<float>(kChatCodeRadius));
+                canvas.roundRect(
+                    static_cast<float>(left), static_cast<float>(rowBaseline - above - 1.0),
+                    static_cast<float>(right - left), static_cast<float>(above + below + 2.0),
+                    static_cast<float>(kChatCodeRadius));
                 setFill(canvas, kInk, kChatCodeAlpha);
                 canvas.fill();
             }
@@ -903,8 +950,8 @@ void drawChatRow(Canvas& canvas, const ChatRow& row, Rect column, double rowBase
         // <blink> resolves to: shown for the first half of every second and
         // hidden for the second.
         if (run.blink && std::fmod(time, 1.0) >= 0.5) continue;
-        chatRun(canvas, run.text, column.x + run.x, rowBaseline, run.size, run.fill, 1.0,
-                run.italic, run.underline);
+        chatRun(canvas, run.text, column.x + run.x, rowBaseline, run.size, run.fill, 1.0, run.italic,
+                run.underline);
     }
 }
 
@@ -916,14 +963,14 @@ struct NamedFlag {
     std::uint32_t value;
 };
 constexpr NamedFlag kFaceFlagNames[] = {
-    {"Poisoned", FacePoisoned},       {"Dandelioned", FaceDandelioned},
-    {"DeadEyes", FaceDeadEyes},       {"SquareEyes", FaceSquareEyes},
-    {"Attacking", FaceAttacking},     {"Defending", FaceDefending},
+    {"Poisoned", FacePoisoned},           {"Dandelioned", FaceDandelioned},
+    {"DeadEyes", FaceDeadEyes},           {"SquareEyes", FaceSquareEyes},
+    {"Attacking", FaceAttacking},         {"Defending", FaceDefending},
     {"HasCorruption", FaceHasCorruption}, {"Undead", FaceUndead},
 };
 constexpr NamedFlag kEquipFlagNames[] = {
     {"Cutter", EquipCutter},     {"ThirdEye", EquipThirdEye}, {"Observer", EquipObserver},
-    {"Antennae", EquipAntennae}, {"Test1", EquipTest1},  {"Crown", EquipCrown},
+    {"Antennae", EquipAntennae}, {"Test1", EquipTest1},       {"Crown", EquipCrown},
     {"Disc", EquipDisc},         {"Bandage", EquipBandage},
 };
 constexpr NamedFlag kRenderFlagNames[] = {
@@ -944,8 +991,8 @@ std::string flagNameList(const NamedFlag (&flags)[N]) {
 /// takes over outright, which is how the reference reads it: it is an escape
 /// hatch for a bit the table does not name yet.
 template <std::size_t N>
-bool foldFlags(const NamedFlag (&table)[N], const std::vector<std::string>& names,
-               std::uint32_t& out, std::string& unknownOut) {
+bool foldFlags(const NamedFlag (&table)[N], const std::vector<std::string>& names, std::uint32_t& out,
+               std::string& unknownOut) {
     out = 0;
     for (const std::string& name : names) {
         const NamedFlag* found = nullptr;
@@ -1036,7 +1083,9 @@ bool App::scrollChat() {
     return true;
 }
 
-bool App::chatSlashPressed() const { return window_.keyPressed(Key::Slash); }
+bool App::chatSlashPressed() const {
+    return window_.keyPressed(Key::Slash);
+}
 
 void App::openChatWithSlash() {
     chatOpen_ = true;
@@ -1056,8 +1105,7 @@ void App::editChatLine() {
     // What the channel puts in front of the line counts against the server's
     // cap too, and a whisper's can be long enough to push the end of a full
     // draft off it -- cut mid-character, as the server cuts by the byte.
-    const std::size_t overhead =
-        chatChannelCommand(chatSendTab_, net_.whisperPartner()).size();
+    const std::size_t overhead = chatChannelCommand(chatSendTab_, net_.whisperPartner()).size();
     typing.maxBytes =
         std::min(kChatDraftBytes, kServerChatBytes - std::min(kServerChatBytes, overhead));
     // Up/Down are never the caret's on this one-line field: the open command
@@ -1162,10 +1210,10 @@ void App::editChatLine() {
             // caret at the start of the line or begin a selection there.
             stepChannel(1);
         } else {
-            ui::trackTextMouse(window_, chatField_, chatBox_,
-                               ui::inputFieldRun(chatBox_, chatDraft_, chatField_,
-                                                 ui::InputLook::Chat, &prefix),
-                               chatDraft_, timeSeconds_);
+            ui::trackTextMouse(
+                window_, chatField_, chatBox_,
+                ui::inputFieldRun(chatBox_, chatDraft_, chatField_, ui::InputLook::Chat, &prefix),
+                chatDraft_, timeSeconds_);
         }
         // The chat line is open or it is not; a press outside must not blur it
         // into a state where it takes keys but shows no caret.
@@ -1195,7 +1243,8 @@ void App::editChatLine() {
     }
 
     if (chatSuggestion_ >= 0) {
-        const std::vector<const ChatCommand*> matches = matchChatCommands(chatDraft_, net_.isSkinAdmin(), net_.isChatModerator());
+        const std::vector<const ChatCommand*> matches =
+            matchChatCommands(chatDraft_, net_.isSkinAdmin(), net_.isChatModerator());
         if (matches.empty()) {
             chatSuggestion_ = -1;
         } else {
@@ -1315,7 +1364,8 @@ bool App::handleClientCommand(const std::string& message) {
         menus_.toggle(MenuId::AdminDashboard);
         return true;
     }
-    if (typedEnd != std::string::npos && message.compare(0, typedEnd + 1, "/admin arena gui") == 0 && net_.isSkinAdmin()) {
+    if (typedEnd != std::string::npos && message.compare(0, typedEnd + 1, "/admin arena gui") == 0 &&
+        net_.isSkinAdmin()) {
         menus_.openAdminArena();
         return true;
     }
@@ -1349,17 +1399,16 @@ bool App::handleClientCommand(const std::string& message) {
     if (words.empty()) {
         const auto mine = net_.view().entities().find(net_.view().self().netId);
         const std::uint32_t face = mine == net_.view().entities().end() ? 0 : mine->second.faceFlags;
-        const std::uint32_t equip =
-            mine == net_.view().entities().end() ? 0 : mine->second.equipFlags;
+        const std::uint32_t equip = mine == net_.view().entities().end() ? 0 : mine->second.equipFlags;
         const std::uint32_t render =
             mine == net_.view().entities().end() ? 0 : mine->second.renderFlags;
         net_.addSystemMessage(
             "Usage: /forcelocalplayerflags &lt;face|equip|render&gt; &lt;flag1&gt; "
-            "[flag2] ...<br/>Face flags: " + flagNameList(kFaceFlagNames) +
-            "<br/>Equip flags: " + flagNameList(kEquipFlagNames) +
+            "[flag2] ...<br/>Face flags: " +
+            flagNameList(kFaceFlagNames) + "<br/>Equip flags: " + flagNameList(kEquipFlagNames) +
             "<br/>Render flags (skins): " + flagNameList(kRenderFlagNames) +
-            "<br/>Current: faceFlags=" + std::to_string(face) + ", equipFlags=" +
-            std::to_string(equip) + ", renderFlags=" + std::to_string(render));
+            "<br/>Current: faceFlags=" + std::to_string(face) +
+            ", equipFlags=" + std::to_string(equip) + ", renderFlags=" + std::to_string(render));
         return true;
     }
 
@@ -1405,8 +1454,7 @@ bool App::handleClientCommand(const std::string& message) {
 
 void App::drawChat(Canvas& canvas, double time) {
     const double bottom = canvas.height();
-    const Rect plate{kChatX, bottom - kChatPanelUp, kChatPanelWidth,
-                     kChatPanelUp - kChatPanelDown};
+    const Rect plate{kChatX, bottom - kChatPanelUp, kChatPanelWidth, kChatPanelUp - kChatPanelDown};
     const Rect field{kChatFieldX, bottom - kChatFieldUp, kChatFieldWidth, kChatFieldHeight};
     // With the format bar up, the transcript (or the command list) ends where
     // the bar begins: the bar is the bottom of the same box, drawn by
@@ -1442,12 +1490,12 @@ void App::drawChat(Canvas& canvas, double time) {
     // transcript back until the next keystroke, as the reference's do.
     const bool suggesting = chatOpen_ && chatSuggestion_ >= 0;
     if (suggesting) {
-        const std::vector<const ChatCommand*> matches = matchChatCommands(chatDraft_, net_.isSkinAdmin(), net_.isChatModerator());
+        const std::vector<const ChatCommand*> matches =
+            matchChatCommands(chatDraft_, net_.isSkinAdmin(), net_.isChatModerator());
         if (!matches.empty()) {
             // Clamped locally: the key handler owns the selection, and a draw
             // pass that edited it would fight whatever the last keystroke did.
-            const int selected =
-                clamp(chatSuggestion_, 0, static_cast<int>(matches.size()) - 1);
+            const int selected = clamp(chatSuggestion_, 0, static_cast<int>(matches.size()) - 1);
 
             // Enough scroll to keep the highlighted row in view, which is what
             // the reference's scrollIntoView({block:'nearest'}) amounts to.
@@ -1470,8 +1518,8 @@ void App::drawChat(Canvas& canvas, double time) {
                 }
                 const double baseline = y + 4.0 + ascent(kChatSuggestionSize);
                 const double textX = column.x + 4.0;
-                chatRun(canvas, matches[i]->command, textX, baseline, kChatSuggestionSize,
-                        0xAADDFFu, 1.0);
+                chatRun(canvas, matches[i]->command, textX, baseline, kChatSuggestionSize, 0xAADDFFu,
+                        1.0);
                 const double afterCommand =
                     textX + measure(matches[i]->command, kChatSuggestionSize) + 6.0;
                 // The description is ellipsised rather than wrapped: its span
@@ -1534,9 +1582,9 @@ void App::drawChat(Canvas& canvas, double time) {
             Rect textColumn;
         };
         std::vector<LaidOutMessage> newestFirst;
-        double content = 0;                 // every laid-out row, in pixels
-        double arrivedContent = 0;          // the part of it that just landed
-        std::uint64_t walked = 0;           // lines walked past, shown or not
+        double content = 0;        // every laid-out row, in pixels
+        double arrivedContent = 0; // the part of it that just landed
+        std::uint64_t walked = 0;  // lines walked past, shown or not
         auto it = net_.chat().rbegin();
         const auto oldest = net_.chat().rend();
         const auto layoutBack = [&](double needed, std::uint64_t atLeast) {
@@ -1547,8 +1595,8 @@ void App::drawChat(Canvas& canvas, double time) {
                 const std::uint64_t deleteId = moderating ? it->messageId : 0;
                 Rect textColumn = column;
                 if (deleteId != 0) textColumn.w -= kChatDeleteWidth + kChatTextInset * 2;
-                newestFirst.push_back({layoutChatMessage(chatLineTokens(*it), textColumn.w),
-                                       deleteId, textColumn});
+                newestFirst.push_back(
+                    {layoutChatMessage(chatLineTokens(*it), textColumn.w), deleteId, textColumn});
                 const double height = messageHeight(newestFirst.back().rows);
                 content += height;
                 if (landed) arrivedContent += height;
@@ -1659,8 +1707,8 @@ void App::drawChatTabs(Canvas& canvas, double bottom) {
         setFill(canvas, kInk, kChatPlateAlpha);
         canvas.fill();
 
-        const Rect box{x + kChatCheckInset, y + (kChatTabHeight - kChatCheckSize) * 0.5,
-                       kChatCheckSize, kChatCheckSize};
+        const Rect box{x + kChatCheckInset, y + (kChatTabHeight - kChatCheckSize) * 0.5, kChatCheckSize,
+                       kChatCheckSize};
         setFill(canvas, kChatCheckFrame);
         canvas.beginPath();
         canvas.roundRect(static_cast<float>(box.x), static_cast<float>(box.y),
@@ -1681,8 +1729,7 @@ void App::drawChatTabs(Canvas& canvas, double bottom) {
         text(canvas, style.label, x + kChatTabLabelX, y + kChatTabBaselineDown, label);
 
         chatTabs_[static_cast<std::size_t>(tab)] = whole;
-        chatTabChecks_[static_cast<std::size_t>(tab)] = {x, y, kChatTabLabelX - 2.0,
-                                                         kChatTabHeight};
+        chatTabChecks_[static_cast<std::size_t>(tab)] = {x, y, kChatTabLabelX - 2.0, kChatTabHeight};
         if (whole.contains(pointer)) window_.setCursorShape(CursorShape::Hand);
         x += width + kChatTabGap;
     }
@@ -1697,8 +1744,8 @@ void App::drawChatField(Canvas& canvas, Rect box, double time) {
     // tap that raises the keyboard is the one that opens it.
     if (chatOpen_) {
         const ui::InputPrefix prefix = chatPrefix(chatSendTab_, net_.whisperPartner());
-        ui::inputField(canvas, box, chatDraft_, {}, true, time, &chatField_, false,
-                       ui::InputLook::Chat, &prefix);
+        ui::inputField(canvas, box, chatDraft_, {}, true, time, &chatField_, false, ui::InputLook::Chat,
+                       &prefix);
         // The tag is a button: it steps the line on to the next channel.
         if (ui::inputPrefixBounds(box, ui::InputLook::Chat, &prefix)
                 .contains({window_.mouseX(), window_.mouseY()})) {
@@ -1711,8 +1758,8 @@ void App::drawChatField(Canvas& canvas, Rect box, double time) {
         chatFormatOpen_ = false;
         chatFormatToggle_ = {};
         chatFormatPanel_ = {};
-        ui::inputField(canvas, box, chatDraft_, "Press Enter to chat...", false, time,
-                       &chatField_, false, ui::InputLook::Overlay);
+        ui::inputField(canvas, box, chatDraft_, "Press Enter to chat...", false, time, &chatField_,
+                       false, ui::InputLook::Overlay);
     }
 }
 
@@ -1791,10 +1838,10 @@ void App::drawChatFormat(Canvas& canvas, Rect field, double time) {
     chatFormatButton(canvas, layout.toggle, chatFormatOpen_ || hover(layout.toggle));
     {
         const double size = 14.0;
-        const double baseline = layout.toggle.y + layout.toggle.h * 0.5 +
-                                (ascent(size) + descent(size)) * 0.5;
-        chatRun(canvas, "Aa", layout.toggle.x + (layout.toggle.w - measure("Aa", size)) * 0.5,
-                baseline, size, kPaper, 1.0);
+        const double baseline =
+            layout.toggle.y + layout.toggle.h * 0.5 + (ascent(size) + descent(size)) * 0.5;
+        chatRun(canvas, "Aa", layout.toggle.x + (layout.toggle.w - measure("Aa", size)) * 0.5, baseline,
+                size, kPaper, 1.0);
     }
 
     if (!chatFormatOpen_) {
@@ -1825,14 +1872,12 @@ void App::drawChatFormat(Canvas& canvas, Rect field, double time) {
                      static_cast<float>(kChatFormatButtonRadius));
     setFill(canvas, kInk, kChatFormatPreviewAlpha);
     canvas.fill();
-    const Rect column{preview.x + kChatTextInset, preview.y, preview.w - kChatTextInset * 2,
-                      preview.h};
+    const Rect column{preview.x + kChatTextInset, preview.y, preview.w - kChatTextInset * 2, preview.h};
     const double baseline =
         preview.y + preview.h * 0.5 + (ascent(kChatTextSize) + descent(kChatTextSize)) * 0.5;
     if (chatDraft_.empty()) {
         chatRun(canvas,
-                ellipsize("Format text or add images from " + chatImageHostSummary(),
-                          12.0, column.w),
+                ellipsize("Format text or add images from " + chatImageHostSummary(), 12.0, column.w),
                 column.x, baseline, 12.0, kChatFormatHintGrey, 1.0, true);
     } else {
         ChatLine line;
@@ -1889,8 +1934,7 @@ void App::drawConsoleLogs(Canvas& canvas, bool inGame) {
     const auto now = std::chrono::steady_clock::now();
     // Newest at the bottom; the oldest still alive go when there is no room.
     std::vector<const ConsoleLine*> shown;
-    for (auto it = lines.rbegin(); it != lines.rend() && static_cast<int>(shown.size()) < room;
-         ++it) {
+    for (auto it = lines.rbegin(); it != lines.rend() && static_cast<int>(shown.size()) < room; ++it) {
         const double age = std::chrono::duration<double>(now - it->at).count();
         if (age < kConsoleLineSeconds) shown.push_back(&*it);
     }
@@ -1906,14 +1950,19 @@ void App::drawConsoleLogs(Canvas& canvas, bool inGame) {
         const double alpha =
             age > fadeStart ? 1.0 - (age - fadeStart) / (kConsoleLineSeconds - fadeStart) : 1.0;
         switch (line->level) {
-            case LogLevel::Info: style.fill = 0xFFFFFFu; break;
-            case LogLevel::Warning: style.fill = 0xFFDD57u; break;
-            case LogLevel::Error: style.fill = 0xFF4444u; break;
+            case LogLevel::Info:
+                style.fill = 0xFFFFFFu;
+                break;
+            case LogLevel::Warning:
+                style.fill = 0xFFDD57u;
+                break;
+            case LogLevel::Error:
+                style.fill = 0xFF4444u;
+                break;
         }
         std::string shownText = line->text;
         if (textWidth(canvas, shownText, kTextSize) > maxWidth) {
-            while (!shownText.empty() &&
-                   textWidth(canvas, shownText + "...", kTextSize) > maxWidth) {
+            while (!shownText.empty() && textWidth(canvas, shownText + "...", kTextSize) > maxWidth) {
                 shownText.pop_back();
             }
             shownText += "...";

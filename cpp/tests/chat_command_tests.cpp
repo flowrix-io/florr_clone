@@ -4782,7 +4782,7 @@ TEST(a_termite_mound_leads_into_its_own_dungeon_and_falls_when_it_is_cleared) {
             world.get<Transform>(mob).position = at + Vec2{30, 0};
         }
         if (world.isAlive(mound)) {
-            for (const Bounty::Share& share : world.get<Bounty>(mound).contributors) {
+            for (const Bounty::Share& share : world.get<Bounty>(mound).contributors()) {
                 if (share.player == body) ledgerCredit = share.damage;
             }
         }
@@ -4878,8 +4878,8 @@ TEST(termites_out_in_the_open_share_a_hit_with_the_ones_near_them) {
     // The share is the flower's hit on the partner: on its ledger, and a
     // neutral worker turns on whoever hurt it.
     const Bounty& ledger = world.get<Bounty>(partner);
-    CHECK_EQ(ledger.contributors.size(), std::size_t(1));
-    if (!ledger.contributors.empty()) CHECK(ledger.contributors[0].player == body);
+    CHECK_EQ(ledger.contributors().size(), std::size_t(1));
+    if (!ledger.contributors().empty()) CHECK(ledger.contributors()[0].player == body);
     CHECK(h.stepUntil({&client}, [&] {
         const MobAi* brain = world.tryGet<MobAi>(partner);
         return brain != nullptr && brain->target == body;
@@ -5051,8 +5051,8 @@ TEST(a_boss_is_credited_to_a_top_dealer_who_died_and_came_back) {
     // One person, one row: the old body's damage is the new body's now.
     for (const Entity e : supers) {
         const Bounty& bounty = world.get<Bounty>(e);
-        CHECK(bounty.contributors.size() == 1);
-        CHECK(!bounty.contributors.empty() && bounty.contributors.front().player == second);
+        CHECK(bounty.contributors().size() == 1);
+        CHECK(!bounty.contributors().empty() && bounty.contributors().front().player == second);
     }
 
     // The new body finishes it with a sliver of its own; the old body's share
@@ -5514,19 +5514,21 @@ TEST(hosted_arena_admin_entry_invitation_return_and_inventory_preservation) {
     Session* host=GameServerPeer::sessionOf(h.server,"boss");
     Session* guest=GameServerPeer::sessionOf(h.server,"visitor");
     if(!host||!guest){CHECK(false);return;}
+    // Hel is too large for the arena, so it defaults to the first map that fits.
+    const int gardenWidth = h.server.terrain().tileCols(Realm::Overworld);
     CHECK(host->realm==kAdminArenaRealm);
     CHECK(guest->realm!=kAdminArenaRealm);
-    CHECK_EQ(h.server.terrain().tileCols(kAdminArenaRealm),64);
-    CHECK_EQ(h.server.terrain().adminArena.floor,std::uint8_t(1));
+    CHECK_EQ(h.server.terrain().tileCols(kAdminArenaRealm),gardenWidth);
+    CHECK_EQ(h.server.terrain().adminArena.floor,adminArenaTheme("garden"));
     CHECK_EQ(h.server.terrain().adminArena.wall,std::uint8_t(0));
     const Realm oldRealm=guest->realm;
     const auto oldBag=h.server.database().findProgress(guest->userId)->inventory.dump();
     CHECK(say(h,boss,"/admin arena bring all"));
     CHECK(h.stepUntil(all,[&]{return visitor.view().realm()==kAdminArenaRealm;}));
-    // The arena is Hel's map, and the guest's client built the same one.
-    CHECK_EQ(h.server.terrain().adminArena.base,std::string("hel"));
-    CHECK_EQ(visitor.terrain().tileCols(kAdminArenaRealm),64);
-    CHECK_EQ(visitor.terrain().adminArena.base,std::string("hel"));
+    // The guest must see the same map as the host.
+    CHECK_EQ(h.server.terrain().adminArena.base,std::string("garden"));
+    CHECK_EQ(visitor.terrain().tileCols(kAdminArenaRealm),gardenWidth);
+    CHECK_EQ(visitor.terrain().adminArena.base,std::string("garden"));
     CHECK(h.server.terrain().collisionShapeCellCount(kAdminArenaRealm)>0);
     CHECK(guest->adminArenaAdmitted);
     CHECK(guest->realm==kAdminArenaRealm);
@@ -5556,7 +5558,7 @@ TEST(hosted_arena_admin_entry_invitation_return_and_inventory_preservation) {
     CHECK(say(h,boss,"/admin arena pvp on"));
     checkKit(true);
     CHECK(say(h,visitor,"/admin arena empty 8"));
-    CHECK_EQ(h.server.terrain().tileCols(kAdminArenaRealm),64);
+    CHECK_EQ(h.server.terrain().tileCols(kAdminArenaRealm),gardenWidth);
     // Even a dead guest can be returned; respawning follows the restored choice.
     h.server.world().get<Health>(guest->entity).current=0;
     h.server.world().add<Dead>(guest->entity);

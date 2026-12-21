@@ -63,7 +63,8 @@ enum class State : int {
 /// WebSocket, which that port takes even when it speaks https (see listen());
 /// /reach, the gateway's check of a server's domain, over TLS (`secure`) as a
 /// player's page would reach it.
-int connect(const std::string& host, std::uint16_t port, const std::string& path = {}, bool secure = false);
+int connect(const std::string& host, std::uint16_t port, const std::string& path = {},
+            bool secure = false);
 
 /// Starts a server listener on `port`.
 ///

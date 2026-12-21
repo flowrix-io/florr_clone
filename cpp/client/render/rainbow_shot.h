@@ -47,11 +47,12 @@ inline std::uint32_t rainbowFill(double timeSeconds) {
     constexpr int n = 8;
     const float dur = 4.0f;
     const float t = static_cast<float>(timeSeconds);
-    if (t < 0) return 0x000000u;   // before the timeline, the circle's own fill: black
+    if (t < 0) return 0x000000u; // before the timeline, the circle's own fill: black
     const float f = std::fmod(t, dur) / dur;
     const auto keyTime = [](int i) { return static_cast<float>(i) / (n - 1); };
     int key = 0;
-    while (key + 2 < n && f >= keyTime(key + 1)) ++key;
+    while (key + 2 < n && f >= keyTime(key + 1))
+        ++key;
     const float t0 = keyTime(key), t1 = keyTime(key + 1);
     float u = t1 > t0 ? (f - t0) / (t1 - t0) : 0.f;
     u = std::min(1.f, std::max(0.f, u));

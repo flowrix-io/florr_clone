@@ -1,18 +1,13 @@
 #pragma once
-// The client application: window, screens, input, and the frame loop.
-//
-// One state machine drives the whole client. Each screen owns its layout and
-// its hit-testing; there is no retained widget tree, because at this size an
-// immediate-mode pass is simpler to follow and impossible to leave stale.
-//
-// Declared here, implemented across client/app*.cpp: app.cpp is the shell --
-// the frame loop, the socket, the session -- and each screen and each in-game
-// surface has a file of its own beside it. The list is at the top of app.cpp.
+// App owns the window, the connection and the current screen. Start with
+// App::frame in app_frame.cpp to follow one pass through input and drawing.
+// Each screen keeps its layout and hit tests together in its own app_*.cpp.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -41,11 +36,11 @@ namespace flix {
 class ContentRegistry;
 
 enum class Screen : std::uint8_t {
-    Connecting,   ///< reaching the server and handshaking
-    Login,        ///< username/password, or resuming a stored session
-    Lobby,        ///< logged in: loadout, inventory, and the play button
+    Connecting, ///< reaching the server and handshaking
+    Login,      ///< username/password, or resuming a stored session
+    Lobby,      ///< logged in: loadout, inventory, and the play button
     Playing,
-    Dead,         ///< the death card, over a frozen world
+    Dead, ///< the death card, over a frozen world
     Disconnected,
     /// Signed out because the account signed in on another tab or device;
     /// offers to take it back and play here instead.
@@ -183,7 +178,7 @@ struct AppConfig {
 };
 
 class App {
-public:
+  public:
     App();
     ~App();
 
@@ -216,8 +211,29 @@ public:
     /// emscripten build calls it when step() first returns false.
     void shutdown();
 
-private:
+  private:
+    // The order of these phases is in app_frame.cpp.
     void frame(double dt);
+    static double cappedRenderScale(const Window&, double chosen);
+    bool showingWorld() const;
+    void refreshDesigns();
+    void beginInputFrame();
+    void updateFrameStats();
+    Canvas& prepareCanvas();
+    void updateTouchControls(double dt);
+    void updateWorldView(double easeStep);
+    void updateScreen(double dt);
+    double updateRenderOptions(bool inWorld);
+    void handleMenuRequests(bool inWorld);
+    void beginDraw();
+    Vec2 prepareWorld(double dt, double zoomTarget);
+    void prepareZoomCache(double target);
+    void drawWorldOverlays(Canvas& canvas);
+    void drawGamePanels(Canvas& canvas, double dt);
+    void drawTitlePanels(Canvas& canvas, double dt);
+    void pingIfDue();
+    void collectCanvasStats();
+
     void pollNetwork();
 
     void updateConnecting();
@@ -377,8 +393,8 @@ private:
     /// (`centreX`, `centreY`) with its own colour, face, equipment and skin.
     /// Falls back to the plain yellow face when that body is not in the stream
     /// -- a squadmate between a death and a respawn has nothing else to show.
-    void drawHudFlower(Canvas&, std::uint32_t netId, double centreX, double centreY,
-                       double radius, double time);
+    void drawHudFlower(Canvas&, std::uint32_t netId, double centreX, double centreY, double radius,
+                       double time);
     /// The Infinite's Checkpoints dropdown under the minimap
     /// (shared/game/checkpoints.h): the toggle, and the card it opens.
     struct CheckpointsLayout {
@@ -406,11 +422,11 @@ private:
     /// out -- and pans by dragging and zooms with the wheel or its buttons.
     struct WorldMapLayout {
         Rect panel;
-        Rect map;        ///< the inset the areas are drawn in
+        Rect map; ///< the inset the areas are drawn in
         Rect zoomIn;
         Rect zoomOut;
         Rect recentre;
-        Rect explore;    ///< the Explore switch, in the header
+        Rect explore; ///< the Explore switch, in the header
     };
     WorldMapLayout worldMapLayout() const;
     /// Whether the map may be opened: a living flower in an endless realm
@@ -470,8 +486,8 @@ private:
     /// Bakes the minimap of one window -- the whole realm, or `chunks` x
     /// `chunks` endless chunks from (windowX, windowY) -- into a plain and an
     /// ALT (spawn band) variant.
-    void bakeMinimap(bool endless, int windowX, int windowY, int chunks,
-                     std::unique_ptr<Canvas>& plain, std::unique_ptr<Canvas>& glow);
+    void bakeMinimap(bool endless, int windowX, int windowY, int chunks, std::unique_ptr<Canvas>& plain,
+                     std::unique_ptr<Canvas>& glow);
     void drawDeathCard(Canvas&, double time);
     /// The waves' top of the screen, and what a dead flower is told.
     void drawWaveHud(Canvas&, double time);
@@ -485,6 +501,7 @@ private:
     /// Counts this frame's pickups by the viewer's own flower into runLoot_.
     /// Before the renderer drains the events, which it does every frame.
     void tallyRunLoot();
+    void applyLootAdjustments();
     void drawChat(Canvas&, double time);
     /// The channel strip over the open chat: a tab per channel, its checkbox
     /// filtering the transcript and its name choosing where Enter sends.
@@ -646,10 +663,10 @@ private:
     struct TitlePetal {
         double x = 0;
         double y = 0;
-        double speedX = 0;      ///< px per FRAME, not per second
-        double size = 0;        ///< drawn diameter, in px
-        double rotation = 0;    ///< degrees
-        double rotationSpeed = 0;   ///< degrees per frame, either sign
+        double speedX = 0;        ///< px per FRAME, not per second
+        double size = 0;          ///< drawn diameter, in px
+        double rotation = 0;      ///< degrees
+        double rotationSpeed = 0; ///< degrees per frame, either sign
         std::uint16_t petal = 0;
     };
 
@@ -967,7 +984,7 @@ private:
     /// state was last reset: their areas are known discovered or not. The
     /// rest are drawn black, as not loaded yet. The generation moves on every change.
     std::unordered_set<std::uint64_t> worldMapAnswered_;
-    int worldMapAnsweredRect_[4] = {0, 0, -1, -1};   ///< the answer last noted
+    int worldMapAnsweredRect_[4] = {0, 0, -1, -1}; ///< the answer last noted
     std::uint32_t worldMapAnsweredGeneration_ = 0;
     /// The areas of every zone the map has baked, by zone, for the endless
     /// map named by worldMapZonesOf_. Built from the realm's seed (the server
@@ -979,17 +996,17 @@ private:
     /// top-left corner, so the floats stay exact however far out it lies, and
     /// the browser keeps each path from one frame to the next.
     struct WorldMapTile {
-        int zonesBaked = -1;               ///< of its zones, when last built
-        std::size_t discoveredSeen = 0;    ///< discovered keys known then
-        std::uint32_t answeredSeen = 0;    ///< worldMapAnsweredGeneration_ then
+        int zonesBaked = -1;            ///< of its zones, when last built
+        std::size_t discoveredSeen = 0; ///< discovered keys known then
+        std::uint32_t answeredSeen = 0; ///< worldMapAnsweredGeneration_ then
         std::vector<std::pair<std::uint32_t, Path2D>> fills;
         Path2D outlines;
         struct Label {
-            Vec2 at;                       ///< world
+            Vec2 at; ///< world
             std::string name;
             int tier = 0;
         };
-        std::vector<Label> labels;         ///< discovered areas only
+        std::vector<Label> labels; ///< discovered areas only
     };
     std::unordered_map<std::uint64_t, WorldMapTile> worldMapTiles_;
     /// The ground under the areas: per block, a picture a pixel a tile
@@ -1011,8 +1028,8 @@ private:
     struct DiscoveryCelebration {
         std::uint64_t key = 0;
         bool burst = false;
-        double burstAt = 0.0;   ///< renderClockMillis() of the burst
-        Vec2 label{0.0, 0.0};   ///< world
+        double burstAt = 0.0; ///< renderClockMillis() of the burst
+        Vec2 label{0.0, 0.0}; ///< world
         SlotMotion fx;
     };
     std::vector<DiscoveryCelebration> worldMapCelebrations_;
@@ -1030,17 +1047,11 @@ private:
     /// loadout bar or panels -- for filming. Only the death card and the
     /// disconnect banner still show. Cleared on leaving the game.
     bool hudHidden_ = false;
-    /// Everything the flower has picked up since it joined, one entry per
-    /// petal and tier, for the death card's "Collected this run" panel.
-    /// Counted off the PickedUp cues -- each of the viewer's own is one item
-    /// into the inventory -- and emptied by the next join, not by dying: it is
-    /// the dead run the panel reports on.
-    struct RunLoot {
-        std::uint16_t petalIndex = 0;
-        Rarity rarity = Rarity::Common;
-        std::uint32_t count = 0;
+    // Keep loot in display order so the death card can draw just the visible rows.
+    struct LootOrder {
+        bool operator()(const BoostView::Stack& a, const BoostView::Stack& b) const;
     };
-    std::vector<RunLoot> runLoot_;
+    std::map<BoostView::Stack, std::uint32_t, LootOrder> runLoot_;
 
     // -- HUD -----------------------------------------------------------------
     /// When invulnerability last ended, in app seconds; negative before the
@@ -1077,7 +1088,6 @@ private:
     double announcementShownAt_ = -1.0;
     std::uint32_t universalAnnouncementSeen_ = 0;
     double universalAnnouncementShownAt_ = -1.0;
-
 
     /// The minimap's baked static layer and the map it was baked for, once
     /// without the ALT spawn bands and once with them. Rebuilt only when that

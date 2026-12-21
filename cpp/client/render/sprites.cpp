@@ -19,7 +19,9 @@ namespace {
 
 /// The fallback fill for a sprite that could not be compiled. Config colours
 /// are stored as 0xRRGGBBAA by the loader; the drawing layer works in RGB.
-std::uint32_t rgbOf(std::uint32_t rgba) { return rgba >> 8; }
+std::uint32_t rgbOf(std::uint32_t rgba) {
+    return rgba >> 8;
+}
 
 /// The sponge MOB's artwork: flooooio's MobRendererSponge (body, outline,
 /// pores, all nonzero fills, art radius 25), transcribed verbatim from
@@ -34,7 +36,8 @@ std::uint32_t rgbOf(std::uint32_t rgba) { return rgba >> 8; }
 /// it in resolveSpongeImage() as it loaded the configs, and resolveArtwork()
 /// below does here. Handing that marker straight to the SVG compiler is what
 /// left the sponges painting as flat discs.
-constexpr const char* kSpongeArt = R"SVG(<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="-40 -40 80 80"${idAttr}>
+constexpr const char* kSpongeArt =
+    R"SVG(<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="-40 -40 80 80"${idAttr}>
   
   <path fill="${bodyColor}" d="
     M 30 0 
@@ -377,7 +380,8 @@ std::string resolveArtwork(const std::string& source) {
     }
 
     const std::string token[3] = {"${idAttr}", "${bodyColor}", "${detailColor}"};
-    const std::string value[3] = {field[2].empty() ? "" : " id=\"" + field[2] + "\"", field[0], field[1]};
+    const std::string value[3] = {field[2].empty() ? "" : " id=\"" + field[2] + "\"", field[0],
+                                  field[1]};
     std::string out = kSpongeArt;
     for (int i = 0; i < 3; ++i)
         for (std::size_t found = out.find(token[i]); found != std::string::npos;
@@ -467,14 +471,16 @@ std::string repaintArtwork(const std::string& source, std::uint32_t fill, std::u
             continue;
         }
         std::size_t cursor = at + name[which].size();
-        while (cursor < source.size() && source[cursor] == ' ') ++cursor;
+        while (cursor < source.size() && source[cursor] == ' ')
+            ++cursor;
         const char op = cursor < source.size() ? source[cursor] : '\0';
         if (op != '=' && op != ':') {
             out.push_back(source[at++]);
             continue;
         }
         ++cursor;
-        while (cursor < source.size() && source[cursor] == ' ') ++cursor;
+        while (cursor < source.size() && source[cursor] == ' ')
+            ++cursor;
         // An attribute's value runs to its closing quote; a declaration's to
         // the `;` or the quote that closes the style attribute around it.
         std::size_t begin = cursor;
@@ -492,7 +498,8 @@ std::string repaintArtwork(const std::string& source, std::uint32_t fill, std::u
             while (end < source.size() && source[end] != ';' && source[end] != '"' &&
                    source[end] != '\'')
                 ++end;
-            while (end > begin && source[end - 1] == ' ') --end;
+            while (end > begin && source[end - 1] == ' ')
+                --end;
         }
         const std::string value = source.substr(begin, end - begin);
         out.append(source, at, begin - at);
@@ -513,8 +520,7 @@ constexpr double kProbeReach = 4.0;
 /// enough to catch a wing at both ends of its beat (4.5 rad/s, ~1.4 s) and a
 /// claw at both ends of florr's 0.63 s swing. Irregular steps so neither
 /// period aliases onto them.
-constexpr double kProbeTimes[] = {0.0,  0.17, 0.41, 0.58, 0.83, 1.07,
-                                  1.29, 1.52, 1.81, 2.14, 2.47, 2.9};
+constexpr double kProbeTimes[] = {0.0, 0.17, 0.41, 0.58, 0.83, 1.07, 1.29, 1.52, 1.81, 2.14, 2.47, 2.9};
 /// Alpha, of 255, a pixel needs to count as painted. An antialiased fringe
 /// fainter than this is not part of the silhouette anyone sees.
 constexpr std::uint8_t kProbeAlpha = 16;
@@ -534,7 +540,8 @@ std::shared_ptr<SvgDocument> SpriteCache::compileArt(const std::string& source,
         warnings_.push_back(label + ": artwork produced no geometry");
         return nullptr;
     }
-    for (const std::string& w : document->warnings()) warnings_.push_back(label + ": " + w);
+    for (const std::string& w : document->warnings())
+        warnings_.push_back(label + ": " + w);
     return document;
 }
 
@@ -566,9 +573,8 @@ void SpriteCache::compileSprite(const std::string& source, std::uint32_t colorRg
 void SpriteCache::compileMob(const ContentRegistry& content, std::size_t i) {
     mobs_[i] = Sprite{};
     const auto compile = [this](const std::string& source, std::uint32_t colorRgba,
-                                const std::string& label, Sprite& out) {
-        compileSprite(source, colorRgba, label, out);
-    };
+                                const std::string& label,
+                                Sprite& out) { compileSprite(source, colorRgba, label, out); };
     const MobConfig& config = content.mob(static_cast<std::uint16_t>(i));
     mobs_[i].volley = loadedVolley(content, static_cast<std::uint16_t>(i));
     // `$petal:<id>`: the mob is that petal's picture, drawn by the petal's
@@ -655,9 +661,11 @@ bool SpriteCache::build(const ContentRegistry& content, const std::string& dataD
 
     // Petals first: a mob drawn as a petal is only as drawable as that petal.
     petalRepaints_.assign(petals_.size(), {});
-    for (std::size_t i = 0; i < petals_.size(); ++i) compilePetal(content, i);
+    for (std::size_t i = 0; i < petals_.size(); ++i)
+        compilePetal(content, i);
 
-    for (std::size_t i = 0; i < mobs_.size(); ++i) compileMob(content, i);
+    for (std::size_t i = 0; i < mobs_.size(); ++i)
+        compileMob(content, i);
 
     return !mobs_.empty() && !petals_.empty();
 }
@@ -696,9 +704,9 @@ const SvgDocument* SpriteCache::tileArt(const std::string& file) const {
 }
 
 void SpriteCache::draw(Canvas& canvas, const Sprite& sprite, double x, double y, double diameter,
-                       double rotation, double timeSeconds, bool mirrored,
-                       double worldRadius, Vec2 gaze, const MobMotion* motion) const {
-    if (diameter <= 0.5) return;   // sub-pixel; not worth the transform
+                       double rotation, double timeSeconds, bool mirrored, double worldRadius,
+                       Vec2 gaze, const MobMotion* motion) const {
+    if (diameter <= 0.5) return; // sub-pixel; not worth the transform
 
     if (sprite.art != MobArt::None) {
         // The painter works in world units around the origin, so the transform
@@ -758,12 +766,9 @@ void SpriteCache::draw(Canvas& canvas, const Sprite& sprite, double x, double y,
     // width() instead is what made the artwork render at wildly wrong sizes --
     // these documents declare width="32" while drawing in a viewBox many times
     // that, and the two are unrelated.
-    document->renderFitted(canvas,
-                           static_cast<float>(-diameter * 0.5),
-                           static_cast<float>(-diameter * 0.5),
-                           static_cast<float>(diameter),
-                           static_cast<float>(diameter),
-                           static_cast<float>(timeSeconds));
+    document->renderFitted(canvas, static_cast<float>(-diameter * 0.5),
+                           static_cast<float>(-diameter * 0.5), static_cast<float>(diameter),
+                           static_cast<float>(diameter), static_cast<float>(timeSeconds));
     canvas.restore();
 }
 
@@ -785,8 +790,8 @@ void SpriteCache::drawMob(Canvas& canvas, std::uint16_t index, Rarity rarity, do
                           double diameter, double rotation, double timeSeconds, bool mirrored,
                           double worldRadius, Vec2 gaze, const MobMotion* motion) const {
     if (index >= mobs_.size()) return;
-    drawMobSprite(canvas, index, rarity, x, y, diameter, rotation, timeSeconds, mirrored,
-                  worldRadius, gaze, motion);
+    drawMobSprite(canvas, index, rarity, x, y, diameter, rotation, timeSeconds, mirrored, worldRadius,
+                  gaze, motion);
 }
 
 std::optional<SpriteCache::Sprite::LoadedVolley>
@@ -809,8 +814,8 @@ SpriteCache::loadedVolley(const ContentRegistry& content, std::uint16_t index) {
     const PetalConfig& petal = content.petal(ammo);
     const double artScale = (petal.visualScale > 0 ? petal.visualScale : 1.0) *
                             (petal.worldScale > 0 ? petal.worldScale : 1.0);
-    const double shot = mobShotRadius(content.petalStats(ammo, Rarity::Common).size,
-                                      mobShotOwnerScale(hitbox));
+    const double shot =
+        mobShotRadius(content.petalStats(ammo, Rarity::Common).size, mobShotOwnerScale(hitbox));
     Sprite::LoadedVolley volley;
     volley.ammo = ammo;
     volley.count = std::max(1, config.projectile.count);
@@ -820,9 +825,9 @@ SpriteCache::loadedVolley(const ContentRegistry& content, std::uint16_t index) {
     return volley;
 }
 
-void SpriteCache::drawLoadedVolley(Canvas& canvas, const Sprite::LoadedVolley& volley,
-                                   Rarity rarity, double x, double y, double radius,
-                                   double rotation, bool mirrored, double timeSeconds) const {
+void SpriteCache::drawLoadedVolley(Canvas& canvas, const Sprite::LoadedVolley& volley, Rarity rarity,
+                                   double x, double y, double radius, double rotation, bool mirrored,
+                                   double timeSeconds) const {
     // Facing +X, so the tail is along -X -- along +X once mirrored.
     const double tail = mirrored ? rotation : rotation + kPi;
     for (int i = 0; i < volley.count; ++i) {
@@ -833,15 +838,14 @@ void SpriteCache::drawLoadedVolley(Canvas& canvas, const Sprite::LoadedVolley& v
     }
 }
 
-void SpriteCache::drawMobSprite(Canvas& canvas, std::uint16_t index, Rarity rarity, double x,
-                                double y, double diameter, double rotation, double timeSeconds,
-                                bool mirrored, double worldRadius, Vec2 gaze,
-                                const MobMotion* motion) const {
+void SpriteCache::drawMobSprite(Canvas& canvas, std::uint16_t index, Rarity rarity, double x, double y,
+                                double diameter, double rotation, double timeSeconds, bool mirrored,
+                                double worldRadius, Vec2 gaze, const MobMotion* motion) const {
     // A picture (no motion: nothing in the world behind it) wears the loaded
     // volley under its body, in the ammunition's own artwork.
     if (motion == nullptr && mobs_[index].volley && diameter > 0.5) {
-        drawLoadedVolley(canvas, *mobs_[index].volley, rarity, x, y, diameter * 0.5, rotation,
-                         mirrored, timeSeconds);
+        drawLoadedVolley(canvas, *mobs_[index].volley, rarity, x, y, diameter * 0.5, rotation, mirrored,
+                         timeSeconds);
     }
     if (motion != nullptr && !rendererDrawn(mobs_[index].art) &&
         drawMobBaked(canvas, index, rarity, x, y, diameter, rotation, mirrored, worldRadius, gaze,
@@ -858,16 +862,25 @@ void SpriteCache::drawMobSprite(Canvas& canvas, std::uint16_t index, Rarity rari
         canvas.restore();
         return;
     }
-    draw(canvas, mobSprite(index, rarity), x, y, diameter, rotation, timeSeconds, mirrored,
-         worldRadius, gaze, motion);
+    draw(canvas, mobSprite(index, rarity), x, y, diameter, rotation, timeSeconds, mirrored, worldRadius,
+         gaze, motion);
 }
 
-bool SpriteCache::drawMobBaked(Canvas& canvas, std::uint16_t index, Rarity rarity, double x,
-                               double y, double diameter, double rotation, bool mirrored,
-                               double worldRadius, Vec2 gaze, const MobMotion& motion) const {
+bool SpriteCache::drawMobBaked(Canvas& canvas, std::uint16_t index, Rarity rarity, double x, double y,
+                               double diameter, double rotation, bool mirrored, double worldRadius,
+                               Vec2 gaze, const MobMotion& motion) const {
 #ifndef __EMSCRIPTEN__
-    (void)canvas; (void)index; (void)rarity; (void)x; (void)y; (void)diameter; (void)rotation;
-    (void)mirrored; (void)worldRadius; (void)gaze; (void)motion;
+    (void)canvas;
+    (void)index;
+    (void)rarity;
+    (void)x;
+    (void)y;
+    (void)diameter;
+    (void)rotation;
+    (void)mirrored;
+    (void)worldRadius;
+    (void)gaze;
+    (void)motion;
     return false;
 #else
     if (diameter <= 0.5 || canvas.colorTint().a != 0) return false;
@@ -897,7 +910,8 @@ bool SpriteCache::drawMobBaked(Canvas& canvas, std::uint16_t index, Rarity rarit
     const PictureBounds& bounds = pictureBounds(index, worldRadius);
     double reach = 1.0;
     for (const double bx : {bounds.minX, bounds.maxX}) {
-        for (const double by : {bounds.minY, bounds.maxY}) reach = std::max(reach, std::hypot(bx, by));
+        for (const double by : {bounds.minY, bounds.maxY})
+            reach = std::max(reach, std::hypot(bx, by));
     }
     reach = std::min(reach * 1.08, 4.0);
     const double half = diameter * 0.5 * reach;
@@ -911,8 +925,7 @@ bool SpriteCache::drawMobBaked(Canvas& canvas, std::uint16_t index, Rarity rarit
                     : (motion.seed & 7u);
     pose.health = std::round(std::clamp(motion.health, 0.0, 1.0) * 4.0) / 4.0;
     pose.pet = motion.pet;
-    const int gazeBucket =
-        static_cast<int>(std::lround(std::atan2(gaze.y, gaze.x) / (kPi / 4.0))) & 7;
+    const int gazeBucket = static_cast<int>(std::lround(std::atan2(gaze.y, gaze.x) / (kPi / 4.0))) & 7;
     const Vec2 gazeShown = Vec2::fromAngle(gazeBucket * (kPi / 4.0), std::hypot(gaze.x, gaze.y));
     const double radiusUsed = worldRadius > 0.0 ? worldRadius : diameter * 0.5;
 
@@ -929,11 +942,10 @@ bool SpriteCache::drawMobBaked(Canvas& canvas, std::uint16_t index, Rarity rarit
     canvas.translate(static_cast<float>(x), static_cast<float>(y));
     if (rotation != 0.0) canvas.rotate(static_cast<float>(rotation));
     if (mirrored) canvas.scale(-1.0f, 1.0f);
-    const bool drawn = drawCachedSprite(canvas, &mobs_, variant, -half, -half, half * 2.0,
-                                        half * 2.0, [&](Canvas& bitmap) {
-        draw(bitmap, sprite, half, half, diameter, 0.0, 0.0, false, worldRadius, gazeShown,
-             &pose);
-    });
+    const bool drawn = drawCachedSprite(
+        canvas, &mobs_, variant, -half, -half, half * 2.0, half * 2.0, [&](Canvas& bitmap) {
+            draw(bitmap, sprite, half, half, diameter, 0.0, 0.0, false, worldRadius, gazeShown, &pose);
+        });
     canvas.restore();
     return drawn;
 #endif
@@ -976,8 +988,8 @@ const SpriteCache::PictureBounds& SpriteCache::pictureBounds(std::uint16_t index
     return bounds;
 }
 
-void SpriteCache::drawMobPicture(Canvas& canvas, std::uint16_t index, Rarity rarity, double x,
-                                 double y, double box, double diameter, double timeSeconds,
+void SpriteCache::drawMobPicture(Canvas& canvas, std::uint16_t index, Rarity rarity, double x, double y,
+                                 double box, double diameter, double timeSeconds,
                                  double worldRadius) const {
     if (index >= mobs_.size() || index >= mobPictureBounds_.size()) return;
     // Measured on the common tier's art: a repaint changes colours, never the
@@ -987,8 +999,8 @@ void SpriteCache::drawMobPicture(Canvas& canvas, std::uint16_t index, Rarity rar
     const double reach = std::max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) * radius;
     if (reach > box) radius *= box / reach;
     drawMobSprite(canvas, index, rarity, x - (bounds.minX + bounds.maxX) * 0.5 * radius,
-                  y - (bounds.minY + bounds.maxY) * 0.5 * radius, radius * 2.0,
-                  mobPictureTilt(index), timeSeconds, false, worldRadius);
+                  y - (bounds.minY + bounds.maxY) * 0.5 * radius, radius * 2.0, mobPictureTilt(index),
+                  timeSeconds, false, worldRadius);
 }
 
 double SpriteCache::mobPictureTilt(std::uint16_t index) const {
@@ -1065,9 +1077,9 @@ Vec2 SpriteCache::petalOrigin(std::uint16_t index) const {
             -(doc.viewBoxY() + doc.viewBoxHeight() * 0.5) / side};
 }
 
-void SpriteCache::drawPetal(Canvas& canvas, std::uint16_t index, Rarity rarity, double x,
-                            double y, double diameter, double rotation,
-                            double timeSeconds, const MobMotion* motion) const {
+void SpriteCache::drawPetal(Canvas& canvas, std::uint16_t index, Rarity rarity, double x, double y,
+                            double diameter, double rotation, double timeSeconds,
+                            const MobMotion* motion) const {
     if (index >= petals_.size()) return;
     draw(canvas, petalSprite(index, rarity), x, y, diameter, rotation, timeSeconds, false, 0.0,
          {1.0, 0.0}, motion);

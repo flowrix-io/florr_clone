@@ -824,3 +824,18 @@ TEST(every_broadphase_the_tick_builds_is_fitted_to_every_map_realm) {
     CHECK(GameServerPeer::grid(h.server).cols(kAdminArenaRealm) != before);
     fitted("after an arena resize");
 }
+
+TEST(server_keeps_map_geometry_and_doors_without_render_layers) {
+    using namespace flix::testsupport;
+    Harness h("server-map-storage", [](const std::string&) {}, dataDir(), 0);
+    CHECK(h.ready);
+    if (!h.ready) return;
+    const auto& maps = h.server.worldMaps();
+    CHECK(!maps.doors().empty());
+    for (const auto& map : maps.maps()) {
+        CHECK(map.artFiles().empty());
+        CHECK(map.layers().empty());
+        CHECK(map.width() > 0 && map.height() > 0);
+        if (!map.endless()) CHECK(h.server.terrain().hasMap(map.realm()));
+    }
+}

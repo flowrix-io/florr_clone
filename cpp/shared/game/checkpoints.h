@@ -28,10 +28,10 @@ inline constexpr double kCheckpointCooldownMillis = 30000.0;
 
 /// net::ClientMessage::Checkpoint's op.
 enum class CheckpointOp : std::uint8_t {
-    List = 0,       ///< send the list back; changes nothing
-    Place = 1,      ///< a checkpoint where the flower stands
-    Teleport = 2,   ///< to checkpoint `slot`
-    Remove = 3,     ///< forget checkpoint `slot`
+    List = 0,     ///< send the list back; changes nothing
+    Place = 1,    ///< a checkpoint where the flower stands
+    Teleport = 2, ///< to checkpoint `slot`
+    Remove = 3,   ///< forget checkpoint `slot`
 };
 
 } // namespace flix

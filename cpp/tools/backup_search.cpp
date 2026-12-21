@@ -79,7 +79,8 @@ std::vector<std::string> backupsIn(const std::string& directory) {
         ::closedir(dir);
     }
     std::sort(names.rbegin(), names.rend());
-    for (std::string& name : names) name = directory + "/" + name;
+    for (std::string& name : names)
+        name = directory + "/" + name;
     return names;
 }
 
@@ -132,7 +133,8 @@ int main(int argc, char** argv) {
         }
     }
     if (backups.empty() || (user.empty() && trimmed(search).empty())) return usage();
-    while (backups.size() > 1 && backups.back() == '/') backups.pop_back();
+    while (backups.size() > 1 && backups.back() == '/')
+        backups.pop_back();
 
     ContentRegistry content;
     std::string error;
@@ -146,7 +148,7 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    struct stat info {};
+    struct stat info{};
     if (::stat(backups.c_str(), &info) != 0) {
         std::fprintf(stderr, "backup_search: there is no %s\n", backups.c_str());
         return 2;
@@ -185,8 +187,7 @@ int main(int argc, char** argv) {
         std::size_t matched = 0;
         for (const std::string& key : users.keys()) {
             const Account account = parseAccountRecord(users[key], key);
-            if (!user.empty() && lowerCase(account.username) != user &&
-                lowerCase(account.id) != user) {
+            if (!user.empty() && lowerCase(account.username) != user && lowerCase(account.id) != user) {
                 continue;
             }
             if (!account_search::namesMatch(query, account)) continue;
@@ -255,7 +256,8 @@ int main(int argc, char** argv) {
             std::snprintf(line, sizeof line, "  %-*s  Lv %-5d  ", static_cast<int>(nameWidth),
                           row.username.c_str(), row.level);
             std::string text = line + counts;
-            while (!text.empty() && text.back() == ' ') text.pop_back();
+            while (!text.empty() && text.back() == ' ')
+                text.pop_back();
             std::printf("%s\n", text.c_str());
         }
         if (shown < rows.size()) {
@@ -263,8 +265,8 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::printf("Searched %zu backup%s; %zu had a match.\n", files.size(),
-                files.size() == 1 ? "" : "s", withMatch);
+    std::printf("Searched %zu backup%s; %zu had a match.\n", files.size(), files.size() == 1 ? "" : "s",
+                withMatch);
     if (failed) return 2;
     return withMatch > 0 ? 0 : 1;
 }

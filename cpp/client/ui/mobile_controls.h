@@ -60,18 +60,24 @@ inline constexpr double kRowSwapHoldSeconds = 1.0;
 
 // A world finger stays independent of joystick/button fingers on iPad.
 class TouchCursor {
-public:
+  public:
     void update(const std::vector<TouchEvent>& events, const std::function<bool(Vec2)>& accepts) {
         for (const auto& e : events) {
             if (e.phase == TouchPhase::Began && !held_ && accepts({e.point.x, e.point.y})) {
-                id_ = e.point.id; held_ = true; pointed_ = true; position_ = {e.point.x, e.point.y};
+                id_ = e.point.id;
+                held_ = true;
+                pointed_ = true;
+                position_ = {e.point.x, e.point.y};
             } else if (held_ && e.point.id == id_) {
                 position_ = {e.point.x, e.point.y};
                 if (e.phase == TouchPhase::Ended) held_ = false;
             }
         }
     }
-    void reset() { held_ = false; pointed_ = false; }
+    void reset() {
+        held_ = false;
+        pointed_ = false;
+    }
     /// As MobileControls::releaseLost: a finger the window dropped without an
     /// end (the page lost focus under it) is not still dragging.
     void releaseLost(const std::vector<TouchPoint>& live) {
@@ -84,14 +90,15 @@ public:
     bool held() const { return held_; }
     bool hasPointer() const { return pointed_; }
     Vec2 position() const { return position_; }
-private:
+
+  private:
     std::int64_t id_ = 0;
     bool held_ = false, pointed_ = false;
     Vec2 position_;
 };
 
 class MobileControls {
-public:
+  public:
     /// Anchors the controls for a viewport of this size.
     ///
     /// `loadoutBarHeight` is what the loadout bar occupies from the bottom
@@ -172,7 +179,7 @@ public:
     void setAdminCursor(bool enabled) { adminCursor_ = enabled; }
     void draw(Canvas&) const;
 
-private:
+  private:
     /// The contact bound to one control, if any. An id and a flag rather than
     /// a sentinel id: nothing promises a platform's finger ids avoid any
     /// particular value, and "no finger" is not a finger number.

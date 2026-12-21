@@ -96,7 +96,8 @@ constexpr double kHeaderTop = kStripTop + kStripHeight + 8.0;
 constexpr double kOffersHeadingSize = 20.0;
 constexpr double kSubSize = 14.0;
 constexpr double kHeadingMiddle = kHeaderTop + kOffersHeadingSize * kLineHeight * 0.5;
-constexpr double kSubMiddle = kHeaderTop + kOffersHeadingSize * kLineHeight + kSubSize * kLineHeight * 0.5;
+constexpr double kSubMiddle =
+    kHeaderTop + kOffersHeadingSize * kLineHeight + kSubSize * kLineHeight * 0.5;
 constexpr double kHeaderHeight = (kOffersHeadingSize + kSubSize) * kLineHeight;
 
 /// Lock: 25 tall and its label plus 25 wide, right-aligned with the cards and
@@ -203,9 +204,9 @@ constexpr std::size_t kWatchSearchLimit = 64;
 constexpr std::uint32_t kClearFace = 0xBB5555u;
 
 /// The picker's tabs: any tier, then each tier the store sells, cheap to dear.
-constexpr std::array<int, 5> kWatchTiers = {
-    kShopWatchAnyTier, rarityIndex(Rarity::Mythic), rarityIndex(Rarity::Ultra),
-    rarityIndex(Rarity::Super), rarityIndex(Rarity::Eternal)};
+constexpr std::array<int, 5> kWatchTiers = {kShopWatchAnyTier, rarityIndex(Rarity::Mythic),
+                                            rarityIndex(Rarity::Ultra), rarityIndex(Rarity::Super),
+                                            rarityIndex(Rarity::Eternal)};
 
 // --- this game's tabs -------------------------------------------------------
 
@@ -214,7 +215,7 @@ constexpr std::array<int, 5> kWatchTiers = {
 /// 7-wide rim of its border shade. Its Redeem button is the shade on the
 /// shade's own shade, as florr's tabs sit on their strip -- grey, florr's
 /// unusable button, until there is a code to send.
-constexpr std::uint32_t kHighlight = 0xFF00FFu;   // rarityColor(Rarity::Apex)
+constexpr std::uint32_t kHighlight = 0xFF00FFu; // rarityColor(Rarity::Apex)
 constexpr double kCodeBoxWidth = 520.0;
 constexpr double kCodeFieldHeight = 40.0;
 constexpr double kRedeemWidth = 110.0;
@@ -237,7 +238,7 @@ const std::array<StarChallenge, 5> kChallenges = {{
 
 /// The Bounty Keeper's tab: the odds row -- one swatch a ladder tier, its chance
 /// under it -- the last roll's card, and the Roll button.
-constexpr std::uint32_t kCoinFace = kKillCoinsSkin.fill;   // copper, against the stars' gold
+constexpr std::uint32_t kCoinFace = kKillCoinsSkin.fill; // copper, against the stars' gold
 constexpr double kOddsSwatchWidth = 66.0;
 constexpr double kOddsSwatchHeight = 44.0;
 constexpr double kOddsGap = 6.0;
@@ -340,7 +341,9 @@ ShopState& stateFor(const ShopPanel* panel) {
 /// florr's text box is the run plus 2 * int(2 * size * 0.12) -- the outline's
 /// reach either side, in whole pixels -- which every content-sized widget on
 /// the window measures with.
-double textPad(double size) { return 2.0 * std::floor(2.0 * size * kTextStrokeRatio); }
+double textPad(double size) {
+    return 2.0 * std::floor(2.0 * size * kTextStrokeRatio);
+}
 
 TextStyle shopText(double size, Align align = Align::Centre, std::uint32_t fill = kPaper) {
     TextStyle style;
@@ -402,8 +405,8 @@ void drawStarIcon(Canvas& canvas, double x, double y, double size, bool gold = f
 
 /// A star-and-number row centred in `button`: the star in an `iconBox` square
 /// with the glyph `star` wide in its middle, then the number at `size`.
-void drawStarRow(Canvas& canvas, Rect button, const std::string& number, double iconBox,
-                 double star, double size) {
+void drawStarRow(Canvas& canvas, Rect button, const std::string& number, double iconBox, double star,
+                 double size) {
     const double row = iconBox + measure(number, size) + textPad(size);
     const double x = button.x + (button.w - row) * 0.5;
     const double inset = (iconBox - star) * 0.5;
@@ -421,8 +424,8 @@ void drawCoinIcon(Canvas& canvas, double x, double y, double size) {
 }
 
 /// drawStarRow with the coin in place of the star.
-void drawCoinRow(Canvas& canvas, Rect button, const std::string& label, double iconBox,
-                 double coin, double size) {
+void drawCoinRow(Canvas& canvas, Rect button, const std::string& label, double iconBox, double coin,
+                 double size) {
     const double row = iconBox + measure(label, size) + textPad(size);
     const double x = button.x + (button.w - row) * 0.5;
     const double inset = (iconBox - coin) * 0.5;
@@ -443,11 +446,20 @@ std::string formatPrice(double price) {
     double value = price;
     int decimals = 1;
     const char* suffix = "";
-    if (price >= 1e9) { value = price / 1e9; suffix = "B"; }
-    else if (price >= 1e6) { value = price / 1e6; suffix = "M"; }
-    else if (price >= 1e4) { value = price / 1e3; decimals = 0; suffix = "k"; }
-    else if (price >= 1e3) { value = price / 1e3; suffix = "k"; }
-    else {
+    if (price >= 1e9) {
+        value = price / 1e9;
+        suffix = "B";
+    } else if (price >= 1e6) {
+        value = price / 1e6;
+        suffix = "M";
+    } else if (price >= 1e4) {
+        value = price / 1e3;
+        decimals = 0;
+        suffix = "k";
+    } else if (price >= 1e3) {
+        value = price / 1e3;
+        suffix = "k";
+    } else {
         std::snprintf(buffer, sizeof buffer, "%.0f", price);
         return buffer;
     }
@@ -498,10 +510,14 @@ std::string rotationCaption(std::int64_t secondsLeft) {
         return std::to_string(n) + " " + (n == 1 ? one : many);
     };
     std::string time;
-    if (s >= 86400) time = unit(s / 86400, "day", "days");
-    else if (s >= 3600) time = unit(s / 3600, "hour", "hours");
-    else if (s >= 60) time = unit(s / 60, "minute", "minutes");
-    else time = unit(s, "second", "seconds");
+    if (s >= 86400)
+        time = unit(s / 86400, "day", "days");
+    else if (s >= 3600)
+        time = unit(s / 3600, "hour", "hours");
+    else if (s >= 60)
+        time = unit(s / 60, "minute", "minutes");
+    else
+        time = unit(s, "second", "seconds");
     return "Store will change in " + time;
 }
 
@@ -512,9 +528,12 @@ std::string lockCaption(std::int64_t secondsLeft) {
         return std::to_string(n) + " " + (n == 1 ? one : many);
     };
     std::string time;
-    if (s >= 3600) time = unit(s / 3600, "hour", "hours");
-    else if (s >= 60) time = unit(s / 60, "minute", "minutes");
-    else time = unit(s, "second", "seconds");
+    if (s >= 3600)
+        time = unit(s / 3600, "hour", "hours");
+    else if (s >= 60)
+        time = unit(s / 60, "minute", "minutes");
+    else
+        time = unit(s, "second", "seconds");
     return "Offers locked for " + time;
 }
 
@@ -526,8 +545,7 @@ void drawDiscountBadge(Canvas& canvas, Vec2 corner, int percent) {
     canvas.save();
     canvas.translate(static_cast<float>(corner.x), static_cast<float>(corner.y));
     canvas.rotate(static_cast<float>(kBadgeRadians));
-    fillQuadRound(canvas, {-width * 0.5, -kBadgeHeight * 0.5, width, kBadgeHeight}, kBadgeRadius,
-                  kInk);
+    fillQuadRound(canvas, {-width * 0.5, -kBadgeHeight * 0.5, width, kBadgeHeight}, kBadgeRadius, kInk);
     text(canvas, label, 0.0, 0.0, shopText(kBadgeSize));
     canvas.restore();
 }
@@ -558,8 +576,12 @@ void stepDialog(ShopState& state, double dt) {
 
 } // namespace
 
-double ShopPanel::preferredWidth() { return kWindowWidth; }
-double ShopPanel::preferredHeight() { return kWindowHeight; }
+double ShopPanel::preferredWidth() {
+    return kWindowWidth;
+}
+double ShopPanel::preferredHeight() {
+    return kWindowHeight;
+}
 
 void ShopPanel::reset() {
     mode_ = Mode::Shop;
@@ -603,7 +625,9 @@ bool ShopPanel::render(MenuContext& ctx) {
     const auto clicked = [&](Rect r) {
         return live && ctx.released() && r.contains(mouse) && r.contains(state.pressedAt);
     };
-    const auto pressing = [&](Rect r) { return held && r.contains(mouse) && r.contains(state.pressedAt); };
+    const auto pressing = [&](Rect r) {
+        return held && r.contains(mouse) && r.contains(state.pressedAt);
+    };
 
     // The server's answer to a purchase or a code. Read before the dialog is
     // latched, so a refusal raises its box on the frame it arrived rather than
@@ -653,10 +677,9 @@ bool ShopPanel::render(MenuContext& ctx) {
     // kill's payout shows up before the next profile arrives -- unless this
     // client is steering somebody else's flower, whose stars the snapshot's
     // self block is carrying then: the shop spends this account's.
-    const double stars =
-        ctx.net.status() == NetClient::Status::Playing && !ctx.net.controllingFlower()
-            ? ctx.net.view().self().stars
-            : profile.stars;
+    const double stars = ctx.net.status() == NetClient::Status::Playing && !ctx.net.controllingFlower()
+                             ? ctx.net.view().self().stars
+                             : profile.stars;
 
     const auto at = [&](double x, double y) { return Vec2{panel.x + x, panel.y + y}; };
 
@@ -668,8 +691,7 @@ bool ShopPanel::render(MenuContext& ctx) {
                                                    : "Shop";
     text(canvas, title, panel.x + panel.w * 0.5, panel.y + kTitleMiddle, shopText(kTitleSize));
 
-    const Rect closeRect{panel.right() - kCloseFromRight, panel.y + kCloseTop, kCloseSide,
-                         kCloseSide};
+    const Rect closeRect{panel.right() - kCloseFromRight, panel.y + kCloseTop, kCloseSide, kCloseSide};
     const bool closeHover = closeRect.contains(under);
     if (closeHover) cursor = CursorShape::Hand;
     drawFlorrClose(canvas, closeRect, closeHover, !modalUp && pressing(closeRect));
@@ -688,7 +710,7 @@ bool ShopPanel::render(MenuContext& ctx) {
     const int tabCount = mode_ == Mode::Market      ? 2
                          : mode_ == Mode::KillCoins ? 1
                                                     : static_cast<int>(Tab::Market);
-    const double tabsWidth = tabCount * kTabWidth + (tabCount-1) * kTabGap;
+    const double tabsWidth = tabCount * kTabWidth + (tabCount - 1) * kTabGap;
     std::array<Rect, kTabLabels.size()> tabRects{};
     for (int j = 0; j < tabCount; ++j) {
         const int i = firstTab + j;
@@ -708,7 +730,7 @@ bool ShopPanel::render(MenuContext& ctx) {
     // The balance is the one number all three tabs are about, so it is the
     // window's footer rather than the store's.
     // The Kill Coins tab shows its own currency there instead.
-    if(tab_!=Tab::Market&&tab_!=Tab::Orders){
+    if (tab_ != Tab::Market && tab_ != Tab::Orders) {
         const bool coins = tab_ == Tab::KillCoins;
         const std::string balance = withSeparators(coins ? profile.killCoins : stars);
         const double width = kBalanceInset + kBalanceStar + measure(balance, kBalanceSize) +
@@ -732,10 +754,8 @@ bool ShopPanel::render(MenuContext& ctx) {
              coins ? "You gain Kill Coins by defeating Eternal, Apex"
                    : "You gain stars by completing challenges, or by",
              right, panel.y + kFooterTop + line * 0.5, shopText(kFooterSize, Align::Right));
-        text(canvas,
-             coins ? "and Universal mobs."
-                   : "redeeming a code on the Bonus tab.",
-             right, panel.y + kFooterTop + line * 1.5, shopText(kFooterSize, Align::Right));
+        text(canvas, coins ? "and Universal mobs." : "redeeming a code on the Bonus tab.", right,
+             panel.y + kFooterTop + line * 1.5, shopText(kFooterSize, Align::Right));
     }
 
     // --- tab contents -------------------------------------------------------
@@ -796,15 +816,19 @@ bool ShopPanel::render(MenuContext& ctx) {
     }
 
     if (tab_ == Tab::Market || tab_ == Tab::Orders) {
-        MenuContext market=ctx; market.pointerBlocked=ctx.pointerBlocked||modalUp||open_<.9||closing_;
-        renderMarket(market,{panel.x+13,panel.y+kStripTop+kStripHeight+8,panel.w-26,panel.h-kStripTop-kStripHeight-25},tab_==Tab::Orders);
-        ctx.wantsText=ctx.wantsText||market.wantsText;
+        MenuContext market = ctx;
+        market.pointerBlocked = ctx.pointerBlocked || modalUp || open_ < .9 || closing_;
+        renderMarket(market,
+                     {panel.x + 13, panel.y + kStripTop + kStripHeight + 8, panel.w - 26,
+                      panel.h - kStripTop - kStripHeight - 25},
+                     tab_ == Tab::Orders);
+        ctx.wantsText = ctx.wantsText || market.wantsText;
     } else if (tab_ == Tab::Offers) {
         // A locked store keeps showing the rotation it was locked on; the
         // server prices a purchase from the same one.
-        const std::int64_t rotation =
-            storeLocked ? static_cast<std::int64_t>(lockReply["rotation"].asDouble(0))
-                        : shopRotation(now);
+        const std::int64_t rotation = storeLocked
+                                          ? static_cast<std::int64_t>(lockReply["rotation"].asDouble(0))
+                                          : shopRotation(now);
         if (state.offersRotation != rotation) {
             state.offersRotation = rotation;
             state.offers = shopOffers(rotation);
@@ -812,9 +836,8 @@ bool ShopPanel::render(MenuContext& ctx) {
 
         text(canvas, "Today's offers:", panel.x + panel.w * 0.5, panel.y + kHeadingMiddle,
              shopText(kOffersHeadingSize));
-        const std::string caption = storeLocked
-                                        ? lockCaption(lockedUntil - now)
-                                        : rotationCaption(shopRotationEnd(rotation) - now);
+        const std::string caption = storeLocked ? lockCaption(lockedUntil - now)
+                                                : rotationCaption(shopRotationEnd(rotation) - now);
         text(canvas, caption, panel.x + panel.w * 0.5, panel.y + kSubMiddle, shopText(kSubSize));
 
         // Lock keeps these ten cards through the hourly change, for up to a
@@ -826,21 +849,21 @@ bool ShopPanel::render(MenuContext& ctx) {
             const char* label = storeLocked ? "Unlock" : "Lock";
             const double width = measure(label, kLockSize) + textPad(kLockSize) + kLockExtra;
             const double right = panel.x + kGridLeft + 4.0 * kCellWidth + kPlateWidth;
-            lockButton = Rect{right - width,
-                              panel.y + kHeaderTop + (kHeaderHeight - kLockHeight) * 0.5, width,
-                              kLockHeight};
+            lockButton = Rect{right - width, panel.y + kHeaderTop + (kHeaderHeight - kLockHeight) * 0.5,
+                              width, kLockHeight};
             const bool hot = lockButton.contains(under);
             if (hot) cursor = CursorShape::Hand;
-            drawFlorrButton(canvas, lockButton, storeLocked ? kDialogGrey : kLockFace,
-                            kButtonBorder, kButtonRadius, hot, !modalUp && pressing(lockButton));
-            text(canvas, label, lockButton.x + lockButton.w * 0.5,
-                 lockButton.y + lockButton.h * 0.5, shopText(kLockSize));
+            drawFlorrButton(canvas, lockButton, storeLocked ? kDialogGrey : kLockFace, kButtonBorder,
+                            kButtonRadius, hot, !modalUp && pressing(lockButton));
+            text(canvas, label, lockButton.x + lockButton.w * 0.5, lockButton.y + lockButton.h * 0.5,
+                 shopText(kLockSize));
 
             // Across from it, what it locks on by itself -- and, under the
             // pointer, how that is set.
             const std::size_t count = watches.isArray() ? watches.size() : 0;
             std::string note;
-            if (hot) note = "Right click to select a petal to lock on";
+            if (hot)
+                note = "Right click to select a petal to lock on";
             else if (count > 0) {
                 note = "Locks on " + std::to_string(count) + (count == 1 ? " petal" : " petals");
             }
@@ -874,15 +897,13 @@ bool ShopPanel::render(MenuContext& ctx) {
             // The button is the card's one control. Every one is live whatever
             // the balance: a player who cannot afford a card is told so by the
             // server's refusal rather than by a card that quietly does nothing.
-            const Rect price{plateAt.x + kPriceLeft, plateAt.y + kPriceTop, kPriceWidth,
-                             kPriceHeight};
+            const Rect price{plateAt.x + kPriceLeft, plateAt.y + kPriceTop, kPriceWidth, kPriceHeight};
             priceButtons[i] = price;
             const bool hot = price.contains(under);
             if (hot) cursor = CursorShape::Hand;
             drawFlorrButton(canvas, price, kPriceFace, kButtonBorder, kButtonRadius, hot,
                             !modalUp && pressing(price));
-            drawStarRow(canvas, price, formatPrice(offer.price), kPriceIconBox, kPriceStar,
-                        kPriceSize);
+            drawStarRow(canvas, price, formatPrice(offer.price), kPriceIconBox, kPriceStar, kPriceSize);
         }
     } else if (tab_ == Tab::Bonus) {
         text(canvas, "Redeem a Code", panel.x + panel.w * 0.5, panel.y + kHeadingMiddle,
@@ -904,8 +925,8 @@ bool ShopPanel::render(MenuContext& ctx) {
         redeemButton = Rect{codeField.right() + 10.0, codeField.y, kRedeemWidth, kCodeFieldHeight};
 
         if (codeField.contains(under)) cursor = CursorShape::Text;
-        inputField(canvas, codeField, state.code, "Enter code...", state.field.focused,
-                   ctx.timeSeconds, &state.field);
+        inputField(canvas, codeField, state.code, "Enter code...", state.field.focused, ctx.timeSeconds,
+                   &state.field);
 
         const bool usable = !trimmed(state.code).empty();
         const bool redeemHover = usable && redeemButton.contains(under);
@@ -913,8 +934,8 @@ bool ShopPanel::render(MenuContext& ctx) {
         const double half = kButtonBorder * 0.5;
         const std::uint32_t face = borderOf(kHighlight);
         drawFlorrButton(canvas,
-                        {redeemButton.x + half, redeemButton.y + half,
-                         redeemButton.w - kButtonBorder, redeemButton.h - kButtonBorder},
+                        {redeemButton.x + half, redeemButton.y + half, redeemButton.w - kButtonBorder,
+                         redeemButton.h - kButtonBorder},
                         usable ? face : kButtonIdle, kButtonBorder, kButtonRadius, redeemHover,
                         usable && !modalUp && pressing(redeemButton));
         text(canvas, "Redeem", redeemButton.x + redeemButton.w * 0.5,
@@ -922,16 +943,15 @@ bool ShopPanel::render(MenuContext& ctx) {
     } else if (tab_ == Tab::KillCoins) {
         text(canvas, "Roll a Random Petal", panel.x + panel.w * 0.5, panel.y + kHeadingMiddle,
              shopText(kOffersHeadingSize));
-        const std::string earn = "Kill Coins: +" +
-                                 std::to_string(killCoinsForKill(Rarity::Eternal)) + " Eternal, +" +
-                                 std::to_string(killCoinsForKill(Rarity::Apex)) + " Apex, +" +
-                                 std::to_string(killCoinsForKill(Rarity::Universal)) +
+        const std::string earn = "Kill Coins: +" + std::to_string(killCoinsForKill(Rarity::Eternal)) +
+                                 " Eternal, +" + std::to_string(killCoinsForKill(Rarity::Apex)) +
+                                 " Apex, +" + std::to_string(killCoinsForKill(Rarity::Universal)) +
                                  " Universal kill. The rarer the tier, the rarer the roll.";
         text(canvas, earn, panel.x + panel.w * 0.5, panel.y + kSubMiddle, shopText(kSubSize));
 
         // The odds: one swatch a tier, its chance under it.
-        const double rowWidth = kLadderRarityCount * kOddsSwatchWidth +
-                                (kLadderRarityCount - 1) * kOddsGap;
+        const double rowWidth =
+            kLadderRarityCount * kOddsSwatchWidth + (kLadderRarityCount - 1) * kOddsGap;
         const double rowLeft = panel.x + (panel.w - rowWidth) * 0.5;
         const double rowTop = panel.y + kGridTop;
         const double half = kButtonBorder * 0.5;
@@ -982,8 +1002,8 @@ bool ShopPanel::render(MenuContext& ctx) {
                             kDialogGrey, kButtonBorder, kButtonRadius, false, false);
             text(canvas, "?", tileRect.x + tileRect.w * 0.5, tileRect.y + tileRect.h * 0.5,
                  shopText(40.0));
-            text(canvas, "Your roll shows up here", card.x + card.w * 0.5,
-                 tileRect.bottom() + 20.0, shopText(kSubSize));
+            text(canvas, "Your roll shows up here", card.x + card.w * 0.5, tileRect.bottom() + 20.0,
+                 shopText(kSubSize));
         }
 
         // Roll. Live whatever the balance, as the store's buttons are: the
@@ -993,11 +1013,10 @@ bool ShopPanel::render(MenuContext& ctx) {
                           kRollButtonWidth, kRollButtonHeight};
         const bool hot = !state.rollPending && rollButton.contains(under);
         if (hot) cursor = CursorShape::Hand;
-        drawFlorrButton(canvas, rollButton, state.rollPending ? kButtonIdle : kCoinFace,
-                        kButtonBorder, kButtonRadius, hot,
-                        !modalUp && !state.rollPending && pressing(rollButton));
-        drawCoinRow(canvas, rollButton, "Roll  " + std::to_string(kKillCoinRollCost),
-                    kPriceIconBox, kPriceStar, kRollButtonSize);
+        drawFlorrButton(canvas, rollButton, state.rollPending ? kButtonIdle : kCoinFace, kButtonBorder,
+                        kButtonRadius, hot, !modalUp && !state.rollPending && pressing(rollButton));
+        drawCoinRow(canvas, rollButton, "Roll  " + std::to_string(kKillCoinRollCost), kPriceIconBox,
+                    kPriceStar, kRollButtonSize);
     } else {
         text(canvas, "Earn Stars by Defeating Mythic+ Mobs", panel.x + panel.w * 0.5,
              panel.y + kHeadingMiddle, shopText(kOffersHeadingSize));
@@ -1018,13 +1037,12 @@ bool ShopPanel::render(MenuContext& ctx) {
             const double half = kButtonBorder * 0.5;
             const Rect swatch{plateAt.x + kTileLeft + half, plateAt.y + kTileTop + half,
                               kTile - kButtonBorder, kTile - kButtonBorder};
-            drawFlorrButton(canvas, swatch, rarityColor(challenge.tier), kButtonBorder, kButtonRadius, false,
-                            false);
+            drawFlorrButton(canvas, swatch, rarityColor(challenge.tier), kButtonBorder, kButtonRadius,
+                            false, false);
             text(canvas, rarityLabel(challenge.tier), swatch.x + swatch.w * 0.5,
                  swatch.y + swatch.h * 0.5, shopText(kTabSize));
 
-            const Rect reward{plateAt.x + kPriceLeft, plateAt.y + kPriceTop, kPriceWidth,
-                              kPriceHeight};
+            const Rect reward{plateAt.x + kPriceLeft, plateAt.y + kPriceTop, kPriceWidth, kPriceHeight};
             drawFlorrButton(canvas, reward, kPriceFace, kButtonBorder, kButtonRadius, false, false);
             drawStarRow(canvas, reward, "+" + std::to_string(challenge.stars), kPriceIconBox,
                         kPriceStar, kPriceSize);
@@ -1074,10 +1092,10 @@ bool ShopPanel::render(MenuContext& ctx) {
         y += kWatchControlsHeight + 10.0;
         const double footerY = box.bottom() - 16.0 - kDialogButtonHeight;
         const Rect view{left, y, right - left, footerY - 12.0 - y};
-        const double doneWidth = measure("Done", kDialogCancelSize) +
-                                 textPad(kDialogCancelSize) + kDialogCancelExtra;
-        const double clearWidth = measure("Clear", kDialogCancelSize) +
-                                  textPad(kDialogCancelSize) + kDialogCancelExtra;
+        const double doneWidth =
+            measure("Done", kDialogCancelSize) + textPad(kDialogCancelSize) + kDialogCancelExtra;
+        const double clearWidth =
+            measure("Clear", kDialogCancelSize) + textPad(kDialogCancelSize) + kDialogCancelExtra;
         watchDone = {right - doneWidth, footerY, doneWidth, kDialogButtonHeight};
         watchClear = {watchDone.x - kDialogButtonGap - clearWidth, footerY, clearWidth,
                       kDialogButtonHeight};
@@ -1104,8 +1122,7 @@ bool ShopPanel::render(MenuContext& ctx) {
             state.watchScroll.offset -=
                 touchScroll(ctx.window, view, state.watchScroll.maxOffset() > 0);
         }
-        state.watchScroll.offset =
-            clamp(state.watchScroll.offset, 0.0, state.watchScroll.maxOffset());
+        state.watchScroll.offset = clamp(state.watchScroll.offset, 0.0, state.watchScroll.maxOffset());
 
         const double scale = clamp(state.grow, 0.0, 1.0);
         if (scale > 1e-4) {
@@ -1116,8 +1133,8 @@ bool ShopPanel::render(MenuContext& ctx) {
 
             drawFlorrPanel(canvas, box, kWindowFill);
             text(canvas, "Lock on a petal", centre.x, titleMiddle, shopText(kDialogTitleSize));
-            text(canvas, "The store locks itself for a day when a picked petal is on offer.",
-                 centre.x, lineMiddle, shopText(kDialogLineSize));
+            text(canvas, "The store locks itself for a day when a picked petal is on offer.", centre.x,
+                 lineMiddle, shopText(kDialogLineSize));
             const bool closeHot = answering && watchClose.contains(mouse);
             if (closeHot) cursor = CursorShape::Hand;
             drawFlorrClose(canvas, watchClose, closeHot, answering && pressing(watchClose));
@@ -1192,15 +1209,13 @@ bool ShopPanel::render(MenuContext& ctx) {
                       kWindowRim, kWatchBar);
 
             const std::size_t count = watches.isArray() ? watches.size() : 0;
-            text(canvas,
-                 std::to_string(count) + " / " + std::to_string(kMaxShopWatches) + " picked", left,
-                 footerY + kDialogButtonHeight * 0.5, shopText(kDialogLineSize, Align::Left));
-            const auto footerButton = [&](Rect r, const char* label, std::uint32_t face,
-                                          bool usable) {
+            text(canvas, std::to_string(count) + " / " + std::to_string(kMaxShopWatches) + " picked",
+                 left, footerY + kDialogButtonHeight * 0.5, shopText(kDialogLineSize, Align::Left));
+            const auto footerButton = [&](Rect r, const char* label, std::uint32_t face, bool usable) {
                 const bool hot = usable && answering && r.contains(mouse);
                 if (hot) cursor = CursorShape::Hand;
-                drawFlorrButton(canvas, r, usable ? face : kButtonIdle, kButtonBorder,
-                                kButtonRadius, hot, usable && answering && pressing(r));
+                drawFlorrButton(canvas, r, usable ? face : kButtonIdle, kButtonBorder, kButtonRadius,
+                                hot, usable && answering && pressing(r));
                 text(canvas, label, r.x + r.w * 0.5, r.y + r.h * 0.5, shopText(kDialogCancelSize));
             };
             footerButton(watchClear, "Clear", kClearFace, count > 0);
@@ -1227,14 +1242,14 @@ bool ShopPanel::render(MenuContext& ctx) {
         // As wide as its widest line or its buttons, 20 in either side; as
         // tall as its column with 20 between the pieces.
         double widest = std::max(measure(title, kDialogTitleSize), buttonsWidth);
-        for (const std::string& line : lines) widest = std::max(widest, measure(line, kDialogLineSize));
+        for (const std::string& line : lines)
+            widest = std::max(widest, measure(line, kDialogLineSize));
         const double titleRow = kDialogTitleSize * kLineHeight;
         const double lineRow = kDialogLineSize * kLineHeight;
         const double linesHeight = static_cast<double>(lines.size()) * lineRow;
         const double boxW = widest + 2.0 * kDialogPad;
         const double boxH = kDialogPad + titleRow + kDialogGap + linesHeight + kDialogGap +
-                            (confirming ? kTile + kDialogGap : 0.0) + kDialogButtonHeight +
-                            kDialogPad;
+                            (confirming ? kTile + kDialogGap : 0.0) + kDialogButtonHeight + kDialogPad;
         const Vec2 centre{panel.x + panel.w * 0.5, panel.y + panel.h * 0.5};
         const Rect box{centre.x - boxW * 0.5, centre.y - boxH * 0.5, boxW, boxH};
 
@@ -1276,16 +1291,16 @@ bool ShopPanel::render(MenuContext& ctx) {
 
                 const bool hovered = answering && confirmRect.contains(mouse);
                 if (hovered) cursor = CursorShape::Hand;
-                drawFlorrButton(canvas, confirmRect, kPriceFace, kButtonBorder, kButtonRadius,
-                                hovered, answering && pressing(confirmRect));
+                drawFlorrButton(canvas, confirmRect, kPriceFace, kButtonBorder, kButtonRadius, hovered,
+                                answering && pressing(confirmRect));
                 drawStarRow(canvas, confirmRect, formatPrice(state.pendingPrice), kDialogStarBox,
                             kDialogStar, kDialogPriceSize);
             }
 
             const bool cancelHover = answering && cancelRect.contains(mouse);
             if (cancelHover) cursor = CursorShape::Hand;
-            drawFlorrButton(canvas, cancelRect, kDialogGrey, kButtonBorder, kButtonRadius,
-                            cancelHover, answering && pressing(cancelRect));
+            drawFlorrButton(canvas, cancelRect, kDialogGrey, kButtonBorder, kButtonRadius, cancelHover,
+                            answering && pressing(cancelRect));
             text(canvas, cancelLabel, cancelRect.x + cancelRect.w * 0.5,
                  cancelRect.y + cancelRect.h * 0.5, shopText(kDialogCancelSize));
             canvas.restore();
@@ -1309,8 +1324,7 @@ bool ShopPanel::render(MenuContext& ctx) {
         state.watchField.blur();
     };
     const auto resolveModal = [&](bool confirmed) {
-        if (confirmed && state.modal == ShopState::Modal::Confirm &&
-            state.pendingPetal != kNoPetal) {
+        if (confirmed && state.modal == ShopState::Modal::Confirm && state.pendingPetal != kNoPetal) {
             ctx.net.requestBuyPetal(state.pendingPetal, state.pendingRarity, state.pendingSlot);
         }
         closeModal();
@@ -1364,8 +1378,7 @@ bool ShopPanel::render(MenuContext& ctx) {
     // The drag half of the pointer, before the click pass below claims it.
     if (!modalUp) {
         trackTextMouse(ctx.window, state.field, codeField,
-                       inputFieldRun(codeField, state.code, state.field), state.code,
-                       ctx.timeSeconds);
+                       inputFieldRun(codeField, state.code, state.field), state.code, ctx.timeSeconds);
     }
 
     if (state.modal == ShopState::Modal::Watch) {
@@ -1418,8 +1431,10 @@ bool ShopPanel::render(MenuContext& ctx) {
             }
             return true;
         }
-        if (clicked(confirmRect)) resolveModal(true);
-        else if (clicked(cancelRect)) resolveModal(false);
+        if (clicked(confirmRect))
+            resolveModal(true);
+        else if (clicked(cancelRect))
+            resolveModal(false);
         // The scrim swallows everything else, including the close button.
         return true;
     }

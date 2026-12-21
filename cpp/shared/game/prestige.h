@@ -49,8 +49,7 @@ inline constexpr std::uint32_t kPrestigeYellow = 0xFFD43Bu;
 /// prestige twin: one tier up, and never past super.
 inline constexpr Rarity prestigeRarity(Rarity rolled) {
     const int raised = rarityIndex(rolled) + kPrestigeRarityStep;
-    return raised > rarityIndex(kPrestigeRarityCap) ? kPrestigeRarityCap
-                                                    : static_cast<Rarity>(raised);
+    return raised > rarityIndex(kPrestigeRarityCap) ? kPrestigeRarityCap : static_cast<Rarity>(raised);
 }
 
 /// True for a tier that can never stand in a prestige realm.

@@ -72,9 +72,9 @@ TEST(an_prestige_band_rolls_one_tier_up_and_stops_at_super) {
     CHECK(barredFromPrestige(Rarity::Apex));
 }
 
-TEST(prestige_is_one_root_node_costing_225) {
+TEST(prestige_is_one_root_node_costing_195) {
     CHECK_EQ(skillTierCount(SkillId::Prestige), 1);
-    CHECK_EQ(skillTierCost(SkillId::Prestige, 0), 225);
+    CHECK_EQ(skillTierCost(SkillId::Prestige, 0), 195);
     CHECK(skillFork(SkillId::Prestige) == nullptr);
     CHECK(skillFromKey("prestige") == SkillId::Prestige);
 
@@ -83,8 +83,8 @@ TEST(prestige_is_one_root_node_costing_225) {
     CHECK(skills.prerequisiteMet(SkillId::Prestige));
     skills.set(SkillId::Prestige, 0);
     CHECK(skills.prestigeUnlocked());
-    CHECK_EQ(skills.spent(), 225);
-    CHECK_EQ(availableTalentPoints(225, skills), 0);
+    CHECK_EQ(skills.spent(), 195);
+    CHECK_EQ(availableTalentPoints(195, skills), 0);
     // It multiplies nothing.
     CHECK_NEAR(skills.statScale(SkillId::Damage), 1.0, 1e-12);
     CHECK_NEAR(skills.reloadScale(), 1.0, 1e-12);
@@ -413,27 +413,27 @@ TEST(only_a_tree_with_prestige_joins_the_prestige_biome) {
     CHECK(realmOf(world, bodyNamed(world, "climber")) == Realm::Maze);
 }
 
-TEST(prestige_is_bought_with_225_points_and_not_on_the_maze_tree) {
+TEST(prestige_is_bought_with_195_points_and_not_on_the_maze_tree) {
     Harness h("prestige-buy",
               [](const std::string& path) {
                   seedUser(path, "rich", "password7");
                   seedUser(path, "poor", "password7");
-                  seedProgress(path, "rich", false, 225);
-                  seedProgress(path, "poor", false, 224);
+                  seedProgress(path, "rich", false, 195);
+                  seedProgress(path, "poor", false, 194);
               },
               dataDir(), 0);
     if (!h.ready) { CHECK(false); return; }
 
     NetClient poor;
     CHECK(logIn(h, poor, "poor"));
-    CHECK(awaitProfile(h, poor, [](const Profile& p) { return p.level == 224; }));
+    CHECK(awaitProfile(h, poor, [](const Profile& p) { return p.level == 194; }));
     poor.requestUpgradeSkill(SkillId::Prestige, 0);
-    CHECK(h.stepUntil({&poor}, [&] { return sawText(poor, "need 225"); }, 60));
+    CHECK(h.stepUntil({&poor}, [&] { return sawText(poor, "need 195"); }, 60));
     CHECK(!poor.profile().skills.prestigeUnlocked());
 
     NetClient rich;
     CHECK(logIn(h, rich, "rich"));
-    CHECK(awaitProfile(h, rich, [](const Profile& p) { return p.level == 225; }));
+    CHECK(awaitProfile(h, rich, [](const Profile& p) { return p.level == 195; }));
     rich.requestUpgradeSkill(SkillId::Prestige, 0);
     CHECK(awaitProfile(h, rich, [](const Profile& p) {
         return p.skills.prestigeUnlocked() && p.talentPoints() == 0;

@@ -25,9 +25,21 @@ struct Vec2 {
     constexpr Vec2 operator*(double s) const { return {x * s, y * s}; }
     constexpr Vec2 operator/(double s) const { return {x / s, y / s}; }
     constexpr Vec2 operator-() const { return {-x, -y}; }
-    Vec2& operator+=(Vec2 o) { x += o.x; y += o.y; return *this; }
-    Vec2& operator-=(Vec2 o) { x -= o.x; y -= o.y; return *this; }
-    Vec2& operator*=(double s) { x *= s; y *= s; return *this; }
+    Vec2& operator+=(Vec2 o) {
+        x += o.x;
+        y += o.y;
+        return *this;
+    }
+    Vec2& operator-=(Vec2 o) {
+        x -= o.x;
+        y -= o.y;
+        return *this;
+    }
+    Vec2& operator*=(double s) {
+        x *= s;
+        y *= s;
+        return *this;
+    }
     constexpr bool operator==(Vec2 o) const { return x == o.x && y == o.y; }
 
     double length() const { return std::sqrt(x * x + y * y); }
@@ -54,10 +66,16 @@ struct Vec2 {
     }
 };
 
-inline constexpr Vec2 operator*(double s, Vec2 v) { return v * s; }
+inline constexpr Vec2 operator*(double s, Vec2 v) {
+    return v * s;
+}
 
-inline double distance(Vec2 a, Vec2 b) { return (a - b).length(); }
-inline constexpr double distanceSq(Vec2 a, Vec2 b) { return (a - b).lengthSq(); }
+inline double distance(Vec2 a, Vec2 b) {
+    return (a - b).length();
+}
+inline constexpr double distanceSq(Vec2 a, Vec2 b) {
+    return (a - b).lengthSq();
+}
 
 struct Rect {
     double x = 0, y = 0, w = 0, h = 0;
@@ -65,9 +83,7 @@ struct Rect {
     constexpr double top() const { return y; }
     constexpr double right() const { return x + w; }
     constexpr double bottom() const { return y + h; }
-    constexpr bool contains(Vec2 p) const {
-        return p.x >= x && p.x < x + w && p.y >= y && p.y < y + h;
-    }
+    constexpr bool contains(Vec2 p) const { return p.x >= x && p.x < x + w && p.y >= y && p.y < y + h; }
     constexpr bool intersects(const Rect& o) const {
         return x < o.right() && right() > o.x && y < o.bottom() && bottom() > o.y;
     }
@@ -81,9 +97,13 @@ inline constexpr double kPi = 3.14159265358979323846;
 inline constexpr double kTau = 2.0 * kPi;
 
 template <class T>
-constexpr T clamp(T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); }
+constexpr T clamp(T v, T lo, T hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
 
-inline constexpr double lerp(double a, double b, double t) { return a + (b - a) * t; }
+inline constexpr double lerp(double a, double b, double t) {
+    return a + (b - a) * t;
+}
 
 // Wraps to (-pi, pi] -- the same range std::atan2 produces, so a wrapped angle
 // and a freshly computed heading can be compared directly. Used everywhere an
@@ -91,12 +111,16 @@ inline constexpr double lerp(double a, double b, double t) { return a + (b - a) 
 // as a 2 degree turn and not a 358 degree one.
 inline double wrapAngle(double a) {
     a = std::fmod(a, kTau);
-    if (a <= -kPi) a += kTau;
-    else if (a > kPi) a -= kTau;
+    if (a <= -kPi)
+        a += kTau;
+    else if (a > kPi)
+        a -= kTau;
     return a;
 }
 
-inline double angleDelta(double from, double to) { return wrapAngle(to - from); }
+inline double angleDelta(double from, double to) {
+    return wrapAngle(to - from);
+}
 
 // Shortest-path angular interpolation.
 inline double lerpAngle(double from, double to, double t) {
@@ -111,7 +135,7 @@ inline double lerpAngle(double from, double to, double t) {
 // runs or between machines (maze layout, map decoration) is reproducible, and
 // so a test can pin a seed and get the same rolls every time.
 class Rng {
-public:
+  public:
     explicit Rng(std::uint64_t seed = 0x9E3779B97F4A7C15ull) { reseed(seed); }
 
     void reseed(std::uint64_t seed) {
@@ -174,10 +198,8 @@ public:
         return Vec2::fromAngle(a, r);
     }
 
-private:
-    static constexpr std::uint64_t rotl(std::uint64_t x, int k) {
-        return (x << k) | (x >> (64 - k));
-    }
+  private:
+    static constexpr std::uint64_t rotl(std::uint64_t x, int k) { return (x << k) | (x >> (64 - k)); }
     std::uint64_t s_[4]{};
 };
 

@@ -117,7 +117,8 @@ bool TradePanel::render(MenuContext& ctx) {
             refusalUntil_ = now + kRefusalSeconds;
         }
     }
-    if (resultPending_ && (phase_ != Phase::Trading || (now - phaseStarted_) * 1000.0 >= kTradeSpinMs)) {
+    if (resultPending_ &&
+        (phase_ != Phase::Trading || (now - phaseStarted_) * 1000.0 >= kTradeSpinMs)) {
         resultPending_ = false;
         phase_ = Phase::Result;
         phaseStarted_ = now;
@@ -130,9 +131,8 @@ bool TradePanel::render(MenuContext& ctx) {
     // slot cannot hold a petal the account no longer has -- but never while a
     // trade is out: that petal is the server's, and a profile landing a frame
     // ahead of the result would empty the slot under it.
-    if (phase_ == Phase::Idle &&
-        (waiting || (knownPetal(stagedPetal_) &&
-                     profile.stackCount(stagedPetal_, stagedRarity_) == 0))) {
+    if (phase_ == Phase::Idle && (waiting || (knownPetal(stagedPetal_) &&
+                                              profile.stackCount(stagedPetal_, stagedRarity_) == 0))) {
         stagedPetal_ = kNoPetal;
     }
 
@@ -140,8 +140,7 @@ bool TradePanel::render(MenuContext& ctx) {
     const bool coin = phase_ == Phase::Result && knownPetal(resultPetal_);
     motion_.stepRoll(dtMs, trading, coin, kSpinTarget, kSpinRate, kSpinRate);
 
-    const SlotCardLayout card =
-        drawSlotCard(canvas, ctx.bounds, kTraderSkin, "Trade", "Trade", mouse);
+    const SlotCardLayout card = drawSlotCard(canvas, ctx.bounds, kTraderSkin, "Trade", "Trade", mouse);
     const Rect panel = card.panel;
 
     // --- the slot ----------------------------------------------------------
@@ -154,14 +153,13 @@ bool TradePanel::render(MenuContext& ctx) {
     shownTile.rarity = shownRarity;
     shownTile.timeSeconds = now;
     // Lit under the cursor only while the slot is at rest.
-    shownTile.hovered =
-        motion_.spin() < 0.05 && phase_ == Phase::Idle && card.slotRect.contains(mouse);
+    shownTile.hovered = motion_.spin() < 0.05 && phase_ == Phase::Idle && card.slotRect.contains(mouse);
     ItemTile coinTile;
     coinTile.petalIndex = resultPetal_;
     coinTile.rarity = resultRarity_;
     coinTile.timeSeconds = now;
-    motion_.drawSlotScene(canvas, ctx.sprites, card, kTraderSkin, (now - phaseStarted_) * 1000.0,
-                          dtMs, !coin && knownPetal(shown) ? &shownTile : nullptr,
+    motion_.drawSlotScene(canvas, ctx.sprites, card, kTraderSkin, (now - phaseStarted_) * 1000.0, dtMs,
+                          !coin && knownPetal(shown) ? &shownTile : nullptr,
                           tileKey(shown, shownRarity), coin ? &coinTile : nullptr,
                           tileKey(resultPetal_, resultRarity_) | 0x80000000u, {});
 
@@ -177,8 +175,7 @@ bool TradePanel::render(MenuContext& ctx) {
     const bool canTrade = !waiting && phase_ == Phase::Idle && tradable(stagedPetal_);
     const bool overButton = card.button.contains(mouse);
     drawSlotButton(canvas, card.button, "Trade",
-                   canTrade ? std::optional<std::uint32_t>(rarityColor(stagedRarity_))
-                            : std::nullopt,
+                   canTrade ? std::optional<std::uint32_t>(rarityColor(stagedRarity_)) : std::nullopt,
                    overButton, overButton && ctx.window.mouseDown(MouseButton::Left));
 
     if (waiting) {
@@ -190,18 +187,19 @@ bool TradePanel::render(MenuContext& ctx) {
     // --- the grid ----------------------------------------------------------
     // On grey, and not clickable, while the trader is not taking trades and
     // for a petal it never takes. The petal and its count still show.
-    const std::optional<SlotGrid::Pick> hovered = grid_.render(
-        ctx, card, kTraderSkin, true,
-        [&](std::uint16_t petalIndex, Rarity rarity, std::uint32_t owned) {
-            SlotCell cell;
-            cell.count = owned;
-            // The staged petal is in the slot, not in its stack.
-            if (petalIndex == stagedPetal_ && rarity == stagedRarity_ && owned > 0) --cell.count;
-            cell.greyed = waiting || !tradable(petalIndex);
-            // A lone petal carries no badge, as in the inventory.
-            if (cell.count > 1) cell.badge = "x" + stackCountText(cell.count);
-            return cell;
-        });
+    const std::optional<SlotGrid::Pick> hovered =
+        grid_.render(ctx, card, kTraderSkin, true,
+                     [&](std::uint16_t petalIndex, Rarity rarity, std::uint32_t owned) {
+                         SlotCell cell;
+                         cell.count = owned;
+                         // The staged petal is in the slot, not in its stack.
+                         if (petalIndex == stagedPetal_ && rarity == stagedRarity_ && owned > 0)
+                             --cell.count;
+                         cell.greyed = waiting || !tradable(petalIndex);
+                         // A lone petal carries no badge, as in the inventory.
+                         if (cell.count > 1) cell.badge = "x" + stackCountText(cell.count);
+                         return cell;
+                     });
 
     // Tiles on their way out go over everything but the words.
     motion_.drawVanishing(canvas, ctx.sprites, dtMs);

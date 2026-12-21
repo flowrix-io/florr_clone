@@ -410,8 +410,8 @@ inline constexpr double kBotRoamPauseMaxMillis = 2400.0;
 // was winning. What is left is the one case that is unambiguously a fault: the
 // bot is ASKING to move and is not moving.
 
-inline constexpr double kBotStuckSpeed = 30.0;        ///< units/second
-inline constexpr double kBotStuckTripMillis = 700.0;  ///< how long before it counts
+inline constexpr double kBotStuckSpeed = 30.0;       ///< units/second
+inline constexpr double kBotStuckTripMillis = 700.0; ///< how long before it counts
 inline constexpr double kBotStuckProbeDist = 300.0;
 /// Once freed, the bot holds its escape heading this long so it actually
 /// clears whatever it was caught on rather than turning straight back.
@@ -459,8 +459,7 @@ inline constexpr bool isBotBossTier(Rarity r) {
     return r == Rarity::Super || r == Rarity::Eternal || r == Rarity::Apex;
 }
 inline constexpr bool isBotHighTier(Rarity r) {
-    return r == Rarity::Epic || r == Rarity::Legendary || r == Rarity::Mythic ||
-           r == Rarity::Ultra;
+    return r == Rarity::Epic || r == Rarity::Legendary || r == Rarity::Mythic || r == Rarity::Ultra;
 }
 
 inline constexpr double botNoticeRangeForTier(Rarity r) {
@@ -479,13 +478,13 @@ inline constexpr double botNoticeRangeForTier(Rarity r) {
 /// here is the order the machine considers them in, which is also roughly the
 /// order of how interruptible each one is.
 enum class BotActivity : std::uint8_t {
-    Roam,     ///< working its patch with nothing in particular to do
-    Travel,   ///< walking to somewhere far enough to need a path
-    Hunt,     ///< closing on a target it has committed to
-    Fight,    ///< at the standoff ring, petals out
-    Loot,     ///< walking onto a drop
-    Retreat,  ///< hurt; breaking contact until it heals
-    Revive,   ///< standing over a downed bot with a yggdrasil out
+    Roam,    ///< working its patch with nothing in particular to do
+    Travel,  ///< walking to somewhere far enough to need a path
+    Hunt,    ///< closing on a target it has committed to
+    Fight,   ///< at the standoff ring, petals out
+    Loot,    ///< walking onto a drop
+    Retreat, ///< hurt; breaking contact until it heals
+    Revive,  ///< standing over a downed bot with a yggdrasil out
 };
 
 const char* botActivityName(BotActivity);

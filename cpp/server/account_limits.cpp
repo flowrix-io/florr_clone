@@ -24,7 +24,10 @@ std::vector<std::string> split(const std::string& text, char sep) {
     std::size_t start = 0;
     while (true) {
         const std::size_t at = text.find(sep, start);
-        if (at == std::string::npos) { parts.push_back(text.substr(start)); break; }
+        if (at == std::string::npos) {
+            parts.push_back(text.substr(start));
+            break;
+        }
         parts.push_back(text.substr(start, at - start));
         start = at + 1;
     }
@@ -49,9 +52,12 @@ bool parseHexGroup(const std::string& text, int& out) {
     int value = 0;
     for (const char c : text) {
         int digit;
-        if (c >= '0' && c <= '9') digit = c - '0';
-        else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
-        else return false;
+        if (c >= '0' && c <= '9')
+            digit = c - '0';
+        else if (c >= 'a' && c <= 'f')
+            digit = c - 'a' + 10;
+        else
+            return false;
         value = value * 16 + digit;
     }
     out = value;
@@ -78,7 +84,7 @@ bool expandIPv6(const std::string& input, int out[8]) {
 
     const std::size_t doubleColon = text.find("::");
     if (doubleColon != std::string::npos && text.find("::", doubleColon + 1) != std::string::npos) {
-        return false;  // more than one `::` is not an address
+        return false; // more than one `::` is not an address
     }
 
     const std::string headText = doubleColon == std::string::npos ? text : text.substr(0, doubleColon);
@@ -106,7 +112,8 @@ bool expandIPv6(const std::string& input, int out[8]) {
     groups.insert(groups.end(), embedded.begin(), embedded.end());
     if (groups.size() != 8) return false;
 
-    for (int i = 0; i < 8; ++i) out[i] = groups[static_cast<std::size_t>(i)];
+    for (int i = 0; i < 8; ++i)
+        out[i] = groups[static_cast<std::size_t>(i)];
     return true;
 }
 
@@ -154,7 +161,6 @@ double strikeLimitFor(const AddressStanding& standing) {
     return kStrikeLimit + standing.played;
 }
 
-
 /// The host part of a peer string or a forwarding header entry: lower-cased,
 /// trimmed, with any port and brackets taken off. `[v6]:port` and `v4:port`
 /// are both spellings a proxy may use in X-Forwarded-For.
@@ -175,9 +181,9 @@ std::string peerHost(const std::string& peer) {
         const std::string head = host.substr(0, lastColon);
         int probe[8];
         int octets[4];
-        const bool stillAnAddress = !head.empty() && head.back() != ':' &&
-                                    (parseIPv4(head, octets) || expandIPv6(head, probe) ||
-                                     head.find(':') == std::string::npos);
+        const bool stillAnAddress =
+            !head.empty() && head.back() != ':' &&
+            (parseIPv4(head, octets) || expandIPv6(head, probe) || head.find(':') == std::string::npos);
         if (stillAnAddress) host = head;
     }
     return host;
@@ -216,8 +222,7 @@ bool parseAddress(const std::string& text, Address& out) {
 /// Never compressed, so it can be compared as text and taken apart again.
 std::string canonical(const Address& address) {
     if (address.v4) {
-        return joinOctets(address.octets[0], address.octets[1], address.octets[2],
-                          address.octets[3]);
+        return joinOctets(address.octets[0], address.octets[1], address.octets[2], address.octets[3]);
     }
     std::string out;
     for (int i = 0; i < 8; ++i) {
@@ -237,12 +242,12 @@ struct Block {
 /// They change rarely and are announced well ahead; an edge missing from here
 /// only means that edge's visitors share one bucket until it is added.
 constexpr Block kCloudflareBlocks[] = {
-    {"173.245.48.0", 20}, {"103.21.244.0", 22}, {"103.22.200.0", 22}, {"103.31.4.0", 22},
-    {"141.101.64.0", 18}, {"108.162.192.0", 18}, {"190.93.240.0", 20}, {"188.114.96.0", 20},
-    {"197.234.240.0", 22}, {"198.41.128.0", 17}, {"162.158.0.0", 15}, {"104.16.0.0", 13},
-    {"104.24.0.0", 14}, {"172.64.0.0", 13}, {"131.0.72.0", 22},
-    {"2400:cb00::", 32}, {"2606:4700::", 32}, {"2803:f800::", 32}, {"2405:b500::", 32},
-    {"2405:8100::", 32}, {"2a06:98c0::", 29}, {"2c0f:f248::", 32},
+    {"173.245.48.0", 20},  {"103.21.244.0", 22},  {"103.22.200.0", 22}, {"103.31.4.0", 22},
+    {"141.101.64.0", 18},  {"108.162.192.0", 18}, {"190.93.240.0", 20}, {"188.114.96.0", 20},
+    {"197.234.240.0", 22}, {"198.41.128.0", 17},  {"162.158.0.0", 15},  {"104.16.0.0", 13},
+    {"104.24.0.0", 14},    {"172.64.0.0", 13},    {"131.0.72.0", 22},   {"2400:cb00::", 32},
+    {"2606:4700::", 32},   {"2803:f800::", 32},   {"2405:b500::", 32},  {"2405:8100::", 32},
+    {"2a06:98c0::", 29},   {"2c0f:f248::", 32},
 };
 
 bool inBlock(const Address& address, const Block& block) {
@@ -253,8 +258,9 @@ bool inBlock(const Address& address, const Block& block) {
     int bits = block.prefix;
     const int width = address.v4 ? 4 : 16;
     for (int i = 0; i < width && bits > 0; ++i) {
-        const int a = address.v4 ? address.octets[i]
-                                 : ((i % 2 == 0) ? address.groups[i / 2] >> 8 : address.groups[i / 2] & 0xff);
+        const int a = address.v4
+                          ? address.octets[i]
+                          : ((i % 2 == 0) ? address.groups[i / 2] >> 8 : address.groups[i / 2] & 0xff);
         const int b = base.v4 ? base.octets[i]
                               : ((i % 2 == 0) ? base.groups[i / 2] >> 8 : base.groups[i / 2] & 0xff);
         const int take = std::min(bits, 8);
@@ -283,7 +289,9 @@ bool isLoopback(const Address& address) {
 /// A proxy whose forwarding headers this server believes: nginx on the same
 /// box, or a Cloudflare edge. Deliberately NOT the private ranges -- a LAN
 /// player connecting straight to the game port is a client, not a proxy.
-bool trustedProxy(const Address& address) { return isLoopback(address) || isCloudflare(address); }
+bool trustedProxy(const Address& address) {
+    return isLoopback(address) || isCloudflare(address);
+}
 
 } // namespace
 
@@ -360,8 +368,10 @@ void AccountLimiter::sweep(std::unordered_map<std::string, Bucket>& table, doubl
     for (auto it = table.begin(); it != table.end();) {
         const double elapsed = (nowMillis - it->second.updatedAtMillis) / 1000.0;
         const double tokens = std::min(burst, it->second.tokens + elapsed * refillPerSecond);
-        if (tokens >= burst) it = table.erase(it);
-        else ++it;
+        if (tokens >= burst)
+            it = table.erase(it);
+        else
+            ++it;
     }
     if (table.size() <= kMaxTrackedAddresses) return;
 
@@ -370,9 +380,11 @@ void AccountLimiter::sweep(std::unordered_map<std::string, Bucket>& table, doubl
     // without bound -- the global bucket is what holds that line anyway.
     std::vector<std::pair<double, std::string>> byAge;
     byAge.reserve(table.size());
-    for (const auto& entry : table) byAge.emplace_back(entry.second.updatedAtMillis, entry.first);
+    for (const auto& entry : table)
+        byAge.emplace_back(entry.second.updatedAtMillis, entry.first);
     std::sort(byAge.begin(), byAge.end());
-    for (std::size_t i = 0; i < byAge.size() / 2; ++i) table.erase(byAge[i].second);
+    for (std::size_t i = 0; i < byAge.size() / 2; ++i)
+        table.erase(byAge[i].second);
 }
 
 AccountLimiter::Bucket& AccountLimiter::bucketFor(std::unordered_map<std::string, Bucket>& table,
@@ -420,8 +432,10 @@ void AccountLimiter::sweepCreators(double nowMillis) {
             creator.strikes - (nowMillis - creator.strikesAtMillis) / 1000.0 * kStrikeDrainPerSecond;
         const bool atRest = creator.blockedUntilMillis <= nowMillis && strikesLeft <= 0 &&
                             tokens >= burstFor(creator.standing);
-        if (atRest) it = creators_.erase(it);
-        else ++it;
+        if (atRest)
+            it = creators_.erase(it);
+        else
+            ++it;
     }
     if (creators_.size() <= kMaxTrackedAddresses) return;
 
@@ -436,7 +450,8 @@ void AccountLimiter::sweepCreators(double nowMillis) {
         byAge.push_back({{blocked, entry.second.bucket.updatedAtMillis}, entry.first});
     }
     std::sort(byAge.begin(), byAge.end());
-    for (std::size_t i = 0; i < byAge.size() / 2; ++i) creators_.erase(byAge[i].second);
+    for (std::size_t i = 0; i < byAge.size() / 2; ++i)
+        creators_.erase(byAge[i].second);
 }
 
 bool AccountLimiter::strike(Creator& creator, double nowMillis) {
@@ -496,8 +511,9 @@ LimitVerdict AccountLimiter::spendRegistration(const std::string& key,
     const double globalElapsed = (nowMillis - globalRegister_.updatedAtMillis) / 1000.0;
     if (globalElapsed > 0) {
         globalRegister_.updatedAtMillis = nowMillis;
-        globalRegister_.tokens = std::min(
-            kGlobalRegisterBurst, globalRegister_.tokens + globalElapsed * kGlobalRegisterRefillPerSecond);
+        globalRegister_.tokens =
+            std::min(kGlobalRegisterBurst,
+                     globalRegister_.tokens + globalElapsed * kGlobalRegisterRefillPerSecond);
     }
 
     // Checked before anything is spent: an attempt one limit refuses must not
@@ -505,8 +521,9 @@ LimitVerdict AccountLimiter::spendRegistration(const std::string& key,
     // are strikes; the global one is not -- an address that waited its turn
     // behind somebody else's flood has done nothing wrong.
     if (creator.bucket.tokens < 1) {
-        LimitVerdict verdict = denied(LimitScope::Address, waitSeconds(creator.bucket.tokens, refill),
-                                      "Too many accounts created from here. Please wait a few minutes.");
+        LimitVerdict verdict =
+            denied(LimitScope::Address, waitSeconds(creator.bucket.tokens, refill),
+                   "Too many accounts created from here. Please wait a few minutes.");
         verdict.newlyBlocked = strike(creator, nowMillis);
         return verdict;
     }
@@ -522,9 +539,9 @@ LimitVerdict AccountLimiter::spendRegistration(const std::string& key,
     // ceiling is for everyone who has not shown anything yet.
     const bool vouched = creator.standing.played > 0;
     if (!vouched && globalRegister_.tokens < 1) {
-        return denied(LimitScope::Global,
-                      waitSeconds(globalRegister_.tokens, kGlobalRegisterRefillPerSecond),
-                      "The server is creating accounts as fast as it will right now. Try again shortly.");
+        return denied(
+            LimitScope::Global, waitSeconds(globalRegister_.tokens, kGlobalRegisterRefillPerSecond),
+            "The server is creating accounts as fast as it will right now. Try again shortly.");
     }
 
     creator.bucket.tokens -= 1;

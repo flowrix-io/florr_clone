@@ -73,7 +73,8 @@ cpp/
                   emscripten; admin_db, admin_dashboard -- the admin tools'
                   messages
     game/         components.h; config.{h,cpp} -- the content registry and
-                  its hash; constants.h rarity realm.h npc.h difficulty.h;
+                  its hash, stats.cpp for mob and petal calculations,
+                  constants.h rarity realm.h npc.h difficulty.h
                   tiled_map terrain map_elements -- the .tmj reader, the
                   collision it builds out of each tile's authored shapes,
                   the annotations; worldgen generated_map -- the
@@ -90,9 +91,10 @@ cpp/
                   the class is split by area into the files listed at the
                   top of game_server.cpp), session, replication, db,
                   chat_commands, bot_ai, auto_update, squads, splitter
+    commands/     player commands, admin handlers, argument parsing and /help
     systems/      movement petals mob_ai combat spawning mode_spawning
                   dungeons npcs loot
-  client/         app*.cpp (screens, HUD, chat, minimap), net_client,
+  client/         app*.cpp (screens, HUD, chat, minimap), net_*.cpp (messages),
                   world_view (the snapshot mirror and its motion),
                   interpolation.h ease.h camera.h
     render/       world_renderer (draw order; the class is split by area
@@ -138,6 +140,49 @@ the TTF, and only the offline page carries it; the server leaves out the SVG
 art as well, which it names but never opens. Both programs take `--data <dir>`, default `data`, so a native binary is
 run from its build directory; the repository's own `data/` has no maps and is
 not a valid `--data` directory.
+
+### Where to make a change
+
+* **Tutorial text** lives in `client/ui/tutorial_steps.h`. Move a whole card to
+  change its order. The counter, dots and crafting highlight follow the cards.
+  Run the native client with `--tutorial` to preview the first card, even on
+  an account that has finished the tutorial.
+* **A frame** starts in `client/app_frame.cpp`. Follow `App::frame` to see
+  when a screen handles input, when the world updates and which panel draws
+  last. The screen-specific logic lives in `app_game.cpp`, `app_login.cpp`
+  and the other `app_*.cpp` files.
+* **Client messages** arrive at `NetClient::onMessage` in `client/net_client.cpp`.
+  The handlers are grouped by feature. For example, `net_profile.cpp` reads
+  full profiles and updates, and `net_inventory.cpp` handles inventory actions.
+* **Inventory** lives in `client/inventory.cpp`. The grid iterates stacks in
+  the order the server sent them. Count lookups use the first stack for each
+  petal and rarity. Older accounts can have more than one, so preserve their
+  positions when applying a batch of changes. `server/profile.cpp` writes
+  those batches and keeps the server's copy of what the client received.
+* **Damage and rewards** start in `shared/game/bounty.h`. A respawn moves
+  credit to the new body and keeps first-hit order for ties. Edit
+  `server/loot_eligibility.cpp` for squad scoring and payout rules. The
+  damage board shares one set of results per mob within a snapshot pass.
+* **Mob populations** are managed by `server/systems/spawning.cpp`.
+  `spawn_census.h` tracks live mobs by zone and type and checks spacing
+  against nearby bodies. A transformed mob keeps its place in the census.
+* **Endless maps** use `shared/game/worldgen.cpp` for both section discovery
+  and playable terrain. Both paths use the same biome generator. Discovery
+  caches the majority biome of each block and skips the tunnel and wall work.
+* **Snapshot order** comes from `server/replication.cpp`. The server packs
+  realm, net ID and row into one key. `shared/core/integer_sort.h` sorts
+  large batches a byte at a time while reusing scratch storage.
+* **Chat commands** start in `server/chat_commands.cpp`. For an admin command,
+  look up its aliases in `server/commands/admin_command.cpp`, then open the
+  relevant handler file, such as `admin_spawning.cpp`. Keep player-facing
+  instructions in `server/commands/help.cpp` in sync with the handler.
+* **Balance** starts in `data/petals.json` and `data/mobs.json`.
+  `shared/game/config.cpp` loads and validates the data. Follow
+  `buildPetalStats` and `buildMobStats` in `shared/game/stats.cpp` to see
+  how each rarity changes it. Both the client and server use these tables.
+* **Farming boosts** are tracked per account in `server/farming_boost.cpp`.
+  `server/rewards.cpp` credits the drops and tells the client how to adjust
+  its run total. `client/boost_view.cpp` reads those notices for the HUD.
 
 ---
 
@@ -734,6 +779,11 @@ stands on and what service it offers. That one entry is two creatures:
 * **the mob**, from an admin's `spawn` — an ordinary enemy with that entry's
   stats and AI.
 
+The Bounty Keeper near Garden spawn trades five Kill Coins for one random
+petal. The `kill_coins` service comes from `data/mobs.json` and its position
+from the `npcs` layer in `maps/garden.tmj`. The server checks distance and
+charges the account in `GameServer::handleRollKillCoins` in `server/shop.cpp`.
+
 What each service does, what it costs and how often, and how a map places an
 NPC, is the author's view in [maps/README.md](../../maps/README.md) (`npcs`);
 the numbers are constants in `shared/game/npc.h`, the oracle's price
@@ -1055,7 +1105,7 @@ A mobs.json or petals.json entry's `image` is one of two things:
   functions of their attributes, so the world, the gallery and a contact sheet
   all draw the same picture.
 
-Draw order per frame in game (`App::frame`, `client/app.cpp`): the world,
+Draw order per frame in game (`App::frame`, `client/app_frame.cpp`): the world,
 the HUD (minimap and touch controls included), the chat, the menu layer
 (the icon strip, the death card, the loadout bar, and the open panel over all
 three), the disconnect banner and the stats corner when they are up, the

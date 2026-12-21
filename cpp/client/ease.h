@@ -66,7 +66,7 @@ inline constexpr double easeTimeConstantFromRatePerMs(double ratePerMs) {
 /// ease on screen has to step by the same amount or they drift against each
 /// other.
 class FramePeriod {
-public:
+  public:
     /// Takes in one frame's measured delta and returns the time to step by: a
     /// whole number of refresh periods, nudged so that the steps add up to the
     /// time that really passed.
@@ -88,8 +88,8 @@ public:
             // a frame: without it the steps drift from the clock, and paid at
             // once it would be the timing noise again.
             drift_ = clamp(drift_ + measured - whole, -seconds_, seconds_);
-            const double nudge = clamp(drift_ * kFramePeriodSmoothing, -seconds_ * 0.02,
-                                       seconds_ * 0.02);
+            const double nudge =
+                clamp(drift_ * kFramePeriodSmoothing, -seconds_ * 0.02, seconds_ * 0.02);
             drift_ -= nudge;
             step_ = std::min(whole + nudge, kMaxEaseStepSeconds);
             // Never once a single refresh for this long: the period itself is
@@ -118,7 +118,7 @@ public:
     /// What the last advance() returned.
     double step() const { return step_ > 0.0 ? step_ : kDefaultEaseStepSeconds; }
 
-private:
+  private:
     double seconds_ = 0.0;
     double step_ = 0.0;
     double drift_ = 0.0;
@@ -132,7 +132,9 @@ inline FramePeriod& framePeriod() {
 }
 
 /// This frame's ease step. Advanced once per frame by App::frame.
-inline double easeStepSeconds() { return framePeriod().step(); }
+inline double easeStepSeconds() {
+    return framePeriod().step();
+}
 
 /// The fraction of the remaining gap an ease with time constant `tau` closes
 /// over `stepSeconds`.

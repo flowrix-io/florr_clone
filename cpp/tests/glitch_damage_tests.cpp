@@ -249,6 +249,7 @@ Ink renderNumber(std::uint8_t flags) {
     WorldView view;
     view.setRealm(Realm::Overworld);
     WorldRenderer renderer;
+    renderer.options.hideOtherDamage = false;
 
     ViewEvent hit;
     hit.kind = net::EventKind::Damage;

@@ -228,8 +228,7 @@ struct TiledShape {
 /// client cannot build it differently. Called once per (tile, orientation) the
 /// map actually paints -- 86 times for the shipped garden -- and never per
 /// query; see Terrain's shape store.
-std::vector<TiledShape> orientTileShapes(const std::vector<TiledShape>& shapes,
-                                         std::uint8_t flags);
+std::vector<TiledShape> orientTileShapes(const std::vector<TiledShape>& shapes, std::uint8_t flags);
 
 /// The box a tile's shapes span once turned by `flags`, in cell-local world
 /// units. A zero-size box for a tile with no shapes.
@@ -307,7 +306,7 @@ struct TiledTileType {
     /// decides WHETHER a cell blocks: on a layer that does not collide this
     /// tag does nothing at all.
     bool water = false;
-    bool coversEverything = false;  ///< see kTileCoversEverything
+    bool coversEverything = false; ///< see kTileCoversEverything
     /// The shapes the author drew on this tile, UNFLIPPED, already scaled from
     /// the tileset's tile space into one cell of world units. Empty for a tile
     /// nobody drew a shape on, which then blocks nothing anywhere -- see the
@@ -324,7 +323,7 @@ struct TiledTileType {
 /// carrying no shapes is nothing at all.
 struct TiledCell {
     std::int16_t art = -1;
-    std::uint8_t flags = 0;   ///< kTileFlip* and kTileCoversEverything
+    std::uint8_t flags = 0; ///< kTileFlip* and kTileCoversEverything
     /// Index into TiledMap::palette(), or -1 for an empty cell. What a reader
     /// building collision looks the cell's SHAPES up through; `art` cannot
     /// serve, because several tiles may share one artwork and a tile with no
@@ -376,7 +375,7 @@ struct TiledLayer {
 };
 
 class TiledMap {
-public:
+  public:
     /// Reads a `.tmj`. External tilesets are resolved relative to the map file,
     /// as Tiled itself resolves them.
     bool load(const std::string& path, std::string& errorOut);
@@ -459,7 +458,7 @@ public:
     /// not wrong for leaving part of it unused.
     std::vector<std::string> strandedWaterTiles() const;
 
-private:
+  private:
     int width_ = 0;
     int height_ = 0;
     int solidCells_ = 0;
@@ -481,8 +480,8 @@ private:
 /// One tile layer's cells as Tiled's raw gids (flip bits included), from a
 /// plain array or uncompressed base64 -- the reader TiledMap::load uses, for a
 /// caller that edits a map document before loading it (shared/game/admin_arena.h).
-bool decodeTiledLayerData(const Json& layer, const std::string& path,
-                          std::vector<std::uint32_t>& out, std::string& errorOut);
+bool decodeTiledLayerData(const Json& layer, const std::string& path, std::vector<std::uint32_t>& out,
+                          std::string& errorOut);
 
 /// A node's Tiled `properties` array as one object, name -> value.
 Json tiledPropertiesOf(const Json& node);

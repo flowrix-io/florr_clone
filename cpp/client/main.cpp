@@ -41,48 +41,47 @@ constexpr const char* kSessionName = "session";
 #endif
 
 void usage(const char* program) {
-    std::printf(
-        "usage: %s [options]\n"
-        "  --host <address>   server to connect to (default 127.0.0.1)\n"
-        "  --port <number>    server port (default 2096)\n"
-        "  --data <dir>       the staged content: mobs.json, petals.json,\n"
-        "                     mob_drops.json, the maps and the font (default data)\n"
-        "  --width <px>       window width (default 1280)\n"
-        "  --height <px>      window height (default 720)\n"
-        "  --user <name>      log in (or register) automatically\n"
-        "  --password <pw>    password for --user\n"
-        "  --frames <n>       render n frames then exit\n"
-        "  --screenshot <f>   write the last frame to f as a PPM\n"
-        "  --menu <name>      open a menu on startup: inventory, craft, talents,\n"
-        "                     mobgallery, shop, skins, leaderboard, settings, or\n"
-        "                     admin (the dashboard, for an admin account)\n"
-        "  --lobby            log in but stay on the title screen\n"
-        "  --trial-picker <permanent|refreshing>\n"
-        "                     open that Trial Grounds page after login\n"
-        "  --spawn <where>    where to join: a spawn-point id from the picker\n"
-        "                     (garden, ...), or pvp / maze. A door a map marks\n"
-        "                     not pickable needs an admin account; anyone else\n"
-        "                     starts at the default\n"
-        "  --prestige         join that door's prestige twin (needs the\n"
-        "                     Prestige talent)\n"
-        "  --login            ignore any stored session and show the login form\n"
-        "  --dead             join, then show the death card straight away\n"
-        "  --world-map        join, then open the Infinite's fullscreen map\n"
-        "                     (with --spawn infinite)\n"
-        "  --tutorial         join with the onboarding tutorial card up\n"
-        "  --stats            show the frame/ping/position counters\n"
-        "  --mobile           force the touch controls up, whatever the\n"
-        "                     settings file and the device say\n"
-        "  --chat <line>      seed a transcript line (repeatable); markup is\n"
-        "                     parsed exactly as a server line's would be\n"
-        "  --chat-as <channel> <author> <line>\n"
-        "                     the same on a channel: local, global, squad,\n"
-        "                     guild, whisper, whisper-sent or system; author -\n"
-        "                     for none\n"
-        "  --chat-open        start with the chat line open\n"
-        "  --chat-draft <t>   ...holding this draft\n"
-        "  --chat-format      ...with the format bar up\n",
-        program);
+    std::printf("usage: %s [options]\n"
+                "  --host <address>   server to connect to (default 127.0.0.1)\n"
+                "  --port <number>    server port (default 2096)\n"
+                "  --data <dir>       the staged content: mobs.json, petals.json,\n"
+                "                     mob_drops.json, the maps and the font (default data)\n"
+                "  --width <px>       window width (default 1280)\n"
+                "  --height <px>      window height (default 720)\n"
+                "  --user <name>      log in (or register) automatically\n"
+                "  --password <pw>    password for --user\n"
+                "  --frames <n>       render n frames then exit\n"
+                "  --screenshot <f>   write the last frame to f as a PPM\n"
+                "  --menu <name>      open a menu on startup: inventory, craft, talents,\n"
+                "                     mobgallery, shop, skins, leaderboard, settings, or\n"
+                "                     admin (the dashboard, for an admin account)\n"
+                "  --lobby            log in but stay on the title screen\n"
+                "  --trial-picker <permanent|refreshing>\n"
+                "                     open that Trial Grounds page after login\n"
+                "  --spawn <where>    where to join: a spawn-point id from the picker\n"
+                "                     (garden, ...), or pvp / maze. A door a map marks\n"
+                "                     not pickable needs an admin account; anyone else\n"
+                "                     starts at the default\n"
+                "  --prestige         join that door's prestige twin (needs the\n"
+                "                     Prestige talent)\n"
+                "  --login            ignore any stored session and show the login form\n"
+                "  --dead             join, then show the death card straight away\n"
+                "  --world-map        join, then open the Infinite's fullscreen map\n"
+                "                     (with --spawn infinite)\n"
+                "  --tutorial         join with the onboarding tutorial card up\n"
+                "  --stats            show the frame/ping/position counters\n"
+                "  --mobile           force the touch controls up, whatever the\n"
+                "                     settings file and the device say\n"
+                "  --chat <line>      seed a transcript line (repeatable); markup is\n"
+                "                     parsed exactly as a server line's would be\n"
+                "  --chat-as <channel> <author> <line>\n"
+                "                     the same on a channel: local, global, squad,\n"
+                "                     guild, whisper, whisper-sent or system; author -\n"
+                "                     for none\n"
+                "  --chat-open        start with the chat line open\n"
+                "  --chat-draft <t>   ...holding this draft\n"
+                "  --chat-format      ...with the format bar up\n",
+                program);
 }
 
 #ifdef __EMSCRIPTEN__
@@ -134,13 +133,20 @@ int main(int argc, char** argv) {
             }
             return argv[++i];
         };
-        if (arg == "--host") config.host = next("--host");
-        else if (arg == "--port") config.port = static_cast<std::uint16_t>(std::atoi(next("--port")));
-        else if (arg == "--data") config.dataDir = next("--data");
-        else if (arg == "--width") config.windowWidth = std::atoi(next("--width"));
-        else if (arg == "--height") config.windowHeight = std::atoi(next("--height"));
-        else if (arg == "--screenshot") config.screenshotPath = next("--screenshot");
-        else if (arg == "--frames") config.screenshotAfterFrames = std::atoi(next("--frames"));
+        if (arg == "--host")
+            config.host = next("--host");
+        else if (arg == "--port")
+            config.port = static_cast<std::uint16_t>(std::atoi(next("--port")));
+        else if (arg == "--data")
+            config.dataDir = next("--data");
+        else if (arg == "--width")
+            config.windowWidth = std::atoi(next("--width"));
+        else if (arg == "--height")
+            config.windowHeight = std::atoi(next("--height"));
+        else if (arg == "--screenshot")
+            config.screenshotPath = next("--screenshot");
+        else if (arg == "--frames")
+            config.screenshotAfterFrames = std::atoi(next("--frames"));
         else if (arg == "--menu") {
             // Matched against the menu's own label, lowercased and with the
             // spaces taken out, so "mobgallery" reaches "Mob Gallery" without
@@ -162,35 +168,51 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "unknown menu: %s\n", name.c_str());
                 return 2;
             }
-        }
-        else if (arg == "--lobby") config.autoJoin = false;
+        } else if (arg == "--lobby")
+            config.autoJoin = false;
         else if (arg == "--trial-picker") {
             const std::string page = next("--trial-picker");
-            if (page == "permanent") config.autoTrialPickerPage = 1;
-            else if (page == "refreshing") config.autoTrialPickerPage = 2;
+            if (page == "permanent")
+                config.autoTrialPickerPage = 1;
+            else if (page == "refreshing")
+                config.autoTrialPickerPage = 2;
             else {
                 std::fprintf(stderr, "unknown Trial Grounds page: %s\n", page.c_str());
                 return 2;
             }
-        }
-        else if (arg == "--spawn") config.autoSpawn = next("--spawn");
-        else if (arg == "--prestige") config.autoPrestige = true;
-        else if (arg == "--login") config.forceLogin = true;
-        else if (arg == "--dead") config.autoDead = true;
-        else if (arg == "--world-map") config.autoWorldMap = true;
-        else if (arg == "--tutorial") config.autoTutorial = true;
-        else if (arg == "--stats") config.showStats = true;
-        else if (arg == "--mobile") config.forceTouchControls = true;
-        else if (arg == "--chat") config.seedChat.push_back(next("--chat"));
+        } else if (arg == "--spawn")
+            config.autoSpawn = next("--spawn");
+        else if (arg == "--prestige")
+            config.autoPrestige = true;
+        else if (arg == "--login")
+            config.forceLogin = true;
+        else if (arg == "--dead")
+            config.autoDead = true;
+        else if (arg == "--world-map")
+            config.autoWorldMap = true;
+        else if (arg == "--tutorial")
+            config.autoTutorial = true;
+        else if (arg == "--stats")
+            config.showStats = true;
+        else if (arg == "--mobile")
+            config.forceTouchControls = true;
+        else if (arg == "--chat")
+            config.seedChat.push_back(next("--chat"));
         else if (arg == "--chat-as") {
             const std::string channel = next("--chat-as");
             flix::AppConfig::ChannelLine line;
-            if (channel == "local") line.channel = flix::net::ChatChannel::Local;
-            else if (channel == "global") line.channel = flix::net::ChatChannel::Global;
-            else if (channel == "squad") line.channel = flix::net::ChatChannel::Squad;
-            else if (channel == "guild") line.channel = flix::net::ChatChannel::Guild;
-            else if (channel == "whisper") line.channel = flix::net::ChatChannel::Whisper;
-            else if (channel == "whisper-sent") line.channel = flix::net::ChatChannel::WhisperSent;
+            if (channel == "local")
+                line.channel = flix::net::ChatChannel::Local;
+            else if (channel == "global")
+                line.channel = flix::net::ChatChannel::Global;
+            else if (channel == "squad")
+                line.channel = flix::net::ChatChannel::Squad;
+            else if (channel == "guild")
+                line.channel = flix::net::ChatChannel::Guild;
+            else if (channel == "whisper")
+                line.channel = flix::net::ChatChannel::Whisper;
+            else if (channel == "whisper-sent")
+                line.channel = flix::net::ChatChannel::WhisperSent;
             else if (channel != "system") {
                 std::fprintf(stderr, "unknown chat channel: %s\n", channel.c_str());
                 return 2;
@@ -199,23 +221,26 @@ int main(int argc, char** argv) {
             if (line.author == "-") line.author.clear();
             line.text = next("--chat-as");
             config.seedChannelChat.push_back(std::move(line));
-        }
-        else if (arg == "--chat-open") config.autoChatOpen = true;
+        } else if (arg == "--chat-open")
+            config.autoChatOpen = true;
         else if (arg == "--chat-format") {
             config.autoChatOpen = true;
             config.autoChatFormat = true;
-        }
-        else if (arg == "--chat-draft") {
+        } else if (arg == "--chat-draft") {
             config.autoChatOpen = true;
             config.autoChatDraft = next("--chat-draft");
-        }
-        else if (arg == "--user") config.autoUsername = next("--user");
-        else if (arg == "--password") config.autoPassword = next("--password");
+        } else if (arg == "--user")
+            config.autoUsername = next("--user");
+        else if (arg == "--password")
+            config.autoPassword = next("--password");
 #ifdef __EMSCRIPTEN__
-        else if (arg == "--session-scope") sessionScope = next("--session-scope");
+        else if (arg == "--session-scope")
+            sessionScope = next("--session-scope");
 #endif
-        else if (arg == "--help" || arg == "-h") { usage(argv[0]); return 0; }
-        else {
+        else if (arg == "--help" || arg == "-h") {
+            usage(argv[0]);
+            return 0;
+        } else {
             std::fprintf(stderr, "unknown option: %s\n", arg.c_str());
             usage(argv[0]);
             return 2;
@@ -239,8 +264,8 @@ int main(int argc, char** argv) {
     if (!sessionScope.empty()) {
         sessionName += "-";
         for (const char c : sessionScope) {
-            const bool safe = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' ||
-                              c == '-' || c == ':';
+            const bool safe =
+                (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == ':';
             sessionName += safe ? c : '_';
         }
     }

@@ -39,10 +39,8 @@ net::NotificationKind notificationKind(const std::string& type) {
 namespace {
 
 bool isCraft(net::NotificationKind kind) {
-    return kind == net::NotificationKind::SuperCraft ||
-           kind == net::NotificationKind::EternalCraft ||
-           kind == net::NotificationKind::ApexCraft ||
-           kind == net::NotificationKind::UniversalCraft;
+    return kind == net::NotificationKind::SuperCraft || kind == net::NotificationKind::EternalCraft ||
+           kind == net::NotificationKind::ApexCraft || kind == net::NotificationKind::UniversalCraft;
 }
 
 /// The petal a craft row written before rows carried a `subject` names, read
@@ -75,8 +73,7 @@ std::uint16_t craftedPetalOf(const ContentRegistry& content, const std::string& 
 std::uint16_t spawnedMobOf(const ContentRegistry& content, const std::string& message) {
     const std::string lead = "A Universal ";
     const std::size_t end = message.find(" has spawned in ");
-    if (message.compare(0, lead.size(), lead) != 0 || end == std::string::npos ||
-        end <= lead.size()) {
+    if (message.compare(0, lead.size(), lead) != 0 || end == std::string::npos || end <= lead.size()) {
         return kInvalidIndex;
     }
     const std::string name = message.substr(lead.size(), end - lead.size());
@@ -159,8 +156,7 @@ void GameServer::handleNotifications(net::Connection& connection, ByteReader& re
             rows.push_back({&entry, stamp});
         }
     }
-    std::sort(rows.begin(), rows.end(),
-              [](const Row& a, const Row& b) { return a.stamp > b.stamp; });
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.stamp > b.stamp; });
 
     const std::size_t want = std::min<std::size_t>(limit == 0 ? 50 : limit, 200);
     const std::size_t shown = std::min(want, rows.size());

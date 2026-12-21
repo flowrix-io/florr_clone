@@ -34,9 +34,8 @@ void GameServer::refreshUniversalSquad(const Squad& squad) {
     // Run at the membership change, not just at death: joining and leaving
     // between hits must not turn damage earned as a squad into solo damage.
     Query<UniversalDamageLedger> encounters{world_};
-    encounters.each([&](Entity, UniversalDamageLedger& ledger) {
-        refreshUniversalRoster(ledger, roster);
-    });
+    encounters.each(
+        [&](Entity, UniversalDamageLedger& ledger) { refreshUniversalRoster(ledger, roster); });
 }
 
 void GameServer::refreshUniversalParticipation(UniversalDamageLedger& ledger) {
@@ -53,8 +52,9 @@ void GameServer::refreshUniversalParticipation(UniversalDamageLedger& ledger) {
             participant.body = NULL_ENTITY;
             for (const auto& entry : sessions_) {
                 const Session& session = entry.second;
-                if (!session.authenticated() || session.userId != participant.userId ||
-                    session.arena || session.eventKit || session.inTrial()) continue;
+                if (!session.authenticated() || session.userId != participant.userId || session.arena ||
+                    session.eventKit || session.inTrial())
+                    continue;
                 participant = universalParticipant(SquadMemberId::ofSession(session.connection));
                 break;
             }
@@ -68,7 +68,8 @@ void GameServer::creditUniversalDamage(Entity victim, Entity credited, double ap
     if (event == nullptr || event->root != victim || health == nullptr || applied <= 0.0) return;
     SquadMemberId who = SquadMemberId::ofBot(credited);
     if (const Session* session = creditedSession(credited)) {
-        if (session->userId.empty() || session->arena || session->eventKit || session->inTrial()) return;
+        if (session->userId.empty() || session->arena || session->eventKit || session->inTrial())
+            return;
         who = SquadMemberId::ofSession(session->connection);
     } else if (!world_.has<PlayerTag>(credited)) {
         return;

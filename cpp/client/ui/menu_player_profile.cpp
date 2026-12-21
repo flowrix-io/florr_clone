@@ -55,8 +55,8 @@ constexpr float kCardAlpha = 0.6f;
 /// The left column: the level bar over the counters' card.
 constexpr double kSideWide = 280.0;
 constexpr double kSideNarrow = 220.0;
-constexpr double kSideBreak = 820.0;   ///< narrower windows get the slim column
-constexpr double kRowHeight = 46.0;    ///< one counter
+constexpr double kSideBreak = 820.0; ///< narrower windows get the slim column
+constexpr double kRowHeight = 46.0;  ///< one counter
 constexpr double kRowGap = 6.0;
 
 constexpr double kScrollbarWidth = 10.0;
@@ -95,7 +95,7 @@ constexpr double kTierGap = 6.0;
 
 // The kill index, on the Mob Gallery's card, drawn as the gallery draws it.
 constexpr double kIndexCellMin = 32.0;
-constexpr double kIndexCellMax = kCellSize;  ///< the gallery's own cell
+constexpr double kIndexCellMax = kCellSize; ///< the gallery's own cell
 constexpr double kIndexGap = kCellGap;
 constexpr double kIndexRadius = 5.0;
 constexpr double kIndexRim = 4.0;
@@ -146,8 +146,9 @@ std::vector<Stat> statsOf(const PlayerProfileView& v) {
     stats.push_back({"Level", std::to_string(v.level)});
     stats.push_back({"XP", abbreviate(v.totalXp)});
     stats.push_back({"Stars", abbreviate(v.stars)});
-    stats.push_back({"Inventory", withSeparators(static_cast<double>(v.inventory.size())) +
-                                      (v.inventory.size() == 1 ? " stack" : " stacks"),
+    stats.push_back({"Inventory",
+                     withSeparators(static_cast<double>(v.inventory.size())) +
+                         (v.inventory.size() == 1 ? " stack" : " stacks"),
                      Opens::Inventory});
     stats.push_back({"Mobs Killed", withSeparators(v.mobsKilled), Opens::Index});
     stats.push_back({"Daily Streak", std::to_string(v.streak)});
@@ -162,7 +163,7 @@ struct Section {
     Rarity rarity = Rarity::Common;
     std::size_t first = 0;
     std::size_t count = 0;
-    double total = 0;  ///< petals, not stacks
+    double total = 0; ///< petals, not stacks
 };
 
 /// The bag split into a run per tier. The server sends it rarest first.
@@ -184,8 +185,8 @@ std::vector<Section> sectionsOf(const PlayerProfileView& v) {
 
 /// A tier's heading in the Inventory menu's way: its name centred between two
 /// rules out to the edges of the column.
-void ruledHeading(Canvas& canvas, const std::string& caption, double left, double width,
-                  double midY, std::uint32_t colour, std::uint32_t rule) {
+void ruledHeading(Canvas& canvas, const std::string& caption, double left, double width, double midY,
+                  std::uint32_t colour, std::uint32_t rule) {
     const double centre = left + width * 0.5;
     const double half = measure(caption, kSectionLabelSize) * 0.5;
     if (centre - half - kRuleGap > left) {
@@ -211,9 +212,9 @@ struct Page {
     const PlayerProfileView& view;
     double left = 0;
     double width = 0;
-    double top = 0;    ///< where y = 0 lands on screen
+    double top = 0; ///< where y = 0 lands on screen
     Rect clip;
-    bool pointer = false;  ///< the pointer is over the page and may hover it
+    bool pointer = false; ///< the pointer is over the page and may hover it
     double y = 0;
 
     bool visible(double at, double h) const {
@@ -256,8 +257,8 @@ Opens counters(Canvas& canvas, MenuContext& ctx, Rect column, const PlayerProfil
                Opens showing, bool pointer) {
     const std::vector<Stat> stats = statsOf(view);
     const Vec2 mouse = ctx.mouse();
-    const double height = kStatPad * 2 + static_cast<double>(stats.size()) * (kRowHeight + kRowGap) -
-                          kRowGap;
+    const double height =
+        kStatPad * 2 + static_cast<double>(stats.size()) * (kRowHeight + kRowGap) - kRowGap;
     const Rect box{column.x, column.y, column.w, height};
     panelCard(canvas, box, kAccountSkin);
 
@@ -317,8 +318,8 @@ void loadout(Page& p) {
         if (p.visible(p.y, side + (keys ? kKeyLabelHeight : 0.0))) {
             for (std::size_t k = 0; k < count; ++k) {
                 const Profile::Slot& slot = view.loadout[first + k];
-                const Rect rect{rowLeft + static_cast<double>(k) * (side + kSlotGap),
-                                p.screen(p.y), side, side};
+                const Rect rect{rowLeft + static_cast<double>(k) * (side + kSlotGap), p.screen(p.y),
+                                side, side};
                 ItemTile tile;
                 tile.petalIndex = slot.empty() ? kNoPetal : slot.petalIndex;
                 tile.rarity = slot.rarity;
@@ -409,8 +410,7 @@ void bag(Page& p) {
             tile.badge = stack.count > 1 ? ("x" + stackCountText(stack.count)) : std::string();
             tile.timeSeconds = p.ctx.timeSeconds;
             drawItemTile(canvas, p.ctx.sprites,
-                         Rect{rowLeft + col * (kBagSide + kBagGap), p.screen(at), kBagSide,
-                              kBagSide},
+                         Rect{rowLeft + col * (kBagSide + kBagGap), p.screen(at), kBagSide, kBagSide},
                          tile);
         }
         const int rows = static_cast<int>((section.count + columns - 1) / columns);
@@ -485,8 +485,9 @@ void killIndex(Page& p, IndexHover& hover) {
         clamp((inner - (columns - 1) * kIndexGap) / columns, kIndexCellMin, kIndexCellMax);
     const double gridWidth = columns * cell + (columns - 1) * kIndexGap;
     const double gridLeft = p.left + kPlatePad + std::max(0.0, (inner - gridWidth) * 0.5);
-    const double height = kPlatePad * 2 + kCaptionHeight + 6.0 +
-                          std::max(0.0, static_cast<double>(killed.size()) * (cell + kIndexGap) - kIndexGap);
+    const double height =
+        kPlatePad * 2 + kCaptionHeight + 6.0 +
+        std::max(0.0, static_cast<double>(killed.size()) * (cell + kIndexGap) - kIndexGap);
 
     const double plateTop = p.y;
     if (p.visible(plateTop, height)) {
@@ -494,8 +495,7 @@ void killIndex(Page& p, IndexHover& hover) {
     }
     double y = plateTop + kPlatePad;
     if (p.visible(y, kCaptionHeight)) {
-        text(canvas,
-             "Kill Index (" + std::to_string(found) + "/" + std::to_string(cells) + " found)",
+        text(canvas, "Kill Index (" + std::to_string(found) + "/" + std::to_string(cells) + " found)",
              p.left + p.width * 0.5, p.screen(y) + kCaptionHeight * 0.5,
              style(kCaptionSize, kPaper, Align::Centre));
     }
@@ -546,7 +546,9 @@ void PlayerProfilePanel::reset() {
     tab_ = Tab::Overview;
 }
 
-double PlayerProfilePanel::preferredWidth() { return 960.0; }
+double PlayerProfilePanel::preferredWidth() {
+    return 960.0;
+}
 
 Rect PlayerProfilePanel::bounds(int viewWidth, int viewHeight) {
     return {0.0, 0.0, std::max(0.0, static_cast<double>(viewWidth)),
@@ -634,10 +636,10 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
                 static_cast<float>(side.w + 8.0), static_cast<float>(areaHeight));
     canvas.clip();
     levelBar(canvas, Rect{side.x, side.y, side.w, kBarHeight}, view);
-    asked = counters(canvas, ctx,
-                     Rect{side.x, side.y + kBarHeight + kSectionGap, side.w,
-                          side.h - kBarHeight - kSectionGap},
-                     view, showing, inPanel && side.contains(mouse));
+    asked = counters(
+        canvas, ctx,
+        Rect{side.x, side.y + kBarHeight + kSectionGap, side.w, side.h - kBarHeight - kSectionGap},
+        view, showing, inPanel && side.contains(mouse));
     canvas.restore();
 
     // --- the page --------------------------------------------------------------
@@ -649,9 +651,11 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
                 static_cast<float>(body.h));
     canvas.clip();
 
-    Page page{canvas, ctx, view, body.x, width,
-              body.y - scroll_.offset, body,
-              inPanel && body.contains(mouse) && !ctx.window.touchScrolling(), 0.0};
+    Page page{canvas, ctx,
+              view,   body.x,
+              width,  body.y - scroll_.offset,
+              body,   inPanel && body.contains(mouse) && !ctx.window.touchScrolling(),
+              0.0};
     IndexHover hover;
     if (tab_ == Tab::Overview) {
         loadout(page);
@@ -678,8 +682,8 @@ bool PlayerProfilePanel::render(MenuContext& ctx) {
     // --- a killed cell: the Mob Gallery's own card ---------------------------
     if (hover.any) {
         static std::unique_ptr<Canvas> cardLayer;
-        paintMobCard(canvas, ctx.sprites, ctx.timeSeconds, hover.mob, hover.rarity, hover.rect,
-                     body.y, 1.0, cardLayer);
+        paintMobCard(canvas, ctx.sprites, ctx.timeSeconds, hover.mob, hover.rarity, hover.rect, body.y,
+                     1.0, cardLayer);
     }
     return keepOpen;
 }

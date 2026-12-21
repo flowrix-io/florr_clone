@@ -67,8 +67,8 @@ void cardFrame(Canvas&, Rect, std::uint32_t fill, double borderWidth, double rad
 ///
 /// The rim is borderOf(fill). `face`, when given, paints the inside instead of
 /// `fill` -- a hovered control lights its face while its rim holds still.
-void inlaid(Canvas&, Rect, std::uint32_t fill, double borderWidth, double radius,
-            double alpha = 1.0, std::uint32_t face = 0xFFFFFFFFu);
+void inlaid(Canvas&, Rect, std::uint32_t fill, double borderWidth, double radius, double alpha = 1.0,
+            std::uint32_t face = 0xFFFFFFFFu);
 
 /// THE panel frame: `cardFrame` at the inventory's border width and radius.
 /// The tall list panels and the corner panels (settings, changelog,
@@ -127,8 +127,7 @@ void panelClose(Canvas&, Rect, bool hovered);
 /// the overlay panels put in their top-right corner ("Refresh", "Mark All
 /// Read"). No border and no outline on the text: it sits on a known panel
 /// colour and an outline there reads as a second, heavier control.
-void pillButton(Canvas&, Rect, const std::string& label, std::uint32_t fill,
-                double textSize = 14.0);
+void pillButton(Canvas&, Rect, const std::string& label, std::uint32_t fill, double textSize = 14.0);
 
 /// The cross inside a close control, drawn rather than typed: the reference's
 /// glyph is U+2715, which the bundled Ubuntu has no coverage for. The browser
@@ -145,7 +144,7 @@ void closeCross(Canvas&, Rect, double arm, double width, bool roundCap);
 /// Its border is always borderOf(fill).
 struct ChipStyle {
     std::uint32_t fill = kControlMid;
-    std::uint32_t hoverFill = 0xFFFFFFFFu;   ///< sentinel: lighten `fill` by 15%
+    std::uint32_t hoverFill = 0xFFFFFFFFu; ///< sentinel: lighten `fill` by 15%
     double radius = 5.0;
     double textSize = 13.0;
     bool enabled = true;

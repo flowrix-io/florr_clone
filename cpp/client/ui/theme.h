@@ -13,16 +13,16 @@ namespace flix::ui {
 
 // --- palette ----------------------------------------------------------------
 
-inline constexpr std::uint32_t kInk        = 0x000000u;  ///< every outline
-inline constexpr std::uint32_t kPaper      = 0xFFFFFFu;  ///< text and highlights
-inline constexpr std::uint32_t kPanel      = 0x599FDCu;  ///< inventory-blue panel body
-inline constexpr std::uint32_t kAccent     = 0x1DD129u;  ///< Ready / primary action
+inline constexpr std::uint32_t kInk = 0x000000u;    ///< every outline
+inline constexpr std::uint32_t kPaper = 0xFFFFFFu;  ///< text and highlights
+inline constexpr std::uint32_t kPanel = 0x599FDCu;  ///< inventory-blue panel body
+inline constexpr std::uint32_t kAccent = 0x1DD129u; ///< Ready / primary action
 /// Every continue-style button that is not the death screen's Continue (which
 /// stays kAccent): gardn's blue button fill (Ui/TitleScreen/MainScreen.cc
 /// 0xff5a9fdb).
-inline constexpr std::uint32_t kContinue   = 0x5A9FDBu;
-inline constexpr std::uint32_t kDanger     = 0xFF4444u;
-inline constexpr std::uint32_t kWarning    = 0xFFE65Du;
+inline constexpr std::uint32_t kContinue = 0x5A9FDBu;
+inline constexpr std::uint32_t kDanger = 0xFF4444u;
+inline constexpr std::uint32_t kWarning = 0xFFE65Du;
 /// Every green bar in the game is this one green -- the HUD's track, a
 /// squadmate's, a mob's plate and the boss bar. rysteria_gardn's health bar
 /// green is the same 0xff75dd34. Florr's own bar fill, read out
@@ -30,7 +30,7 @@ inline constexpr std::uint32_t kWarning    = 0xFFE65Du;
 /// (0x10078cb60, three callers) strokes the fill in a lerp whose t=0 end is
 /// 117/221/52 -- bytes in __const at 0x100a94e64 and 0x100a93360. It is NOT
 /// the tooltip's "Colors/health" (kStatHealth): florr keeps the two apart.
-inline constexpr std::uint32_t kHealth     = 0x75DD34u;
+inline constexpr std::uint32_t kHealth = 0x75DD34u;
 /// Decoded from the reference, not guessed: its HUD is one flattened layer
 /// over the world at kHudLayerAlpha, so a screenshot reads
 /// `alpha*colour + (1-alpha)*ground` and the ground cancels out of two samples
@@ -38,14 +38,14 @@ inline constexpr std::uint32_t kHealth     = 0x75DD34u;
 inline constexpr std::uint32_t kHealthBack = 0x000000u;
 /// The red trail of health just lost in every health bar: rysteria_gardn's
 /// render_health (Client/Render/RenderHealth.cc) -- see ui::healthBar.
-inline constexpr std::uint32_t kHealthLag  = 0xED2F31u;
-inline constexpr std::uint32_t kXpBar      = 0xECF857u;
+inline constexpr std::uint32_t kHealthLag = 0xED2F31u;
+inline constexpr std::uint32_t kXpBar = 0xECF857u;
 /// The mana bar, in the cyan petals.json paints every magic petal: the
 /// resource and the petals that feed it have to read as one thing.
-inline constexpr std::uint32_t kMana       = 0x42E3F5u;
+inline constexpr std::uint32_t kMana = 0x42E3F5u;
 /// The boss bar's track is the one dark plate that is NOT ink: a charcoal
 /// pill, which the same decode puts at 28 on all three channels.
-inline constexpr std::uint32_t kBossTrack  = 0x1C1C1Cu;
+inline constexpr std::uint32_t kBossTrack = 0x1C1C1Cu;
 /// What the whole top-left block and the boss bars are composited at. The
 /// reference's HUD is slightly see-through: its plate over a 140 floor reads
 /// 19 and over a 185 one reads 25, and the slope between them is this.
@@ -55,14 +55,14 @@ inline constexpr double kHudLayerAlpha = 0.865;
 /// under the corner and the bottom edge still shows faintly through.
 inline constexpr double kOverlayPlateAlpha = 0.9;
 /// The green the browser build's auth form is made of (InputLook::Auth).
-inline constexpr std::uint32_t kField      = 0x18CE18u;
+inline constexpr std::uint32_t kField = 0x18CE18u;
 /// Every other text input, in the inventory search's look (ui::inputField): a
 /// square frame of kInputFrame around a square band of kInputFill.
-inline constexpr std::uint32_t kInputFrame       = 0x3A3A3Au;
-inline constexpr std::uint32_t kInputFill        = 0xEEEEEEu;
+inline constexpr std::uint32_t kInputFrame = 0x3A3A3Au;
+inline constexpr std::uint32_t kInputFill = 0xEEEEEEu;
 inline constexpr std::uint32_t kInputPlaceholder = 0x8A8A8Au;
 /// The wash behind selected text in a field, under the field's own ink text.
-inline constexpr std::uint32_t kSelection  = 0x3D7DD8u;
+inline constexpr std::uint32_t kSelection = 0x3D7DD8u;
 /// The plate behind selected PAGE text -- a panel's labels, a chat line.
 ///
 /// Opaque and much darker than any panel body, with the glyphs redrawn on top
@@ -78,25 +78,25 @@ inline constexpr std::uint32_t kSelectionPlate = 0x1E3A63u;
 /// which colour. `generic` names the stats that are about nothing in
 /// particular (Evasion, Reload, Spawn Cost). The floating damage numbers are
 /// painted in the damage, poison and lightning ones, and in kStatGlitch.
-inline constexpr std::uint32_t kStatGeneric    = 0xFFE763u;
-inline constexpr std::uint32_t kStatHealth     = 0x66FF66u;
-inline constexpr std::uint32_t kStatDamage     = 0xFF6666u;
-inline constexpr std::uint32_t kStatArmor      = 0x666666u;
-inline constexpr std::uint32_t kStatDuration   = 0x6666FFu;
-inline constexpr std::uint32_t kStatHeal       = 0xFF94C9u;
-inline constexpr std::uint32_t kStatPoison     = 0xCE76DBu;
-inline constexpr std::uint32_t kStatLightning  = 0x36FFE7u;
-inline constexpr std::uint32_t kStatMana       = 0x42E3F5u;
-inline constexpr std::uint32_t kStatDanger     = 0xFF3333u;
+inline constexpr std::uint32_t kStatGeneric = 0xFFE763u;
+inline constexpr std::uint32_t kStatHealth = 0x66FF66u;
+inline constexpr std::uint32_t kStatDamage = 0xFF6666u;
+inline constexpr std::uint32_t kStatArmor = 0x666666u;
+inline constexpr std::uint32_t kStatDuration = 0x6666FFu;
+inline constexpr std::uint32_t kStatHeal = 0xFF94C9u;
+inline constexpr std::uint32_t kStatPoison = 0xCE76DBu;
+inline constexpr std::uint32_t kStatLightning = 0x36FFE7u;
+inline constexpr std::uint32_t kStatMana = 0x42E3F5u;
+inline constexpr std::uint32_t kStatDanger = 0xFF3333u;
 inline constexpr std::uint32_t kStatReflection = 0x999999u;
-inline constexpr std::uint32_t kStatPsionic    = 0xC7A138u;
-inline constexpr std::uint32_t kStatUndead     = 0x83B05Du;
+inline constexpr std::uint32_t kStatPsionic = 0xC7A138u;
+inline constexpr std::uint32_t kStatUndead = 0x83B05Du;
 /// Not one of florr's: a glitch petal's damage number, in those petals' own
 /// #00ff00, which is further from health's green than a shade of it would be.
-inline constexpr std::uint32_t kStatGlitch     = 0x00FF00u;
+inline constexpr std::uint32_t kStatGlitch = 0x00FF00u;
 
 /// Menus and the title screen sit on this; the world has its own biome ground.
-inline constexpr std::uint32_t kBackdrop   = 0x00D885u;
+inline constexpr std::uint32_t kBackdrop = 0x00D885u;
 
 // --- metrics ----------------------------------------------------------------
 
@@ -135,8 +135,7 @@ inline constexpr std::uint32_t shade(std::uint32_t rgb, double factor) {
         const double v = static_cast<double>(c) * factor + 0.5;
         return static_cast<std::uint32_t>(v < 0 ? 0 : (v > 255.0 ? 255 : v));
     };
-    return (channel((rgb >> 16) & 0xFF) << 16) |
-           (channel((rgb >> 8) & 0xFF) << 8) |
+    return (channel((rgb >> 16) & 0xFF) << 16) | (channel((rgb >> 8) & 0xFF) << 8) |
            channel(rgb & 0xFF);
 }
 
@@ -167,8 +166,7 @@ inline constexpr std::uint32_t lighten(std::uint32_t rgb, double amount = 0.25) 
         const double v = c + (255.0 - c) * amount + 0.5;
         return static_cast<std::uint32_t>(v > 255.0 ? 255 : v);
     };
-    return (channel((rgb >> 16) & 0xFF) << 16) |
-           (channel((rgb >> 8) & 0xFF) << 8) |
+    return (channel((rgb >> 16) & 0xFF) << 16) | (channel((rgb >> 8) & 0xFF) << 8) |
            channel(rgb & 0xFF);
 }
 
@@ -187,8 +185,7 @@ inline constexpr std::uint32_t borderOf(std::uint32_t fill) {
     const auto channel = [](std::uint32_t c) -> std::uint32_t {
         return static_cast<std::uint32_t>(static_cast<double>(c) * kBorderShade);
     };
-    return (channel((fill >> 16) & 0xFF) << 16) |
-           (channel((fill >> 8) & 0xFF) << 8) |
+    return (channel((fill >> 16) & 0xFF) << 16) | (channel((fill >> 8) & 0xFF) << 8) |
            channel(fill & 0xFF);
 }
 

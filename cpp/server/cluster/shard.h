@@ -40,7 +40,9 @@ struct GameServer::Shard : net::TransportHandler {
     struct Door : net::TransportHandler {
         explicit Door(GameServer& server) : owner(server) {}
         void onConnect(net::Connection& c) override { owner.shDoorOpened(c); }
-        void onMessage(net::Connection& c, ByteReader& reader) override { owner.shDoorFrame(c, reader); }
+        void onMessage(net::Connection& c, ByteReader& reader) override {
+            owner.shDoorFrame(c, reader);
+        }
         void onDisconnect(net::Connection& c, const std::string&) override { owner.shDoorClosed(c); }
         GameServer& owner;
         net::Listener listener;

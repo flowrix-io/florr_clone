@@ -63,8 +63,10 @@ void StarShower::draw(Canvas& canvas, double dt, double viewHeight) {
             const double radius = (i % 2 == 0) ? outer : outer * 0.4;
             const auto px = static_cast<float>(std::cos(angle) * radius);
             const auto py = static_cast<float>(std::sin(angle) * radius);
-            if (i == 0) canvas.moveTo(px, py);
-            else canvas.lineTo(px, py);
+            if (i == 0)
+                canvas.moveTo(px, py);
+            else
+                canvas.lineTo(px, py);
         }
         canvas.closePath();
         canvas.fill();

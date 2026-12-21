@@ -153,6 +153,7 @@ add_library(flix_shared STATIC
   shared/net/admin_dashboard.cpp
   shared/game/rarity.cpp
   shared/game/config.cpp
+  shared/game/stats.cpp
   shared/game/creation.cpp
   shared/game/creation_json.cpp
   shared/game/skin_format.cpp
@@ -192,6 +193,7 @@ add_library(flix_server STATIC
   server/profile_view.cpp
   server/realms.cpp
   server/restart.cpp
+  server/loot_eligibility.cpp
   server/rewards.cpp
   server/shop.cpp
   server/skins.cpp
@@ -207,10 +209,32 @@ add_library(flix_server STATIC
   server/bot_ai.cpp
   server/auto_update.cpp
   server/admin_arena.cpp
+  server/event_setup.cpp
+  server/farming_boost.cpp
+  server/hosted_kits.cpp
   server/admin_tools.cpp
   server/polls.cpp
   server/market.cpp
   server/chat_commands.cpp
+  server/commands/admin_accounts.cpp
+  server/commands/admin_command.cpp
+  server/commands/admin_events.cpp
+  server/commands/admin_guilds.cpp
+  server/commands/admin_inventory.cpp
+  server/commands/admin_maintenance.cpp
+  server/commands/admin_moderation.cpp
+  server/commands/admin_permissions.cpp
+  server/commands/admin_players.cpp
+  server/commands/admin_population.cpp
+  server/commands/admin_rewards.cpp
+  server/commands/admin_spawning.cpp
+  server/commands/arguments.cpp
+  server/commands/channels.cpp
+  server/commands/guilds.cpp
+  server/commands/help.cpp
+  server/commands/info.cpp
+  server/commands/moderation.cpp
+  server/commands/squads.cpp
   server/checkpoints.cpp
   server/discovery.cpp
   server/chat_moderation.cpp
@@ -256,6 +280,7 @@ target_link_libraries(flowrix_server PRIVATE flix_server)
 # --- client ------------------------------------------------------------------
 add_library(flix_client STATIC
   client/app.cpp
+  client/app_frame.cpp
   client/app_login.cpp
   client/app_lobby.cpp
   client/app_game.cpp
@@ -267,7 +292,15 @@ add_library(flix_client STATIC
   client/chat_bubbles.cpp
   client/chat_format.cpp
   client/console_log.cpp
+  client/boost_view.cpp
+  client/inventory.cpp
   client/net_client.cpp
+  client/net_admin.cpp
+  client/net_inventory.cpp
+  client/net_profile.cpp
+  client/net_skins.cpp
+  client/net_social.cpp
+  client/net_world.cpp
   client/world_view.cpp
   client/ui/draw.cpp
   client/ui/name_style.cpp

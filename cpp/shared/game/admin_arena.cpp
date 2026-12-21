@@ -69,7 +69,8 @@ Json tileLayer(int id, const char* name, bool collides, const std::vector<std::u
     properties.push(property(kLayerCollisionProperty, collides));
     layer["properties"] = std::move(properties);
     Json data = Json::array();
-    for (std::uint32_t gid : gids) data.push(static_cast<double>(gid));
+    for (std::uint32_t gid : gids)
+        data.push(static_cast<double>(gid));
     layer["data"] = std::move(data);
     return layer;
 }
@@ -78,8 +79,10 @@ void flattenTileLayers(const Json& list, std::vector<const Json*>& out) {
     for (const Json& layer : list.items()) {
         if (!layer.isObject()) continue;
         const std::string type = layer["type"].asString();
-        if (type == "group") flattenTileLayers(layer["layers"], out);
-        else if (type == "tilelayer") out.push_back(&layer);
+        if (type == "group")
+            flattenTileLayers(layer["layers"], out);
+        else if (type == "tilelayer")
+            out.push_back(&layer);
     }
 }
 
@@ -98,15 +101,18 @@ bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, T
     const MapData* base = nullptr;
     if (!layout.base.empty()) {
         for (const MapData& map : maps.maps())
-            if (map.id() == layout.base) { base = &map; break; }
+            if (map.id() == layout.base) {
+                base = &map;
+                break;
+            }
         if (base == nullptr || base->sourcePath().empty()) {
             errorOut = "the arena's base map \"" + layout.base + "\" is not staged";
             return false;
         }
         if (base->width() != cols || base->height() != rows) {
             errorOut = "the arena is " + std::to_string(cols) + "x" + std::to_string(rows) +
-                       " but its base map \"" + layout.base + "\" is " +
-                       std::to_string(base->width()) + "x" + std::to_string(base->height());
+                       " but its base map \"" + layout.base + "\" is " + std::to_string(base->width()) +
+                       "x" + std::to_string(base->height());
             return false;
         }
     }
@@ -197,7 +203,8 @@ bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, T
             layer.erase("encoding");
             layer.erase("compression");
             Json data = Json::array();
-            for (std::uint32_t gid : gids) data.push(static_cast<double>(gid));
+            for (std::uint32_t gid : gids)
+                data.push(static_cast<double>(gid));
             layer["data"] = std::move(data);
             layers.push(std::move(layer));
         }
@@ -205,7 +212,9 @@ bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, T
     std::vector<std::uint32_t> walls(cellCount, 0);
     for (std::size_t i = 0; i < cellCount; ++i)
         if (edit(i) == AdminArenaEdit::Wall) walls[i] = wallGid;
-    const auto onBorder = [&](int x, int y) { return x == 0 || y == 0 || x == cols - 1 || y == rows - 1; };
+    const auto onBorder = [&](int x, int y) {
+        return x == 0 || y == 0 || x == cols - 1 || y == rows - 1;
+    };
     // A plain floor is walled all the way round. A base map has its own
     // boundary; only a boundary cell it left open is walled, and which cells
     // those are is the loaded map's answer, so it is asked below.
@@ -241,7 +250,8 @@ bool buildAdminArenaMap(const AdminArenaLayout& layout, const WorldMaps& maps, T
 std::string adminArenaEditsToText(const std::vector<std::uint8_t>& edits) {
     std::string text;
     text.reserve(edits.size());
-    for (std::uint8_t e : edits) text.push_back(static_cast<char>('0' + std::min<std::uint8_t>(e, kAdminArenaEditMax)));
+    for (std::uint8_t e : edits)
+        text.push_back(static_cast<char>('0' + std::min<std::uint8_t>(e, kAdminArenaEditMax)));
     return text;
 }
 
@@ -251,7 +261,10 @@ bool adminArenaEditsFromText(const std::string& text, std::size_t expected,
     if (text.size() != expected) return false;
     out.reserve(expected);
     for (char c : text) {
-        if (c < '0' || c > static_cast<char>('0' + kAdminArenaEditMax)) { out.clear(); return false; }
+        if (c < '0' || c > static_cast<char>('0' + kAdminArenaEditMax)) {
+            out.clear();
+            return false;
+        }
         out.push_back(static_cast<std::uint8_t>(c - '0'));
     }
     return true;

@@ -40,7 +40,8 @@ std::string asString(const ByteWriter& w) {
 std::string capped(const std::string& text, std::size_t max) {
     if (text.size() <= max) return text;
     std::size_t end = max;
-    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) --end;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80)
+        --end;
     return text.substr(0, end);
 }
 
@@ -53,7 +54,8 @@ bool readWhole(const std::string& path, std::string& out, bool& missing) {
         return false;
     }
     char chunk[64 * 1024];
-    while (const std::size_t got = std::fread(chunk, 1, sizeof chunk, file)) out.append(chunk, got);
+    while (const std::size_t got = std::fread(chunk, 1, sizeof chunk, file))
+        out.append(chunk, got);
     const bool ok = std::ferror(file) == 0;
     std::fclose(file);
     return ok;
@@ -68,19 +70,21 @@ std::string adminCommandForLog(const std::string& command) {
     // The database editor's key is its first argument; a cluster's is the
     // one after `key`, unless that is the word asking for a new one or none.
     const bool databaseEditor = verb == "db" || verb == "database" || verb == "db_editor";
-    const bool clusterKey = verb == "cluster" && words.size() >= 3 &&
-                            lowerCase(words[1]) == "key" && lowerCase(words[2]) != "new" &&
-                            lowerCase(words[2]) != "off";
+    const bool clusterKey = verb == "cluster" && words.size() >= 3 && lowerCase(words[1]) == "key" &&
+                            lowerCase(words[2]) != "new" && lowerCase(words[2]) != "off";
     if (clusterKey) return words[0] + " " + words[1] + " ****";
     if (databaseEditor && words.size() >= 2) {
         std::string shown = words[0] + " ****";
-        for (std::size_t i = 2; i < words.size(); ++i) shown += " " + words[i];
+        for (std::size_t i = 2; i < words.size(); ++i)
+            shown += " " + words[i];
         return shown;
     }
     return command;
 }
 
-AdminLog::~AdminLog() { close(); }
+AdminLog::~AdminLog() {
+    close();
+}
 
 std::string AdminLog::fileFor(const std::string& databasePath) {
     const std::size_t slash = databasePath.find_last_of('/');
@@ -117,7 +121,8 @@ std::string AdminLog::encodeRecord(const AdminLogEntry& entry) {
 
 void AdminLog::keep(AdminLogEntry entry) {
     entries_.push_back(std::move(entry));
-    while (entries_.size() > kKeptInMemory) entries_.pop_front();
+    while (entries_.size() > kKeptInMemory)
+        entries_.pop_front();
 }
 
 bool AdminLog::open(const std::string& path, std::string& noteOut) {
@@ -138,8 +143,8 @@ bool AdminLog::open(const std::string& path, std::string& noteOut) {
     // first one that does not hold together.
     std::size_t good = 0;
     if (read && !bytes.empty()) {
-        const bool ours = bytes.size() >= kHeaderBytes &&
-                          std::memcmp(bytes.data(), kMagic, sizeof kMagic) == 0;
+        const bool ours =
+            bytes.size() >= kHeaderBytes && std::memcmp(bytes.data(), kMagic, sizeof kMagic) == 0;
         std::uint16_t version = 0;
         if (ours) std::memcpy(&version, bytes.data() + 4, sizeof version);
         if (!ours || version != kVersion) {
@@ -176,8 +181,8 @@ bool AdminLog::open(const std::string& path, std::string& noteOut) {
             }
             if (good < bytes.size()) {
                 noteOut = path + ": cut " + std::to_string(bytes.size() - good) +
-                          " damaged byte(s) off the end, after " +
-                          std::to_string(entries_.size()) + " whole record(s)";
+                          " damaged byte(s) off the end, after " + std::to_string(entries_.size()) +
+                          " whole record(s)";
             }
         }
     }

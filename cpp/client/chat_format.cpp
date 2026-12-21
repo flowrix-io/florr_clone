@@ -6,7 +6,9 @@ namespace flix {
 
 namespace {
 
-bool isLetter(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }
+bool isLetter(char c) {
+    return std::isalpha(static_cast<unsigned char>(c)) != 0;
+}
 
 /// The end (one past '>') of the tag opening at `at`, or npos when the '<'
 /// there starts no tag. The same test stripChatTags applies.
@@ -64,8 +66,7 @@ bool wrap(std::string& value, ui::TextSelection& selection, const std::string& o
     return true;
 }
 
-bool colour(std::string& value, ui::TextSelection& selection, std::uint32_t rgb,
-            std::size_t maxBytes) {
+bool colour(std::string& value, ui::TextSelection& selection, std::uint32_t rgb, std::size_t maxBytes) {
     const std::string open = "<font color=" + chatColourCode(rgb) + ">";
     const std::string close = "</font>";
     const std::size_t begin = selection.begin();
@@ -88,8 +89,10 @@ bool colour(std::string& value, ui::TextSelection& selection, std::uint32_t rgb,
 std::string trimmed(const std::string& s) {
     std::size_t first = 0;
     std::size_t last = s.size();
-    while (first < last && std::isspace(static_cast<unsigned char>(s[first])) != 0) ++first;
-    while (last > first && std::isspace(static_cast<unsigned char>(s[last - 1])) != 0) --last;
+    while (first < last && std::isspace(static_cast<unsigned char>(s[first])) != 0)
+        ++first;
+    while (last > first && std::isspace(static_cast<unsigned char>(s[last - 1])) != 0)
+        --last;
     return s.substr(first, last - first);
 }
 
@@ -144,7 +147,8 @@ std::string chatColourCode(std::uint32_t rgb) {
     static const char kHex[] = "0123456789abcdef";
     const unsigned channels[3] = {(rgb >> 16) & 0xFFu, (rgb >> 8) & 0xFFu, rgb & 0xFFu};
     bool doubled = true;
-    for (const unsigned c : channels) doubled = doubled && (c >> 4) == (c & 0xFu);
+    for (const unsigned c : channels)
+        doubled = doubled && (c >> 4) == (c & 0xFu);
     std::string out = "#";
     for (const unsigned c : channels) {
         out.push_back(kHex[c >> 4]);
@@ -160,14 +164,22 @@ bool applyChatFormat(std::string& value, ui::TextSelection& selection, ChatForma
     if (selection.caret > value.size()) selection.caret = value.size();
     if (selection.anchor > value.size()) selection.anchor = value.size();
     switch (format) {
-    case ChatFormat::Bold: return wrap(value, selection, "<b>", "</b>", maxBytes);
-    case ChatFormat::Italic: return wrap(value, selection, "<i>", "</i>", maxBytes);
-    case ChatFormat::Underline: return wrap(value, selection, "<u>", "</u>", maxBytes);
-    case ChatFormat::Code: return wrap(value, selection, "<code>", "</code>", maxBytes);
-    case ChatFormat::Blink: return wrap(value, selection, "<blink>", "</blink>", maxBytes);
-    case ChatFormat::Colour: return colour(value, selection, rgb, maxBytes);
-    case ChatFormat::Image: return image(value, selection, maxBytes);
-    case ChatFormat::Clear: return clear(value, selection);
+        case ChatFormat::Bold:
+            return wrap(value, selection, "<b>", "</b>", maxBytes);
+        case ChatFormat::Italic:
+            return wrap(value, selection, "<i>", "</i>", maxBytes);
+        case ChatFormat::Underline:
+            return wrap(value, selection, "<u>", "</u>", maxBytes);
+        case ChatFormat::Code:
+            return wrap(value, selection, "<code>", "</code>", maxBytes);
+        case ChatFormat::Blink:
+            return wrap(value, selection, "<blink>", "</blink>", maxBytes);
+        case ChatFormat::Colour:
+            return colour(value, selection, rgb, maxBytes);
+        case ChatFormat::Image:
+            return image(value, selection, maxBytes);
+        case ChatFormat::Clear:
+            return clear(value, selection);
     }
     return false;
 }

@@ -1,16 +1,7 @@
 #pragma once
-// What a player said, floating over their flower.
-//
-// A bubble is purely a client-side object. The wire carries one extra field on
-// a chat line -- the net id of the flower that said it -- and every client
-// builds its own bubbles from that, which is why there is no bubble entity in
-// the snapshot stream and no per-bubble position to replicate.
-//
-// The shape follows the reference (rysteria_gardn Server/Process/Chat.cc): a
-// speaker's newest line sits just above their head and each older one is
-// pushed a row further up, so a run of messages reads bottom-to-top with the
-// most recent nearest the flower. Past kRows the oldest is dropped, and every
-// bubble expires on its own timer whether or not anything pushed it.
+// A chat message names its speaker by net ID. Attach it to that flower
+// on this client and push older lines up. Each line expires on its own
+// timer, and the oldest drops off when we exceed kRows.
 
 #include <cstdint>
 #include <string>
@@ -32,7 +23,7 @@ struct ChatBubble {
 };
 
 class ChatBubbles {
-public:
+  public:
     /// How long a bubble stays up, and how many one speaker can stack before
     /// the oldest is pushed off the top. Both are the reference's: a ten
     /// second despawn (entity_set_despawn_tick(chat, 10 * TPS)) and CHAT_SIZE.
@@ -59,7 +50,7 @@ public:
     /// kFadeSeconds. Both the alpha and the scale are driven by it.
     static double fade(const ChatBubble& bubble);
 
-private:
+  private:
     std::vector<ChatBubble> bubbles_;
 };
 

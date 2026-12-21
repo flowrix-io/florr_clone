@@ -50,7 +50,8 @@ ByteWriter begin(ToServer message) {
 void GameServer::openDoor() {
     // Whoever was dialling is let go of with it.
     if (door_) {
-        for (const auto& entry : door_->diallers) listener_.close(entry.first);
+        for (const auto& entry : door_->diallers)
+            listener_.close(entry.first);
     }
     door_.reset();
     if (config_.membership.key.empty()) return;
@@ -163,8 +164,8 @@ void GameServer::probeMessage(ByteReader& frame) {
         const std::string proof = reader.str();
         const std::string digest = p.greeting.digest();
         if (!reader.ok() ||
-            !crypto::constantTimeEquals(proof, cluster::linkProof(config_.membership.key, "gateway",
-                                                                  digest, nonce))) {
+            !crypto::constantTimeEquals(
+                proof, cluster::linkProof(config_.membership.key, "gateway", digest, nonce))) {
             p.verdict = "its key is not this server's key";
             return;
         }
@@ -371,8 +372,10 @@ void GameServer::runClusterCommand(Session& session, net::Connection& connection
             return;
         }
         // To this connection and nowhere else: not the log, not the backlog.
-        if (made) out("The key is " + m.key + " -- set it on the other server too.");
-        else out("Key set.");
+        if (made)
+            out("The key is " + m.key + " -- set it on the other server too.");
+        else
+            out("Key set.");
         out("Other servers with it can connect here, at this server's game port, " +
             std::to_string(config_.port) + ".");
         return;

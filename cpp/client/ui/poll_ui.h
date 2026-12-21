@@ -3,7 +3,7 @@
 namespace flix {
 class NetClient;
 struct MenuContext;
-Rect pollOverlayBounds(const NetClient&,int w,int h);
+Rect pollOverlayBounds(const NetClient&, int w, int h);
 void renderPollOverlay(MenuContext&);
-void renderPollResults(MenuContext&,Rect);
+void renderPollResults(MenuContext&, Rect);
 }

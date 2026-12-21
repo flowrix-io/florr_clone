@@ -12,7 +12,9 @@
 
 namespace flix::cluster {
 
-LeaseJournal::~LeaseJournal() { close(); }
+LeaseJournal::~LeaseJournal() {
+    close();
+}
 
 void LeaseJournal::close() {
     flush();
@@ -31,7 +33,8 @@ bool LeaseJournal::open(const std::string& path, std::string& errorOut) {
         std::string text;
         char chunk[64 * 1024];
         std::size_t n = 0;
-        while ((n = std::fread(chunk, 1, sizeof chunk, file)) > 0) text.append(chunk, n);
+        while ((n = std::fread(chunk, 1, sizeof chunk, file)) > 0)
+            text.append(chunk, n);
         std::fclose(file);
         std::size_t at = 0;
         std::size_t kept = 0;
@@ -140,11 +143,13 @@ void LeaseJournal::startFrom(std::uint64_t seq) {
 }
 
 void LeaseJournal::closeAll() {
-    for (auto& entry : chains_) entry.second.closed = true;
+    for (auto& entry : chains_)
+        entry.second.closed = true;
     // Already taken, all of it.
     for (auto it = chains_.begin(); it != chains_.end();) {
         const Chain& chain = it->second;
-        it = chain.entries.empty() || chain.entries.back().seq <= taken_ ? chains_.erase(it) : std::next(it);
+        it = chain.entries.empty() || chain.entries.back().seq <= taken_ ? chains_.erase(it)
+                                                                         : std::next(it);
     }
 }
 
@@ -164,7 +169,8 @@ void LeaseJournal::taken(std::uint64_t seq) {
         for (std::size_t i = 0; i < chain.entries.size(); ++i) {
             if (chain.entries[i].seq <= taken_ && chain.entries[i].kind != 'p') base = i;
         }
-        chain.entries.erase(chain.entries.begin(), chain.entries.begin() + static_cast<std::ptrdiff_t>(base));
+        chain.entries.erase(chain.entries.begin(),
+                            chain.entries.begin() + static_cast<std::ptrdiff_t>(base));
         ++it;
     }
     compact();
@@ -180,7 +186,8 @@ void LeaseJournal::compact() {
     }
     std::string text;
     for (const auto& [user, chain] : chains_) {
-        for (const Entry& entry : chain.entries) text += line(user, entry);
+        for (const Entry& entry : chain.entries)
+            text += line(user, entry);
     }
     const std::string next = path_ + ".next";
     int fd = ::open(next.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);

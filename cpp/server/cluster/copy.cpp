@@ -147,8 +147,9 @@ std::string GameServer::gwCopyState(int slot) const {
         return "copying, " + std::to_string(server.copied * 100 / server.copy.size()) + "%";
     }
     const std::uint64_t behind = server.copySent - std::min(server.copySent, server.copyOnDisk);
-    return behind == 0 ? "copied, up to date"
-                       : "copied, " + std::to_string(behind) + " batch" + (behind == 1 ? "" : "es") + " behind";
+    return behind == 0
+               ? "copied, up to date"
+               : "copied, " + std::to_string(behind) + " batch" + (behind == 1 ? "" : "es") + " behind";
 }
 
 // -- a server ----------------------------------------------------------------
@@ -175,8 +176,10 @@ void GameServer::shCopyMessage(std::uint8_t message, ByteReader& reader) {
                 const bool exists = reader.boolean();
                 std::string text = exists ? reader.blob() : std::string();
                 if (!reader.ok()) break;
-                if (exists) s.copy->putRow(part, key, std::move(text));
-                else s.copy->eraseRow(part, key);
+                if (exists)
+                    s.copy->putRow(part, key, std::move(text));
+                else
+                    s.copy->eraseRow(part, key);
             }
             s.copyTaken = seq;
             break;
@@ -191,18 +194,22 @@ void GameServer::shCopyMessage(std::uint8_t message, ByteReader& reader) {
             if (!cluster::isCopyOf(config_.copyPath, s.copyLineage) && databaseAt(config_.copyPath)) {
                 const std::string aside = cluster::setAside(config_.copyPath);
                 if (aside.empty()) {
-                    std::fprintf(stderr, "[cluster] no copy is kept: the database at %s could not be moved aside\n",
-                                 config_.copyPath.c_str());
+                    std::fprintf(
+                        stderr,
+                        "[cluster] no copy is kept: the database at %s could not be moved aside\n",
+                        config_.copyPath.c_str());
                     s.copy.reset();
                     break;
                 }
-                std::printf("[cluster] the database at %s is now %s\n", config_.copyPath.c_str(), aside.c_str());
+                std::printf("[cluster] the database at %s is now %s\n", config_.copyPath.c_str(),
+                            aside.c_str());
             }
             s.copyWhole = true;
             s.copy->copyComplete(config_.copyPath);
             s.nextCopySaveMillis = monotonicMillis() + kCopySaveIntervalMillis;
             break;
-        default: break;
+        default:
+            break;
     }
 }
 
@@ -220,7 +227,8 @@ void GameServer::shServiceCopy(double now) {
         if (!s.copyFiled && !cluster::markCopyOf(config_.copyPath, s.copyLineage)) {
             std::fprintf(stderr, "[cluster] %s.of was not written\n", config_.copyPath.c_str());
         }
-        if (!s.copyFiled) std::printf("[cluster] the database is copied to %s\n", config_.copyPath.c_str());
+        if (!s.copyFiled)
+            std::printf("[cluster] the database is copied to %s\n", config_.copyPath.c_str());
         s.copyFiled = true;
         copy.flushJournal();
     } else if (progress == Database::SaveProgress::Failed) {

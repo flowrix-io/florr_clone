@@ -15,6 +15,7 @@ namespace flix::web {
 // The key is this client's own, and nothing else in the page reads or writes
 // it. (The TypeScript client kept its guard under another one,
 // 'protoMismatchReloadAt' -- src/ws_client.ts, in git history at d47055a7.)
+// clang-format off
 EM_JS(int, flix_reload_for_stale_build, (), {
   const key = 'florr:proto-reload';
   try {
@@ -27,18 +28,28 @@ EM_JS(int, flix_reload_for_stale_build, (), {
   location.reload();
   return 1;
 });
+// clang-format on
 
+// clang-format off
 EM_JS(void, flix_clear_stale_build_guard, (), {
   try { sessionStorage.removeItem('florr:proto-reload'); } catch (e) { }
 });
+// clang-format on
 
-bool reloadForStaleBuild() { return flix_reload_for_stale_build() != 0; }
-void clearStaleBuildGuard() { flix_clear_stale_build_guard(); }
+bool reloadForStaleBuild() {
+    return flix_reload_for_stale_build() != 0;
+}
+void clearStaleBuildGuard() {
+    flix_clear_stale_build_guard();
+}
 
 #else
 
-bool reloadForStaleBuild() { return false; }
-void clearStaleBuildGuard() {}
+bool reloadForStaleBuild() {
+    return false;
+}
+void clearStaleBuildGuard() {
+}
 
 #endif
 

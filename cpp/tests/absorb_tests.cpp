@@ -46,25 +46,24 @@ bool absorb(Harness& h, NetClient& client, const std::vector<NetClient::AbsorbSt
 
 } // namespace
 
-TEST(every_tier_is_worth_seven_of_the_one_below_and_a_rare_is_one_xp) {
+TEST(absorbing_a_rare_pays_one_xp_and_each_tier_scales_by_13_point_2) {
     CHECK_NEAR(absorbXpPerPetal(Rarity::Rare), 1.0, 1e-12);
-    CHECK_NEAR(absorbXpPerPetal(Rarity::Epic), 7.0, 1e-12);
-    CHECK_NEAR(absorbXpPerPetal(Rarity::Legendary), 49.0, 1e-12);
-    CHECK_NEAR(absorbXpPerPetal(Rarity::Apex), 823543.0, 1e-6);
-    CHECK_NEAR(absorbXpPerPetal(Rarity::Common), 1.0 / 49.0, 1e-12);
-    // Well under a kill of the same tier: absorbing is a side income.
-    CHECK(absorbXpPerPetal(Rarity::Mythic) < 32000.0 * 0.05);
+    for (int i = 1; i < kLadderRarityCount; ++i) {
+        const double lower = absorbXpPerPetal(static_cast<Rarity>(i - 1));
+        const double higher = absorbXpPerPetal(static_cast<Rarity>(i));
+        CHECK_NEAR(higher / lower, 13.2, 1e-12);
+    }
 }
 
 TEST(a_request_is_floored_once_so_fractions_add_up) {
     const SkillSet none;
-    // Forty-nine commons are one XP however they are counted -- not 49 times
-    // a fraction that floors to nothing.
-    CHECK_EQ(absorbXpTotal(49.0 * absorbUnits(Rarity::Common), none), 1.0);
-    CHECK_EQ(absorbXpTotal(48.0 * absorbUnits(Rarity::Common), none), 0.0);
-    CHECK_EQ(absorbXpTotal(7.0 * absorbUnits(Rarity::Uncommon), none), 1.0);
+    // A rare is worth 174.24 commons or 13.2 uncommons.
+    CHECK_EQ(absorbXpTotal(175.0 * absorbUnits(Rarity::Common), none), 1.0);
+    CHECK_EQ(absorbXpTotal(174.0 * absorbUnits(Rarity::Common), none), 0.0);
+    CHECK_EQ(absorbXpTotal(14.0 * absorbUnits(Rarity::Uncommon), none), 1.0);
+    CHECK_EQ(absorbXpTotal(13.0 * absorbUnits(Rarity::Uncommon), none), 0.0);
     CHECK_EQ(absorbXpTotal(3.0 * absorbUnits(Rarity::Epic) + absorbUnits(Rarity::Rare), none),
-             22.0);
+             40.0);
 
     // The talent multiplies before the floor, and a total that is whole on
     // paper stays whole: 50 rares at 2.52x is 126, not 125.
@@ -108,17 +107,17 @@ TEST(absorbing_on_the_title_screen_pays_the_account) {
     }));
     const double before = client.profile().totalXp;
 
-    // Every stack in one request, priced once: 10 + 2 x 7 + floor(60/49).
+    // The three stacks pay floor(10 + 2 × 13.2 + 60 / 174.24).
     AbsorbOutcome outcome;
     CHECK(absorb(h, client,
                  {{rose, Rarity::Rare, 10}, {light, Rarity::Epic, 2}, {light, Rarity::Common, 60}},
                  outcome));
     CHECK(outcome.success);
-    CHECK_EQ(outcome.xpGained, 25.0);
+    CHECK_EQ(outcome.xpGained, 36.0);
     CHECK_EQ(outcome.absorbed, 72u);
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
         return p.stackCount(rose, Rarity::Rare) == 0u && p.stackCount(light, Rarity::Epic) == 1u &&
-               p.stackCount(light, Rarity::Common) == 40u && p.totalXp == before + 25.0;
+               p.stackCount(light, Rarity::Common) == 40u && p.totalXp == before + 36.0;
     }));
 }
 
@@ -215,16 +214,15 @@ TEST(absorbing_in_the_world_levels_the_flower_up_on_the_spot) {
     const double before = world.get<PlayerProgress>(body).totalXp;
     const int levelBefore = world.get<PlayerProgress>(body).level;
 
-    // Two legendaries are 98 XP: a fresh flower's first few levels at once,
-    // and the body -- the XP authority while it lives -- takes them now.
+    // Two legendaries pay 348 XP. The live flower should level up immediately.
     AbsorbOutcome outcome;
     CHECK(absorb(h, client, {{rose, Rarity::Legendary, 2}}, outcome));
     CHECK(outcome.success);
-    CHECK_EQ(outcome.xpGained, 98.0);
+    CHECK_EQ(outcome.xpGained, 348.0);
     const PlayerProgress& progress = world.get<PlayerProgress>(body);
-    CHECK_EQ(progress.totalXp, before + 98.0);
+    CHECK_EQ(progress.totalXp, before + 348.0);
     CHECK(progress.level > levelBefore);
-    CHECK_EQ(progress.level, levelFromTotalXp(before + 98.0).level);
+    CHECK_EQ(progress.level, levelFromTotalXp(before + 348.0).level);
     // The level-up landed with the XP: the new level's health, full.
     const Health& health = world.get<Health>(body);
     CHECK(health.max > maxHealthForLevel(levelBefore));
@@ -232,6 +230,6 @@ TEST(absorbing_in_the_world_levels_the_flower_up_on_the_spot) {
     // And the record was brought level with the body straight away, so the
     // Profile that followed already counts it.
     CHECK(awaitProfile(h, client, [&](const Profile& p) {
-        return p.totalXp == before + 98.0 && p.stackCount(rose, Rarity::Legendary) == 0u;
+        return p.totalXp == before + 348.0 && p.stackCount(rose, Rarity::Legendary) == 0u;
     }));
 }

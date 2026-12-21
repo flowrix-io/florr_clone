@@ -14,490 +14,433 @@
 #include "shared/game/constants.h"
 #include "svg.h"
 
-namespace flix
-{
+namespace flix {
 
-    std::uint32_t outlineOf(std::uint32_t rgb) { return ui::shade(rgb, 0.8); }
+std::uint32_t outlineOf(std::uint32_t rgb) {
+    return ui::shade(rgb, 0.8);
+}
 
-    namespace
-    {
+namespace {
 
-        /// gardn's seeded PRNG, transcribed from `Helpers/Math.cc`.
-        ///
-        /// The point of it is that a rock's facets are a function of its RADIUS and
-        /// nothing else: two clients drawing the same rock cut it the same way without
-        /// a byte about the shape crossing the wire, and one rock keeps its own outline
-        /// for as long as it lives rather than shimmering into a new one every frame.
-        class SeedGenerator
-        {
-        public:
-            explicit SeedGenerator(std::uint32_t seed) : seed_(seed) {}
+/// gardn's seeded PRNG, transcribed from `Helpers/Math.cc`.
+///
+/// The point of it is that a rock's facets are a function of its RADIUS and
+/// nothing else: two clients drawing the same rock cut it the same way without
+/// a byte about the shape crossing the wire, and one rock keeps its own outline
+/// for as long as it lives rather than shimmering into a new one every frame.
+class SeedGenerator {
+  public:
+    explicit SeedGenerator(std::uint32_t seed) : seed_(seed) {}
 
-            /// [0, 1).
-            double next()
-            {
-                seed_ *= 167436543u;
-                seed_ += 5832385u;
-                seed_ *= (76372345u + seed_);
-                seed_ += 937323u;
-                return static_cast<double>(seed_ % 65536u) / 65536.0;
-            }
-
-            /// (-1, 1).
-            double binext() { return next() * 2.0 - 1.0; }
-
-        private:
-            std::uint32_t seed_;
-        };
-
-        /// One step of libc++'s linear congruential engines, mod 2^31 - 1:
-        /// minstd_rand0 multiplies by 16807, minstd_rand by 48271. florr scatters a
-        /// mob's random details from one seeded off its id.
-        std::uint32_t minstdStep(std::uint32_t x, std::uint32_t multiplier)
-        {
-            return static_cast<std::uint32_t>((static_cast<std::uint64_t>(x) * multiplier) % 2147483647u);
-        }
-
-        /// uniform_real_distribution<float>'s [0, 1) from one draw of those engines,
-        /// as libc++ computes it: (x - 1) / 2^31, in float.
-        float minstdUnit(std::uint32_t x)
-        {
-            return static_cast<float>(x - 1u) * 4.656612873077393e-10f;
-        }
-
-        /// The most facets or spines a body is cut into.
-        ///
-        /// gardn's counts are `4 + radius/10` and `5 + radius/10`, over mobs whose
-        /// radius never passes 60. Ours reach 43x their base size at the top of the
-        /// rarity ladder, where those formulae would ask for hundreds of vertices to
-        /// draw detail finer than the outline around it. The cap binds only past a
-        /// radius of ~600 -- a mob wider than half the viewport -- and everything below
-        /// it is gardn's own number.
-        constexpr int kMaxFacets = 64;
-
-        int facetCount(double radius, int base)
-        {
-            // Clamped before the conversion, not after: a radius large enough to
-            // overflow the int is nonsense rather than a very detailed rock, and the
-            // conversion itself would be undefined.
-            const double n = base + std::min(radius, 10.0 * kMaxFacets) / 10.0;
-            return std::clamp(static_cast<int>(n), base, kMaxFacets);
-        }
-
-        void roundStrokes(Canvas &canvas, double width)
-        {
-            canvas.setLineWidth(static_cast<float>(width));
-            canvas.setLineCap("round");
-            canvas.setLineJoin("round");
-        }
-
-        /// florr's colour scale: each channel times `f` in square-root space, which is
-        /// `c * f * f`, rounded half up. florr cuts every shade of a mob from one base
-        /// colour this way; a part it fills at 0.9 of the base is `shadeOf(base, 0.9)`.
-        constexpr std::uint32_t shadeOf(std::uint32_t rgb, double f) { return ui::shade(rgb, f * f); }
-
-        /// Where one of the assembler's two dial needles points at `clockMs`, in
-        /// radians.
-        ///
-        /// florr (0x100726660) re-aims each needle at a fresh U(-2pi, 2pi) every
-        /// 200-1500 ms and eases it there, keeping 85% of the gap each 60 fps frame;
-        /// the angle lives on the mob. A painter keeps nothing, so the aims are a
-        /// hash of the mob's seed, the dial and the aim's number, laid on an 850 ms
-        /// grid jittered by +-300 (gaps of 250-1450 ms), and the ease is replayed
-        /// from four aims back -- by then what came before has decayed below a
-        /// thousandth of a turn.
-        double assemblerNeedle(std::uint32_t seed, int dial, double clockMs)
-        {
-            constexpr double kPitch = 850.0;
-            constexpr double kJitter = 600.0;
-            constexpr double kKeepPerFrame = 0.85;
-            constexpr double kFrameMs = 1000.0 / 60.0;
-            const auto unit = [&](long long k, std::uint32_t salt)
-            {
-                std::uint64_t x = (static_cast<std::uint64_t>(seed) << 32) ^
-                                  static_cast<std::uint64_t>(k) * 0x9E3779B97F4A7C15ull ^
-                                  (static_cast<std::uint64_t>(dial) + 1) * 0xC2B2AE3D27D4EB4Full ^ salt;
-                x ^= x >> 30;
-                x *= 0xBF58476D1CE4E5B9ull;
-                x ^= x >> 27;
-                x *= 0x94D049BB133111EBull;
-                x ^= x >> 31;
-                return static_cast<double>(x >> 11) * (1.0 / 9007199254740992.0);
-            };
-            const auto start = [&](long long k)
-            { return k * kPitch + (unit(k, 1u) - 0.5) * kJitter; };
-            const auto aim = [&](long long k)
-            { return (unit(k, 2u) * 2.0 - 1.0) * kTau; };
-            const auto eased = [&](double from, double to, double ms)
-            {
-                return to + (from - to) * std::pow(kKeepPerFrame, std::max(0.0, ms) / kFrameMs);
-            };
-
-            long long k = static_cast<long long>(std::floor(clockMs / kPitch));
-            while (start(k + 1) <= clockMs)
-                ++k;
-            while (start(k) > clockMs)
-                --k;
-            double angle = aim(k - 5);
-            for (long long j = k - 4; j < k; ++j)
-                angle = eased(angle, aim(j), start(j + 1) - start(j));
-            return eased(angle, aim(k), clockMs - start(k));
-        }
-
-        /// The blend florr moves claws, mandibles and wings by, 0..1: a slow idle
-        /// cycle on the mob's clock, cross-faded by `aggro` into one three times as
-        /// fast -- a mob that has locked on snaps and buzzes, one that is wandering
-        /// flexes.
-        double clawBeat(const MobArtAttributes &attr)
-        {
-            const double idle = 0.5 - 0.5 * std::cos(attr.clockMs * 0.01);
-            const double frantic = 0.5 - 0.5 * std::cos(attr.clockMs * 0.03);
-            const double blend = std::clamp(attr.aggro, 0.0, 1.0);
-            return idle * (1.0 - blend) + frantic * blend;
-        }
-
-        /// gardn's own animation phase, in radians. gardn steps it every frame it
-        /// draws a mob, by `(1 + 0.75 * |step|) * 0.075` -- 0.075 a frame, 4.5 rad/s at
-        /// its 60 fps, plus 0.05625 for every unit the body moved that frame -- so a
-        /// gardn bug's mandibles and wings keep time and hurry as it runs. That is the
-        /// mob's clock and the ground it has covered.
-        double gardnPhase(const MobArtAttributes &attr)
-        {
-            return attr.clockMs * 0.0045 + attr.distance * 0.05625;
-        }
-
-        /// gardn's SET_BASE_COLOR: the colour a body is filled with, `own` on a wild
-        /// mob and the flower's yellow on a summon. Every shade a painter cuts from
-        /// it -- outlines, marks, a dark ladybug's spots -- is cut from the yellow
-        /// then too.
-        std::uint32_t bodyColor(const MobArtAttributes &attr, std::uint32_t own)
-        {
-            return attr.pet ? kPetBodyColor : own;
-        }
-
-        /// A rim florr writes down as its own literal rather than cutting from the
-        /// body. A summon's is the yellow's gardn outline, as every rim gardn derives
-        /// from a base is.
-        std::uint32_t rimColor(const MobArtAttributes &attr, std::uint32_t own)
-        {
-            return attr.pet ? outlineOf(kPetBodyColor) : own;
-        }
-
-        // --- quadratic Bézier helpers, for cutting the hel beetle's shell ----------
-
-        struct Pt
-        {
-            double x, y;
-        };
-
-        Pt quadAt(Pt p0, Pt p1, Pt p2, double t)
-        {
-            const double u = 1.0 - t;
-            return {u * u * p0.x + 2 * t * u * p1.x + t * t * p2.x,
-                    u * u * p0.y + 2 * t * u * p1.y + t * t * p2.y};
-        }
-
-        /// The control point of the piece of a quadratic between parameters a and b
-        /// (its blossom at (a, b)).
-        Pt quadControl(Pt p0, Pt p1, Pt p2, double a, double b)
-        {
-            const double w0 = (1 - a) * (1 - b), w1 = (1 - a) * b + a * (1 - b), w2 = a * b;
-            return {w0 * p0.x + w1 * p1.x + w2 * p2.x, w0 * p0.y + w1 * p1.y + w2 * p2.y};
-        }
-
-        /// The parameter in [0, 1] at which a quadratic monotone in y reaches `y`.
-        double quadParamAtY(Pt p0, Pt p1, Pt p2, double y)
-        {
-            double lo = 0.0, hi = 1.0;
-            const bool rising = p2.y > p0.y;
-            for (int i = 0; i < 60; ++i)
-            {
-                const double mid = 0.5 * (lo + hi);
-                if ((quadAt(p0, p1, p2, mid).y < y) == rising)
-                    lo = mid;
-                else
-                    hi = mid;
-            }
-            return 0.5 * (lo + hi);
-        }
-
-    } // namespace
-
-    void paintFlowerEyes(Canvas &canvas, double eyeX, double eyeY)
-    {
-        canvas.save();
-        ui::setFill(canvas, 0x000000u);
-        canvas.beginPath();
-        canvas.ellipse(-7, -4.8f, 3.2f, 6.5f, 0, 0, static_cast<float>(kTau));
-        canvas.moveTo(10.2f, -4.8f);
-        canvas.ellipse(7, -4.8f, 3.2f, 6.5f, 0, 0, static_cast<float>(kTau));
-        canvas.fill();
-        canvas.clip();
-        ui::setFill(canvas, 0xFFFFFFu);
-        canvas.beginPath();
-        canvas.arc(static_cast<float>(-7 + eyeX), static_cast<float>(-4.8 + eyeY),
-                   3, 0, static_cast<float>(kTau));
-        canvas.arc(static_cast<float>(7 + eyeX), static_cast<float>(-4.8 + eyeY),
-                   3, 0, static_cast<float>(kTau));
-        canvas.fill();
-        ui::setStroke(canvas, 0x000000u);
-        canvas.setLineWidth(1.0f);
-        canvas.beginPath();
-        canvas.ellipse(-7, -4.8f, 3.2f, 6.5f, 0, 0, static_cast<float>(kTau));
-        canvas.stroke();
-        canvas.beginPath();
-        canvas.ellipse(7, -4.8f, 3.2f, 6.5f, 0, 0, static_cast<float>(kTau));
-        canvas.stroke();
-        canvas.restore();
+    /// [0, 1).
+    double next() {
+        seed_ *= 167436543u;
+        seed_ += 5832385u;
+        seed_ *= (76372345u + seed_);
+        seed_ += 937323u;
+        return static_cast<double>(seed_ % 65536u) / 65536.0;
     }
 
-    MobArt mobArtFor(const std::string &image)
-    {
-        if (image.empty() || image[0] != '$')
-            return MobArt::None;
-        const std::string name = image.substr(1);
-        if (name == "rock")
-            return MobArt::Rock;
-        if (name == "cactus")
-            return MobArt::Cactus;
-        if (name == "sandstorm")
-            return MobArt::Sandstorm;
-        if (name == "crab")
-            return MobArt::Crab;
-        if (name == "leech")
-            return MobArt::LeechHead;
-        if (name == "leech_body")
-            return MobArt::LeechBody;
-        if (name == "spider")
-            return MobArt::Spider;
-        if (name == "oracle")
-            return MobArt::Oracle;
-        if (name == "trader")
-            return MobArt::Trader;
-        if (name == "titan")
-            return MobArt::Titan;
-        if (name == "moon")
-            return MobArt::Moon;
-        if (name == "dice")
-            return MobArt::Dice;
-        if (name == "bean")
-            return MobArt::Bean;
-        if (name == "assembler")
-            return MobArt::Assembler;
-        if (name == "flower")
-            return MobArt::Flower;
-        if (name == "garbage")
-            return MobArt::Garbage;
-        // florr's ports, under florr's own names.
-        static const std::pair<const char *, MobArt> kFlorr[] = {
-            {"scorpion", MobArt::Scorpion},
-            {"ladybug", MobArt::Ladybug},
-            {"ladybug_dark", MobArt::LadybugDark},
-            {"ladybug_shiny", MobArt::LadybugShiny},
-            {"bee", MobArt::Bee},
-            {"mr_bee", MobArt::MrBee},
-            {"ant_baby", MobArt::AntBaby},
-            {"ant_worker", MobArt::AntWorker},
-            {"ant_soldier", MobArt::AntSoldier},
-            {"ant_queen", MobArt::AntQueen},
-            {"fire_ant_baby", MobArt::FireAntBaby},
-            {"fire_ant_worker", MobArt::FireAntWorker},
-            {"fire_ant_soldier", MobArt::FireAntSoldier},
-            {"ant_hole", MobArt::AntHole},
-            {"fire_ant_burrow", MobArt::FireAntBurrow},
-            {"beetle", MobArt::Beetle},
-            {"beetle_hel", MobArt::BeetleHel},
-            {"hornet", MobArt::Hornet},
-            {"wasp", MobArt::Wasp},
-            {"wasp_hel", MobArt::WaspHel},
-            {"spider_hel", MobArt::SpiderHel},
-            {"centipede_hel", MobArt::CentipedeHel},
-            {"centipede_hel_body", MobArt::CentipedeHelBody},
-            {"centipede", MobArt::Centipede},
-            {"centipede_body", MobArt::CentipedeBody},
-            {"centipede_evil", MobArt::CentipedeEvil},
-            {"centipede_evil_body", MobArt::CentipedeEvilBody},
-            {"centipede_desert", MobArt::CentipedeDesert},
-            {"centipede_desert_body", MobArt::CentipedeDesertBody},
-            {"bubble", MobArt::Bubble},
-            {"bumble_bee", MobArt::BumbleBee},
-            {"shell", MobArt::Shell},
-            {"starfish", MobArt::Starfish},
-            {"jellyfish", MobArt::Jellyfish},
-            {"dandelion", MobArt::Dandelion},
-            {"fly", MobArt::Fly},
-            {"leafbug", MobArt::Leafbug},
-            {"leafbug_shiny", MobArt::LeafbugShiny},
-            {"mantis", MobArt::Mantis},
-            {"bush", MobArt::Bush},
-            {"roach", MobArt::Roach},
-            {"moth", MobArt::Moth},
-            {"firefly", MobArt::Firefly},
-            {"firefly_magic", MobArt::FireflyMagic},
-            {"dummy", MobArt::Dummy},
-            {"termite_baby", MobArt::TermiteBaby},
-            {"termite_worker", MobArt::TermiteWorker},
-            {"termite_soldier", MobArt::TermiteSoldier},
-            {"termite_overmind", MobArt::TermiteOvermind},
-            {"termite_mound", MobArt::TermiteMound},
-            {"termite_egg", MobArt::TermiteEgg},
-            {"ant_egg", MobArt::AntEgg},
-            {"fire_ant_egg", MobArt::FireAntEgg},
-            {"beetle_mummy", MobArt::BeetleMummy},
-            {"beetle_pharaoh", MobArt::BeetlePharaoh},
-            {"beetle_nazar", MobArt::BeetleNazar},
-            {"tomb", MobArt::Tomb},
-        };
-        for (const auto &[marker, art] : kFlorr)
-        {
-            if (name == marker)
-                return art;
-        }
-        return MobArt::None;
+    /// (-1, 1).
+    double binext() { return next() * 2.0 - 1.0; }
+
+  private:
+    std::uint32_t seed_;
+};
+
+/// One step of libc++'s linear congruential engines, mod 2^31 - 1:
+/// minstd_rand0 multiplies by 16807, minstd_rand by 48271. florr scatters a
+/// mob's random details from one seeded off its id.
+std::uint32_t minstdStep(std::uint32_t x, std::uint32_t multiplier) {
+    return static_cast<std::uint32_t>((static_cast<std::uint64_t>(x) * multiplier) % 2147483647u);
+}
+
+/// uniform_real_distribution<float>'s [0, 1) from one draw of those engines,
+/// as libc++ computes it: (x - 1) / 2^31, in float.
+float minstdUnit(std::uint32_t x) {
+    return static_cast<float>(x - 1u) * 4.656612873077393e-10f;
+}
+
+/// The most facets or spines a body is cut into.
+///
+/// gardn's counts are `4 + radius/10` and `5 + radius/10`, over mobs whose
+/// radius never passes 60. Ours reach 43x their base size at the top of the
+/// rarity ladder, where those formulae would ask for hundreds of vertices to
+/// draw detail finer than the outline around it. The cap binds only past a
+/// radius of ~600 -- a mob wider than half the viewport -- and everything below
+/// it is gardn's own number.
+constexpr int kMaxFacets = 64;
+
+int facetCount(double radius, int base) {
+    // Clamped before the conversion, not after: a radius large enough to
+    // overflow the int is nonsense rather than a very detailed rock, and the
+    // conversion itself would be undefined.
+    const double n = base + std::min(radius, 10.0 * kMaxFacets) / 10.0;
+    return std::clamp(static_cast<int>(n), base, kMaxFacets);
+}
+
+void roundStrokes(Canvas& canvas, double width) {
+    canvas.setLineWidth(static_cast<float>(width));
+    canvas.setLineCap("round");
+    canvas.setLineJoin("round");
+}
+
+/// florr's colour scale: each channel times `f` in square-root space, which is
+/// `c * f * f`, rounded half up. florr cuts every shade of a mob from one base
+/// colour this way; a part it fills at 0.9 of the base is `shadeOf(base, 0.9)`.
+constexpr std::uint32_t shadeOf(std::uint32_t rgb, double f) {
+    return ui::shade(rgb, f * f);
+}
+
+/// Where one of the assembler's two dial needles points at `clockMs`, in
+/// radians.
+///
+/// florr (0x100726660) re-aims each needle at a fresh U(-2pi, 2pi) every
+/// 200-1500 ms and eases it there, keeping 85% of the gap each 60 fps frame;
+/// the angle lives on the mob. A painter keeps nothing, so the aims are a
+/// hash of the mob's seed, the dial and the aim's number, laid on an 850 ms
+/// grid jittered by +-300 (gaps of 250-1450 ms), and the ease is replayed
+/// from four aims back -- by then what came before has decayed below a
+/// thousandth of a turn.
+double assemblerNeedle(std::uint32_t seed, int dial, double clockMs) {
+    constexpr double kPitch = 850.0;
+    constexpr double kJitter = 600.0;
+    constexpr double kKeepPerFrame = 0.85;
+    constexpr double kFrameMs = 1000.0 / 60.0;
+    const auto unit = [&](long long k, std::uint32_t salt) {
+        std::uint64_t x = (static_cast<std::uint64_t>(seed) << 32) ^
+                          static_cast<std::uint64_t>(k) * 0x9E3779B97F4A7C15ull ^
+                          (static_cast<std::uint64_t>(dial) + 1) * 0xC2B2AE3D27D4EB4Full ^ salt;
+        x ^= x >> 30;
+        x *= 0xBF58476D1CE4E5B9ull;
+        x ^= x >> 27;
+        x *= 0x94D049BB133111EBull;
+        x ^= x >> 31;
+        return static_cast<double>(x >> 11) * (1.0 / 9007199254740992.0);
+    };
+    const auto start = [&](long long k) { return k * kPitch + (unit(k, 1u) - 0.5) * kJitter; };
+    const auto aim = [&](long long k) { return (unit(k, 2u) * 2.0 - 1.0) * kTau; };
+    const auto eased = [&](double from, double to, double ms) {
+        return to + (from - to) * std::pow(kKeepPerFrame, std::max(0.0, ms) / kFrameMs);
+    };
+
+    long long k = static_cast<long long>(std::floor(clockMs / kPitch));
+    while (start(k + 1) <= clockMs)
+        ++k;
+    while (start(k) > clockMs)
+        --k;
+    double angle = aim(k - 5);
+    for (long long j = k - 4; j < k; ++j)
+        angle = eased(angle, aim(j), start(j + 1) - start(j));
+    return eased(angle, aim(k), clockMs - start(k));
+}
+
+/// The blend florr moves claws, mandibles and wings by, 0..1: a slow idle
+/// cycle on the mob's clock, cross-faded by `aggro` into one three times as
+/// fast -- a mob that has locked on snaps and buzzes, one that is wandering
+/// flexes.
+double clawBeat(const MobArtAttributes& attr) {
+    const double idle = 0.5 - 0.5 * std::cos(attr.clockMs * 0.01);
+    const double frantic = 0.5 - 0.5 * std::cos(attr.clockMs * 0.03);
+    const double blend = std::clamp(attr.aggro, 0.0, 1.0);
+    return idle * (1.0 - blend) + frantic * blend;
+}
+
+/// gardn's own animation phase, in radians. gardn steps it every frame it
+/// draws a mob, by `(1 + 0.75 * |step|) * 0.075` -- 0.075 a frame, 4.5 rad/s at
+/// its 60 fps, plus 0.05625 for every unit the body moved that frame -- so a
+/// gardn bug's mandibles and wings keep time and hurry as it runs. That is the
+/// mob's clock and the ground it has covered.
+double gardnPhase(const MobArtAttributes& attr) {
+    return attr.clockMs * 0.0045 + attr.distance * 0.05625;
+}
+
+/// gardn's SET_BASE_COLOR: the colour a body is filled with, `own` on a wild
+/// mob and the flower's yellow on a summon. Every shade a painter cuts from
+/// it -- outlines, marks, a dark ladybug's spots -- is cut from the yellow
+/// then too.
+std::uint32_t bodyColor(const MobArtAttributes& attr, std::uint32_t own) {
+    return attr.pet ? kPetBodyColor : own;
+}
+
+/// A rim florr writes down as its own literal rather than cutting from the
+/// body. A summon's is the yellow's gardn outline, as every rim gardn derives
+/// from a base is.
+std::uint32_t rimColor(const MobArtAttributes& attr, std::uint32_t own) {
+    return attr.pet ? outlineOf(kPetBodyColor) : own;
+}
+
+// --- quadratic Bézier helpers, for cutting the hel beetle's shell ----------
+
+struct Pt {
+    double x, y;
+};
+
+Pt quadAt(Pt p0, Pt p1, Pt p2, double t) {
+    const double u = 1.0 - t;
+    return {u * u * p0.x + 2 * t * u * p1.x + t * t * p2.x,
+            u * u * p0.y + 2 * t * u * p1.y + t * t * p2.y};
+}
+
+/// The control point of the piece of a quadratic between parameters a and b
+/// (its blossom at (a, b)).
+Pt quadControl(Pt p0, Pt p1, Pt p2, double a, double b) {
+    const double w0 = (1 - a) * (1 - b), w1 = (1 - a) * b + a * (1 - b), w2 = a * b;
+    return {w0 * p0.x + w1 * p1.x + w2 * p2.x, w0 * p0.y + w1 * p1.y + w2 * p2.y};
+}
+
+/// The parameter in [0, 1] at which a quadratic monotone in y reaches `y`.
+double quadParamAtY(Pt p0, Pt p1, Pt p2, double y) {
+    double lo = 0.0, hi = 1.0;
+    const bool rising = p2.y > p0.y;
+    for (int i = 0; i < 60; ++i) {
+        const double mid = 0.5 * (lo + hi);
+        if ((quadAt(p0, p1, p2, mid).y < y) == rising)
+            lo = mid;
+        else
+            hi = mid;
     }
+    return 0.5 * (lo + hi);
+}
 
-    // ---------------------------------------------------------------------------
-    // Every mob drawn by code, one case each
-    // ---------------------------------------------------------------------------
-    //
-    // Every mob gardn draws is gardn's drawing: the rock, cactus, sandstorm,
-    // spider and leech up front, and after the trader the ladybugs, bee, ants,
-    // queen, holes, beetle, hornet and centipedes. gardn draws some of those at a
-    // fixed size (the ants, bee, centipedes, queen) and those cases scale by the
-    // radius gardn gives the mob; the rest scale themselves as gardn does. Their
-    // mandibles and wings move on gardnPhase, and their colours are gardn's.
-    //
-    // The crab, oracle and trader are reference captures. Everything else -- the
-    // scorpion, and every mob gardn has no drawing for -- is florr's own client,
-    // ported. Those florr cases keep a few rules:
-    //
-    //   * florr scales each mob by `entity radius / design radius` and then draws
-    //     in its design units -- the ant worker for a radius of 20, the scorpion
-    //     for 40 -- and so does each case: `scale(radius / design)` and florr's
-    //     numbers after it. The body florr draws for that radius is the hitbox,
-    //     so these mobs carry no `visual_scale`.
-    //   * The colours are florr's constants, and its shades are `shadeOf(base, f)`
-    //     rather than a darker hex someone picked.
-    //   * A part florr builds from an SVG path string is that same string here,
-    //     parsed once into a function-local `static const Path2D` and filled or
-    //     stroked as a Path2D. A Path2D is flattened with the transform in force
-    //     when it is FILLED on both backends; an immediate path is not (the web
-    //     backend bakes its points as they are added), so no case moves the
-    //     transform between `beginPath` and `fill`.
-    //   * florr's `getFillPath` -- a stroke's outline, filled -- is a stroke at
-    //     that width with the same caps and joins.
-    //   * Legs step on `distance` (kGaitRadiansPerUnitWalked); claws, mandibles
-    //     and wings keep `clockMs` (clawBeat). florr's draw order is kept.
-    //   * Facing is +x.
-    //
-    // Every case but the NPCs' also keeps gardn's summon rule: a pet's body is
-    // the flower yellow. The colour it fills its body with goes through
-    // bodyColor(), so the shades cut from it follow, and a rim florr writes down
-    // as its own literal goes through rimColor(). gardn itself swaps only the
-    // mobs it has a SET_BASE_COLOR for -- ants, bee, ladybugs, beetle, hornet,
-    // cactus, rock, centipedes, spider, sandstorm, scorpion, ant hole -- and
-    // every other case is that rule carried over to its body and rim.
+} // namespace
 
-    void paintMobArt(Canvas &canvas, MobArt art, const MobArtAttributes &attr)
-    {
-        if (attr.radius <= 0.0)
-            return;
+void paintFlowerEyes(Canvas& canvas, double eyeX, double eyeY) {
+    canvas.save();
+    ui::setFill(canvas, 0x000000u);
+    canvas.beginPath();
+    canvas.ellipse(-7, -4.8f, 3.2f, 6.5f, 0, 0, static_cast<float>(kTau));
+    canvas.moveTo(10.2f, -4.8f);
+    canvas.ellipse(7, -4.8f, 3.2f, 6.5f, 0, 0, static_cast<float>(kTau));
+    canvas.fill();
+    canvas.clip();
+    ui::setFill(canvas, 0xFFFFFFu);
+    canvas.beginPath();
+    canvas.arc(static_cast<float>(-7 + eyeX), static_cast<float>(-4.8 + eyeY), 3, 0,
+               static_cast<float>(kTau));
+    canvas.arc(static_cast<float>(7 + eyeX), static_cast<float>(-4.8 + eyeY), 3, 0,
+               static_cast<float>(kTau));
+    canvas.fill();
+    ui::setStroke(canvas, 0x000000u);
+    canvas.setLineWidth(1.0f);
+    canvas.beginPath();
+    canvas.ellipse(-7, -4.8f, 3.2f, 6.5f, 0, 0, static_cast<float>(kTau));
+    canvas.stroke();
+    canvas.beginPath();
+    canvas.ellipse(7, -4.8f, 3.2f, 6.5f, 0, 0, static_cast<float>(kTau));
+    canvas.stroke();
+    canvas.restore();
+}
 
-        // The bee's feelers, which the bumble bee and the moth share outright: a
-        // stalk hooked out from the front of the head on each side with a ball on
-        // its tip. The -y one first, as florr lays them.
-        const auto clubbedFeelers = [&canvas]()
-        {
-            ui::setStroke(canvas, 0x333333u);
-            ui::setFill(canvas, 0x333333u);
-            canvas.setLineWidth(3.0f);
-            for (const float side : {-1.0f, 1.0f})
-            {
-                canvas.beginPath();
-                canvas.moveTo(25.0f, 5.0f * side);
-                canvas.quadraticCurveTo(35.0f, 5.0f * side, 40.0f, 15.0f * side);
-                canvas.stroke();
-                canvas.beginPath();
-                canvas.arc(40.0f, 15.0f * side, 5.0f, 0.0f, static_cast<float>(kTau));
-                canvas.fill();
+MobArt mobArtFor(const std::string& image) {
+    if (image.empty() || image[0] != '$') return MobArt::None;
+    const std::string name = image.substr(1);
+    if (name == "rock") return MobArt::Rock;
+    if (name == "cactus") return MobArt::Cactus;
+    if (name == "sandstorm") return MobArt::Sandstorm;
+    if (name == "crab") return MobArt::Crab;
+    if (name == "leech") return MobArt::LeechHead;
+    if (name == "leech_body") return MobArt::LeechBody;
+    if (name == "spider") return MobArt::Spider;
+    if (name == "oracle") return MobArt::Oracle;
+    if (name == "trader") return MobArt::Trader;
+    if (name == "titan") return MobArt::Titan;
+    if (name == "moon") return MobArt::Moon;
+    if (name == "dice") return MobArt::Dice;
+    if (name == "bean") return MobArt::Bean;
+    if (name == "assembler") return MobArt::Assembler;
+    if (name == "flower") return MobArt::Flower;
+    if (name == "garbage") return MobArt::Garbage;
+    // florr's ports, under florr's own names.
+    static const std::pair<const char*, MobArt> kFlorr[] = {
+        {"scorpion", MobArt::Scorpion},
+        {"ladybug", MobArt::Ladybug},
+        {"ladybug_dark", MobArt::LadybugDark},
+        {"ladybug_shiny", MobArt::LadybugShiny},
+        {"bee", MobArt::Bee},
+        {"mr_bee", MobArt::MrBee},
+        {"ant_baby", MobArt::AntBaby},
+        {"ant_worker", MobArt::AntWorker},
+        {"ant_soldier", MobArt::AntSoldier},
+        {"ant_queen", MobArt::AntQueen},
+        {"fire_ant_baby", MobArt::FireAntBaby},
+        {"fire_ant_worker", MobArt::FireAntWorker},
+        {"fire_ant_soldier", MobArt::FireAntSoldier},
+        {"ant_hole", MobArt::AntHole},
+        {"fire_ant_burrow", MobArt::FireAntBurrow},
+        {"beetle", MobArt::Beetle},
+        {"beetle_hel", MobArt::BeetleHel},
+        {"hornet", MobArt::Hornet},
+        {"wasp", MobArt::Wasp},
+        {"wasp_hel", MobArt::WaspHel},
+        {"spider_hel", MobArt::SpiderHel},
+        {"centipede_hel", MobArt::CentipedeHel},
+        {"centipede_hel_body", MobArt::CentipedeHelBody},
+        {"centipede", MobArt::Centipede},
+        {"centipede_body", MobArt::CentipedeBody},
+        {"centipede_evil", MobArt::CentipedeEvil},
+        {"centipede_evil_body", MobArt::CentipedeEvilBody},
+        {"centipede_desert", MobArt::CentipedeDesert},
+        {"centipede_desert_body", MobArt::CentipedeDesertBody},
+        {"bubble", MobArt::Bubble},
+        {"bumble_bee", MobArt::BumbleBee},
+        {"shell", MobArt::Shell},
+        {"starfish", MobArt::Starfish},
+        {"jellyfish", MobArt::Jellyfish},
+        {"dandelion", MobArt::Dandelion},
+        {"fly", MobArt::Fly},
+        {"leafbug", MobArt::Leafbug},
+        {"leafbug_shiny", MobArt::LeafbugShiny},
+        {"mantis", MobArt::Mantis},
+        {"bush", MobArt::Bush},
+        {"roach", MobArt::Roach},
+        {"moth", MobArt::Moth},
+        {"firefly", MobArt::Firefly},
+        {"firefly_magic", MobArt::FireflyMagic},
+        {"dummy", MobArt::Dummy},
+        {"termite_baby", MobArt::TermiteBaby},
+        {"termite_worker", MobArt::TermiteWorker},
+        {"termite_soldier", MobArt::TermiteSoldier},
+        {"termite_overmind", MobArt::TermiteOvermind},
+        {"termite_mound", MobArt::TermiteMound},
+        {"termite_egg", MobArt::TermiteEgg},
+        {"ant_egg", MobArt::AntEgg},
+        {"fire_ant_egg", MobArt::FireAntEgg},
+        {"beetle_mummy", MobArt::BeetleMummy},
+        {"beetle_pharaoh", MobArt::BeetlePharaoh},
+        {"beetle_nazar", MobArt::BeetleNazar},
+        {"tomb", MobArt::Tomb},
+    };
+    for (const auto& [marker, art] : kFlorr) {
+        if (name == marker) return art;
+    }
+    return MobArt::None;
+}
+
+// ---------------------------------------------------------------------------
+// Every mob drawn by code, one case each
+// ---------------------------------------------------------------------------
+//
+// Every mob gardn draws is gardn's drawing: the rock, cactus, sandstorm,
+// spider and leech up front, and after the trader the ladybugs, bee, ants,
+// queen, holes, beetle, hornet and centipedes. gardn draws some of those at a
+// fixed size (the ants, bee, centipedes, queen) and those cases scale by the
+// radius gardn gives the mob; the rest scale themselves as gardn does. Their
+// mandibles and wings move on gardnPhase, and their colours are gardn's.
+//
+// The crab, oracle and trader are reference captures. Everything else -- the
+// scorpion, and every mob gardn has no drawing for -- is florr's own client,
+// ported. Those florr cases keep a few rules:
+//
+//   * florr scales each mob by `entity radius / design radius` and then draws
+//     in its design units -- the ant worker for a radius of 20, the scorpion
+//     for 40 -- and so does each case: `scale(radius / design)` and florr's
+//     numbers after it. The body florr draws for that radius is the hitbox,
+//     so these mobs carry no `visual_scale`.
+//   * The colours are florr's constants, and its shades are `shadeOf(base, f)`
+//     rather than a darker hex someone picked.
+//   * A part florr builds from an SVG path string is that same string here,
+//     parsed once into a function-local `static const Path2D` and filled or
+//     stroked as a Path2D. A Path2D is flattened with the transform in force
+//     when it is FILLED on both backends; an immediate path is not (the web
+//     backend bakes its points as they are added), so no case moves the
+//     transform between `beginPath` and `fill`.
+//   * florr's `getFillPath` -- a stroke's outline, filled -- is a stroke at
+//     that width with the same caps and joins.
+//   * Legs step on `distance` (kGaitRadiansPerUnitWalked); claws, mandibles
+//     and wings keep `clockMs` (clawBeat). florr's draw order is kept.
+//   * Facing is +x.
+//
+// Every case but the NPCs' also keeps gardn's summon rule: a pet's body is
+// the flower yellow. The colour it fills its body with goes through
+// bodyColor(), so the shades cut from it follow, and a rim florr writes down
+// as its own literal goes through rimColor(). gardn itself swaps only the
+// mobs it has a SET_BASE_COLOR for -- ants, bee, ladybugs, beetle, hornet,
+// cactus, rock, centipedes, spider, sandstorm, scorpion, ant hole -- and
+// every other case is that rule carried over to its body and rim.
+
+void paintMobArt(Canvas& canvas, MobArt art, const MobArtAttributes& attr) {
+    if (attr.radius <= 0.0) return;
+
+    // The bee's feelers, which the bumble bee and the moth share outright: a
+    // stalk hooked out from the front of the head on each side with a ball on
+    // its tip. The -y one first, as florr lays them.
+    const auto clubbedFeelers = [&canvas]() {
+        ui::setStroke(canvas, 0x333333u);
+        ui::setFill(canvas, 0x333333u);
+        canvas.setLineWidth(3.0f);
+        for (const float side : {-1.0f, 1.0f}) {
+            canvas.beginPath();
+            canvas.moveTo(25.0f, 5.0f * side);
+            canvas.quadraticCurveTo(35.0f, 5.0f * side, 40.0f, 15.0f * side);
+            canvas.stroke();
+            canvas.beginPath();
+            canvas.arc(40.0f, 15.0f * side, 5.0f, 0.0f, static_cast<float>(kTau));
+            canvas.fill();
+        }
+    };
+
+    // The fly's pair of wings, which the moth wears too: two ovals swept back a
+    // tenth of a turn from the shoulders, each beating a tenth of a turn about
+    // the body's centre on the claw beat, at half opacity. Two fills, not one
+    // path: where the wings cross they are twice as dense, as florr's are.
+    const auto beatingWings = [&canvas, &attr](std::uint32_t color) {
+        constexpr double kSweep = kPi / 10.0;
+        const double beat = clawBeat(attr);
+        ui::setFill(canvas, color, 0.5);
+        for (const double side : {-1.0, 1.0}) {
+            canvas.save();
+            canvas.rotate(static_cast<float>(side * kSweep * beat));
+            canvas.beginPath();
+            canvas.ellipse(-7.0f, static_cast<float>(8.0 * side), 12.0f, 9.0f,
+                           static_cast<float>(-side * kSweep), 0.0f, static_cast<float>(kTau));
+            canvas.fill();
+            canvas.restore();
+        }
+    };
+
+    // One part of an SVG document florr draws whole (its asset painter,
+    // 0x1006d28c0) -- the pyramid mobs' wraps, headdress and tomb: a path
+    // filled and then outlined, or outlined first where the document says
+    // `paint-order: stroke`. kNoPaint skips either half; caps and joins are
+    // the document's, SVG's butt and miter where it names none.
+    constexpr std::uint32_t kNoPaint = 0xFFFFFFFFu;
+    struct SvgPart {
+        const Path2D* path;
+        std::uint32_t fill;
+        std::uint32_t stroke;
+        float width;
+        bool roundCap;
+        bool roundJoin;
+        bool strokeFirst;
+    };
+    const auto paintSvgParts = [&canvas](std::initializer_list<SvgPart> parts) {
+        for (const SvgPart& part : parts) {
+            const auto fill = [&] {
+                if (part.fill == kNoPaint) return;
+                ui::setFill(canvas, part.fill);
+                canvas.fill(*part.path);
+            };
+            const auto stroke = [&] {
+                if (part.stroke == kNoPaint) return;
+                ui::setStroke(canvas, part.stroke);
+                canvas.setLineWidth(part.width);
+                canvas.setLineCap(part.roundCap ? "round" : "butt");
+                canvas.setLineJoin(part.roundJoin ? "round" : "miter");
+                canvas.stroke(*part.path);
+            };
+            if (part.strokeFirst) {
+                stroke();
+                fill();
+            } else {
+                fill();
+                stroke();
             }
-        };
+        }
+    };
 
-        // The fly's pair of wings, which the moth wears too: two ovals swept back a
-        // tenth of a turn from the shoulders, each beating a tenth of a turn about
-        // the body's centre on the claw beat, at half opacity. Two fills, not one
-        // path: where the wings cross they are twice as dense, as florr's are.
-        const auto beatingWings = [&canvas, &attr](std::uint32_t color)
-        {
-            constexpr double kSweep = kPi / 10.0;
-            const double beat = clawBeat(attr);
-            ui::setFill(canvas, color, 0.5);
-            for (const double side : {-1.0, 1.0})
-            {
-                canvas.save();
-                canvas.rotate(static_cast<float>(side * kSweep * beat));
-                canvas.beginPath();
-                canvas.ellipse(-7.0f, static_cast<float>(8.0 * side), 12.0f, 9.0f,
-                               static_cast<float>(-side * kSweep), 0.0f, static_cast<float>(kTau));
-                canvas.fill();
-                canvas.restore();
-            }
-        };
-
-        // One part of an SVG document florr draws whole (its asset painter,
-        // 0x1006d28c0) -- the pyramid mobs' wraps, headdress and tomb: a path
-        // filled and then outlined, or outlined first where the document says
-        // `paint-order: stroke`. kNoPaint skips either half; caps and joins are
-        // the document's, SVG's butt and miter where it names none.
-        constexpr std::uint32_t kNoPaint = 0xFFFFFFFFu;
-        struct SvgPart
-        {
-            const Path2D *path;
-            std::uint32_t fill;
-            std::uint32_t stroke;
-            float width;
-            bool roundCap;
-            bool roundJoin;
-            bool strokeFirst;
-        };
-        const auto paintSvgParts = [&canvas](std::initializer_list<SvgPart> parts)
-        {
-            for (const SvgPart &part : parts)
-            {
-                const auto fill = [&]
-                {
-                    if (part.fill == kNoPaint)
-                        return;
-                    ui::setFill(canvas, part.fill);
-                    canvas.fill(*part.path);
-                };
-                const auto stroke = [&]
-                {
-                    if (part.stroke == kNoPaint)
-                        return;
-                    ui::setStroke(canvas, part.stroke);
-                    canvas.setLineWidth(part.width);
-                    canvas.setLineCap(part.roundCap ? "round" : "butt");
-                    canvas.setLineJoin(part.roundJoin ? "round" : "miter");
-                    canvas.stroke(*part.path);
-                };
-                if (part.strokeFirst)
-                {
-                    stroke();
-                    fill();
-                }
-                else
-                {
-                    fill();
-                    stroke();
-                }
-            }
-        };
-
-        switch (art)
-        {
-        case MobArt::Rock:
-        {
+    switch (art) {
+        case MobArt::Rock: {
             const double radius = attr.radius;
             const int sides = facetCount(radius, 4);
 
@@ -525,8 +468,7 @@ namespace flix
                 const double y = gen.binext() * deflection;
                 canvas.moveTo(static_cast<float>(x), static_cast<float>(y));
             }
-            for (int i = 1; i < sides; ++i)
-            {
+            for (int i = 1; i < sides; ++i) {
                 const double angle = kTau * i / sides;
                 const double x = std::cos(angle) * radius + gen.binext() * deflection;
                 const double y = std::sin(angle) * radius + gen.binext() * deflection;
@@ -538,23 +480,20 @@ namespace flix
             break;
         }
 
-        case MobArt::Cactus:
-        {
+        case MobArt::Cactus: {
             const double radius = attr.radius;
             const int spines = facetCount(radius, 5);
             const double step = kTau / spines;
 
             int n = std::max(3, int(radius * 0.142857 + 3.0));
             std::vector<float> px(n + 1), py(n + 1);
-            for (int d = 0; d <= n; d++)
-            {
+            for (int d = 0; d <= n; d++) {
                 float a = float(double(d) * 6.283185 * (1.0 / n));
                 px[d] = radius * std::cos(a);
                 py[d] = radius * std::sin(a);
             }
             std::vector<float> sx(2 * n), sy(2 * n);
-            for (int d = 0; d < n; d++)
-            {
+            for (int d = 0; d < n; d++) {
                 sx[2 * d] = px[d];
                 sy[2 * d] = py[d];
                 sx[2 * d + 1] = (px[d] + px[d + 1]) * .25f;
@@ -563,8 +502,7 @@ namespace flix
             const float hw = 3.5f;
             int m = 2 * n;
             std::vector<float> ox(m), oy(m);
-            for (int i = 0; i < m; i++)
-            {
+            for (int i = 0; i < m; i++) {
                 int a = (i + m - 1) % m, b = (i + 1) % m;
                 float ux = sx[i] - sx[a], uy = sy[i] - sy[a], vx = sx[b] - sx[i], vy = sy[b] - sy[i];
                 float lu = std::hypot(ux, uy), lv = std::hypot(vx, vy);
@@ -576,18 +514,16 @@ namespace flix
             canvas.save();
             ui::setFill(canvas, 0x333333);
             roundStrokes(canvas, 7.0);
-            
+
             canvas.beginPath();
-            for (int i = 0; i < m; i++)
-            {
+            for (int i = 0; i < m; i++) {
                 if (!i)
                     canvas.moveTo(sx[i] + ox[i], sy[i] + oy[i]);
                 else
                     canvas.lineTo(sx[i] + ox[i], sy[i] + oy[i]);
             }
             canvas.closePath();
-            for (int i = 0; i < m; i++)
-            {
+            for (int i = 0; i < m; i++) {
                 if (!i)
                     canvas.moveTo(sx[i] - ox[i], sy[i] - oy[i]);
                 else
@@ -602,7 +538,8 @@ namespace flix
             canvas.beginPath();
             canvas.moveTo(px[0], py[0]);
             for (int d = 1; d <= n; d++)
-                canvas.quadraticCurveTo((px[d - 1] + px[d]) * .45f, (py[d - 1] + py[d]) * .45f, px[d], py[d]);
+                canvas.quadraticCurveTo((px[d - 1] + px[d]) * .45f, (py[d - 1] + py[d]) * .45f, px[d],
+                                        py[d]);
             canvas.closePath();
             canvas.fill();
             canvas.stroke();
@@ -610,8 +547,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Sandstorm:
-        {
+        case MobArt::Sandstorm: {
             const double radius = attr.radius;
             // Three hexagons at three different fractions of the same phase, so
             // the layers shear against each other instead of turning as one
@@ -625,8 +561,7 @@ namespace flix
             const double scales[3] = {1.0, 2.0 / 3.0, 1.0 / 3.0};
             const std::uint32_t base = bodyColor(attr, attr.baseColor);
             canvas.save();
-            for (int layer = 0; layer < 3; ++layer)
-            {
+            for (int layer = 0; layer < 3; ++layer) {
                 canvas.rotate(static_cast<float>(spin));
                 const std::uint32_t color = ui::shade(base, shades[layer]);
                 ui::setFill(canvas, color);
@@ -634,8 +569,7 @@ namespace flix
                 const double r = radius * scales[layer];
                 canvas.beginPath();
                 canvas.moveTo(static_cast<float>(r), 0.0f);
-                for (int i = 1; i <= 6; ++i)
-                {
+                for (int i = 1; i <= 6; ++i) {
                     const double angle = kTau * i / 6.0;
                     canvas.lineTo(static_cast<float>(std::cos(angle) * r),
                                   static_cast<float>(std::sin(angle) * r));
@@ -647,8 +581,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Scorpion:
-        {
+        case MobArt::Scorpion: {
             // florr's scorpion, drawn for a radius of 40, the length of its
             // body: two claws pinching on the claw beat, eight legs stepping on
             // the ground it covers, a plated body, and a tail segment florr
@@ -680,8 +613,7 @@ namespace flix
             const double pinch = clawBeat(attr);
             ui::setFill(canvas, kLimb);
             ui::setStroke(canvas, kLimb);
-            for (const double side : {-1.0, 1.0})
-            {
+            for (const double side : {-1.0, 1.0}) {
                 // The first claw is the one on +y; it closes by turning toward -y.
                 const double y = -side;
                 canvas.save();
@@ -705,20 +637,16 @@ namespace flix
             // The -y flank is the +y one mirrored through the body's axis.
             const double stride = attr.distance * kGaitRadiansPerUnitWalked;
             canvas.beginPath();
-            for (const double side : {-1.0, 1.0})
-            {
-                for (int k = 0; k < 4; ++k)
-                {
-                    double angle = kLegRest[k] -
-                                   0.2 * std::cos(side * kPi * 0.5 + k * kPi * 0.5 + stride);
-                    if (side < 0)
-                        angle = -kPi - angle;
+            for (const double side : {-1.0, 1.0}) {
+                for (int k = 0; k < 4; ++k) {
+                    double angle =
+                        kLegRest[k] - 0.2 * std::cos(side * kPi * 0.5 + k * kPi * 0.5 + stride);
+                    if (side < 0) angle = -kPi - angle;
                     const double x = std::sin(angle) * kLegLength;
                     const double y = std::cos(angle) * kLegLength;
                     canvas.moveTo(0.0f, 0.0f);
-                    canvas.quadraticCurveTo(static_cast<float>(x * 0.8),
-                                            static_cast<float>(y * 0.5), static_cast<float>(x),
-                                            static_cast<float>(y));
+                    canvas.quadraticCurveTo(static_cast<float>(x * 0.8), static_cast<float>(y * 0.5),
+                                            static_cast<float>(x), static_cast<float>(y));
                 }
             }
             canvas.stroke();
@@ -788,8 +716,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Crab:
-        {
+        case MobArt::Crab: {
             // flooooio's MobRendererCrab, drawn at its own design radius of 25:
             // eight legs that swing and two claws that open and close. Facing
             // is +x: the claws lead, the legs splay off the flanks.
@@ -817,11 +744,9 @@ namespace flix
             ui::setStroke(canvas, kLimb);
             roundStrokes(canvas, 5.0);
             canvas.beginPath();
-            for (int side = 0; side < 2; ++side)
-            {
+            for (int side = 0; side < 2; ++side) {
                 const double flank = side == 0 ? -1.0 : 1.0;
-                for (int i = 0; i < 4; ++i)
-                {
+                for (int i = 0; i < 4; ++i) {
                     const double swing = 0.15 * std::sin(gait + flank + 2.0 * i) + 0.15;
                     const double legDir = i < 2 ? 1.0 : -1.0;
                     const double hipX = 4.0 * i - 5.0;
@@ -831,12 +756,10 @@ namespace flix
                     // Hip at the origin, knee 25 down the leg, foot 10 past the bend.
                     const double footX = -10.0 * std::sin(knee);
                     const double footY = 25.0 + 10.0 * std::cos(knee);
-                    const auto px = [&](double x, double y)
-                    {
+                    const auto px = [&](double x, double y) {
                         return static_cast<float>(x * cosHip - y * sinHip + hipX);
                     };
-                    const auto py = [&](double x, double y)
-                    {
+                    const auto py = [&](double x, double y) {
                         return static_cast<float>((x * sinHip + y * cosHip) * flank);
                     };
                     canvas.moveTo(px(0.0, 0.0), py(0.0, 0.0));
@@ -855,8 +778,7 @@ namespace flix
             ui::setFill(canvas, kLimb);
             ui::setStroke(canvas, kLimb);
             roundStrokes(canvas, 2.0);
-            for (int side = 0; side < 2; ++side)
-            {
+            for (int side = 0; side < 2; ++side) {
                 const double flank = side == 0 ? -1.0 : 1.0;
                 canvas.save();
                 canvas.translate(12.0f, static_cast<float>(2.0 * flank));
@@ -933,8 +855,7 @@ namespace flix
             // that puts at every joint is exactly the bead-chain look the bar is
             // here to avoid.
 
-        case MobArt::LeechHead:
-        {
+        case MobArt::LeechHead: {
             // The front cap of the tube, and the beak. The head paints no bar --
             // there is nothing in front of it to reach -- and needs none: the
             // first segment's bar ends its cap on this disc.
@@ -953,8 +874,7 @@ namespace flix
             // buries the roots of both mandibles inside the head.
             ui::setStroke(canvas, 0x292929u);
             roundStrokes(canvas, 4.0);
-            for (int side = 0; side < 2; ++side)
-            {
+            for (int side = 0; side < 2; ++side) {
                 const double sign = side == 0 ? -1.0 : 1.0;
                 canvas.save();
                 canvas.rotate(static_cast<float>(beakAngle * sign));
@@ -975,8 +895,7 @@ namespace flix
             break;
         }
 
-        case MobArt::LeechBody:
-        {
+        case MobArt::LeechBody: {
             // The joint between this segment and the one it is following. A
             // segment whose leader has been killed is promoted to a chain of its
             // own by the server but still draws this bar, so a leech cut in half
@@ -993,8 +912,7 @@ namespace flix
         }
 
         case MobArt::Spider:
-        case MobArt::SpiderHel:
-        {
+        case MobArt::SpiderHel: {
             // gardn's spider, drawn at gardn's own body radius of 15: the legs
             // are 35 long against that 15, so they stay the same length against
             // the body at every tier rather than a fixed number of units that a
@@ -1021,20 +939,13 @@ namespace flix
             const double s = std::sin(gait) * 0.2;
             const double c = std::cos(gait) * 0.2;
             const double legAngles[8] = {
-                -kPi + 0.9 + s,
-                -kPi + 0.3 + c,
-                -kPi - 0.3 + s,
-                -kPi - 0.9 - c,
-                -0.9 - s,
-                -0.3 + c,
-                0.3 - s,
-                0.9 - c,
+                -kPi + 0.9 + s, -kPi + 0.3 + c, -kPi - 0.3 + s, -kPi - 0.9 - c,
+                -0.9 - s,       -0.3 + c,       0.3 - s,        0.9 - c,
             };
             ui::setStroke(canvas, hel ? 0x1F1F1Fu : 0x333333u);
             roundStrokes(canvas, 5.0);
             canvas.beginPath();
-            for (const double angle : legAngles)
-            {
+            for (const double angle : legAngles) {
                 const double x = std::sin(angle) * 35.0;
                 const double y = std::cos(angle) * 35.0;
                 canvas.moveTo(0.0f, 0.0f);
@@ -1043,15 +954,13 @@ namespace flix
             }
             canvas.stroke();
 
-            if (!hel)
-            {
+            if (!hel) {
                 // --- body --------------------------------------------------
                 const std::uint32_t body = bodyColor(attr, attr.baseColor);
                 ui::setFill(canvas, body);
                 ui::setStroke(canvas, outlineOf(body));
                 canvas.beginPath();
-                canvas.arc(0.0f, 0.0f, 15.0f, 0.0f,
-                           static_cast<float>(kTau), false);
+                canvas.arc(0.0f, 0.0f, 15.0f, 0.0f, static_cast<float>(kTau), false);
                 canvas.fill();
                 canvas.stroke();
                 canvas.restore();
@@ -1069,8 +978,7 @@ namespace flix
                 constexpr double kCentreX = 20.0;
                 constexpr double kArc = 15.0;
                 const double phase = 0.3 * attr.clockMs + 0.5 * attr.aggroMs;
-                for (int i = 0; i < 4; ++i)
-                {
+                for (int i = 0; i < 4; ++i) {
                     const double at = (i / 3.0 - 0.5) * 2.0 * 0.63;
                     const double a0 = at + 0.08, a1 = at - 0.08;
                     const Pt root0{kCentreX - kArc * std::cos(a0), -kArc * std::sin(a0)};
@@ -1102,8 +1010,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Oracle:
-        {
+        case MobArt::Oracle: {
             // Built from the reference art (oracle.svg, a 12-frame capture),
             // which is laid out on a body 28 units across: a dark disc with ten
             // tendrils rooted on its rim, a gold ring, the flower-yellow body,
@@ -1148,8 +1055,7 @@ namespace flix
 
             const double radius = attr.radius;
             const double s = radius / kArtRadius;
-            const auto circle = [&canvas](double r, std::uint32_t color, Vec2 at = {})
-            {
+            const auto circle = [&canvas](double r, std::uint32_t color, Vec2 at = {}) {
                 ui::setFill(canvas, color);
                 canvas.fillCircle(static_cast<float>(at.x), static_cast<float>(at.y),
                                   static_cast<float>(r));
@@ -1163,8 +1069,7 @@ namespace flix
             ui::setStroke(canvas, kInk);
             roundStrokes(canvas, kTendrilWidth * s);
             canvas.beginPath();
-            for (int i = 0; i < kTendrils; ++i)
-            {
+            for (int i = 0; i < kTendrils; ++i) {
                 const double spoke = kTau * i / kTendrils;
                 const double sway = kSwayAmplitude * std::sin(phase + i * kSwayPhaseStep);
                 const double stretch = std::fabs(sway);
@@ -1175,9 +1080,8 @@ namespace flix
                 const Vec2 tip =
                     root + Vec2::fromAngle(spoke + sway, (kTipBase + kTipStretch * stretch) * s);
                 canvas.moveTo(static_cast<float>(root.x), static_cast<float>(root.y));
-                canvas.quadraticCurveTo(static_cast<float>(control.x),
-                                        static_cast<float>(control.y), static_cast<float>(tip.x),
-                                        static_cast<float>(tip.y));
+                canvas.quadraticCurveTo(static_cast<float>(control.x), static_cast<float>(control.y),
+                                        static_cast<float>(tip.x), static_cast<float>(tip.y));
             }
             canvas.stroke();
 
@@ -1193,8 +1097,7 @@ namespace flix
             // LAST, over the pupil's edge, which is what seats it in the socket
             // rather than on top of it.
             Vec2 gaze = attr.gaze;
-            if (gaze.lengthSq() > 1.0)
-                gaze = gaze * (1.0 / gaze.length());
+            if (gaze.lengthSq() > 1.0) gaze = gaze * (1.0 / gaze.length());
             circle(kSocketRadius * s, kInk);
             circle(kPupilRadius * s, kPupil, gaze * (kPupilTravel * s));
             ui::setStroke(canvas, kInk);
@@ -1203,8 +1106,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Trader:
-        {
+        case MobArt::Trader: {
             // Built from the reference art (trader.svg, a 12-frame capture): a
             // player's flower -- the 26.5 ring, the 23.5 body, the eyes and the
             // resting smile, at exactly a player's proportions in its radius-25
@@ -1253,8 +1155,7 @@ namespace flix
             const double sweep =
                 std::atan2(cross * std::sin(half), cross * std::cos(half) - kPetalOrbit);
             canvas.beginPath();
-            for (int i = 0; i < kPetals; ++i)
-            {
+            for (int i = 0; i < kPetals; ++i) {
                 const double spoke = kTau * i / kPetals;
                 const Vec2 at = Vec2::fromAngle(spoke, kPetalOrbit);
                 canvas.arc(static_cast<float>(at.x), static_cast<float>(at.y),
@@ -1281,8 +1182,7 @@ namespace flix
             canvas.fillCircle(0.0f, 0.0f, static_cast<float>(kFlowerBodyRadius));
 
             Vec2 gaze = attr.gaze;
-            if (gaze.lengthSq() > 1.0)
-                gaze = gaze * (1.0 / gaze.length());
+            if (gaze.lengthSq() > 1.0) gaze = gaze * (1.0 / gaze.length());
             paintFlowerEyes(canvas, gaze.x * kFlowerEyeTravelX, gaze.y * kFlowerEyeTravelY);
 
             ui::setStroke(canvas, 0x222222u);
@@ -1299,8 +1199,7 @@ namespace flix
 
         case MobArt::Ladybug:
         case MobArt::LadybugDark:
-        case MobArt::LadybugShiny:
-        {
+        case MobArt::LadybugShiny: {
             // gardn's ladybug, which scales itself to radius / 30. Its spots are
             // scattered from a SeedGenerator seeded off the mob's id: one to
             // seven of them, clipped to the shell.
@@ -1309,58 +1208,56 @@ namespace flix
                                       : art == MobArt::LadybugShiny ? 0xEBEB34u
                                                                     : 0xEB4034u;
             const std::uint32_t base = bodyColor(attr, own);
-            static const Path2D shell = []
-            {
+            static const Path2D shell = [] {
                 Path2D path;
                 path.moveTo(24.760068893432617f, 16.939273834228516f);
                 path.quadraticCurveTo(17.74359130859375f, 27.195226669311523f, 5.530136585235596f,
                                       29.485883712768555f);
-                path.quadraticCurveTo(-6.683317184448242f, 31.77654457092285f,
-                                      -16.939273834228516f, 24.760068893432617f);
-                path.quadraticCurveTo(-27.195226669311523f, 17.74359130859375f,
-                                      -29.485883712768555f, 5.530136585235596f);
-                path.quadraticCurveTo(-31.77654457092285f, -6.683317184448242f,
-                                      -24.760068893432617f, -16.939273834228516f);
-                path.quadraticCurveTo(-17.74359130859375f, -27.195226669311523f,
-                                      -5.530136585235596f, -29.485883712768555f);
-                path.quadraticCurveTo(6.683317184448242f, -31.77654457092285f,
-                                      16.939273834228516f, -24.760068893432617f);
-                path.quadraticCurveTo(19.241104125976562f, -23.185302734375f,
-                                      21.213199615478516f, -21.213205337524414f);
-                path.quadraticCurveTo(23.1852970123291f, -19.241111755371094f,
-                                      24.76006507873535f, -16.939281463623047f);
+                path.quadraticCurveTo(-6.683317184448242f, 31.77654457092285f, -16.939273834228516f,
+                                      24.760068893432617f);
+                path.quadraticCurveTo(-27.195226669311523f, 17.74359130859375f, -29.485883712768555f,
+                                      5.530136585235596f);
+                path.quadraticCurveTo(-31.77654457092285f, -6.683317184448242f, -24.760068893432617f,
+                                      -16.939273834228516f);
+                path.quadraticCurveTo(-17.74359130859375f, -27.195226669311523f, -5.530136585235596f,
+                                      -29.485883712768555f);
+                path.quadraticCurveTo(6.683317184448242f, -31.77654457092285f, 16.939273834228516f,
+                                      -24.760068893432617f);
+                path.quadraticCurveTo(19.241104125976562f, -23.185302734375f, 21.213199615478516f,
+                                      -21.213205337524414f);
+                path.quadraticCurveTo(23.1852970123291f, -19.241111755371094f, 24.76006507873535f,
+                                      -16.939281463623047f);
                 path.quadraticCurveTo(10.0f, 0.0f, 24.760068893432617f, 16.939273834228516f);
                 return path;
             }();
             // The rim: the shell's outline 3.5 out, and back round 3.5 in.
-            static const Path2D rim = []
-            {
+            static const Path2D rim = [] {
                 Path2D path;
                 path.moveTo(27.64874267578125f, 18.915523529052734f);
                 path.quadraticCurveTo(19.813682556152344f, 30.36800765991211f, 6.175320625305176f,
                                       32.925907135009766f);
                 path.quadraticCurveTo(-7.463029861450195f, 35.48381042480469f, -18.91551971435547f,
                                       27.648746490478516f);
-                path.quadraticCurveTo(-30.36800765991211f, 19.813682556152344f,
-                                      -32.925907135009766f, 6.175320625305176f);
-                path.quadraticCurveTo(-35.48381042480469f, -7.463029861450195f,
-                                      -27.648746490478516f, -18.91551971435547f);
-                path.quadraticCurveTo(-19.813682556152344f, -30.36800765991211f,
-                                      -6.175320625305176f, -32.925907135009766f);
+                path.quadraticCurveTo(-30.36800765991211f, 19.813682556152344f, -32.925907135009766f,
+                                      6.175320625305176f);
+                path.quadraticCurveTo(-35.48381042480469f, -7.463029861450195f, -27.648746490478516f,
+                                      -18.91551971435547f);
+                path.quadraticCurveTo(-19.813682556152344f, -30.36800765991211f, -6.175320625305176f,
+                                      -32.925907135009766f);
                 path.quadraticCurveTo(7.463029861450195f, -35.48381042480469f, 18.91551971435547f,
                                       -27.648746490478516f);
-                path.quadraticCurveTo(24.10110092163086f, -24.101102828979492f,
-                                      27.648740768432617f, -18.915529251098633f);
-                path.quadraticCurveTo(28.323867797851562f, -17.928699493408203f,
-                                      28.25410270690918f, -16.73506736755371f);
-                path.quadraticCurveTo(28.184337615966797f, -15.541434288024902f,
-                                      27.398849487304688f, -14.639973640441895f);
+                path.quadraticCurveTo(24.10110092163086f, -24.101102828979492f, 27.648740768432617f,
+                                      -18.915529251098633f);
+                path.quadraticCurveTo(28.323867797851562f, -17.928699493408203f, 28.25410270690918f,
+                                      -16.73506736755371f);
+                path.quadraticCurveTo(28.184337615966797f, -15.541434288024902f, 27.398849487304688f,
+                                      -14.639973640441895f);
                 path.quadraticCurveTo(14.642288208007812f, 0.0f, 27.398853302001953f,
                                       14.639965057373047f);
-                path.quadraticCurveTo(28.184343338012695f, 15.541427612304688f,
-                                      28.254106521606445f, 16.735061645507812f);
-                path.quadraticCurveTo(28.323869705200195f, 17.928693771362305f,
-                                      27.64874267578125f, 18.9155216217041f);
+                path.quadraticCurveTo(28.184343338012695f, 15.541427612304688f, 28.254106521606445f,
+                                      16.735061645507812f);
+                path.quadraticCurveTo(28.323869705200195f, 17.928693771362305f, 27.64874267578125f,
+                                      18.9155216217041f);
                 path.lineTo(27.64874267578125f, 18.915523529052734f);
                 path.moveTo(21.871395111083984f, 14.963025093078613f);
                 path.lineTo(24.760068893432617f, 16.939273834228516f);
@@ -1371,18 +1268,18 @@ namespace flix
                 path.lineTo(21.871389389038086f, -14.963033676147461f);
                 path.quadraticCurveTo(19.065046310424805f, -19.0650577545166f, 14.96302318572998f,
                                       -21.871395111083984f);
-                path.quadraticCurveTo(5.903592586517334f, -28.06928253173828f,
-                                      -4.884955406188965f, -26.045866012573242f);
-                path.quadraticCurveTo(-15.673511505126953f, -24.022449493408203f,
-                                      -21.871395111083984f, -14.96302318572998f);
-                path.quadraticCurveTo(-28.06928253173828f, -5.903592586517334f,
-                                      -26.045866012573242f, 4.884955406188965f);
-                path.quadraticCurveTo(-24.022449493408203f, 15.673511505126953f,
-                                      -14.96302318572998f, 21.871395111083984f);
+                path.quadraticCurveTo(5.903592586517334f, -28.06928253173828f, -4.884955406188965f,
+                                      -26.045866012573242f);
+                path.quadraticCurveTo(-15.673511505126953f, -24.022449493408203f, -21.871395111083984f,
+                                      -14.96302318572998f);
+                path.quadraticCurveTo(-28.06928253173828f, -5.903592586517334f, -26.045866012573242f,
+                                      4.884955406188965f);
+                path.quadraticCurveTo(-24.022449493408203f, 15.673511505126953f, -14.96302318572998f,
+                                      21.871395111083984f);
                 path.quadraticCurveTo(-5.903592586517334f, 28.06928253173828f, 4.884955406188965f,
                                       26.045866012573242f);
-                path.quadraticCurveTo(15.673511505126953f, 24.022449493408203f,
-                                      21.871395111083984f, 14.963025093078613f);
+                path.quadraticCurveTo(15.673511505126953f, 24.022449493408203f, 21.871395111083984f,
+                                      14.963025093078613f);
                 return path;
             }();
 
@@ -1402,14 +1299,13 @@ namespace flix
             ui::setFill(canvas, dark ? ui::shade(base, 1.2) : 0x111111u);
             SeedGenerator gen(attr.seed * 374572u + 46237u);
             const auto count = static_cast<std::uint32_t>(1 + gen.next() * 7);
-            for (std::uint32_t i = 0; i < count; ++i)
-            {
+            for (std::uint32_t i = 0; i < count; ++i) {
                 const double x = gen.binext() * 30;
                 const double y = gen.binext() * 30;
                 const double r = 4 + gen.next() * 5;
                 canvas.beginPath();
-                canvas.arc(static_cast<float>(x), static_cast<float>(y), static_cast<float>(r),
-                           0.0f, static_cast<float>(kTau));
+                canvas.arc(static_cast<float>(x), static_cast<float>(y), static_cast<float>(r), 0.0f,
+                           static_cast<float>(kTau));
                 canvas.fill();
             }
             canvas.restore();
@@ -1421,8 +1317,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Bee:
-        {
+        case MobArt::Bee: {
             // gardn's bee, drawn for its radius of 20.
             const std::uint32_t base = bodyColor(attr, 0xFFE763u);
             canvas.save();
@@ -1457,8 +1352,7 @@ namespace flix
             ui::setStroke(canvas, 0x333333u);
             ui::setFill(canvas, 0x333333u);
             canvas.setLineWidth(3.0f);
-            for (const float side : {-1.0f, 1.0f})
-            {
+            for (const float side : {-1.0f, 1.0f}) {
                 canvas.beginPath();
                 canvas.moveTo(25.0f, 5.0f * side);
                 canvas.quadraticCurveTo(35.0f, 5.0f * side, 40.0f, 15.0f * side);
@@ -1477,8 +1371,7 @@ namespace flix
         case MobArt::AntSoldier:
         case MobArt::FireAntBaby:
         case MobArt::FireAntWorker:
-        case MobArt::FireAntSoldier:
-        {
+        case MobArt::FireAntSoldier: {
             // gardn's ants, drawn for its radii: 14 for the baby, 19 for the
             // rest. A head with two mandibles twitching on gardn's phase; a
             // worker adds an abdomen, a soldier wings. gardn's fire ant is its
@@ -1488,8 +1381,7 @@ namespace flix
                               art == MobArt::FireAntSoldier;
             const std::uint32_t base = bodyColor(attr, fire ? 0xA82A00u : 0x555555u);
             const bool baby = art == MobArt::AntBaby || art == MobArt::FireAntBaby;
-            const bool winged =
-                !baby && art != MobArt::AntWorker && art != MobArt::FireAntWorker;
+            const bool winged = !baby && art != MobArt::AntWorker && art != MobArt::FireAntWorker;
             const double a = std::sin(gardnPhase(attr));
             const float head = baby ? 0.0f : 4.0f;
 
@@ -1498,8 +1390,7 @@ namespace flix
             canvas.scale(static_cast<float>(s), static_cast<float>(s));
             roundStrokes(canvas, 7.0);
 
-            if (!baby)
-            {
+            if (!baby) {
                 ui::setFill(canvas, base);
                 ui::setStroke(canvas, outlineOf(base));
                 canvas.beginPath();
@@ -1507,11 +1398,9 @@ namespace flix
                 canvas.fill();
                 canvas.stroke();
             }
-            if (winged)
-            {
+            if (winged) {
                 ui::setFill(canvas, 0xEEEEEEu, 128.0 / 255.0);
-                for (const double side : {-1.0, 1.0})
-                {
+                for (const double side : {-1.0, 1.0}) {
                     canvas.save();
                     canvas.rotate(static_cast<float>(-side * 0.1 * a));
                     canvas.translate(-11.0f, static_cast<float>(8.0 * side));
@@ -1544,8 +1433,7 @@ namespace flix
             break;
         }
 
-        case MobArt::AntQueen:
-        {
+        case MobArt::AntQueen: {
             // gardn's queen, drawn for its radius of 40. gardn paints the
             // thorax's ring in the body colour, so only the abdomen and the head
             // wear one. gardn's queen never summons, so it has no
@@ -1557,8 +1445,7 @@ namespace flix
             canvas.save();
             const double s = attr.radius / 40.0;
             canvas.scale(static_cast<float>(s), static_cast<float>(s));
-            const auto disc = [&canvas](std::uint32_t color, float x, float r)
-            {
+            const auto disc = [&canvas](std::uint32_t color, float x, float r) {
                 ui::setFill(canvas, color);
                 canvas.beginPath();
                 canvas.arc(x, 0.0f, r, 0.0f, static_cast<float>(kTau));
@@ -1570,14 +1457,12 @@ namespace flix
             disc(body, 0.0f, 21.5f);
 
             ui::setFill(canvas, 0xEEEEEEu, 127.0 / 255.0);
-            for (const double side : {-1.0, 1.0})
-            {
+            for (const double side : {-1.0, 1.0}) {
                 canvas.save();
                 canvas.rotate(static_cast<float>(-side * a * 0.1));
                 canvas.beginPath();
                 canvas.ellipse(-14.0f, static_cast<float>(16.0 * side), 30.0f, 14.0f,
-                               static_cast<float>(-side * kPi / 10.0), 0.0f,
-                               static_cast<float>(kTau));
+                               static_cast<float>(-side * kPi / 10.0), 0.0f, static_cast<float>(kTau));
                 canvas.fill();
                 canvas.restore();
             }
@@ -1601,14 +1486,12 @@ namespace flix
         }
 
         case MobArt::AntHole:
-        case MobArt::FireAntBurrow:
-        {
+        case MobArt::FireAntBurrow: {
             // gardn's ant hole and ant burrow: three discs at the full radius,
             // two thirds and one third of it, each a darker earth.
             const std::uint32_t base =
                 bodyColor(attr, art == MobArt::FireAntBurrow ? 0xB52D00u : 0xB58500u);
-            const auto disc = [&canvas](std::uint32_t color, double r)
-            {
+            const auto disc = [&canvas](std::uint32_t color, double r) {
                 ui::setFill(canvas, color);
                 canvas.beginPath();
                 canvas.arc(0.0f, 0.0f, static_cast<float>(r), 0.0f, static_cast<float>(kTau));
@@ -1620,8 +1503,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Beetle:
-        {
+        case MobArt::Beetle: {
             // gardn's beetle, which scales itself to radius / 35: two mandibles
             // pinching a tenth of a radian on gardn's phase, a shell inside a
             // ring of its own 0.8 shade, a seam and six dimples.
@@ -1634,8 +1516,7 @@ namespace flix
             ui::setFill(canvas, 0x333333u);
             ui::setStroke(canvas, 0x333333u);
             roundStrokes(canvas, 7.0);
-            for (const double side : {1.0, -1.0})
-            {
+            for (const double side : {1.0, -1.0}) {
                 canvas.save();
                 canvas.translate(35.0f, 0.0f);
                 canvas.rotate(static_cast<float>(-side * 0.1 * a));
@@ -1682,8 +1563,12 @@ namespace flix
             canvas.stroke();
 
             canvas.beginPath();
-            for (const auto &d : {std::pair<float, float>{-17, -12}, {-17, 12}, {0, -15}, {0, 15}, {17, -12}, {17, 12}})
-            {
+            for (const auto& d : {std::pair<float, float>{-17, -12},
+                                  {-17, 12},
+                                  {0, -15},
+                                  {0, 15},
+                                  {17, -12},
+                                  {17, 12}}) {
                 canvas.moveTo(d.first + 5.0f, d.second);
                 canvas.arc(d.first, d.second, 5.0f, 0.0f, static_cast<float>(kTau));
             }
@@ -1693,8 +1578,7 @@ namespace flix
             break;
         }
 
-        case MobArt::BeetleHel:
-        {
+        case MobArt::BeetleHel: {
             // gardn has no hel beetle, so it is florr's, drawn for a radius of
             // 40: a shell with a bite taken out of its nose, and five teeth set
             // on an arc behind the bite showing through it, each creeping in
@@ -1707,30 +1591,22 @@ namespace flix
             // has no path arithmetic, so the shape is rebuilt from the two
             // contours: the shell's front quads are cut where the bite's edge
             // crosses them, and the bite's edge between those points closes it.
-            static const Path2D bitten = []
-            {
+            static const Path2D bitten = [] {
                 const Pt top{0, -30}, nose{40, 0}, bottom{0, 30}, tail{-40, 0};
-                const Pt cUpper{40, -30}, cLower{40, 30}, cLowerBack{-40, 30},
-                    cUpperBack{-40, -30};
+                const Pt cUpper{40, -30}, cLower{40, 30}, cLowerBack{-40, 30}, cUpperBack{-40, -30};
                 const Pt b0{33, -22}, bc{19, 0}, b2{34, 23};
-                const auto shellFrontX = [&](double y)
-                {
+                const auto shellFrontX = [&](double y) {
                     return y < 0
                                ? quadAt(top, cUpper, nose, quadParamAtY(top, cUpper, nose, y)).x
-                               : quadAt(nose, cLower, bottom,
-                                        quadParamAtY(nose, cLower, bottom, y))
-                                     .x;
+                               : quadAt(nose, cLower, bottom, quadParamAtY(nose, cLower, bottom, y)).x;
                 };
-                const auto crossing = [&](double lo, double hi)
-                {
-                    const auto inside = [&](double t)
-                    {
+                const auto crossing = [&](double lo, double hi) {
+                    const auto inside = [&](double t) {
                         const Pt p = quadAt(b0, bc, b2, t);
                         return p.x < shellFrontX(p.y);
                     };
                     const bool loInside = inside(lo);
-                    for (int i = 0; i < 60; ++i)
-                    {
+                    for (int i = 0; i < 60; ++i) {
                         const double mid = 0.5 * (lo + hi);
                         if (inside(mid) == loInside)
                             lo = mid;
@@ -1746,8 +1622,7 @@ namespace flix
                 const double tUpper = quadParamAtY(top, cUpper, nose, enter.y);
                 const double tLower = quadParamAtY(nose, cLower, bottom, leave.y);
 
-                const auto f = [](double v)
-                { return static_cast<float>(v); };
+                const auto f = [](double v) { return static_cast<float>(v); };
                 Path2D path;
                 path.moveTo(f(top.x), f(top.y));
                 const Pt c0 = quadControl(top, cUpper, nose, 0.0, tUpper);
@@ -1775,8 +1650,7 @@ namespace flix
             roundStrokes(canvas, 2.0);
             constexpr double kCentreX = 65.0;
             constexpr double kArc = 40.0;
-            for (int i = 0; i < 5; ++i)
-            {
+            for (int i = 0; i < 5; ++i) {
                 const double at = (i * 0.25 - 0.5) * 2.0 * 0.45;
                 const double a0 = at + 0.08, a1 = at - 0.08;
                 const Pt root0{kCentreX - kArc * std::cos(a0), -kArc * std::sin(a0)};
@@ -1802,9 +1676,9 @@ namespace flix
 
             canvas.stroke(seam);
             ui::setFill(canvas, mark);
-            constexpr float kDimples[6][2] = {{-17, -12}, {-17, 12}, {0, -15}, {0, 15}, {17, -12}, {17, 12}};
-            for (const auto &d : kDimples)
-            {
+            constexpr float kDimples[6][2] = {{-17, -12}, {-17, 12}, {0, -15},
+                                              {0, 15},    {17, -12}, {17, 12}};
+            for (const auto& d : kDimples) {
                 canvas.beginPath();
                 canvas.arc(d[0], d[1], 5.0f, 0.0f, static_cast<float>(kTau));
                 canvas.fill();
@@ -1814,8 +1688,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Hornet:
-        {
+        case MobArt::Hornet: {
             // gardn's hornet, which scales itself to radius / 30: a sting, three
             // bands clipped to the body, a rim, and two flat feelers. gardn fills
             // the feelers in whatever fill was in force after the bands' clip
@@ -1831,8 +1704,7 @@ namespace flix
             canvas.scale(static_cast<float>(s), static_cast<float>(s));
             roundStrokes(canvas, 5.0);
 
-            if (!attr.inWorld)
-            {
+            if (!attr.inWorld) {
                 ui::setFill(canvas, 0x333333u);
                 ui::setStroke(canvas, 0x292929u);
                 canvas.beginPath();
@@ -1876,8 +1748,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Wasp:
-        {
+        case MobArt::Wasp: {
             // gardn has no wasp, so it is florr's: drawn for a radius of 30. A
             // sting, two amber bands bowed back at the middle cut to the body,
             // a rim, and a pair of flat, swept feelers. florr flicks those a
@@ -1888,19 +1759,16 @@ namespace flix
             // lives in mobs.json's visual_scale for both, as the hornet's must
             // (gardn's painter has no 1.3), so the same numbers draw the two
             // the same size.
-            static const Path2D body = []
-            {
+            static const Path2D body = [] {
                 Path2D oval;
                 oval.ellipse(0.0f, 0.0f, 30.0f, 20.0f, 0.0f, 0.0f, static_cast<float>(kTau));
                 return oval;
             }();
             static const Path2D sting = svgPathData("M11 0-11-10-11 10Z");
             static const Path2D feeler = svgPathData("M0 0Q15 5 33 14 15 0 0 0Z");
-            static const Path2D stripes = []
-            {
+            static const Path2D stripes = [] {
                 Path2D bands;
-                const auto band = [&bands](float left, float width)
-                {
+                const auto band = [&bands](float left, float width) {
                     const float right = left + width;
                     bands.moveTo(left, -20.0f);
                     bands.lineTo(right, -20.0f);
@@ -1923,8 +1791,7 @@ namespace flix
             // in the world the loaded missile is drawn on the tail by the
             // world renderer instead, so it can leave and grow back. See the
             // hornet.
-            if (!attr.inWorld)
-            {
+            if (!attr.inWorld) {
                 ui::setFill(canvas, 0x333333u);
                 ui::setStroke(canvas, 0x333333u);
                 canvas.save();
@@ -1948,8 +1815,7 @@ namespace flix
             ui::setFill(canvas, 0x333333u);
             ui::setStroke(canvas, 0x333333u);
             canvas.setLineWidth(3.0f);
-            for (const float side : {-1.0f, 1.0f})
-            {
+            for (const float side : {-1.0f, 1.0f}) {
                 canvas.save();
                 canvas.scale(1.0f, side);
                 canvas.translate(25.0f, 5.0f);
@@ -1961,8 +1827,7 @@ namespace flix
             break;
         }
 
-        case MobArt::WaspHel:
-        {
+        case MobArt::WaspHel: {
             // gardn has no hel wasp, so it is florr's (wasp_hel, mob 61), drawn
             // for a radius of 30 like the wasp: the wasp's oval with a round
             // bite out of its nose, five fangs set in the bite showing through
@@ -1980,8 +1845,7 @@ namespace flix
             // florr draws the body 1.3 times its radius, as it does the
             // wasp's; that lives in mobs.json's visual_scale, as the wasp's
             // does, so the numbers below are florr's with the 1.3 taken out.
-            static const Path2D oval = []
-            {
+            static const Path2D oval = [] {
                 Path2D path;
                 path.ellipse(0.0f, 0.0f, 30.0f, 20.0f, 0.0f, 0.0f, static_cast<float>(kTau));
                 return path;
@@ -1990,17 +1854,15 @@ namespace flix
             // disc of 20 about (30, 0) reaching back to x = 10, and the box
             // ahead of it -- from the oval. Filled even-odd inside a clip to
             // the oval, the two contours leave exactly that difference.
-            static const Path2D bitten = []
-            {
+            static const Path2D bitten = [] {
                 Path2D path;
                 path.ellipse(0.0f, 0.0f, 30.0f, 20.0f, 0.0f, 0.0f, static_cast<float>(kTau));
                 path.addPath(svgPathData("M30-20A1 1 0 0030 20L44 20 44-20Z"));
                 return path;
             }();
-            static const Path2D stripes =
-                svgPathData("M10-20 20-20 20 20 10 20Z"
-                            "M-10-20 0-20 0 20-10 20Z"
-                            "M-30-20-20-20-20 20-30 20Z");
+            static const Path2D stripes = svgPathData("M10-20 20-20 20 20 10 20Z"
+                                                      "M-10-20 0-20 0 20-10 20Z"
+                                                      "M-30-20-20-20-20 20-30 20Z");
             static const Path2D fang = svgPathData("M11 0-11-6-11 6Z");
             static const Path2D feeler = svgPathData("M0 0Q15 5 25 10 15 0 0 0Z");
 
@@ -2019,8 +1881,7 @@ namespace flix
             ui::setFill(canvas, 0x1F1F1Fu);
             ui::setStroke(canvas, 0x1F1F1Fu);
             roundStrokes(canvas, 5.0);
-            for (const auto &f : kFangs)
-            {
+            for (const auto& f : kFangs) {
                 canvas.save();
                 canvas.scale(static_cast<float>(1.0 / 1.3), static_cast<float>(1.0 / 1.3));
                 canvas.translate(static_cast<float>(f[0]), static_cast<float>(f[1]));
@@ -2047,8 +1908,7 @@ namespace flix
             // --- feelers ---------------------------------------------------
             ui::setStroke(canvas, 0x000000u);
             canvas.setLineWidth(3.0f);
-            for (const float side : {-1.0f, 1.0f})
-            {
+            for (const float side : {-1.0f, 1.0f}) {
                 canvas.save();
                 canvas.translate(25.0f, 5.0f * side);
                 canvas.scale(1.0f, side);
@@ -2066,8 +1926,7 @@ namespace flix
         case MobArt::CentipedeDesert:
         case MobArt::CentipedeDesertBody:
         case MobArt::CentipedeHel:
-        case MobArt::CentipedeHelBody:
-        {
+        case MobArt::CentipedeHelBody: {
             // gardn's centipedes, drawn for their radius of 35: a dark foot
             // either side, the body ringed in its 0.8 shade, and on a head two
             // antennae, each a stalk ending in a bead.
@@ -2081,10 +1940,10 @@ namespace flix
             const bool head = art == MobArt::Centipede || art == MobArt::CentipedeEvil ||
                               art == MobArt::CentipedeDesert;
             const std::uint32_t own =
-                art == MobArt::CentipedeEvil || art == MobArt::CentipedeEvilBody ? 0x905DB0u
-                : art == MobArt::CentipedeDesert || art == MobArt::CentipedeDesertBody
-                    ? 0xD4C66Eu
-                    : hel ? 0xAD1717u : 0x8AC255u;
+                art == MobArt::CentipedeEvil || art == MobArt::CentipedeEvilBody       ? 0x905DB0u
+                : art == MobArt::CentipedeDesert || art == MobArt::CentipedeDesertBody ? 0xD4C66Eu
+                : hel                                                                  ? 0xAD1717u
+                                                                                       : 0x8AC255u;
             const std::uint32_t base = bodyColor(attr, own);
 
             canvas.save();
@@ -2093,8 +1952,7 @@ namespace flix
             roundStrokes(canvas, 7.0);
 
             ui::setFill(canvas, hel ? 0x1F1F1Fu : 0x333333u);
-            for (const float y : {-30.0f, 30.0f})
-            {
+            for (const float y : {-30.0f, 30.0f}) {
                 canvas.beginPath();
                 canvas.arc(0.0f, y, 15.0f, 0.0f, static_cast<float>(kTau));
                 canvas.fill();
@@ -2107,13 +1965,11 @@ namespace flix
             ui::setStroke(canvas, hel ? shadeOf(base, 0.9) : outlineOf(base));
             canvas.stroke();
 
-            if (head)
-            {
+            if (head) {
                 ui::setStroke(canvas, 0x333333u);
                 ui::setFill(canvas, 0x333333u);
                 canvas.setLineWidth(3.0f);
-                for (const float side : {-1.0f, 1.0f})
-                {
+                for (const float side : {-1.0f, 1.0f}) {
                     canvas.beginPath();
                     canvas.moveTo(25.0f, 10.0f * side);
                     canvas.quadraticCurveTo(45.0f, 10.0f * side, 55.0f, 30.0f * side);
@@ -2127,8 +1983,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Bubble:
-        {
+        case MobArt::Bubble: {
             // Drawn for a radius of 12: a white ring, a white disc just inside
             // it, and a glint up and to the right -- all translucent, so it is
             // the ground showing through that colours it. florr scales the
@@ -2153,13 +2008,11 @@ namespace flix
             break;
         }
 
-        case MobArt::BumbleBee:
-        {
+        case MobArt::BumbleBee: {
             // Drawn for a radius of 27.5: the bee's plan on a rounder body, no
             // sting, and a golden rim. Its bands are plain rectangles the full
             // height of the body, trimmed to it by a clip. Nothing on it moves.
-            static const Path2D body = []
-            {
+            static const Path2D body = [] {
                 Path2D oval;
                 oval.ellipse(0.0f, 0.0f, 30.0f, 25.0f, 0.0f, 0.0f, static_cast<float>(kTau));
                 return oval;
@@ -2175,8 +2028,7 @@ namespace flix
             canvas.clip(body);
             ui::setFill(canvas, 0x333333u);
             // The left edge of each band, ten wide.
-            for (const float left : {10.0f, -10.0f, -30.0f})
-            {
+            for (const float left : {10.0f, -10.0f, -30.0f}) {
                 canvas.fillRect(left, -25.0f, 10.0f, 50.0f);
             }
             canvas.restore();
@@ -2188,8 +2040,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Shell:
-        {
+        case MobArt::Shell: {
             // Drawn for a radius of 30 and nudged 3 back along its axis: a hinge
             // tab behind, the fan of the shell over it -- a 144 degree arc of the
             // rim closed by three curves through the hinge -- and four ridges
@@ -2235,8 +2086,7 @@ namespace flix
 
             // The ridges, each its own stroke, outermost first.
             canvas.setLineWidth(4.0f);
-            const auto ridge = [&](float x0, float y0, float cy, float x1, float y1)
-            {
+            const auto ridge = [&](float x0, float y0, float cy, float x1, float y1) {
                 canvas.beginPath();
                 canvas.moveTo(x0, y0);
                 canvas.quadraticCurveTo(0.0f, cy, x1, y1);
@@ -2251,8 +2101,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Starfish:
-        {
+        case MobArt::Starfish: {
             // Drawn for a radius of 20: five arms whose tips sit 30 out, joined
             // by curves pulled almost to the centre, filled and ringed twice --
             // a 10-wide ring in the body's 0.9 shade, then a 5-wide one in the
@@ -2284,8 +2133,7 @@ namespace flix
             constexpr double kArmLostBelow[kArms] = {0.0, 0.6, 0.2, 0.4, 0.8};
             /// The spots along an arm: how far out, how big, and how much of
             /// the arm must be left for it to show.
-            struct Spot
-            {
+            struct Spot {
                 double distance, radius, needs;
             };
             constexpr Spot kSpots[] = {{25.0, 2.0, 0.8}, {18.0, 3.0, 0.5}, {9.0, 4.0, 0.0}};
@@ -2301,8 +2149,7 @@ namespace flix
             // length.
             double arm[kArms];
             Vec2 tip[kArms];
-            for (int i = 0; i < kArms; ++i)
-            {
+            for (int i = 0; i < kArms; ++i) {
                 arm[i] = attr.health >= kArmLostBelow[i] ? 1.0 : 0.0;
                 const double reach = 30.0 * (0.5 + 0.5 * arm[i]);
                 tip[i] = Vec2::fromAngle(kTau * i / kArms, reach);
@@ -2310,8 +2157,7 @@ namespace flix
 
             Path2D shape;
             shape.moveTo(static_cast<float>(tip[0].x), static_cast<float>(tip[0].y));
-            for (int i = 1; i <= kArms; ++i)
-            {
+            for (int i = 1; i <= kArms; ++i) {
                 const Vec2 from = tip[i - 1];
                 const Vec2 to = tip[i % kArms];
                 shape.quadraticCurveTo(static_cast<float>((from.x + to.x) * kWaist),
@@ -2334,13 +2180,10 @@ namespace flix
             canvas.stroke(shape);
 
             ui::setFill(canvas, 0xD4766Cu);
-            for (int i = 0; i < kArms; ++i)
-            {
+            for (int i = 0; i < kArms; ++i) {
                 const double angle = kTau * i / kArms;
-                for (const Spot &spot : kSpots)
-                {
-                    if (arm[i] < spot.needs)
-                        continue;
+                for (const Spot& spot : kSpots) {
+                    if (arm[i] < spot.needs) continue;
                     const Vec2 at = Vec2::fromAngle(angle, spot.distance);
                     canvas.fillCircle(static_cast<float>(at.x), static_cast<float>(at.y),
                                       static_cast<float>(spot.radius));
@@ -2351,8 +2194,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Jellyfish:
-        {
+        case MobArt::Jellyfish: {
             // Drawn for a radius of 50: eight tentacles trailing from just inside
             // the bell, then the bell over them -- an opaque white rim and a
             // half-clear white disc. florr drops the renderer's opacity to 0.7
@@ -2372,8 +2214,7 @@ namespace flix
             // translucent ones cross they do not merge into one.
             roundStrokes(canvas, 7.0);
             ui::setStroke(canvas, 0xFFFFFFu, 178.0 / 255.0);
-            for (int i = 0; i < 8; ++i)
-            {
+            for (int i = 0; i < 8; ++i) {
                 const double spoke = kTau * i / 8;
                 const double phase = attr.clockMs * 0.003 + 37.0 * i;
                 const double sway = 0.5 * std::sin(std::fmod(phase, kTau));
@@ -2397,8 +2238,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Dandelion:
-        {
+        case MobArt::Dandelion: {
             // Drawn for a radius of 25: a white head ringed in its 0.9 shade
             // over the roots of ten dark stems.
             //
@@ -2426,14 +2266,11 @@ namespace flix
             roundStrokes(canvas, 7.0);
             ui::setStroke(canvas, 0x333333u);
             std::uint32_t draw = attr.seed & 0x7FFFu;
-            if (draw == 0)
-                draw = 1;
+            if (draw == 0) draw = 1;
             canvas.beginPath();
-            for (int i = 0; i < kStems; ++i)
-            {
+            for (int i = 0; i < kStems; ++i) {
                 float reach = kSeedDistance;
-                if (attr.inWorld)
-                {
+                if (attr.inWorld) {
                     draw = minstdStep(draw, 16807u);
                     reach = kStemRoot + minstdUnit(draw) * 6.0f;
                 }
@@ -2451,10 +2288,8 @@ namespace flix
             ui::setFill(canvas, head);
             canvas.fillCircle(0.0f, 0.0f, 23.5f);
 
-            if (!attr.inWorld)
-            {
-                for (int i = 0; i < kStems; ++i)
-                {
+            if (!attr.inWorld) {
+                for (int i = 0; i < kStems; ++i) {
                     const float angle = static_cast<float>(kTau * i / kStems);
                     const float x = std::cos(angle) * kSeedDistance;
                     const float y = std::sin(angle) * kSeedDistance;
@@ -2469,8 +2304,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Fly:
-        {
+        case MobArt::Fly: {
             // A grey disc of radius 14 with a pair of pale wings over its back.
             // florr sizes the fly from its rarity alone rather than the entity's
             // radius, at 1x for a common one, so the disc IS the design radius.
@@ -2493,8 +2327,7 @@ namespace flix
         }
 
         case MobArt::Leafbug:
-        case MobArt::LeafbugShiny:
-        {
+        case MobArt::LeafbugShiny: {
             // Drawn for a radius of 20. A leaf for a body -- an outline, a fill
             // and five veins, all SVG paths florr ships -- on eight dark legs,
             // with two curled antennae at its tip.
@@ -2560,20 +2393,16 @@ namespace flix
             ui::setStroke(canvas, 0x333333u);
             const double stride = attr.distance * kGaitRadiansPerUnitWalked;
             canvas.beginPath();
-            for (const double side : {-1.0, 1.0})
-            {
-                for (int k = 0; k < 4; ++k)
-                {
-                    double angle = kLegRest[k] -
-                                   0.2 * std::cos(side * kPi * 0.5 + k * kPi * 0.5 + stride);
-                    if (side < 0)
-                        angle = -kPi - angle;
+            for (const double side : {-1.0, 1.0}) {
+                for (int k = 0; k < 4; ++k) {
+                    double angle =
+                        kLegRest[k] - 0.2 * std::cos(side * kPi * 0.5 + k * kPi * 0.5 + stride);
+                    if (side < 0) angle = -kPi - angle;
                     const double x = std::sin(angle) * 37.0;
                     const double y = std::cos(angle) * 37.0;
                     canvas.moveTo(0.0f, 0.0f);
-                    canvas.quadraticCurveTo(static_cast<float>(x * 0.8),
-                                            static_cast<float>(y * 0.5), static_cast<float>(x),
-                                            static_cast<float>(y));
+                    canvas.quadraticCurveTo(static_cast<float>(x * 0.8), static_cast<float>(y * 0.5),
+                                            static_cast<float>(x), static_cast<float>(y));
                 }
             }
             canvas.stroke();
@@ -2586,8 +2415,7 @@ namespace flix
             // The one rooted on -y turns toward +y and its twin the other way.
             const double sway = clawBeat(attr);
             ui::setFill(canvas, antennaColor);
-            for (int i = 0; i < 2; ++i)
-            {
+            for (int i = 0; i < 2; ++i) {
                 const double side = i == 0 ? 1.0 : -1.0;
                 canvas.save();
                 canvas.translate(kAntennaRootX, kAntennaRootY[i]);
@@ -2606,15 +2434,14 @@ namespace flix
             ui::setFill(canvas, leaf);
             canvas.fill(body);
             ui::setFill(canvas, rim);
-            for (const Path2D &vein : veins)
+            for (const Path2D& vein : veins)
                 canvas.fill(vein);
 
             canvas.restore();
             break;
         }
 
-        case MobArt::Mantis:
-        {
+        case MobArt::Mantis: {
             // Drawn for a radius of 20. Six legs drawn in code under the body,
             // and the body itself from an illustration in its own coordinates,
             // which florr centres by translating (-130, -121.653): a long oval
@@ -2661,21 +2488,17 @@ namespace flix
             ui::setStroke(canvas, 0x333333u);
             roundStrokes(canvas, 5.0);
             const double stride = attr.distance * kGaitRadiansPerUnitWalked + 2.0;
-            for (const double side : {-1.0, 1.0})
-            {
-                for (int k = 0; k < 3; ++k)
-                {
+            for (const double side : {-1.0, 1.0}) {
+                for (int k = 0; k < 3; ++k) {
                     double angle =
                         kLegRest[k] - 0.2 * std::cos(side * kPi * 0.5 + kLegPhase[k] + stride);
-                    if (side < 0)
-                        angle = -kPi - angle;
+                    if (side < 0) angle = -kPi - angle;
                     const double x = std::sin(angle) * 37.0;
                     const double y = std::cos(angle) * 37.0;
                     canvas.beginPath();
                     canvas.moveTo(0.0f, 0.0f);
-                    canvas.quadraticCurveTo(static_cast<float>(x * 0.8),
-                                            static_cast<float>(y * 0.5), static_cast<float>(x),
-                                            static_cast<float>(y));
+                    canvas.quadraticCurveTo(static_cast<float>(x * 0.8), static_cast<float>(y * 0.5),
+                                            static_cast<float>(x), static_cast<float>(y));
                     canvas.stroke();
                 }
             }
@@ -2690,22 +2513,21 @@ namespace flix
             canvas.fill(body);
 
             roundStrokes(canvas, 3.2);
-            for (const Path2D &crease : creases)
+            for (const Path2D& crease : creases)
                 canvas.stroke(crease);
             canvas.stroke(spine);
 
             // The feelers are slivers florr only ever outlines.
             ui::setStroke(canvas, 0x353535u);
             roundStrokes(canvas, 2.677);
-            for (const Path2D &feeler : feelers)
+            for (const Path2D& feeler : feelers)
                 canvas.stroke(feeler);
 
             canvas.restore();
             break;
         }
 
-        case MobArt::Bush:
-        {
+        case MobArt::Bush: {
             // Drawn for a radius of 30: a five-lobed leaf rosette -- florr's SVG
             // asset, ringed in the leaf's rim colour -- with a vein down each
             // lobe and a spray of small veins either side of it. The leafbug's
@@ -2722,7 +2544,7 @@ namespace flix
                 "3.193.714 6.698.961 10.082.404 7.206-1.186 10.487-3.266 11.093-5.133z");
             // Filled one at a time, as florr does, so two veins that cross can
             // never cancel each other's winding.
-            static constexpr const char *kVeins[25] = {
+            static constexpr const char* kVeins[25] = {
                 "M139.185 112.312c.58-.238 1.238-.062 1.522.495.284.557.038 1.194-.495 1.522"
                 "l-7.844 4.836c-.884.545-2.057.104-2.528-.821-.471-.925-.139-2.134.821-2.528z",
                 "M134.48 126.79c.33.533.966.778 1.523.494.557-.284.733-.944.495-1.523l-3.504"
@@ -2774,10 +2596,9 @@ namespace flix
                 "M108.096 102.613c-.46-.112-.784-.511-.71-.978.074-.466.506-.746.978-.71l6.935"
                 ".527c.782.06 1.302.85 1.18 1.624-.123.774-.862 1.364-1.624 1.179z",
             };
-            static const std::vector<Path2D> veins = []
-            {
+            static const std::vector<Path2D> veins = [] {
                 std::vector<Path2D> out;
-                for (const char *d : kVeins)
+                for (const char* d : kVeins)
                     out.push_back(svgPathData(d));
                 return out;
             }();
@@ -2795,15 +2616,14 @@ namespace flix
             ui::setFill(canvas, bodyColor(attr, 0x32A852u));
             canvas.fill(body);
             ui::setFill(canvas, rim);
-            for (const Path2D &vein : veins)
+            for (const Path2D& vein : veins)
                 canvas.fill(vein);
 
             canvas.restore();
             break;
         }
 
-        case MobArt::Roach:
-        {
+        case MobArt::Roach: {
             // Drawn for a radius of 20, and drawn from an illustration rather
             // than in code: every part is a path in the artwork's own
             // coordinates, which florr centres by translating (-128, -138.5). A
@@ -2857,8 +2677,7 @@ namespace flix
             // The two oval marks on the back, each tilted 0.44 rad away from
             // the body's axis.
             ui::setFill(canvas, bodyRim);
-            for (int i = 0; i < 2; ++i)
-            {
+            for (int i = 0; i < 2; ++i) {
                 const float tilt = i == 0 ? 0.4399999976158142f : -0.4399999976158142f;
                 canvas.beginPath();
                 canvas.ellipse(134.78f, i == 0 ? 132.246f : 144.752f, 3.139f, 4.627f, tilt, 0.0f,
@@ -2875,8 +2694,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Moth:
-        {
+        case MobArt::Moth: {
             // Drawn for a radius of 25: a dark disc with a lighter one inside
             // it, no outline, the bee's feelers set back by 8, and the fly's
             // wings in white, half again as large and nudged forward.
@@ -2910,8 +2728,7 @@ namespace flix
         }
 
         case MobArt::Firefly:
-        case MobArt::FireflyMagic:
-        {
+        case MobArt::FireflyMagic: {
             // Drawn for a radius of 25, everything 4 units forward of the mob's
             // centre. A lantern of an abdomen with one dark band across it, two
             // translucent wings, a round head, and over all of it a soft disc of
@@ -2957,8 +2774,7 @@ namespace flix
             canvas.save();
             canvas.scale(1.2999999523162842f, 1.2999999523162842f);
             ui::setFill(canvas, 0xEEEEEEu, 127.0 / 255.0);
-            for (const double side : {-1.0, 1.0})
-            {
+            for (const double side : {-1.0, 1.0}) {
                 canvas.save();
                 canvas.rotate(static_cast<float>(side * 0.3141592653589793 * beat));
                 canvas.beginPath();
@@ -2980,12 +2796,10 @@ namespace flix
 
             // --- light -----------------------------------------------------
             // About the abdomen, at a third of the renderer's opacity.
-            if (attr.inWorld)
-            {
+            if (attr.inWorld) {
                 const double reach = 35.0 + 15.0 * std::sin(std::fmod(attr.clockMs * 0.005, kTau));
                 canvas.beginPath();
-                canvas.arc(-12.0f, 0.0f, static_cast<float>(reach), 0.0f,
-                           static_cast<float>(kTau));
+                canvas.arc(-12.0f, 0.0f, static_cast<float>(reach), 0.0f, static_cast<float>(kTau));
                 ui::setFill(canvas, light, 76.0 / 255.0);
                 canvas.fill();
             }
@@ -2994,8 +2808,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Dummy:
-        {
+        case MobArt::Dummy: {
             // florr draws its dummy with the code it draws a player's flower
             // with, set to a grey face that never changes its expression: a grey
             // disc ringed in its 0.9 shade, two black button eyes, each a tall
@@ -3020,12 +2833,10 @@ namespace flix
             canvas.fillCircle(0.0f, 0.0f, 23.5f);
 
             const bool dead = attr.health <= 0.0;
-            for (const double side : {-1.0, 1.0})
-            {
+            for (const double side : {-1.0, 1.0}) {
                 canvas.save();
                 canvas.translate(static_cast<float>(side * 7.0), -5.0f);
-                if (dead)
-                {
+                if (dead) {
                     // A dead eye's cross: two strokes 4 out along each diagonal.
                     constexpr float r = 4.0f;
                     roundStrokes(canvas, 3.0);
@@ -3038,9 +2849,7 @@ namespace flix
                     canvas.moveTo(r, -r);
                     canvas.lineTo(-r, r);
                     canvas.stroke();
-                }
-                else
-                {
+                } else {
                     canvas.scale(1.0f, static_cast<float>(kEyeStretch));
                     ui::setFill(canvas, kInk);
                     canvas.fillCircle(0.0f, 0.0f, static_cast<float>(kEyeRadius));
@@ -3072,8 +2881,7 @@ namespace flix
 
         case MobArt::TermiteBaby:
         case MobArt::TermiteWorker:
-        case MobArt::TermiteSoldier:
-        {
+        case MobArt::TermiteSoldier: {
             // florr's ants in termite gold, drawn for a radius of 17.5 (the
             // baby) or 20: a head with two mandibles, a worker adds an
             // abdomen behind it, a soldier wings over that. Every part is a
@@ -3086,8 +2894,7 @@ namespace flix
             const std::uint32_t rim = rimColor(attr, 0xA1822Du);
             const std::uint32_t fill = bodyColor(attr, 0xC7A138u);
             const bool baby = art == MobArt::TermiteBaby;
-            const auto segment = [&canvas, rim, fill](float x, float r)
-            {
+            const auto segment = [&canvas, rim, fill](float x, float r) {
                 ui::setFill(canvas, fill);
                 ui::setStroke(canvas, rim);
                 canvas.beginPath();
@@ -3102,13 +2909,10 @@ namespace flix
             roundStrokes(canvas, 7.0);
 
             const float pinch = static_cast<float>(clawBeat(attr));
-            if (!baby)
-                segment(-8.0f, 10.0f);
-            if (art == MobArt::TermiteSoldier)
-            {
+            if (!baby) segment(-8.0f, 10.0f);
+            if (art == MobArt::TermiteSoldier) {
                 ui::setFill(canvas, 0xEEEEEEu, 127.0 / 255.0);
-                for (const double side : {-1.0, 1.0})
-                {
+                for (const double side : {-1.0, 1.0}) {
                     canvas.save();
                     canvas.rotate(static_cast<float>(side * kPi / 10.0 * pinch));
                     canvas.beginPath();
@@ -3123,8 +2927,7 @@ namespace flix
             const float head = baby ? 0.0f : 8.0f;
             ui::setStroke(canvas, 0x292929u);
             canvas.beginPath();
-            for (const float side : {-1.0f, 1.0f})
-            {
+            for (const float side : {-1.0f, 1.0f}) {
                 canvas.moveTo(head, 7.0f * side);
                 canvas.lineTo(head + 15.0f, (10.0f - pinch) * side);
                 canvas.lineTo(head + 22.0f, (5.0f - pinch) * side);
@@ -3137,8 +2940,7 @@ namespace flix
             break;
         }
 
-        case MobArt::TermiteOvermind:
-        {
+        case MobArt::TermiteOvermind: {
             // Drawn for a radius of 14: one round head ringed 3 wide, and two
             // small curved mandibles under it, set 4 forward, twitching half
             // a unit on the claw beat.
@@ -3150,11 +2952,9 @@ namespace flix
 
             ui::setStroke(canvas, 0x292929u);
             canvas.beginPath();
-            for (const float side : {-1.0f, 1.0f})
-            {
+            for (const float side : {-1.0f, 1.0f}) {
                 canvas.moveTo(4.0f, 3.5f * side);
-                canvas.quadraticCurveTo(9.5f, (5.0f - pinch) * side, 15.0f,
-                                        (2.5f - pinch) * side);
+                canvas.quadraticCurveTo(9.5f, (5.0f - pinch) * side, 15.0f, (2.5f - pinch) * side);
             }
             canvas.stroke();
 
@@ -3172,8 +2972,7 @@ namespace flix
         case MobArt::TermiteMound:
         case MobArt::TermiteEgg:
         case MobArt::AntEgg:
-        case MobArt::FireAntEgg:
-        {
+        case MobArt::FireAntEgg: {
             // Discs and nothing else, florr's colours. The mound is the ant
             // hole's three rings -- the full radius, two thirds and one third
             // of it, each a darker clay; an egg a shell with a pale yolk four
@@ -3182,45 +2981,34 @@ namespace flix
             // ant's a pinker pair. A summoned one is the yellow: a mound
             // ringed as gardn's ant hole cuts its rings from its base, an egg
             // a yellow yolk in that yellow's outline.
-            const auto disc = [&canvas](std::uint32_t color, double r)
-            {
+            const auto disc = [&canvas](std::uint32_t color, double r) {
                 ui::setFill(canvas, color);
                 canvas.beginPath();
                 canvas.arc(0.0f, 0.0f, static_cast<float>(r), 0.0f, static_cast<float>(kTau));
                 canvas.fill();
             };
-            if (attr.pet && art == MobArt::TermiteMound)
-            {
+            if (attr.pet && art == MobArt::TermiteMound) {
                 disc(kPetBodyColor, attr.radius);
                 disc(outlineOf(kPetBodyColor), attr.radius * 2 / 3);
                 disc(ui::shade(kPetBodyColor, 0.6), attr.radius / 3);
-            }
-            else if (attr.pet)
-            {
+            } else if (attr.pet) {
                 disc(outlineOf(kPetBodyColor), attr.radius);
                 disc(kPetBodyColor, attr.radius * 0.8);
-            }
-            else if (art == MobArt::TermiteMound)
-            {
+            } else if (art == MobArt::TermiteMound) {
                 disc(0xA39D43u, attr.radius);
                 disc(0x858033u, attr.radius * 2 / 3);
                 disc(0x605D28u, attr.radius / 3);
-            }
-            else if (art == MobArt::FireAntEgg)
-            {
+            } else if (art == MobArt::FireAntEgg) {
                 disc(0xCFA995u, attr.radius);
                 disc(0xFFD1B8u, attr.radius * 0.8);
-            }
-            else
-            {
+            } else {
                 disc(0xCFC295u, attr.radius);
                 disc(0xFFF0B8u, attr.radius * 0.8);
             }
             break;
         }
 
-        case MobArt::BeetleNazar:
-        {
+        case MobArt::BeetleNazar: {
             // florr's nazar beetle, drawn for a radius of 40: the beetle's
             // mandibles closing on the claw beat, a rounder shell in the nazar
             // petal's blue inside a 7-wide ring of 0.9 of it, and the petal's
@@ -3230,7 +3018,8 @@ namespace flix
                 svgPathData("M -10 15 Q 15 30 35 15 Q 15 20 -10 5 Z"),
                 svgPathData("M -10 -15 Q 15 -30 35 -15 Q 15 -20 -10 -5 Z"),
             };
-            static const Path2D shell = svgPathData("M0-39Q39-39 39 0 39 39 0 39-39 39-39 0-39-39 0-39Z");
+            static const Path2D shell =
+                svgPathData("M0-39Q39-39 39 0 39 39 0 39-39 39-39 0-39-39 0-39Z");
             static const Path2D sclera = svgPathData(
                 "M29.994 18c0 3.314-1.092 6.559-3.264 8.73s-5.417 2.798-8.73 2.798-6.089-1.096-8.261-3."
                 "267S6.312 21.314 6.312 18s.9-6.445 3.071-8.617S14.686 5.608 18 5.608s6.203 1.846 8.375"
@@ -3250,8 +3039,7 @@ namespace flix
             ui::setFill(canvas, 0x333333u);
             ui::setStroke(canvas, 0x333333u);
             roundStrokes(canvas, 7.0);
-            for (int i = 0; i < 2; ++i)
-            {
+            for (int i = 0; i < 2; ++i) {
                 canvas.save();
                 canvas.translate(35.0f, 0.0f);
                 canvas.rotate(static_cast<float>(i == 0 ? -close : close));
@@ -3282,8 +3070,7 @@ namespace flix
         }
 
         case MobArt::BeetleMummy:
-        case MobArt::BeetlePharaoh:
-        {
+        case MobArt::BeetlePharaoh: {
             // florr's pyramid beetles, one painter for both (0x1007213e0),
             // drawn for a radius of 40: the beetle's mandibles, its shell in
             // undead green with the seam and six dimples in 0.9 of it, and
@@ -3295,64 +3082,76 @@ namespace flix
                 svgPathData("M -10 15 Q 15 30 35 15 Q 15 20 -10 5 Z"),
                 svgPathData("M -10 -15 Q 15 -30 35 -15 Q 15 -20 -10 -5 Z"),
             };
-            static const Path2D shell = svgPathData("M0-30Q40-30 40 0 40 30 0 30-40 30-40 0-40-30 0-30Z");
+            static const Path2D shell =
+                svgPathData("M0-30Q40-30 40 0 40 30 0 30-40 30-40 0-40-30 0-30Z");
             static const Path2D seam = svgPathData("M-20 0Q0 -3 20 0");
             static const Path2D wraps[] = {
-                svgPathData("M45 33.833c-.626 0-1.24.01-1.846.026l13.965 40.98c2.832-.723 5.298-1.751 7.396"
-                            "-3.094L51.718 34.193a59.444 59.444 0 0 0-6.718-.36z"),
-                svgPathData("M49.226 33.97 39.37 75.917a61.55 61.55 0 0 0 5.63.248 70 70 0 0 0 2.542-.05l9."
-                            "62-40.944c-2.385-.613-5.033-1.01-7.935-1.2Zm-9.002.035c-3.061.232-5.829.702-8."
-                            "302 1.416l-5.545 36.865c2.19 1.25 4.747 2.187 7.664 2.827z"),
-                svgPathData("m61.92 36.837-3.44 37.621c2.796-.847 5.207-2.014 7.22-3.525.432-.324.837-.669 "
-                            "1.23-1.023l2.472-27.038a16.881 16.881 0 0 0-3.701-3.804 20.818 20.818 0 0 0-3."
-                            "781-2.23zm-35.268.727c-.833.459-1.621.956-2.352 1.504a16.794 16.794 0 0 0-4.47"
-                            "8 5.02L25.5 71.754c2.456 1.569 5.412 2.709 8.87 3.434z"),
+                svgPathData(
+                    "M45 33.833c-.626 0-1.24.01-1.846.026l13.965 40.98c2.832-.723 5.298-1.751 7.396"
+                    "-3.094L51.718 34.193a59.444 59.444 0 0 0-6.718-.36z"),
+                svgPathData(
+                    "M49.226 33.97 39.37 75.917a61.55 61.55 0 0 0 5.63.248 70 70 0 0 0 2.542-.05l9."
+                    "62-40.944c-2.385-.613-5.033-1.01-7.935-1.2Zm-9.002.035c-3.061.232-5.829.702-8."
+                    "302 1.416l-5.545 36.865c2.19 1.25 4.747 2.187 7.664 2.827z"),
+                svgPathData(
+                    "m61.92 36.837-3.44 37.621c2.796-.847 5.207-2.014 7.22-3.525.432-.324.837-.669 "
+                    "1.23-1.023l2.472-27.038a16.881 16.881 0 0 0-3.701-3.804 20.818 20.818 0 0 0-3."
+                    "781-2.23zm-35.268.727c-.833.459-1.621.956-2.352 1.504a16.794 16.794 0 0 0-4.47"
+                    "8 5.02L25.5 71.754c2.456 1.569 5.412 2.709 8.87 3.434z"),
             };
             static const Path2D headdress[] = {
-                svgPathData("M76.268 34.156c-.106-.968-.57-2.98-1.031-4.398C69.47 28.2 62.569 27.441 55 27."
-                            "441c-7.569 0-14.47.76-20.237 2.317-.462 1.419-.925 3.43-1.03 4.398 5.5-1.312 1"
-                            "2.892-2.25 21.267-2.25s15.768.938 21.268 2.25zM70.87 67.272c1.01-1.167 1.953-2"
-                            ".605 2.704-4.075-4.813.125-12.2.375-18.575.375s-13.762-.25-18.575-.375c.751 1."
-                            "47 1.695 2.908 2.704 4.075 3.665.375 8.746.578 15.871.578s12.206-.203 15.871-."
-                            "578z"),
-                svgPathData("m68.56 28.38.127 4.4m-9.124-5.243V32m-18.124-3.62-.126 4.4m9.124-5.243V32m8.12"
-                            "6 31.55-.065 4.282m7.313-4.423-.377 4.243M51.437 63.55l.065 4.282M44.19 63.41l"
-                            ".377 4.243"),
-                svgPathData("M74.117 42.219c1.804 1.648 4.011 8.675 4.633 12.345.393 2.325-.242 3.375-1.255"
-                            " 4.45-1.014 1.075-2.286 2.073-2.838 3.337l-1.255 2.868c-.584 1.333-1.112 3.543"
-                            "-2.717 3.568l-3.073.049-.701-10.125c-2.57.322-7.322.655-11.911.655-4.59 0-9.34"
-                            "1-.333-11.91-.655l-.702 10.125-3.073-.049c-1.605-.025-2.133-2.235-2.717-3.568l"
-                            "-1.255-2.868c-.552-1.264-1.824-2.262-2.838-3.337-1.013-1.075-1.648-2.125-1.255"
-                            "-4.45.622-3.67 2.829-10.697 4.633-12.345 1.804-1.648 9.209-5.214 19.117-5.214 "
-                            "9.908 0 17.313 3.566 19.117 5.214z"),
-                svgPathData("M76.646 47.002c.439 1.18.845 2.443 1.19 3.662l-7.262.398 1.506-3.757zm2.02 7.1"
-                            "1c.029.152.06.31.084.452.225 1.328.112 2.237-.213 2.975l-11.285.56 1.904-3.497"
-                            "ZM76 60.513c-.552.572-1.05 1.165-1.344 1.836l-.535 1.226-6.851.315-.217-3.12zm"
-                            "-2.963 5.615c-.483 1.243-1.077 2.638-2.351 2.658l-3.075.049-.181-2.62zM57.162 "
-                            "37.066c1.596.084 3.117.255 4.545.49L59.1 59.284a108.01 108.01 0 0 1-3.098.074z"
-                            "m8.557 1.37c1.79.49 3.354 1.052 4.648 1.619l-5.644 18.884c-.913.081-1.932.154-"
-                            "3.026.22zm-32.365 8.566a49.122 49.122 0 0 0-1.19 3.662l7.262.398-1.506-3.757zm"
-                            "-2.02 7.11c-.029.152-.06.31-.084.452-.225 1.328-.112 2.237.213 2.975l11.285.56"
-                            "-1.904-3.497ZM34 60.513c.552.572 1.05 1.165 1.344 1.836l.535 1.226 6.851.315.2"
-                            "17-3.12zm2.963 5.615c.483 1.243 1.077 2.638 2.351 2.658l3.075.049.181-2.62zm15"
-                            ".875-29.063a41.228 41.228 0 0 0-4.545.49L50.9 59.284c1.017.039 2.054.064 3.098"
-                            ".074zm-8.557 1.37a34.169 34.169 0 0 0-4.648 1.619l5.644 18.884c.913.081 1.932."
-                            "154 3.026.22z"),
+                svgPathData(
+                    "M76.268 34.156c-.106-.968-.57-2.98-1.031-4.398C69.47 28.2 62.569 27.441 55 27."
+                    "441c-7.569 0-14.47.76-20.237 2.317-.462 1.419-.925 3.43-1.03 4.398 5.5-1.312 1"
+                    "2.892-2.25 21.267-2.25s15.768.938 21.268 2.25zM70.87 67.272c1.01-1.167 1.953-2"
+                    ".605 2.704-4.075-4.813.125-12.2.375-18.575.375s-13.762-.25-18.575-.375c.751 1."
+                    "47 1.695 2.908 2.704 4.075 3.665.375 8.746.578 15.871.578s12.206-.203 15.871-."
+                    "578z"),
+                svgPathData(
+                    "m68.56 28.38.127 4.4m-9.124-5.243V32m-18.124-3.62-.126 4.4m9.124-5.243V32m8.12"
+                    "6 31.55-.065 4.282m7.313-4.423-.377 4.243M51.437 63.55l.065 4.282M44.19 63.41l"
+                    ".377 4.243"),
+                svgPathData(
+                    "M74.117 42.219c1.804 1.648 4.011 8.675 4.633 12.345.393 2.325-.242 3.375-1.255"
+                    " 4.45-1.014 1.075-2.286 2.073-2.838 3.337l-1.255 2.868c-.584 1.333-1.112 3.543"
+                    "-2.717 3.568l-3.073.049-.701-10.125c-2.57.322-7.322.655-11.911.655-4.59 0-9.34"
+                    "1-.333-11.91-.655l-.702 10.125-3.073-.049c-1.605-.025-2.133-2.235-2.717-3.568l"
+                    "-1.255-2.868c-.552-1.264-1.824-2.262-2.838-3.337-1.013-1.075-1.648-2.125-1.255"
+                    "-4.45.622-3.67 2.829-10.697 4.633-12.345 1.804-1.648 9.209-5.214 19.117-5.214 "
+                    "9.908 0 17.313 3.566 19.117 5.214z"),
+                svgPathData(
+                    "M76.646 47.002c.439 1.18.845 2.443 1.19 3.662l-7.262.398 1.506-3.757zm2.02 7.1"
+                    "1c.029.152.06.31.084.452.225 1.328.112 2.237-.213 2.975l-11.285.56 1.904-3.497"
+                    "ZM76 60.513c-.552.572-1.05 1.165-1.344 1.836l-.535 1.226-6.851.315-.217-3.12zm"
+                    "-2.963 5.615c-.483 1.243-1.077 2.638-2.351 2.658l-3.075.049-.181-2.62zM57.162 "
+                    "37.066c1.596.084 3.117.255 4.545.49L59.1 59.284a108.01 108.01 0 0 1-3.098.074z"
+                    "m8.557 1.37c1.79.49 3.354 1.052 4.648 1.619l-5.644 18.884c-.913.081-1.932.154-"
+                    "3.026.22zm-32.365 8.566a49.122 49.122 0 0 0-1.19 3.662l7.262.398-1.506-3.757zm"
+                    "-2.02 7.11c-.029.152-.06.31-.084.452-.225 1.328-.112 2.237.213 2.975l11.285.56"
+                    "-1.904-3.497ZM34 60.513c.552.572 1.05 1.165 1.344 1.836l.535 1.226 6.851.315.2"
+                    "17-3.12zm2.963 5.615c.483 1.243 1.077 2.638 2.351 2.658l3.075.049.181-2.62zm15"
+                    ".875-29.063a41.228 41.228 0 0 0-4.545.49L50.9 59.284c1.017.039 2.054.064 3.098"
+                    ".074zm-8.557 1.37a34.169 34.169 0 0 0-4.648 1.619l5.644 18.884c.913.081 1.932."
+                    "154 3.026.22z"),
                 svgPathData("m35.883 42.219 5.101 12.734M74.117 42.22l-5.101 12.734"),
-                svgPathData("m42.866 61.927-.478 6.909-3.073-.049c-1.605-.025-2.133-2.235-2.717-3.568l-1.25"
-                            "5-2.868c-.552-1.264-1.824-2.262-2.838-3.337-1.013-1.075-1.648-2.125-1.255-4.45"
-                            ".622-3.67 2.829-10.697 4.633-12.345 1.804-1.648 9.209-5.214 19.117-5.214 9.908"
-                            " 0 17.313 3.566 19.117 5.214 1.804 1.648 4.011 8.675 4.633 12.345.393 2.325-.2"
-                            "42 3.375-1.255 4.45-1.014 1.075-2.286 2.073-2.838 3.337l-1.255 2.868c-.584 1.3"
-                            "33-1.112 3.543-2.717 3.568l-3.073.049-.478-6.909"),
-                svgPathData("m66.91 58.71.224 3.217 1.426-1.313.456-5.66c-2.939.264-8 .727-14.016.727-6.017"
-                            " 0-11.077-.463-14.016-.728l.456 5.66 1.426 1.314.223-3.216c2.57.322 7.322.655 "
-                            "11.911.655 4.59 0 9.341-.333 11.91-.655z"),
-                svgPathData("M49.944 54.185c.086 1.106 1.655 2.928 2.324 3.558.669.63 1.961 1.623 2.732 1.6"
-                            "23.77 0 2.063-.993 2.732-1.623.67-.63 2.238-2.452 2.324-3.558.086-1.106-1.345-"
-                            "4.35-5.056-4.35-3.711 0-5.142 3.244-5.056 4.35z"),
-                svgPathData("M52.19 52.2c0-1.047.849-2.366 2.81-2.366s2.81 1.319 2.81 2.365c0 1.047-1.51 2."
-                            "578-2.81 2.578s-2.81-1.531-2.81-2.578z"),
+                svgPathData(
+                    "m42.866 61.927-.478 6.909-3.073-.049c-1.605-.025-2.133-2.235-2.717-3.568l-1.25"
+                    "5-2.868c-.552-1.264-1.824-2.262-2.838-3.337-1.013-1.075-1.648-2.125-1.255-4.45"
+                    ".622-3.67 2.829-10.697 4.633-12.345 1.804-1.648 9.209-5.214 19.117-5.214 9.908"
+                    " 0 17.313 3.566 19.117 5.214 1.804 1.648 4.011 8.675 4.633 12.345.393 2.325-.2"
+                    "42 3.375-1.255 4.45-1.014 1.075-2.286 2.073-2.838 3.337l-1.255 2.868c-.584 1.3"
+                    "33-1.112 3.543-2.717 3.568l-3.073.049-.478-6.909"),
+                svgPathData(
+                    "m66.91 58.71.224 3.217 1.426-1.313.456-5.66c-2.939.264-8 .727-14.016.727-6.017"
+                    " 0-11.077-.463-14.016-.728l.456 5.66 1.426 1.314.223-3.216c2.57.322 7.322.655 "
+                    "11.911.655 4.59 0 9.341-.333 11.91-.655z"),
+                svgPathData(
+                    "M49.944 54.185c.086 1.106 1.655 2.928 2.324 3.558.669.63 1.961 1.623 2.732 1.6"
+                    "23.77 0 2.063-.993 2.732-1.623.67-.63 2.238-2.452 2.324-3.558.086-1.106-1.345-"
+                    "4.35-5.056-4.35-3.711 0-5.142 3.244-5.056 4.35z"),
+                svgPathData(
+                    "M52.19 52.2c0-1.047.849-2.366 2.81-2.366s2.81 1.319 2.81 2.365c0 1.047-1.51 2."
+                    "578-2.81 2.578s-2.81-1.531-2.81-2.578z"),
                 svgPathData("M52.773 53.554c.393 4.564 1.16 5.812 2.227 5.812s1.834-1.248 2.227-5.812"),
             };
 
@@ -3364,8 +3163,7 @@ namespace flix
             ui::setFill(canvas, 0x333333u);
             ui::setStroke(canvas, 0x333333u);
             roundStrokes(canvas, 7.0);
-            for (int i = 0; i < 2; ++i)
-            {
+            for (int i = 0; i < 2; ++i) {
                 canvas.save();
                 canvas.translate(35.0f, 0.0f);
                 canvas.rotate(static_cast<float>(i == 0 ? -close : close));
@@ -3382,9 +3180,9 @@ namespace flix
             canvas.stroke(shell);
             canvas.stroke(seam);
             ui::setFill(canvas, mark);
-            constexpr float kDimples[6][2] = {{-17, -12}, {-17, 12}, {0, -15}, {0, 15}, {17, -12}, {17, 12}};
-            for (const auto &d : kDimples)
-            {
+            constexpr float kDimples[6][2] = {{-17, -12}, {-17, 12}, {0, -15},
+                                              {0, 15},    {17, -12}, {17, 12}};
+            for (const auto& d : kDimples) {
                 canvas.beginPath();
                 canvas.arc(d[0], d[1], 5.0f, 0.0f, static_cast<float>(kTau));
                 canvas.fill();
@@ -3392,14 +3190,12 @@ namespace flix
 
             canvas.save();
             canvas.transform(1.53f, 0.0f, 0.0f, 1.53f, -69.15f, -84.15f);
-            for (const Path2D &wrap : wraps)
-            {
+            for (const Path2D& wrap : wraps) {
                 paintSvgParts({{&wrap, 0xE5DAA1u, 0xB7AE81u, 2.333f, true, true, false}});
             }
             canvas.restore();
 
-            if (art == MobArt::BeetlePharaoh)
-            {
+            if (art == MobArt::BeetlePharaoh) {
                 canvas.transform(0.0f, -1.5f, 1.5f, 0.0f, -67.5f, 82.5f);
                 paintSvgParts({
                     {&headdress[0], 0xFFDC06u, 0xCCB005u, 1.366f, false, true, false},
@@ -3419,8 +3215,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Tomb:
-        {
+        case MobArt::Tomb: {
             // florr's tomb (0x1007209e0): a sarcophagus, one document drawn
             // for a radius of 40 at 0.95 and turned a quarter so its head
             // lies along +x -- the wood, its red bands, the lid's rim, the
@@ -3428,31 +3223,37 @@ namespace flix
             // outlined before it is filled. A summon's wood and rim are the
             // yellow and its outline, as every pet's body is.
             static const Path2D tomb[] = {
-                svgPathData("M21.15 61.565c0-13.98 2.715-23.554 7.144-29.99C31.085 11.502 41.481 6.45 55 6."
-                            "45s23.915 5.052 26.706 25.125c4.43 6.436 7.144 16.01 7.144 29.99 0 34.01-16.03"
-                            "9 41.985-33.85 41.985s-33.85-7.975-33.85-41.985z"),
-                svgPathData("M60 17.498a5 5 0 1 1-10 0 5 5 0 0 1 10 0zM22.289 47.381c-.43 2.406-.74 5.016-."
-                            "928 7.826h13.907c.712-3.06 1.761-5.67 3.152-7.826zm-1.127 15.041a90.2 90.2 0 0"
-                            " 0 .381 7.826h12.719a63.037 63.037 0 0 1 0-7.826zm1.465 15.043c.61 2.902 1.4 5"
-                            ".499 2.344 7.826H38.42c-1.39-2.156-2.44-4.766-3.152-7.826Zm65.084-30.084c.43 2"
-                            ".406.74 5.016.928 7.826H74.732c-.712-3.06-1.761-5.67-3.152-7.826Zm1.127 15.041"
-                            "a90.2 90.2 0 0 1-.381 7.826H75.738a63.037 63.037 0 0 0 0-7.826zm-1.465 15.043c"
-                            "-.61 2.902-1.4 5.499-2.344 7.826H71.58c1.39-2.156 2.44-4.766 3.152-7.826z"),
-                svgPathData("M88.85 61.565c0-13.98-2.715-23.554-7.144-29.99C78.915 11.502 68.519 6.45 55 6."
-                            "45s-23.915 5.052-26.706 25.125c-4.43 6.436-7.144 16.01-7.144 29.99 0 34.01 16."
-                            "039 41.985 33.85 41.985s33.85-7.975 33.85-41.985z"),
-                svgPathData("M65.084 49.596c6.263-11.343 5.904-21.337-1.077-29.981 2.54 8.803.679 18.876-5."
-                            "585 30.22zm-20.168 0c-6.263-11.343-5.904-21.337 1.077-29.981-2.54 8.803-.679 1"
-                            "8.876 5.585 30.22z"),
-                svgPathData("M55 39.669c13.333 0 20 8.89 20 26.667 0 17.778-6.667 26.666-20 26.666s-20-8.88"
-                            "8-20-26.666 6.667-26.667 20-26.667z"),
-                svgPathData("M50.113 58.463c.018 3.216 1.849 5.523 2.718 7.344-2.915-.12-5.896-.537-9.123-1"
-                            ".26l.029 4.952c3.442-.814 6.65-1.268 9.808-1.382.87 4.49-.532 9.686-1.96 14.74"
-                            "2l6.83.042c-1.428-5.056-2.83-10.254-1.96-14.743 3.159.114 6.366.57 9.808 1.383"
-                            "l.029-4.954c-3.227.723-6.208 1.14-9.123 1.26.87-1.82 2.7-4.128 2.718-7.344.027"
-                            "-4.8-2.277-8.717-4.887-8.733-2.61.016-4.914 3.893-4.887 8.693zm4.888-5.592c1.3"
-                            "34.007 2.599 2.441 2.582 5.411-.017 2.97-1.248 5.35-2.583 5.342-1.335.008-2.56"
-                            "6-2.413-2.583-5.383-.016-2.97 1.249-5.362 2.584-5.37z"),
+                svgPathData(
+                    "M21.15 61.565c0-13.98 2.715-23.554 7.144-29.99C31.085 11.502 41.481 6.45 55 6."
+                    "45s23.915 5.052 26.706 25.125c4.43 6.436 7.144 16.01 7.144 29.99 0 34.01-16.03"
+                    "9 41.985-33.85 41.985s-33.85-7.975-33.85-41.985z"),
+                svgPathData(
+                    "M60 17.498a5 5 0 1 1-10 0 5 5 0 0 1 10 0zM22.289 47.381c-.43 2.406-.74 5.016-."
+                    "928 7.826h13.907c.712-3.06 1.761-5.67 3.152-7.826zm-1.127 15.041a90.2 90.2 0 0"
+                    " 0 .381 7.826h12.719a63.037 63.037 0 0 1 0-7.826zm1.465 15.043c.61 2.902 1.4 5"
+                    ".499 2.344 7.826H38.42c-1.39-2.156-2.44-4.766-3.152-7.826Zm65.084-30.084c.43 2"
+                    ".406.74 5.016.928 7.826H74.732c-.712-3.06-1.761-5.67-3.152-7.826Zm1.127 15.041"
+                    "a90.2 90.2 0 0 1-.381 7.826H75.738a63.037 63.037 0 0 0 0-7.826zm-1.465 15.043c"
+                    "-.61 2.902-1.4 5.499-2.344 7.826H71.58c1.39-2.156 2.44-4.766 3.152-7.826z"),
+                svgPathData(
+                    "M88.85 61.565c0-13.98-2.715-23.554-7.144-29.99C78.915 11.502 68.519 6.45 55 6."
+                    "45s-23.915 5.052-26.706 25.125c-4.43 6.436-7.144 16.01-7.144 29.99 0 34.01 16."
+                    "039 41.985 33.85 41.985s33.85-7.975 33.85-41.985z"),
+                svgPathData(
+                    "M65.084 49.596c6.263-11.343 5.904-21.337-1.077-29.981 2.54 8.803.679 18.876-5."
+                    "585 30.22zm-20.168 0c-6.263-11.343-5.904-21.337 1.077-29.981-2.54 8.803-.679 1"
+                    "8.876 5.585 30.22z"),
+                svgPathData(
+                    "M55 39.669c13.333 0 20 8.89 20 26.667 0 17.778-6.667 26.666-20 26.666s-20-8.88"
+                    "8-20-26.666 6.667-26.667 20-26.667z"),
+                svgPathData(
+                    "M50.113 58.463c.018 3.216 1.849 5.523 2.718 7.344-2.915-.12-5.896-.537-9.123-1"
+                    ".26l.029 4.952c3.442-.814 6.65-1.268 9.808-1.382.87 4.49-.532 9.686-1.96 14.74"
+                    "2l6.83.042c-1.428-5.056-2.83-10.254-1.96-14.743 3.159.114 6.366.57 9.808 1.383"
+                    "l.029-4.954c-3.227.723-6.208 1.14-9.123 1.26.87-1.82 2.7-4.128 2.718-7.344.027"
+                    "-4.8-2.277-8.717-4.887-8.733-2.61.016-4.914 3.893-4.887 8.693zm4.888-5.592c1.3"
+                    "34.007 2.599 2.441 2.582 5.411-.017 2.97-1.248 5.35-2.583 5.342-1.335.008-2.56"
+                    "6-2.413-2.583-5.383-.016-2.97 1.249-5.362 2.584-5.37z"),
             };
             // Broken open (florr's second document, the branch its flag
             // picks): the same shell outline, filled with the dark of an
@@ -3468,8 +3269,7 @@ namespace flix
             const double s = attr.radius / 40.0;
             canvas.scale(static_cast<float>(s), static_cast<float>(s));
             canvas.transform(0.0f, 0.95f, -0.95f, 0.0f, 52.25f, -52.25f);
-            if (attr.opened)
-            {
+            if (attr.opened) {
                 paintSvgParts({
                     {&tomb[2], wood, rim, 4.667f, false, false, false},
                     {&hollow, 0x655027u, rim, 4.667f, false, false, false},
@@ -3489,8 +3289,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Titan:
-        {
+        case MobArt::Titan: {
             constexpr double kArtRadius = 27.35;
             constexpr int kTeeth = 20;
             constexpr double kToothRoot = 25.53;
@@ -3519,8 +3318,7 @@ namespace flix
             ui::setFill(canvas, kCog);
             canvas.beginPath();
             const double pitch = kTau / kTeeth;
-            for (int i = 0; i < kTeeth; ++i)
-            {
+            for (int i = 0; i < kTeeth; ++i) {
                 const double spoke = pitch * i;
                 const Vec2 top0 = Vec2::fromAngle(spoke - kToothTopHalf, kArtRadius);
                 const Vec2 top1 = Vec2::fromAngle(spoke + kToothTopHalf, kArtRadius);
@@ -3538,12 +3336,10 @@ namespace flix
 
             // The glints travel as a flower's pupils do.
             Vec2 gaze = attr.gaze;
-            if (gaze.lengthSq() > 1.0)
-                gaze = gaze * (1.0 / gaze.length());
+            if (gaze.lengthSq() > 1.0) gaze = gaze * (1.0 / gaze.length());
             const Vec2 glint{gaze.x * kFlowerEyeTravelX, gaze.y * kFlowerEyeTravelY};
 
-            for (const double side : {-1.0, 1.0})
-            {
+            for (const double side : {-1.0, 1.0}) {
                 const double ex = side * kEyeX;
                 // Everything below is clipped under the brow: the line run on
                 // past both ends, and down well below the eye.
@@ -3563,17 +3359,15 @@ namespace flix
 
                 ui::setFill(canvas, kInk);
                 canvas.beginPath();
-                canvas.ellipse(static_cast<float>(ex), static_cast<float>(kEyeY),
-                               static_cast<float>(kEyeRadius),
-                               static_cast<float>(kEyeRadius * kEyeStretch), 0.0f, 0.0f,
-                               static_cast<float>(kTau));
+                canvas.ellipse(
+                    static_cast<float>(ex), static_cast<float>(kEyeY), static_cast<float>(kEyeRadius),
+                    static_cast<float>(kEyeRadius * kEyeStretch), 0.0f, 0.0f, static_cast<float>(kTau));
                 canvas.fill();
                 // The glint, inside the socket.
                 canvas.save();
                 canvas.clip();
                 ui::setFill(canvas, kGlint);
-                canvas.fillCircle(static_cast<float>(ex + glint.x),
-                                  static_cast<float>(kEyeY + glint.y),
+                canvas.fillCircle(static_cast<float>(ex + glint.x), static_cast<float>(kEyeY + glint.y),
                                   static_cast<float>(kEyeRadius));
                 canvas.restore();
                 // A hairline round the socket, in the stretched frame like the
@@ -3586,8 +3380,7 @@ namespace flix
                 ui::setStroke(canvas, kInk);
                 canvas.setLineWidth(0.5f);
                 canvas.beginPath();
-                canvas.arc(0.0f, 0.0f, static_cast<float>(kEyeRadius), 0.0f,
-                           static_cast<float>(kTau));
+                canvas.arc(0.0f, 0.0f, static_cast<float>(kEyeRadius), 0.0f, static_cast<float>(kTau));
                 canvas.closePath();
                 canvas.stroke();
                 canvas.restore();
@@ -3605,8 +3398,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Moon:
-        {
+        case MobArt::Moon: {
             // gardn's moon petal (Client/Assets/Petal.cc): a grey disc, its
             // outline stroked UNDER the fill so only the outer half shows, and
             // ten craters scattered over a square one crater-reach wider than
@@ -3649,8 +3441,7 @@ namespace flix
             ui::setStroke(canvas, 0x7C7C7Cu);
             canvas.setLineWidth(3.0f);
             canvas.beginPath();
-            for (int i = 0; i < kCraters; ++i)
-            {
+            for (int i = 0; i < kCraters; ++i) {
                 const double x = gen.binext() * reach;
                 const double y = gen.binext() * reach;
                 const double r = gen.binext() * 10.0 + 10.0;
@@ -3658,11 +3449,10 @@ namespace flix
                 // draws are spent on the ones that show. Its three rolls are
                 // still taken, so the rest land where gardn puts them.
                 const double clear = kGardnMoonRadius + r + 1.5;
-                if (x * x + y * y >= clear * clear)
-                    continue;
+                if (x * x + y * y >= clear * clear) continue;
                 canvas.moveTo(static_cast<float>(x + r), static_cast<float>(y));
-                canvas.arc(static_cast<float>(x), static_cast<float>(y), static_cast<float>(r),
-                           0.0f, static_cast<float>(kTau));
+                canvas.arc(static_cast<float>(x), static_cast<float>(y), static_cast<float>(r), 0.0f,
+                           static_cast<float>(kTau));
             }
             canvas.stroke();
             canvas.fill();
@@ -3670,8 +3460,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Dice:
-        {
+        case MobArt::Dice: {
             // florr's dice petal (render 0x1006f4530, petal id 67): a white
             // 20-unit square, its outline the same square stroked 3 wide with
             // round joins in the body's 0.9 shade (#CFCFCF), then the face's
@@ -3697,12 +3486,10 @@ namespace flix
             constexpr double kTurn = 0.9;
             constexpr double kRollMs = 700.0;
             constexpr double kSpinDecayPerMs = 0.013388613078852581;
-            struct Pip
-            {
+            struct Pip {
                 float x, y;
             };
-            struct Face
-            {
+            struct Face {
                 int count;
                 Pip pips[6];
             };
@@ -3717,8 +3504,7 @@ namespace flix
 
             int face = 4;
             double spin = 0.0;
-            if (attr.inWorld)
-            {
+            if (attr.inWorld) {
                 const auto roll = [&](std::int64_t window) {
                     std::uint64_t h = static_cast<std::uint64_t>(window) * 0x9E3779B97F4A7C15ull ^
                                       (static_cast<std::uint64_t>(attr.seed) << 32);
@@ -3750,10 +3536,9 @@ namespace flix
 
             ui::setFill(canvas, 0x777777u);
             canvas.beginPath();
-            const Face &pips = kFaces[face];
-            for (int i = 0; i < pips.count; ++i)
-            {
-                const Pip &p = pips.pips[i];
+            const Face& pips = kFaces[face];
+            for (int i = 0; i < pips.count; ++i) {
+                const Pip& p = pips.pips[i];
                 canvas.moveTo(p.x + static_cast<float>(kPip), p.y);
                 canvas.arc(p.x, p.y, static_cast<float>(kPip), 0.0f, static_cast<float>(kTau));
             }
@@ -3762,8 +3547,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Bean:
-        {
+        case MobArt::Bean: {
             // florr's bean petal (client.wasm render func 6135, petal id 117;
             // the native client predates it). One SVG path for the bean; two
             // discs centred (-5.5, 0), r 5 and r 3.5, each intersected with
@@ -3796,8 +3580,7 @@ namespace flix
                 " 5.83-.32.94-.73 1.84-1.25 2.69-.22.37-.46.72-.69 1.04Z");
 
             double turn = kIconTurn;
-            if (attr.inWorld)
-            {
+            if (attr.inWorld) {
                 std::uint64_t h = static_cast<std::uint64_t>(attr.seed) * 0x9E3779B97F4A7C15ull;
                 h ^= h >> 29;
                 turn = static_cast<double>(h % 6283u) / 1000.0 + attr.clockMs * kSpinPerMs;
@@ -3828,8 +3611,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Assembler:
-        {
+        case MobArt::Assembler: {
             // florr's assembler (render 0x100724d40, mob id 75): a machine on
             // a tread, every part an SVG path string of florr's in a 200-unit
             // box centred on the body, scaled so a radius of 90 of those units
@@ -3926,17 +3708,15 @@ namespace flix
             constexpr std::uint32_t kNeedle = 0xFF0000u;
             constexpr double kGearRate = 0.003;
 
-            const auto part = [&canvas](const Path2D &path, std::uint32_t fill,
-                                        std::uint32_t edge, double width)
-            {
+            const auto part = [&canvas](const Path2D& path, std::uint32_t fill, std::uint32_t edge,
+                                        double width) {
                 ui::setFill(canvas, fill);
                 canvas.fill(path);
                 ui::setStroke(canvas, edge);
                 roundStrokes(canvas, width);
                 canvas.stroke(path);
             };
-            const auto edgeOnly = [&canvas](const Path2D &path, std::uint32_t edge, double width)
-            {
+            const auto edgeOnly = [&canvas](const Path2D& path, std::uint32_t edge, double width) {
                 ui::setStroke(canvas, edge);
                 roundStrokes(canvas, width);
                 canvas.stroke(path);
@@ -3950,8 +3730,7 @@ namespace flix
             part(housing, kHousing, kHousingEdge, 3.5);
             const double turn = std::fmod(attr.clockMs * kGearRate, kTau);
             const Vec2 gears[] = {{168.786, 78.736}, {168.106, 114.079}};
-            for (int i = 0; i < 2; ++i)
-            {
+            for (int i = 0; i < 2; ++i) {
                 canvas.save();
                 canvas.translate(static_cast<float>(gears[i].x), static_cast<float>(gears[i].y));
                 canvas.rotate(static_cast<float>(i == 0 ? turn : -turn));
@@ -3973,8 +3752,7 @@ namespace flix
             part(dials, kDial, kPin, 2.0);
             ui::setStroke(canvas, kNeedle);
             roundStrokes(canvas, 2.0);
-            for (int dial = 0; dial < 2; ++dial)
-            {
+            for (int dial = 0; dial < 2; ++dial) {
                 canvas.save();
                 canvas.translate(31.5f, dial == 0 ? 74.25f : 88.75f);
                 canvas.rotate(static_cast<float>(assemblerNeedle(attr.seed, dial, attr.clockMs)));
@@ -3991,8 +3769,7 @@ namespace flix
             break;
         }
 
-        case MobArt::Flower:
-        {
+        case MobArt::Flower: {
             // Only the stand-in: with a world renderer present its flower
             // code paints these (SpriteCache::setRendererPainter). A flower at
             // rest in the mob's own colour, in the radius-25 art space.
@@ -4020,45 +3797,39 @@ namespace flix
             break;
         default:
             assert(!"Mob art not covered!");
-        }
     }
+}
 
-    void paintGarbagePile(Canvas &canvas, std::uint32_t seed, double diameter,
-                          const std::vector<std::uint16_t> &petals,
-                          const GarbagePetalPainter &paintPetal)
-    {
-        if (petals.empty() || !paintPetal || diameter <= 0.0)
-            return;
+void paintGarbagePile(Canvas& canvas, std::uint32_t seed, double diameter,
+                      const std::vector<std::uint16_t>& petals, const GarbagePetalPainter& paintPetal) {
+    if (petals.empty() || !paintPetal || diameter <= 0.0) return;
 
-        // Hashed rather than used raw: ids are small and consecutive, and the
-        // picks below read the seed's low six digits as a fraction of the
-        // petal list, so raw ids would build every pile out of the first few
-        // petals. The browser build seeded on where the mob stood, which
-        // reshuffled it on every push.
-        std::uint32_t h = seed * 374761393u + 0x6A5Du * 668265263u;
-        h = (h ^ (h >> 13)) * 1274126177u;
-        const double hashed = static_cast<double>(h ^ (h >> 16)) / 4294967296.0;
-        const long long pileSeed = static_cast<long long>(hashed * 2147483648.0);
+    // Hashed rather than used raw: ids are small and consecutive, and the
+    // picks below read the seed's low six digits as a fraction of the
+    // petal list, so raw ids would build every pile out of the first few
+    // petals. The browser build seeded on where the mob stood, which
+    // reshuffled it on every push.
+    std::uint32_t h = seed * 374761393u + 0x6A5Du * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    const double hashed = static_cast<double>(h ^ (h >> 16)) / 4294967296.0;
+    const long long pileSeed = static_cast<long long>(hashed * 2147483648.0);
 
-        const int count = 5 + static_cast<int>(((pileSeed % 5) + 5) % 5);
-        const double maxRadius = (diameter * 0.5) * 0.8;
-        for (int i = 0; i < count; ++i)
-        {
-            const long long petalSeed =
-                ((pileSeed + i * 1000LL) % 1000000LL + 1000000LL) % 1000000LL;
-            const std::size_t pick = static_cast<std::size_t>(
-                static_cast<double>(petalSeed) / 1000000.0 * static_cast<double>(petals.size()));
-            const std::uint16_t petal = petals[std::min(pick, petals.size() - 1)];
+    const int count = 5 + static_cast<int>(((pileSeed % 5) + 5) % 5);
+    const double maxRadius = (diameter * 0.5) * 0.8;
+    for (int i = 0; i < count; ++i) {
+        const long long petalSeed = ((pileSeed + i * 1000LL) % 1000000LL + 1000000LL) % 1000000LL;
+        const std::size_t pick = static_cast<std::size_t>(static_cast<double>(petalSeed) / 1000000.0 *
+                                                          static_cast<double>(petals.size()));
+        const std::uint16_t petal = petals[std::min(pick, petals.size() - 1)];
 
-            const double angle = static_cast<double>(i) / count * kTau;
-            const double radius =
-                maxRadius * (0.7 + static_cast<double>(petalSeed % 300) / 1000.0);
-            const double x = std::cos(angle) * radius;
-            const double y = std::sin(angle) * radius + (i % 3) * 3.0;
-            const double rotation = static_cast<double>(petalSeed % 360) * kPi / 180.0;
-            const double size = diameter * (0.6 + static_cast<double>(petalSeed % 200) / 1000.0);
-            paintPetal(canvas, petal, x, y, size, rotation);
-        }
+        const double angle = static_cast<double>(i) / count * kTau;
+        const double radius = maxRadius * (0.7 + static_cast<double>(petalSeed % 300) / 1000.0);
+        const double x = std::cos(angle) * radius;
+        const double y = std::sin(angle) * radius + (i % 3) * 3.0;
+        const double rotation = static_cast<double>(petalSeed % 360) * kPi / 180.0;
+        const double size = diameter * (0.6 + static_cast<double>(petalSeed % 200) / 1000.0);
+        paintPetal(canvas, petal, x, y, size, rotation);
     }
+}
 
 } // namespace flix

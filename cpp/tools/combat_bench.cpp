@@ -49,8 +49,8 @@ double millisSince(Clock::time_point start) {
 double percentile(std::vector<double> samples, double p) {
     if (samples.empty()) return 0.0;
     std::sort(samples.begin(), samples.end());
-    const std::size_t at = std::min(samples.size() - 1,
-                                    static_cast<std::size_t>(p * (samples.size() - 1) + 0.5));
+    const std::size_t at =
+        std::min(samples.size() - 1, static_cast<std::size_t>(p * (samples.size() - 1) + 0.5));
     return samples[at];
 }
 
@@ -98,15 +98,15 @@ void seedAccounts(const std::string& path) {
 /// What the crowd wears: every petal that puts shots in the air, the web
 /// (a ground effect) and the summoners, at the tiers a busy biome carries.
 constexpr const char* const kPetals[] = {
-    "missile", "gas",     "peas",      "grapes",         "magic_peas", "rainbow",
-    "guided_missile",     "magic_missile", "carrot",     "spaceship",  "web",
-    "stick",   "egg",     "missile",   "peas",           "rainbow",
+    "missile",       "gas",     "peas",      "grapes", "magic_peas", "rainbow", "guided_missile",
+    "magic_missile", "carrot",  "spaceship", "web",    "stick",      "egg",     "missile",
+    "peas",          "rainbow",
 };
 constexpr Rarity kRarities[] = {Rarity::Legendary, Rarity::Mythic, Rarity::Ultra, Rarity::Super};
 
 /// What the console keeps around the crowd: shooters and plain fighters.
-constexpr const char* const kMobs[] = {"hornet", "bee", "soldier_ant", "beetle", "ladybug",
-                                       "hornet", "spider", "centipede", "rock"};
+constexpr const char* const kMobs[] = {"hornet", "bee",    "soldier_ant", "beetle", "ladybug",
+                                       "hornet", "spider", "centipede",   "rock"};
 constexpr const char* const kMobRarities[] = {"epic", "legendary", "mythic", "ultra"};
 
 } // namespace
@@ -149,9 +149,8 @@ int main(int argc, char** argv) {
         all.push_back(clients.back().get());
     }
     if (!h.stepUntil(all, [&] {
-            return std::all_of(all.begin(), all.end(), [](NetClient* c) {
-                return c->status() == NetClient::Status::Playing;
-            });
+            return std::all_of(all.begin(), all.end(),
+                               [](NetClient* c) { return c->status() == NetClient::Status::Playing; });
         })) {
         std::printf("clients never reached Playing\n");
         return 1;
@@ -229,7 +228,8 @@ int main(int argc, char** argv) {
             input.aimDistance = 200.0;
             clients[c]->sendInput(input);
         }
-        for (NetClient* c : all) c->poll(0);
+        for (NetClient* c : all)
+            c->poll(0);
         h.server.serviceNetwork(0);
 
         h.clock += net::kTickMillis;
@@ -238,7 +238,8 @@ int main(int argc, char** argv) {
         const double took = millisSince(start);
 
         h.server.serviceNetwork(0);
-        for (NetClient* c : all) c->poll(0);
+        for (NetClient* c : all)
+            c->poll(0);
         // Invulnerability belongs to the body; a flower that somehow went
         // down comes back mortal, so keep re-applying it.
         for (const Entity body : bodies) {
@@ -264,7 +265,8 @@ int main(int argc, char** argv) {
 
     const double n = std::max<double>(1.0, static_cast<double>(tickCost.size()));
     double tickSum = 0;
-    for (const double t : tickCost) tickSum += t;
+    for (const double t : tickCost)
+        tickSum += t;
     std::size_t mobsInWorld = 0;
     {
         Query<MobTag> mobs{world};
@@ -272,16 +274,16 @@ int main(int argc, char** argv) {
     }
     std::printf("players=%d seconds=%.0f mob target=%d %s; mobs in the world at the end: %zu\n",
                 players, seconds, mobTarget, spread ? "spread" : "crowd", mobsInWorld);
-    std::printf("shots in the air: peak %zu, mean %.0f; mobs around the crowd: mean %.0f\n",
-                peakShots, static_cast<double>(shotSum) / n,
-                mobSum / std::max(1.0, n / 30.0));
+    std::printf("shots in the air: peak %zu, mean %.0f; mobs around the crowd: mean %.0f\n", peakShots,
+                static_cast<double>(shotSum) / n, mobSum / std::max(1.0, n / 30.0));
     std::printf("tick ms: mean %.2f  p50 %.2f  p95 %.2f  max %.2f\n\n", tickSum / n,
                 percentile(tickCost, 0.5), percentile(tickCost, 0.95), percentile(tickCost, 1.0));
     std::printf("%-32s %8s %8s %8s\n", "phase", "mean", "p95", "max");
     for (const std::string& name : phaseOrder) {
         const std::vector<double>& samples = phaseCost[name];
         double sum = 0;
-        for (const double t : samples) sum += t;
+        for (const double t : samples)
+            sum += t;
         const double mean = sum / n;
         if (mean < 0.05 && percentile(samples, 1.0) < 1.0) continue;
         std::printf("%-32s %8.2f %8.2f %8.2f\n", name.c_str(), mean, percentile(samples, 0.95),

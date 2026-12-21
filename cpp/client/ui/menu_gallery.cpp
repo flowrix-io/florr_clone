@@ -44,10 +44,10 @@ constexpr double kTitleHeight = 30.0;
 /// Under the title: the progress line and bar, then the rarity tabs over the
 /// columns.
 constexpr double kTitleGap = 34.0;
-constexpr double kProgressTextY = 4.0;   ///< below the title band
+constexpr double kProgressTextY = 4.0; ///< below the title band
 constexpr double kColumnTabH = 5.0;
-constexpr double kColumnTabGap = 4.0;    ///< tab bottom to the first row
-constexpr double kRowBandPad = 3.0;      ///< a row stripe reaches past its cells
+constexpr double kColumnTabGap = 4.0; ///< tab bottom to the first row
+constexpr double kRowBandPad = 3.0;   ///< a row stripe reaches past its cells
 /// The cell the shared item chrome is written in, and the gap the reference
 /// leaves between two of them. The bestiary is a grid of SEPARATE plates, not
 /// the edge-to-edge sheet the panel used to draw: neighbours never share a
@@ -120,13 +120,11 @@ struct GardnMobPicture {
     const char* scaleOf = nullptr;
 };
 constexpr GardnMobPicture kGardnMobPicture[] = {
-    {"baby_ant", 20.1},       {"worker_ant", 23.8},     {"soldier_ant", 26.4},
-    {"bee", 36.4},            {"ladybug", 33.8},        {"beetle", 45.0},
-    {"dark_ladybug", 33.8},   {"hornet", 31.4},         {"cactus", 31.9},
-    {"rock", 34.1},           {"centipede", 44.5},      {"evil_centipede", 44.5},
-    {"desert_centipede", 44.5}, {"sandstorm", 32.0},    {"scorpion", 37.8},
-    {"spider", 37.4},         {"ant_hole", 30.0},       {"queen_ant", 50.6},
-    {"shiny_ladybug", 33.8},  {"wasp", 0.0, "hornet"},
+    {"baby_ant", 20.1},         {"worker_ant", 23.8}, {"soldier_ant", 26.4},   {"bee", 36.4},
+    {"ladybug", 33.8},          {"beetle", 45.0},     {"dark_ladybug", 33.8},  {"hornet", 31.4},
+    {"cactus", 31.9},           {"rock", 34.1},       {"centipede", 44.5},     {"evil_centipede", 44.5},
+    {"desert_centipede", 44.5}, {"sandstorm", 32.0},  {"scorpion", 37.8},      {"spider", 37.4},
+    {"ant_hole", 30.0},         {"queen_ant", 50.6},  {"shiny_ladybug", 33.8}, {"wasp", 0.0, "hornet"},
 };
 
 /// A mob drawn from an SVG document -- its own, or a petal's -- is not
@@ -222,7 +220,7 @@ std::string abbreviateNumber(double value) {
 /// the authored ABSOLUTE rarity instead: every percentage in the tooltip is
 /// the upgrade/downgrade pipeline run forwards from it.
 struct DropDef {
-    std::string type;        ///< as authored; every row that is kept is a petal
+    std::string type; ///< as authored; every row that is kept is a petal
     std::string itemType;
     Rarity rarity = Rarity::Common;
     double probability = 0;
@@ -363,8 +361,8 @@ std::vector<std::vector<DropDef>> loadDropTables() {
     // row of all would overstate every other row on the card.
     for (std::size_t i = 0; i < byMob.size(); ++i) {
         const MobConfig& mob = content().mob(static_cast<std::uint16_t>(i));
-        if (mob.noEggDrop ||
-            (mob.id.size() >= 4 && mob.id.compare(mob.id.size() - 4, 4, "_pet") == 0)) continue;
+        if (mob.noEggDrop || (mob.id.size() >= 4 && mob.id.compare(mob.id.size() - 4, 4, "_pet") == 0))
+            continue;
         const std::string eggId = mob.id + "_egg";
         const std::uint16_t egg = content().petalIndex(eggId);
         if (egg == kInvalidIndex) continue;
@@ -398,7 +396,9 @@ const std::vector<DropDef>& mobDropTable(std::uint16_t mobIndex) {
 /// Crafting success at a tier, as a PERCENTAGE. The shared
 /// `craftSuccessChance` is the same ladder expressed as a fraction; the drop
 /// arithmetic below mixes it with literal 100s and needs this scale.
-double craftPercent(int tier) { return 64.0 / std::pow(2.0, tier); }
+double craftPercent(int tier) {
+    return 64.0 / std::pow(2.0, tier);
+}
 
 /// The tier's column in the drop table, or -1 for a rarity items never take.
 int dropTier(Rarity r) {
@@ -432,11 +432,11 @@ struct DropCell {
     /// the same square only add their probability, exactly as the reference's
     /// object spread keeps the first entry's fields.
     const DropDef* drop = nullptr;
-    double probability = 0;   ///< percent, 0..100
+    double probability = 0; ///< percent, 0..100
 };
 
 struct DropRow {
-    const DropDef* meta = nullptr;   ///< row identity: (type, itemType)
+    const DropDef* meta = nullptr; ///< row identity: (type, itemType)
     std::array<DropCell, kDropTiers> cells{};
 };
 
@@ -456,8 +456,7 @@ struct DropRow {
 /// rules -- so it is asked for as Apex with `universal` set, which swaps in a
 /// bonus row's Universal chance.
 std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
-                                     std::array<bool, kDropTiers>& usedTiers,
-                                     bool universal = false) {
+                                     std::array<bool, kDropTiers>& usedTiers, bool universal = false) {
     std::vector<DropRow> rows;
     const std::vector<DropDef>& fullTable = mobDropTable(mobIndex);
     if (fullTable.empty()) return rows;
@@ -478,8 +477,7 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     // it is the one thing the floor must not lift.
     const int minTier = gradedDropFloor(mobRarity);
 
-    const auto push = [&](const DropDef& drop, Rarity rarity, double probability,
-                          int floorTier = 0) {
+    const auto push = [&](const DropDef& drop, Rarity rarity, double probability, int floorTier = 0) {
         if (probability <= 0) return;
         int column = dropTier(rarity);
         if (column < 0) return;
@@ -528,8 +526,8 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
         const double up =
             std::min(kMaxDropUpgradeChance * 100.0, upgradePercent(base) * upgradeMultiplier);
         // The server only rolls the downgrade when the upgrade missed.
-        const double down = downgradePercent(base) * dropDowngradeMultiplier(mobRarity) *
-                            (100.0 - up) / 100.0;
+        const double down =
+            downgradePercent(base) * dropDowngradeMultiplier(mobRarity) * (100.0 - up) / 100.0;
         const double same = std::max(0.0, 100.0 - up - down);
         std::array<double, kDropTiers> perCopy{};
         const auto land = [&](Rarity rarity, double percent) {
@@ -567,9 +565,9 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     // a tier under the mob 90% of the time.
     const auto addBonusRows = [&] {
         for (const DropDef* drop : bonusRows) {
-            const double chance = clamp(universal ? drop->universalProbability.value_or(drop->probability)
-                                                  : drop->probability,
-                                        0.0, 1.0);
+            const double chance = clamp(
+                universal ? drop->universalProbability.value_or(drop->probability) : drop->probability,
+                0.0, 1.0);
             if (drop->fixedRarity) {
                 push(*drop, drop->rarity, chance * 100.0);
                 continue;
@@ -589,7 +587,8 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     };
 
     if (tier == rarityIndex(Rarity::Common)) {
-        for (const DropDef* drop : table) outcomes(drop->rarity, drop->probability, *drop);
+        for (const DropDef* drop : table)
+            outcomes(drop->rarity, drop->probability, *drop);
         addBonusRows();
         return rows;
     }
@@ -613,13 +612,15 @@ std::vector<DropRow> computeMobDrops(std::uint16_t mobIndex, Rarity mobRarity,
     // An unusual mob grades every row it hands out, so there is no draw and
     // no chaff -- the whole table pays out at its authored rarity.
     if (tier == rarityIndex(Rarity::Uncommon)) {
-        for (const auto& [drop, probability] : merged) outcomes(drop->rarity, 1.0, *drop);
+        for (const auto& [drop, probability] : merged)
+            outcomes(drop->rarity, 1.0, *drop);
         addBonusRows();
         return rows;
     }
 
     double totalWeight = 0;
-    for (const auto& [drop, probability] : merged) totalWeight += probability;
+    for (const auto& [drop, probability] : merged)
+        totalWeight += probability;
 
     // Stepped by INDEX rather than through tierBelow() twice, which cannot
     // walk down from a tier the drop grid has no column for -- apex.
@@ -660,8 +661,8 @@ void galleryScrollbar(Canvas& canvas, Rect track, double contentHeight, double s
     canvas.fill();
 }
 
-void drawDropCard(Canvas& canvas, const SpriteCache& sprites, double cellX, double rowY,
-                  Rarity rarity, const DropCell& cell, int copies, double timeSeconds) {
+void drawDropCard(Canvas& canvas, const SpriteCache& sprites, double cellX, double rowY, Rarity rarity,
+                  const DropCell& cell, int copies, double timeSeconds) {
     const double cardX = cellX + (kDropCellW - kCardSize) * 0.5;
 
     // Named, as gardn names every drop in its gallery: the tile lifts its
@@ -708,7 +709,6 @@ ScrollDrag& scrollDrag() {
     static ScrollDrag drag;
     return drag;
 }
-
 
 /// The mob card's fade. It shows the moment the pointer is on a killed cell
 /// and fades in, and outlives the hover by its fade-out, so it keeps the
@@ -770,8 +770,8 @@ double galleryMobDiameter(const ContentRegistry& content, const SpriteCache& spr
 }
 
 void drawGalleryMob(Canvas& canvas, const ContentRegistry& content, const SpriteCache& sprites,
-                    const WorldRenderer& renderer, std::uint16_t mobIndex, Rarity rarity,
-                    Rect plate, double timeSeconds) {
+                    const WorldRenderer& renderer, std::uint16_t mobIndex, Rarity rarity, Rect plate,
+                    double timeSeconds) {
     const MobConfig& config = content.mob(mobIndex);
     // Detail is cut from the mob's OWN common-tier radius, not from the tile:
     // a rock in the bestiary is the rock the garden has, at picture size,
@@ -796,15 +796,14 @@ void drawGalleryMob(Canvas& canvas, const ContentRegistry& content, const Sprite
     const std::uint16_t body = config.segmentBodyIndex;
     if (config.gardnChain && body != kInvalidIndex && sprites.mobArt(mobIndex) != MobArt::None) {
         const double tilt = sprites.mobPictureTilt(mobIndex);
-        const double behind = diameter;  // two drawn radii
+        const double behind = diameter; // two drawn radii
         canvas.save();
         canvas.beginPath();
         canvas.roundRect(static_cast<float>(plate.x), static_cast<float>(plate.y),
                          static_cast<float>(plate.w), static_cast<float>(plate.h),
                          static_cast<float>(kCellRadius));
         canvas.clip();
-        sprites.drawMob(canvas, mobIndex, rarity, cx, cy, diameter, tilt, timeSeconds, false,
-                        radius);
+        sprites.drawMob(canvas, mobIndex, rarity, cx, cy, diameter, tilt, timeSeconds, false, radius);
         sprites.drawMob(canvas, body, rarity, cx - std::cos(tilt) * behind,
                         cy - std::sin(tilt) * behind, diameter, tilt, timeSeconds, false,
                         content.mobStats(body, Rarity::Common).radius);
@@ -816,9 +815,9 @@ void drawGalleryMob(Canvas& canvas, const ContentRegistry& content, const Sprite
                            timeSeconds, radius);
 }
 
-void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds,
-                  std::uint16_t mob, Rarity rarity, Rect cellOnScreen, double minTop,
-                  double opacity, std::unique_ptr<Canvas>& layer) {
+void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds, std::uint16_t mob,
+                  Rarity rarity, Rect cellOnScreen, double minTop, double opacity,
+                  std::unique_ptr<Canvas>& layer) {
     if (mob >= content().mobCount()) return;
     const MobConfig& config = content().mob(mob);
     const MobStats stats = content().mobStats(mob, rarity);
@@ -875,11 +874,10 @@ void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds
 
     const double tableWidth = static_cast<double>(columns.size()) * kDropCellW;
     const double dropsHeight =
-        hasDrops ? kDropsGapY + kDropsHeaderH + kColHeaderH +
-                       static_cast<double>(rows.size()) * kDropRowH +
-                       std::max<double>(0.0, static_cast<double>(rows.size()) - 1.0) *
-                           kDropRowGapY
-                 : 0.0;
+        hasDrops
+            ? kDropsGapY + kDropsHeaderH + kColHeaderH + static_cast<double>(rows.size()) * kDropRowH +
+                  std::max<double>(0.0, static_cast<double>(rows.size()) - 1.0) * kDropRowGapY
+            : 0.0;
     const double minWidth = hasDrops ? tableWidth : 0.0;
 
     // Anchored to the CELL and clamped to the SCREEN, never to the cursor:
@@ -941,23 +939,29 @@ void paintMobCard(Canvas& canvas, const SpriteCache& sprites, double timeSeconds
                 // as an empty frame.
                 const DropCell& square = rows[r].cells[static_cast<std::size_t>(columns[i])];
                 if (square.drop == nullptr) continue;
-                const int copies = square.drop->fixedRarity ? 1
-                    : rarity == Rarity::Universal               ? kUniversalDropCopies
-                    : rarity == Rarity::Apex                    ? kApexDropCopies
-                                                                : 1;
-                drawDropCard(card, sprites, cellX, rowY, clampRarity(columns[i]), square,
-                             copies, timeSeconds);
+                const int copies = square.drop->fixedRarity      ? 1
+                                   : rarity == Rarity::Universal ? kUniversalDropCopies
+                                   : rarity == Rarity::Apex      ? kApexDropCopies
+                                                                 : 1;
+                drawDropCard(card, sprites, cellX, rowY, clampRarity(columns[i]), square, copies,
+                             timeSeconds);
             }
         }
     }
     if (faded) endLayer(canvas, card, layerBox, opacity);
 }
 
-const std::vector<std::uint16_t>& galleryMobOrder() { return mobRows().order; }
+const std::vector<std::uint16_t>& galleryMobOrder() {
+    return mobRows().order;
+}
 
-double GalleryPanel::preferredWidth() { return kCardWidth; }
+double GalleryPanel::preferredWidth() {
+    return kCardWidth;
+}
 
-double GalleryPanel::preferredHeight() { return kCardHeight; }
+double GalleryPanel::preferredHeight() {
+    return kCardHeight;
+}
 
 void GalleryPanel::reset() {
     // Deliberately empty. The browser panel's scroll offset is a member that
@@ -981,8 +985,7 @@ bool GalleryPanel::render(MenuContext& ctx) {
 
     TextStyle title = galleryStyle(24.0, kPaper);
     title.align = Align::Centre;
-    text(canvas, "Mob Gallery", panel.x + panel.w * 0.5, panel.y + kPad + kTitleHeight * 0.5,
-         title);
+    text(canvas, "Mob Gallery", panel.x + panel.w * 0.5, panel.y + kPad + kTitleHeight * 0.5, title);
 
     const Rect closeRect = closeButtonRect(panel);
     panelClose(canvas, closeRect, closeRect.contains(mouse));
@@ -1063,8 +1066,8 @@ bool GalleryPanel::render(MenuContext& ctx) {
     if (drag.active) {
         // Track travel maps to content travel, so grabbing anywhere in the
         // groove drags at the same rate the thumb moves.
-        scroll_.offset = drag.startOffset +
-                         (mouse.y - drag.startY) * (maxScroll / std::max(1.0, view.h));
+        scroll_.offset =
+            drag.startOffset + (mouse.y - drag.startY) * (maxScroll / std::max(1.0, view.h));
     } else if (overPanel) {
         // The wheel delta the browser reports is about 100px a notch, and its
         // sign is inverted against SDL's.
@@ -1104,9 +1107,9 @@ bool GalleryPanel::render(MenuContext& ctx) {
         for (int tier = 0; tier < columns; ++tier) {
             setFill(canvas, rarityColor(galleryRarity(tier)));
             canvas.beginPath();
-            canvas.rect(static_cast<float>(startX - kGridGap/2 + tier * (kCell + kGridGap)),
-                             static_cast<float>(tabTop), static_cast<float>(kCell+kGridGap),
-                             static_cast<float>(kColumnTabH));
+            canvas.rect(static_cast<float>(startX - kGridGap / 2 + tier * (kCell + kGridGap)),
+                        static_cast<float>(tabTop), static_cast<float>(kCell + kGridGap),
+                        static_cast<float>(kColumnTabH));
             canvas.fill();
         }
     }
@@ -1152,8 +1155,7 @@ bool GalleryPanel::render(MenuContext& ctx) {
         // test never had the bug.
         const double bandTop = scroll_.offset + kContentTop;
         if (cell.rect.bottom() <= bandTop || cell.rect.y >= bandTop + view.h) continue;
-        const Rect rect{cell.rect.x, panel.y + cell.rect.y - scroll_.offset, cell.rect.w,
-                        cell.rect.h};
+        const Rect rect{cell.rect.x, panel.y + cell.rect.y - scroll_.offset, cell.rect.w, cell.rect.h};
 
         const bool known = cell.kills > 0;
 
@@ -1222,9 +1224,8 @@ bool GalleryPanel::render(MenuContext& ctx) {
     // was on, once the pointer has left it.
     {
         GalleryCardFade& fade = cardFade;
-        const double dt = fade.lastSeconds < 0.0
-                              ? 0.0
-                              : clamp(ctx.timeSeconds - fade.lastSeconds, 0.0, 0.1);
+        const double dt =
+            fade.lastSeconds < 0.0 ? 0.0 : clamp(ctx.timeSeconds - fade.lastSeconds, 0.0, 0.1);
         fade.lastSeconds = ctx.timeSeconds;
         if (hovered >= 0 && cells[static_cast<std::size_t>(hovered)].kills > 0) {
             // Straight onto the new cell at whatever opacity the card had, so

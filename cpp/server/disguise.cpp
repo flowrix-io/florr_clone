@@ -30,8 +30,7 @@ namespace flix {
 void GameServer::serviceDisguises() {
     const ContentRegistry& registry = content();
     Query<PlayerTag, Transform, Loadout, PlayerVisuals> players{world_};
-    players.each([&](Entity body, PlayerTag&, Transform& at, Loadout& loadout,
-                     PlayerVisuals& visuals) {
+    players.each([&](Entity body, PlayerTag&, Transform& at, Loadout& loadout, PlayerVisuals& visuals) {
         // A mimic beside a disguise is a disguise too, at the mimic's tier, as
         // it is every other worn effect (equippedPetal). Two worn: the better
         // one sets the tier, and the second is a spare. One still serving its

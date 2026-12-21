@@ -63,7 +63,7 @@ inline constexpr double kNpcLeashRadius = 260.0;
 inline constexpr double kNpcLeashTurn = tickrate::frictionPerTick(0.08, 20);
 
 class NpcSystem {
-public:
+  public:
     /// Where replicated ids come from. Left null, NPCs are still placed and
     /// still answer findService() -- they are simply never sent, which is what
     /// a headless test wants and what production must not be.
@@ -136,8 +136,8 @@ public:
     /// offering nothing. NULL_ENTITY for a mob index the content does not
     /// have.
     Entity spawnNpc(World& world, const Terrain& terrain, const ContentRegistry& content,
-                    std::uint16_t mobIndex, Rarity rarity, Vec2 at, Realm realm,
-                    double nowMillis, std::optional<Team> side = std::nullopt);
+                    std::uint16_t mobIndex, Rarity rarity, Vec2 at, Realm realm, double nowMillis,
+                    std::optional<Team> side = std::nullopt);
 
     /// The nearest NPC offering `service` whose SKIN is within `reach` of
     /// `at`, in `realm` -- and of `tier`, when one is given; NULL_ENTITY when
@@ -153,7 +153,7 @@ public:
 
     const std::vector<Site>& sites() const { return sites_; }
 
-private:
+  private:
     void bind(World& world);
     /// A spot inside a roaming site's area for its NPC to stand on.
     Vec2 pickRoamingSpot(const Terrain& terrain, const ContentRegistry& content, const Site& site);

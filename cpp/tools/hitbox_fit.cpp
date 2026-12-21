@@ -108,8 +108,8 @@ constexpr double kOutlineDarker = 4.0;
 constexpr double kSliverReach = 0.75;
 
 // Within these the art is already where the fit would put it.
-constexpr double kScaleTolerance = 0.03;    // relative
-constexpr double kOffsetTolerance = 0.03;   // drawn radii
+constexpr double kScaleTolerance = 0.03;  // relative
+constexpr double kOffsetTolerance = 0.03; // drawn radii
 
 using Mask = std::vector<std::uint8_t>;
 
@@ -118,7 +118,7 @@ struct Options {
     bool outer = false;
     double cut = 0.35;
     double alpha = 0.9;
-    int digits = 4;              // decimals printed
+    int digits = 4; // decimals printed
     std::string previewDir;
     std::string mobsPath = FLIX_SOURCE_DIR "/mobs.json";
     std::string petalsPath = FLIX_SOURCE_DIR "/petals.json";
@@ -131,23 +131,25 @@ struct Circle {
 
 // One pose of the art, measured.
 struct FrameFit {
-    Circle outer;               // the body's outside edge, canvas pixels
+    Circle outer; // the body's outside edge, canvas pixels
     double outlinePx = 0;
-    std::vector<float> alpha;   // kept for the preview
+    std::vector<float> alpha; // kept for the preview
     Mask solid, body;
 };
 
 struct Fit {
-    std::string skip;           // why there is no fit; empty when there is
+    std::string skip; // why there is no fit; empty when there is
     double scale = 1, offsetX = 0, offsetY = 0;
-    Circle outer;               // median over the frames
-    double hitboxPx = 0;        // the radius the hitbox is fitted to
-    FrameFit first;             // the first pose, for the preview
+    Circle outer;        // median over the frames
+    double hitboxPx = 0; // the radius the hitbox is fitted to
+    FrameFit first;      // the first pose, for the preview
 };
 
 // --- masks -------------------------------------------------------------------
 
-std::size_t at(int x, int y) { return static_cast<std::size_t>(y) * kN + x; }
+std::size_t at(int x, int y) {
+    return static_cast<std::size_t>(y) * kN + x;
+}
 
 // One row or column of Felzenszwalb & Huttenlocher's squared distance
 // transform: the lower envelope of the parabolas rooted at each sample.
@@ -172,7 +174,8 @@ void distance1d(const std::vector<double>& f, std::vector<double>& d, std::vecto
     }
     k = 0;
     for (int q = 0; q < n; ++q) {
-        while (z[k + 1] < q) ++k;
+        while (z[k + 1] < q)
+            ++k;
         d[q] = double(q - v[k]) * (q - v[k]) + f[v[k]];
     }
 }
@@ -181,18 +184,23 @@ void distance1d(const std::vector<double>& f, std::vector<double>& d, std::vecto
 std::vector<double> distanceSq(const Mask& seeds) {
     constexpr double kFar = 1e20;
     std::vector<double> grid(seeds.size());
-    for (std::size_t i = 0; i < seeds.size(); ++i) grid[i] = seeds[i] ? 0.0 : kFar;
+    for (std::size_t i = 0; i < seeds.size(); ++i)
+        grid[i] = seeds[i] ? 0.0 : kFar;
     std::vector<double> f(kN), d(kN), z(kN + 1);
     std::vector<int> v(kN);
     for (int x = 0; x < kN; ++x) {
-        for (int y = 0; y < kN; ++y) f[y] = grid[at(x, y)];
+        for (int y = 0; y < kN; ++y)
+            f[y] = grid[at(x, y)];
         distance1d(f, d, v, z);
-        for (int y = 0; y < kN; ++y) grid[at(x, y)] = d[y];
+        for (int y = 0; y < kN; ++y)
+            grid[at(x, y)] = d[y];
     }
     for (int y = 0; y < kN; ++y) {
-        for (int x = 0; x < kN; ++x) f[x] = grid[at(x, y)];
+        for (int x = 0; x < kN; ++x)
+            f[x] = grid[at(x, y)];
         distance1d(f, d, v, z);
-        for (int x = 0; x < kN; ++x) grid[at(x, y)] = d[x];
+        for (int x = 0; x < kN; ++x)
+            grid[at(x, y)] = d[x];
     }
     return grid;
 }
@@ -223,7 +231,8 @@ void fillHoles(Mask& mask) {
         push(x, y + 1);
         push(x, y - 1);
     }
-    for (std::size_t i = 0; i < mask.size(); ++i) mask[i] = outside[i] ? 0 : 1;
+    for (std::size_t i = 0; i < mask.size(); ++i)
+        mask[i] = outside[i] ? 0 : 1;
 }
 
 Mask largestComponent(const Mask& mask) {
@@ -256,7 +265,8 @@ Mask largestComponent(const Mask& mask) {
     Mask out(mask.size(), 0);
     if (sizes.size() < 2) return out;
     const int best = static_cast<int>(std::max_element(sizes.begin() + 1, sizes.end()) - sizes.begin());
-    for (std::size_t i = 0; i < mask.size(); ++i) out[i] = label[i] == best ? 1 : 0;
+    for (std::size_t i = 0; i < mask.size(); ++i)
+        out[i] = label[i] == best ? 1 : 0;
     return out;
 }
 
@@ -283,7 +293,7 @@ Circle circleOf(Vec2 a, Vec2 b, Vec2 c) {
 
 Circle enclosing(std::vector<Vec2> points) {
     if (points.empty()) return {};
-    std::mt19937 rng(1);   // fixed: the same art prints the same numbers
+    std::mt19937 rng(1); // fixed: the same art prints the same numbers
     std::shuffle(points.begin(), points.end(), rng);
     Circle c{points[0].x, points[0].y, 0};
     for (std::size_t i = 1; i < points.size(); ++i) {
@@ -326,8 +336,8 @@ double outlineWidth(const std::vector<std::uint8_t>& rgba, const Mask& body, con
                 break;
             }
         }
-        if (edge < outer.r * 0.5) continue;   // a notch, not the rim
-        const double refR = edge - 1.5;       // past the antialiased fringe
+        if (edge < outer.r * 0.5) continue; // a notch, not the rim
+        const double refR = edge - 1.5;     // past the antialiased fringe
         if (!inside(outer.x + dx * refR, outer.y + dy * refR, index)) continue;
         const std::uint8_t* ref = &rgba[static_cast<std::size_t>(index) * 4];
         if (ref[3] < 250) continue;
@@ -338,7 +348,8 @@ double outlineWidth(const std::vector<std::uint8_t>& rgba, const Mask& body, con
             if (!inside(outer.x + dx * r, outer.y + dy * r, index)) break;
             const std::uint8_t* p = &rgba[static_cast<std::size_t>(index) * 4];
             int diff = 0;
-            for (int ch = 0; ch < 4; ++ch) diff = std::max(diff, std::abs(p[ch] - ref[ch]));
+            for (int ch = 0; ch < 4; ++ch)
+                diff = std::max(diff, std::abs(p[ch] - ref[ch]));
             if (diff > kOutlineTolerance) {
                 if (misses++ == 0) firstMiss = r;
                 if (misses >= 3) {
@@ -404,7 +415,8 @@ void restoreSlivers(const Mask& solid, Mask& body, double reach) {
             }
         }
         if (farthestSq <= reach * reach)
-            for (const int i : piece) body[static_cast<std::size_t>(i)] = 1;
+            for (const int i : piece)
+                body[static_cast<std::size_t>(i)] = 1;
     }
 }
 
@@ -412,7 +424,8 @@ void restoreSlivers(const Mask& solid, Mask& body, double reach) {
 // the pose has nothing solid in it.
 bool fitFrame(const std::vector<std::uint8_t>& rgba, const Options& options, FrameFit& out) {
     out.alpha.assign(static_cast<std::size_t>(kN) * kN, 0.0f);
-    for (std::size_t i = 0; i < out.alpha.size(); ++i) out.alpha[i] = rgba[i * 4 + 3] / 255.0f;
+    for (std::size_t i = 0; i < out.alpha.size(); ++i)
+        out.alpha[i] = rgba[i * 4 + 3] / 255.0f;
     const float peak = *std::max_element(out.alpha.begin(), out.alpha.end());
     if (peak < 0.05f) return false;
     out.solid.assign(out.alpha.size(), 0);
@@ -424,7 +437,8 @@ bool fitFrame(const std::vector<std::uint8_t>& rgba, const Options& options, Fra
     // thickness, so a leg is thin relative to THIS mob rather than to a number
     // that suits one mob's scale.
     Mask background(out.solid.size());
-    for (std::size_t i = 0; i < out.solid.size(); ++i) background[i] = out.solid[i] ? 0 : 1;
+    for (std::size_t i = 0; i < out.solid.size(); ++i)
+        background[i] = out.solid[i] ? 0 : 1;
     const std::vector<double> toEdge = distanceSq(background);
     double inscribedSq = 0;
     for (std::size_t i = 0; i < toEdge.size(); ++i)
@@ -457,7 +471,7 @@ bool fitFrame(const std::vector<std::uint8_t>& rgba, const Options& options, Fra
     }
     if (rim.empty()) return false;
     out.outer = enclosing(std::move(rim));
-    out.outer.r += 0.5;   // pixel centres to pixel edges
+    out.outer.r += 0.5; // pixel centres to pixel edges
     out.outlinePx = options.outer ? 0.0 : outlineWidth(rgba, out.body, out.outer);
     return true;
 }
@@ -514,13 +528,15 @@ std::uint32_t crc32(const std::uint8_t* data, std::size_t size, std::uint32_t cr
     if (!built) {
         for (std::uint32_t n = 0; n < 256; ++n) {
             std::uint32_t c = n;
-            for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            for (int k = 0; k < 8; ++k)
+                c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
             table[n] = c;
         }
         built = true;
     }
     crc = ~crc;
-    for (std::size_t i = 0; i < size; ++i) crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+    for (std::size_t i = 0; i < size; ++i)
+        crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
     return ~crc;
 }
 
@@ -552,12 +568,14 @@ bool writePng(const std::string& path, int width, int height, const std::vector<
         b = (b + a) % 65521;
     }
     const std::uint32_t adler = (b << 16) | a;
-    for (int shift = 24; shift >= 0; shift -= 8) zlib.push_back(static_cast<std::uint8_t>(adler >> shift));
+    for (int shift = 24; shift >= 0; shift -= 8)
+        zlib.push_back(static_cast<std::uint8_t>(adler >> shift));
 
     FILE* file = std::fopen(path.c_str(), "wb");
     if (!file) return false;
     const auto be32 = [](std::uint32_t v, std::uint8_t* out) {
-        for (int i = 0; i < 4; ++i) out[i] = static_cast<std::uint8_t>(v >> (24 - 8 * i));
+        for (int i = 0; i < 4; ++i)
+            out[i] = static_cast<std::uint8_t>(v >> (24 - 8 * i));
     };
     const auto chunk = [&](const char* type, const std::vector<std::uint8_t>& body) {
         std::uint8_t head[8];
@@ -576,8 +594,8 @@ bool writePng(const std::string& path, int width, int height, const std::vector<
     std::vector<std::uint8_t> header(13, 0);
     be32(static_cast<std::uint32_t>(width), header.data());
     be32(static_cast<std::uint32_t>(height), header.data() + 4);
-    header[8] = 8;   // bit depth
-    header[9] = 2;   // truecolour
+    header[8] = 8; // bit depth
+    header[9] = 2; // truecolour
     chunk("IHDR", header);
     chunk("IDAT", zlib);
     chunk("IEND", {});
@@ -639,9 +657,12 @@ bool writePreview(const std::string& path, const SpriteCache& sprites, std::uint
             std::uint8_t shade = 25;
             if (sx >= 0 && sy >= 0 && sx < kN && sy < kN) {
                 const std::size_t i = at(sx, sy);
-                if (fit.first.body[i]) shade = 230;
-                else if (fit.first.solid[i]) shade = 120;
-                else if (fit.first.alpha[i] > 0.05f) shade = 60;
+                if (fit.first.body[i])
+                    shade = 230;
+                else if (fit.first.solid[i])
+                    shade = 120;
+                else if (fit.first.alpha[i] > 0.05f)
+                    shade = 60;
             }
             put(left + x, y, shade, shade, shade);
         }
@@ -668,7 +689,8 @@ std::string num(double v, int digits) {
     std::snprintf(text, sizeof text, "%.*f", digits, v);
     std::string s = text;
     if (s.find('.') != std::string::npos) {
-        while (s.back() == '0') s.pop_back();
+        while (s.back() == '0')
+            s.pop_back();
         if (s.back() == '.') s.pop_back();
     }
     return s == "-0" ? "0" : s;
@@ -680,19 +702,25 @@ bool parse(int argc, char** argv, Options& options) {
         const auto value = [&]() -> const char* { return i + 1 < argc ? argv[++i] : nullptr; };
         if (arg == "--outer") {
             options.outer = true;
-        } else if (arg == "--cut" || arg == "--alpha" || arg == "--digits" ||
-                   arg == "--preview" || arg == "--mobs" || arg == "--petals") {
+        } else if (arg == "--cut" || arg == "--alpha" || arg == "--digits" || arg == "--preview" ||
+                   arg == "--mobs" || arg == "--petals") {
             const char* v = value();
             if (!v) {
                 std::fprintf(stderr, "%s needs a value\n", arg.c_str());
                 return false;
             }
-            if (arg == "--cut") options.cut = std::atof(v);
-            else if (arg == "--alpha") options.alpha = std::atof(v);
-            else if (arg == "--digits") options.digits = std::clamp(std::atoi(v), 0, 12);
-            else if (arg == "--preview") options.previewDir = v;
-            else if (arg == "--mobs") options.mobsPath = v;
-            else options.petalsPath = v;
+            if (arg == "--cut")
+                options.cut = std::atof(v);
+            else if (arg == "--alpha")
+                options.alpha = std::atof(v);
+            else if (arg == "--digits")
+                options.digits = std::clamp(std::atoi(v), 0, 12);
+            else if (arg == "--preview")
+                options.previewDir = v;
+            else if (arg == "--mobs")
+                options.mobsPath = v;
+            else
+                options.petalsPath = v;
         } else if (arg == "-h" || arg == "--help") {
             return false;
         } else if (!arg.empty() && arg[0] == '-') {
@@ -727,7 +755,8 @@ int main(int argc, char** argv) {
 
     std::vector<std::uint16_t> indices;
     if (options.ids.empty()) {
-        for (std::size_t i = 0; i < content.mobCount(); ++i) indices.push_back(static_cast<std::uint16_t>(i));
+        for (std::size_t i = 0; i < content.mobCount(); ++i)
+            indices.push_back(static_cast<std::uint16_t>(i));
     } else {
         for (const std::string& id : options.ids) {
             const std::uint16_t index = content.mobIndex(id);
@@ -747,7 +776,10 @@ int main(int argc, char** argv) {
     std::printf("%-22s %-*s %-*s %-*s\n", "mob", column, "visual_scale", column, "visualOffsetX",
                 column, "visualOffsetY");
 
-    struct Change { std::string id; std::string line; };
+    struct Change {
+        std::string id;
+        std::string line;
+    };
     std::vector<Change> changes;
     std::vector<std::string> skipped;
     Canvas canvas = Canvas::createVirtual(kN, kN);
@@ -801,7 +833,8 @@ int main(int argc, char** argv) {
 
     if (!skipped.empty()) {
         std::printf("\nNot fitted:\n");
-        for (const std::string& line : skipped) std::printf("  %s\n", line.c_str());
+        for (const std::string& line : skipped)
+            std::printf("  %s\n", line.c_str());
     }
     if (changes.empty()) {
         std::printf("\nEvery fitted mob is already on its hitbox.\n");

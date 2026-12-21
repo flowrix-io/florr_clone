@@ -41,7 +41,6 @@ namespace flix {
 
 using namespace flix::ui;
 
-
 namespace {
 
 /// Depth-band tints over the maze corridors, common through mythic, in the
@@ -53,9 +52,12 @@ constexpr double kMazeZoneTintAlpha = 0.30;
 
 const char* mazeBiomeLabel(MazeBiome biome) {
     switch (biome) {
-        case MazeBiome::Garden: return "Garden";
-        case MazeBiome::Desert: return "Desert";
-        case MazeBiome::Ocean: return "Ocean";
+        case MazeBiome::Garden:
+            return "Garden";
+        case MazeBiome::Desert:
+            return "Desert";
+        case MazeBiome::Ocean:
+            return "Ocean";
     }
     return "Maze";
 }
@@ -91,7 +93,8 @@ constexpr double kEndlessMinimapShownChunks = kEndlessMinimapChunks - 1;
 /// the baked window, which only matters at the realm's far reach.
 MinimapFit minimapFitFor(const Terrain& terrain, const WorldMaps& maps, Realm realm, Vec2 me) {
     int cx = 0, cy = 0;
-    if (!endlessMinimapWindow(maps, realm, me, cx, cy)) return minimapFit(terrain.realmExtent(realm), kMinimapSize);
+    if (!endlessMinimapWindow(maps, realm, me, cx, cy))
+        return minimapFit(terrain.realmExtent(realm), kMinimapSize);
     const double chunkWorld = kEndlessChunkTiles * kTileSize;
     const double shown = kEndlessMinimapShownChunks * chunkWorld;
     MinimapFit fit;
@@ -176,8 +179,7 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
     }
     const auto toBox = [&](Vec2 world) { return fit.toBox(world); };
 
-    const int bakeSide =
-        std::max(1, static_cast<int>(std::lround(box * density)));
+    const int bakeSide = std::max(1, static_cast<int>(std::lround(box * density)));
     const auto newBake = [&]() {
         auto bake = std::make_unique<Canvas>(Canvas::createVirtual(bakeSide, bakeSide));
         // Everything below is written in design units, exactly as it was when
@@ -214,8 +216,7 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
         if (mapLeft > 0.0) {
             const double right = mapLeft + mapWidth;
             map.fillRect(0, 0, static_cast<float>(mapLeft), static_cast<float>(box));
-            map.fillRect(static_cast<float>(right), 0,
-                         static_cast<float>(std::max(0.0, box - right)),
+            map.fillRect(static_cast<float>(right), 0, static_cast<float>(std::max(0.0, box - right)),
                          static_cast<float>(box));
         }
         if (mapTop > 0.0) {
@@ -240,8 +241,10 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
                 map.beginPath();
                 for (std::size_t i = 0; i < section.polygon.size(); ++i) {
                     const Vec2 point = toBox(section.polygon[i]);
-                    if (i == 0) map.moveTo(static_cast<float>(point.x), static_cast<float>(point.y));
-                    else map.lineTo(static_cast<float>(point.x), static_cast<float>(point.y));
+                    if (i == 0)
+                        map.moveTo(static_cast<float>(point.x), static_cast<float>(point.y));
+                    else
+                        map.lineTo(static_cast<float>(point.x), static_cast<float>(point.y));
                 }
                 map.closePath();
                 map.fill();
@@ -267,8 +270,7 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
                 const Vec2 topLeft = toBox({element.bounds.x, element.bounds.y});
                 const double w = element.bounds.w * fit.scale;
                 const double h = element.bounds.h * fit.scale;
-                if (topLeft.x + w <= 0 || topLeft.x >= box || topLeft.y + h <= 0 ||
-                    topLeft.y >= box) {
+                if (topLeft.x + w <= 0 || topLeft.x >= box || topLeft.y + h <= 0 || topLeft.y >= box) {
                     continue;
                 }
                 // The band's DIFFICULTY decides the colour, through the one curve
@@ -286,8 +288,10 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
                         const Vec2 point = toBox(element.polygon[i]);
                         const float px = static_cast<float>(point.x);
                         const float py = static_cast<float>(point.y);
-                        if (i == 0) map.moveTo(px, py);
-                        else map.lineTo(px, py);
+                        if (i == 0)
+                            map.moveTo(px, py);
+                        else
+                            map.lineTo(px, py);
                     }
                     map.closePath();
                     map.fill();
@@ -351,32 +355,37 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
         run.clear();
     };
     const int windowTiles = chunks * kEndlessChunkTiles;
-    eachMinimapSolid(terrain, realm, [&](const MinimapSolid& solid) {
-        if (!run.empty() && solid.water != runWater) fillRun();
-        runWater = solid.water;
-        if (solid.ring == nullptr) {
-            // The whole-cell fallback: a blocking cell the map has no shapes
-            // for, whose collision IS its square. See eachMinimapSolid().
-            const Vec2 corner = toBox(solid.origin);
-            const float side = static_cast<float>(kTileSize * fit.scale);
-            run.rect(static_cast<float>(corner.x), static_cast<float>(corner.y), side, side);
-            return;
-        }
-        // No closePath() after the ring. A fill closes every subpath on its
-        // own, in the browser and in the software rasteriser alike, so it adds
-        // nothing to the picture -- but Chrome's closePath costs time in
-        // proportion to the whole path built so far, and ten thousand of them
-        // in one run made this bake quadratic: a full second of frozen frame
-        // (at 4x CPU throttle) on the first frame of every game, measured
-        // 2026-10-03.
-        const std::vector<Vec2>& ring = *solid.ring;
-        for (std::size_t i = 0; i < ring.size(); ++i) {
-            const Vec2 point = toBox(ring[i] + solid.origin);
-            if (i == 0) run.moveTo(static_cast<float>(point.x), static_cast<float>(point.y));
-            else run.lineTo(static_cast<float>(point.x), static_cast<float>(point.y));
-        }
-    }, endless ? windowX * kEndlessChunkTiles : 0, endless ? windowY * kEndlessChunkTiles : 0,
-       endless ? windowTiles : -1, endless ? windowTiles : -1);
+    eachMinimapSolid(
+        terrain, realm,
+        [&](const MinimapSolid& solid) {
+            if (!run.empty() && solid.water != runWater) fillRun();
+            runWater = solid.water;
+            if (solid.ring == nullptr) {
+                // The whole-cell fallback: a blocking cell the map has no shapes
+                // for, whose collision IS its square. See eachMinimapSolid().
+                const Vec2 corner = toBox(solid.origin);
+                const float side = static_cast<float>(kTileSize * fit.scale);
+                run.rect(static_cast<float>(corner.x), static_cast<float>(corner.y), side, side);
+                return;
+            }
+            // No closePath() after the ring. A fill closes every subpath on its
+            // own, in the browser and in the software rasteriser alike, so it adds
+            // nothing to the picture -- but Chrome's closePath costs time in
+            // proportion to the whole path built so far, and ten thousand of them
+            // in one run made this bake quadratic: a full second of frozen frame
+            // (at 4x CPU throttle) on the first frame of every game, measured
+            // 2026-10-03.
+            const std::vector<Vec2>& ring = *solid.ring;
+            for (std::size_t i = 0; i < ring.size(); ++i) {
+                const Vec2 point = toBox(ring[i] + solid.origin);
+                if (i == 0)
+                    run.moveTo(static_cast<float>(point.x), static_cast<float>(point.y));
+                else
+                    run.lineTo(static_cast<float>(point.x), static_cast<float>(point.y));
+            }
+        },
+        endless ? windowX * kEndlessChunkTiles : 0, endless ? windowY * kEndlessChunkTiles : 0,
+        endless ? windowTiles : -1, endless ? windowTiles : -1);
     // Fake walls: a `minimap_solid` layer's tiles, painted as the wall they
     // look like in the world -- their own shapes, turned as the cell turns
     // them -- so a secret passage does not show up here as an open channel.
@@ -389,9 +398,9 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
             if (!layer.minimapSolid) continue;
             for (int ty = 0; ty < mapRows; ++ty) {
                 for (int tx = 0; tx < mapCols; ++tx) {
-                    const std::size_t index = static_cast<std::size_t>(ty) *
-                                                  static_cast<std::size_t>(mapCols) +
-                                              static_cast<std::size_t>(tx);
+                    const std::size_t index =
+                        static_cast<std::size_t>(ty) * static_cast<std::size_t>(mapCols) +
+                        static_cast<std::size_t>(tx);
                     if (index >= layer.cells.size() || layer.cells[index].type < 0) continue;
                     const TiledCell& cell = layer.cells[index];
                     if (runWater) fillRun();
@@ -401,8 +410,10 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
                          orientTileShapes(annotations->tileShapes(cell.type), cell.flags)) {
                         for (std::size_t i = 0; i < shape.points.size(); ++i) {
                             const Vec2 point = toBox(shape.points[i] + origin);
-                            if (i == 0) run.moveTo(static_cast<float>(point.x), static_cast<float>(point.y));
-                            else run.lineTo(static_cast<float>(point.x), static_cast<float>(point.y));
+                            if (i == 0)
+                                run.moveTo(static_cast<float>(point.x), static_cast<float>(point.y));
+                            else
+                                run.lineTo(static_cast<float>(point.x), static_cast<float>(point.y));
                         }
                     }
                 }
@@ -412,8 +423,7 @@ void App::bakeMinimap(bool endless, int windowX, int windowY, int chunks,
     fillRun();
 
     static const std::vector<MapElement> kNoElements;
-    for (const MapElement& element :
-         annotations != nullptr ? annotations->elements() : kNoElements) {
+    for (const MapElement& element : annotations != nullptr ? annotations->elements() : kNoElements) {
         const bool pad = element.kind == MapElementKind::Teleporter;
         const bool npc = element.kind == MapElementKind::Npc;
         if (!pad && !npc) continue;
@@ -593,13 +603,11 @@ void App::drawMinimap(Canvas& canvas) {
         // is not on this map and gets no dot.
         if (dx <= x || dx >= x + kMinimapSize || dy <= y || dy >= y + kMinimapSize) return;
         setFill(canvas, fill);
-        canvas.fillCircle(static_cast<float>(dx), static_cast<float>(dy),
-                          static_cast<float>(radius));
+        canvas.fillCircle(static_cast<float>(dx), static_cast<float>(dy), static_cast<float>(radius));
         if (!outlined) return;
         setStroke(canvas, kInk);
         canvas.setLineWidth(1.0f);
-        canvas.strokeCircle(static_cast<float>(dx), static_cast<float>(dy),
-                            static_cast<float>(radius));
+        canvas.strokeCircle(static_cast<float>(dx), static_cast<float>(dy), static_cast<float>(radius));
     };
     for (const auto& entry : net_.view().entities()) {
         const RemoteEntity& entity = entry.second;
@@ -619,9 +627,12 @@ void App::drawMinimap(Canvas& canvas) {
         // who is both shows pink.
         const bool guildmate = !squadmate && net_.isGuildmate(entry.first);
         if (!squadmate && !guildmate && !altHeld) continue;
-        if (squadmate) dot(entity.position, 4.0, 0xFF69B4u, true);
-        else if (guildmate) dot(entity.position, 4.0, 0xFFA726u, true);
-        else dot(entity.position, 4.0, kInk, false);
+        if (squadmate)
+            dot(entity.position, 4.0, 0xFF69B4u, true);
+        else if (guildmate)
+            dot(entity.position, 4.0, 0xFFA726u, true);
+        else
+            dot(entity.position, 4.0, kInk, false);
     }
     // An open rift, because the chat line says only that one has opened.
     if (net_.rift().open && net_.rift().realm == realm) {
@@ -648,8 +659,7 @@ void App::drawMinimap(Canvas& canvas) {
         canvas.setLineWidth(2.0f);
         canvas.beginPath();
         canvas.rect(static_cast<float>(x + corner.x), static_cast<float>(y + corner.y),
-                    static_cast<float>(view.w * fit.scale),
-                    static_cast<float>(view.h * fit.scale));
+                    static_cast<float>(view.w * fit.scale), static_cast<float>(view.h * fit.scale));
         canvas.stroke();
     }
     canvas.restore();
@@ -666,7 +676,8 @@ void App::drawMinimap(Canvas& canvas) {
 
     // In the Infinite the corner opens the fullscreen map (app_world_map.cpp):
     // said on a plate along its foot while the pointer is over it.
-    if (worldMapAvailable() && !worldMapOpen_ && hit(minimapRect(), {window_.mouseX(), window_.mouseY()})) {
+    if (worldMapAvailable() && !worldMapOpen_ &&
+        hit(minimapRect(), {window_.mouseX(), window_.mouseY()})) {
         const double plateH = 22.0;
         setFill(canvas, kInk, 0.55);
         canvas.fillRect(static_cast<float>(x), static_cast<float>(y + kMinimapSize - plateH),
@@ -674,7 +685,8 @@ void App::drawMinimap(Canvas& canvas) {
         TextStyle hint;
         hint.size = 12.0;
         hint.align = Align::Centre;
-        text(canvas, "Click to open the map", x + kMinimapSize * 0.5, y + kMinimapSize - plateH * 0.5, hint);
+        text(canvas, "Click to open the map", x + kMinimapSize * 0.5, y + kMinimapSize - plateH * 0.5,
+             hint);
     }
 
     // The caption names the MAP, because the map is what the corner shows.
@@ -701,8 +713,8 @@ void App::drawMinimap(Canvas& canvas) {
         // displayName is captioned with its id ("123_example" ->
         // "123 Example"), and a displayName written lower case ("garden")
         // still reads as a name.
-        std::string captionText = titleCaseId(named->displayName().empty() ? named->id()
-                                                                           : named->displayName());
+        std::string captionText =
+            titleCaseId(named->displayName().empty() ? named->id() : named->displayName());
         // An endless realm is many areas, each named by the world: the one
         // the flower stands in. Those are written as names already ("The
         // Dunes of Korvalen") and are left as they are.
@@ -736,7 +748,7 @@ void App::drawMinimap(Canvas& canvas) {
 
 namespace {
 
-constexpr double kCheckpointsToggleTop = 28.0;   ///< below the box, clear of the caption
+constexpr double kCheckpointsToggleTop = 28.0; ///< below the box, clear of the caption
 constexpr double kCheckpointsToggleH = 26.0;
 constexpr double kCheckpointsGap = 6.0;
 constexpr double kCheckpointsPad = 10.0;
@@ -764,7 +776,8 @@ PlaceCheck placeCheck(const CheckpointState& state, const GeneratedSection& here
         return {false, "All " + std::to_string(kMaxCheckpoints) + " checkpoints used"};
     if (here.key == 0) return {false, "No checkpoint can go here"};
     if (here.difficulty >= kCheckpointDifficultyLimit)
-        return {false, "Difficulty must be under " + std::to_string(static_cast<int>(kCheckpointDifficultyLimit))};
+        return {false, "Difficulty must be under " +
+                           std::to_string(static_cast<int>(kCheckpointDifficultyLimit))};
     for (const CheckpointState::Entry& entry : state.entries)
         if (entry.section == here.key) return {false, "Already one in this area"};
     return {true, {}};
@@ -784,8 +797,8 @@ App::CheckpointsLayout App::checkpointsLayout() const {
     const double y = kMinimapPadding + kMinimapSize + kCheckpointsToggleTop;
     layout.toggle = Rect{x, y, kMinimapSize, kCheckpointsToggleH};
     const double panelH = kCheckpointsPad * 2.0 + kCheckpointsHereH +
-                          kMaxCheckpoints * (kCheckpointsRowH + kCheckpointsRowGap) + kCheckpointsPlaceH +
-                          kCheckpointsStatusH;
+                          kMaxCheckpoints * (kCheckpointsRowH + kCheckpointsRowGap) +
+                          kCheckpointsPlaceH + kCheckpointsStatusH;
     layout.panel = Rect{x, layout.toggle.bottom() + kCheckpointsGap, kMinimapSize, panelH};
     // A wide phone screen is short enough for the attack button to reach up
     // over the card there. It stands left of the minimap instead, from the
@@ -801,8 +814,8 @@ App::CheckpointsLayout App::checkpointsLayout() const {
     for (std::size_t i = 0; i < layout.rows.size(); ++i) {
         layout.rows[i] = Rect{inner, rowY, innerW, kCheckpointsRowH};
         const double buttonY = rowY + (kCheckpointsRowH - kCheckpointsButtonH) * 0.5;
-        layout.remove[i] = Rect{inner + innerW - 6.0 - kCheckpointsButtonH, buttonY, kCheckpointsButtonH,
-                                kCheckpointsButtonH};
+        layout.remove[i] = Rect{inner + innerW - 6.0 - kCheckpointsButtonH, buttonY,
+                                kCheckpointsButtonH, kCheckpointsButtonH};
         layout.go[i] = Rect{layout.remove[i].x - 6.0 - kCheckpointsGoW, buttonY, kCheckpointsGoW,
                             kCheckpointsButtonH};
         rowY += kCheckpointsRowH + kCheckpointsRowGap;
@@ -892,10 +905,12 @@ void App::drawCheckpoints(Canvas& canvas) {
     toggleStyle.fill = skin.fill;
     toggleStyle.outlineWidth = 4.0;
     toggleStyle.textSize = 14.0;
-    const std::string count =
-        state.known ? "  " + std::to_string(state.entries.size()) + "/" + std::to_string(kMaxCheckpoints) : "";
+    const std::string count = state.known ? "  " + std::to_string(state.entries.size()) + "/" +
+                                                std::to_string(kMaxCheckpoints)
+                                          : "";
     const bool overToggle = hit(layout.toggle, mouse);
-    button(canvas, layout.toggle, "Checkpoints" + count, overToggle, overToggle && pressed, toggleStyle);
+    button(canvas, layout.toggle, "Checkpoints" + count, overToggle, overToggle && pressed,
+           toggleStyle);
     // The dropdown's arrow, drawn rather than typed (the face has no
     // triangle): down while shut, up while open.
     {
@@ -943,18 +958,22 @@ void App::drawCheckpoints(Canvas& canvas) {
         if (i >= state.entries.size()) {
             TextStyle empty = labelStyle(12.0, 0xD8E8E8u);
             empty.align = Align::Left;
-            text(canvas, "Slot " + std::to_string(i + 1) + ": empty", row.x + 8.0, row.y + row.h * 0.5, empty);
+            text(canvas, "Slot " + std::to_string(i + 1) + ": empty", row.x + 8.0, row.y + row.h * 0.5,
+                 empty);
             continue;
         }
         const CheckpointState::Entry& entry = state.entries[i];
         TextStyle name = labelStyle(13.0, kPaper);
         name.align = Align::Left;
         const double textW = layout.go[i].x - row.x - 12.0;
-        text(canvas, ellipsize(entry.name.empty() ? "Checkpoint " + std::to_string(i + 1) : entry.name, name.size, textW),
+        text(canvas,
+             ellipsize(entry.name.empty() ? "Checkpoint " + std::to_string(i + 1) : entry.name,
+                       name.size, textW),
              row.x + 8.0, row.y + 13.0, name);
         TextStyle detail = labelStyle(11.0, 0xD8E8E8u);
         detail.align = Align::Left;
-        text(canvas, "Difficulty " + std::to_string(entry.difficulty), row.x + 8.0, row.y + 29.0, detail);
+        text(canvas, "Difficulty " + std::to_string(entry.difficulty), row.x + 8.0, row.y + 29.0,
+             detail);
 
         ButtonStyle go;
         go.fill = kCheckpointsGo;
@@ -992,7 +1011,8 @@ void App::drawCheckpoints(Canvas& canvas) {
     } else if (!check.ok) {
         status = check.why;
     } else if (wait > 0.0) {
-        status = "Teleport ready in " + std::to_string(static_cast<int>(std::ceil(wait / 1000.0))) + "s";
+        status =
+            "Teleport ready in " + std::to_string(static_cast<int>(std::ceil(wait / 1000.0))) + "s";
     } else {
         status = "Teleport ready";
     }
@@ -1020,7 +1040,7 @@ const Canvas* App::mazeMinimapStatic() {
     auto baked = std::make_unique<Canvas>(Canvas::createVirtual(bakeSide, bakeSide));
     Canvas& map = *baked;
     map.scale(static_cast<float>(density), static_cast<float>(density));
-    const double s = kMinimapSize / dim;   // design units per maze cell
+    const double s = kMinimapSize / dim; // design units per maze cell
 
     // Dark backdrop: the walls.
     setFill(map, 0x141419u, kOverlayPlateAlpha);
@@ -1039,8 +1059,8 @@ const Canvas* App::mazeMinimapStatic() {
             const double y0 = gy * s;
             map.beginPath();
             if (v == 1) {
-                map.rect(static_cast<float>(x0), static_cast<float>(y0),
-                         static_cast<float>(s + 0.5), static_cast<float>(s + 0.5));
+                map.rect(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(s + 0.5),
+                         static_cast<float>(s + 0.5));
                 map.fill();
                 continue;
             }
@@ -1102,13 +1122,11 @@ void App::drawMazeMinimap(Canvas& canvas, bool altHeld) {
         const double dx = x + (world.x - kMazeOriginX) * scale;
         const double dy = y + (world.y - kMazeOriginY) * scale;
         setFill(canvas, fill);
-        canvas.fillCircle(static_cast<float>(dx), static_cast<float>(dy),
-                          static_cast<float>(radius));
+        canvas.fillCircle(static_cast<float>(dx), static_cast<float>(dy), static_cast<float>(radius));
         if (!outlined) return;
         setStroke(canvas, kInk);
         canvas.setLineWidth(1.0f);
-        canvas.strokeCircle(static_cast<float>(dx), static_cast<float>(dy),
-                            static_cast<float>(radius));
+        canvas.strokeCircle(static_cast<float>(dx), static_cast<float>(dy), static_cast<float>(radius));
     };
     const SquadState& squad = net_.squad();
     for (const auto& entry : net_.view().entities()) {
@@ -1117,9 +1135,12 @@ void App::drawMazeMinimap(Canvas& canvas, bool altHeld) {
         const bool squadmate = squad.contains(entry.first);
         const bool guildmate = !squadmate && net_.isGuildmate(entry.first);
         if (!squadmate && !guildmate && !altHeld) continue;
-        if (squadmate) dot(entity.position, 4.0, 0xFF69B4u, true);
-        else if (guildmate) dot(entity.position, 4.0, 0xFFA726u, true);
-        else dot(entity.position, 4.0, kInk, false);
+        if (squadmate)
+            dot(entity.position, 4.0, 0xFF69B4u, true);
+        else if (guildmate)
+            dot(entity.position, 4.0, 0xFFA726u, true);
+        else
+            dot(entity.position, 4.0, kInk, false);
     }
     dot(net_.view().selfDrawnPosition(), 3.0, kMinimapSelfColor, true);
     canvas.restore();

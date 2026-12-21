@@ -24,7 +24,7 @@ namespace flix::ui {
 enum class ContextAction : std::uint8_t { None, Cut, Copy, Paste, SelectAll, Favorite };
 
 class ContextMenu {
-public:
+  public:
     struct Item {
         ContextAction action = ContextAction::None;
         std::string label;
@@ -45,7 +45,7 @@ public:
     /// outside close it without choosing anything.
     ContextAction update(Canvas&, Window&);
 
-private:
+  private:
     Rect bounds() const;
 
     bool open_ = false;

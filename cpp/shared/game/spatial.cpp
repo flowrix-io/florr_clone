@@ -9,78 +9,75 @@
 
 namespace flix {
 
-namespace {
-
-/// Sizes one layer to a span, keeping its buckets when the count is unchanged.
-void fitLayer(int& cols, int& rows, std::vector<std::vector<Entity>>& buckets,
-              std::vector<std::uint32_t>& bucketEpoch, double span, double invCellSize,
-              int maxAxisCells) {
+void SpatialGrid::Layer::resize(double span, double invCellSize) {
     const double side = std::isfinite(span) && span > 0 ? span : kWorldSize;
-    const int axis = clamp(static_cast<int>(std::ceil(std::min(side, 1e9) * invCellSize)), 1,
-                           maxAxisCells);
-    if (axis == cols && axis == rows && !buckets.empty()) return;
-    cols = axis;
-    rows = axis;
-    const std::size_t cells = static_cast<std::size_t>(cols) * static_cast<std::size_t>(rows);
-    buckets.assign(cells, {});
-    bucketEpoch.assign(cells, 0);
+    const int axis =
+        clamp(static_cast<int>(std::ceil(std::min(side, 1e9) * invCellSize)), 1, kMaxAxisCells);
+    if (axis == rows && !slots.empty()) return;
+    cols = rows = axis;
+    slots.clear();
+    slots.resize(rows);
 }
 
-} // namespace
-
-SpatialGrid::SpatialGrid(double cellSize) {
-    cellSize_ = (std::isfinite(cellSize) && cellSize > 1.0) ? cellSize : kDefaultCellSize;
+SpatialGrid::SpatialGrid(double cellSize, Storage storage) : storage_(storage) {
+    if (std::isfinite(cellSize) && cellSize > 1.0) cellSize_ = cellSize;
     invCellSize_ = 1.0 / cellSize_;
 
-    // No Terrain yet. The two generated realms are fixed shapes the class can
-    // size on its own; the overworld gets the default world; every other map
-    // realm gets ONE cell until sizeToRealms() says what shape it really is,
-    // because sizing sixty layers nobody staged a map for to the full world
-    // would be a few hundred thousand empty buckets.
+    // Before maps load, only the built-in realms have known dimensions.
     for (int i = 0; i < kMaxRealms; ++i) {
         const Realm realm = static_cast<Realm>(i);
-        double span = 0.0;
-        if (realm == Realm::Overworld) span = kWorldSize;
-        else if (realm == Realm::Arena) span = kArenaWorldSize;
-        else if (realm == kWavesRealm) span = kWavesWorldSize;
-        else if (realm == Realm::Maze) span = activeMaze().worldSize();
-        Layer& layer = layers_[static_cast<std::size_t>(i)];
-        fitLayer(layer.cols, layer.rows, layer.buckets, layer.bucketEpoch, span, invCellSize_,
-                 span > 0.0 ? kMaxAxisCells : 1);
-        fitFine(layer);
+        double span = 1.0;
+        if (realm == Realm::Overworld)
+            span = kWorldSize;
+        else if (realm == Realm::Arena)
+            span = kArenaWorldSize;
+        else if (realm == kWavesRealm)
+            span = kWavesWorldSize;
+        else if (realm == Realm::Maze)
+            span = activeMaze().worldSize();
+        Layer& target = layer(realm);
+        target.base = static_cast<std::uint32_t>(i * kMaxAxisCells * kMaxAxisCells);
+        target.resize(span, invCellSize_);
     }
 }
 
 void SpatialGrid::sizeToRealms(const Terrain& terrain) {
     for (int i = 0; i < kMaxRealms; ++i) {
         const Realm realm = static_cast<Realm>(i);
-        Layer& layer = layers_[static_cast<std::size_t>(i)];
-        // A map realm nothing was staged for stays one cell: nothing can be
-        // in it, and a layer the size of the world for it is pure waste.
+        Layer& target = layer(realm);
         const bool live = !isWorldRealm(realm) || terrain.hasMap(realm);
-        fitLayer(layer.cols, layer.rows, layer.buckets, layer.bucketEpoch,
-                 terrain.realmSize(realm), invCellSize_, live ? kMaxAxisCells : 1);
-        layer.wrap = terrain.isEndless(realm);
-        fitFine(layer);
+        target.resize(live ? terrain.realmSize(realm) : 1.0, invCellSize_);
+        target.wrap = terrain.isEndless(realm);
     }
-    // Every bucket is new or reused, and any that was reused may still hold
-    // last tick's entities under a live epoch. Retire the lot.
-    epoch_ = 1;
-    for (Layer& layer : layers_) {
-        std::fill(layer.bucketEpoch.begin(), layer.bucketEpoch.end(), 0);
-        std::fill(layer.fineEpoch.begin(), layer.fineEpoch.end(), 0);
-    }
-    std::fill(filed_.begin(), filed_.end(), 0);
-    refiled_ = false;
-    inserted_ = 0;
-    fineEpoch_ = 0;
-    fineUsed_ = 0;
+    clear();
 }
 
-void SpatialGrid::fitFine(Layer& layer) {
-    if (layer.fineEpoch.size() == layer.buckets.size()) return;
-    layer.fineEpoch.assign(layer.buckets.size(), 0);
-    layer.fineSlot.assign(layer.buckets.size(), 0);
+const SpatialGrid::Bucket* SpatialGrid::findBucket(const Layer& source, int cx, int cy) const {
+    const int y = source.coordinate(cy, source.rows);
+    const auto& row = source.slots[y];
+    if (row.empty()) return nullptr;
+    const int x = source.coordinate(cx, source.cols);
+    const auto slot = row[x];
+    if (slot >= used_ || buckets_[slot].key != source.key(x, y)) return nullptr;
+    return &buckets_[slot];
+}
+
+SpatialGrid::Bucket& SpatialGrid::getBucket(Layer& target, int cx, int cy) {
+    const int y = target.coordinate(cy, target.rows);
+    const int x = target.coordinate(cx, target.cols);
+    auto& row = target.slots[y];
+    if (row.empty()) row.resize(target.cols, UINT32_MAX);
+    auto& slot = row[x];
+    const auto key = target.key(x, y);
+    if (slot < used_ && buckets_[slot].key == key) return buckets_[slot];
+
+    if (used_ == buckets_.size()) buckets_.emplace_back();
+    slot = static_cast<std::uint32_t>(used_++);
+    Bucket& bucket = buckets_[slot];
+    bucket.key = key;
+    bucket.members.clear();
+    bucket.fineSlot = 0;
+    return bucket;
 }
 
 int SpatialGrid::cellIndex(double offset, double invCellSize, int axisCells) {
@@ -103,19 +100,13 @@ int SpatialGrid::wrappedCell(double offset, double invCellSize) {
 }
 
 void SpatialGrid::clear() {
+    used_ = 0;
+    fineUsed_ = 0;
     inserted_ = 0;
     refiled_ = false;
     if (++epoch_ == 0) {
-        // Once every four billion ticks the epoch wraps onto the value stale
-        // buckets already carry, so retire them all for real. Never hit in a
-        // session; cheap enough that it does not need to be.
-        for (Layer& layer : layers_) {
-            std::fill(layer.bucketEpoch.begin(), layer.bucketEpoch.end(), 0);
-            std::fill(layer.fineEpoch.begin(), layer.fineEpoch.end(), 0);
-        }
         std::fill(filed_.begin(), filed_.end(), 0);
         epoch_ = 1;
-        fineEpoch_ = 0;
     }
 }
 
@@ -132,11 +123,11 @@ void SpatialGrid::insert(Entity e, Realm realm, Vec2 position, double radius) {
         // Grown here rather than in query(), so the read path never allocates.
         stamp_.resize(std::max<std::size_t>(static_cast<std::size_t>(idx) + 1, stamp_.size() * 2), 0);
         filed_.resize(stamp_.size(), 0);
-        filedCircles_.resize(stamp_.size());
+        if (storage_ == Storage::Circles) filedCircles_.resize(stamp_.size());
     }
     if (filed_[idx] == epoch_) refiled_ = true;
     filed_[idx] = epoch_;
-    filedCircles_[idx] = FiledCircle{position, filedRadius};
+    if (storage_ == Storage::Circles) filedCircles_[idx] = FiledCircle{position, filedRadius};
 
     Layer& target = layer(realm);
     const int x0 = cellX(realm, position.x - radius);
@@ -145,14 +136,7 @@ void SpatialGrid::insert(Entity e, Realm realm, Vec2 position, double radius) {
     const int y1 = target.walkEnd(y0, cellY(realm, position.y + radius), target.rows);
     for (int cy = y0; cy <= y1; ++cy) {
         for (int cx = x0; cx <= x1; ++cx) {
-            const std::size_t b = target.bucketAt(cx, cy);
-            if (target.bucketEpoch[b] != epoch_) {
-                target.buckets[b].clear();
-                target.bucketEpoch[b] = epoch_;
-            }
-            target.buckets[b].push_back(e);
-            // A split made before this insert no longer holds the bucket.
-            target.fineEpoch[b] = 0;
+            getBucket(target, cx, cy).members.push_back(e);
         }
     }
     ++inserted_;
@@ -170,7 +154,8 @@ void SpatialGrid::queryRect(Realm realm, const Rect& area, std::vector<Entity>& 
 
 void SpatialGrid::queryRect(Realm realm, Vec2 min, Vec2 max, std::vector<Entity>& out) const {
     out.clear();
-    if (!std::isfinite(min.x) || !std::isfinite(min.y) || !std::isfinite(max.x) || !std::isfinite(max.y)) {
+    if (!std::isfinite(min.x) || !std::isfinite(min.y) || !std::isfinite(max.x) ||
+        !std::isfinite(max.y)) {
         return;
     }
     if (min.x > max.x) std::swap(min.x, max.x);
@@ -182,12 +167,10 @@ void SpatialGrid::queryRect(Realm realm, Vec2 min, Vec2 max, std::vector<Entity>
     const int y0 = cellY(realm, min.y);
     const int y1 = source.walkEnd(y0, cellY(realm, max.y), source.rows);
 
-    // One cell and nothing filed twice: the bucket IS the answer, in the order
-    // the walk below would give it and with nothing in it to strip.
+    // A single bucket is already unique unless someone filed an entity twice.
     if (x0 == x1 && y0 == y1 && !refiled_) {
-        const std::size_t b = source.bucketAt(x0, y0);
-        if (source.bucketEpoch[b] == epoch_) {
-            out.assign(source.buckets[b].begin(), source.buckets[b].end());
+        if (const Bucket* bucket = findBucket(source, x0, y0)) {
+            out.assign(bucket->members.begin(), bucket->members.end());
         }
         return;
     }
@@ -198,19 +181,18 @@ void SpatialGrid::queryRect(Realm realm, Vec2 min, Vec2 max, std::vector<Entity>
     }
     for (int cy = y0; cy <= y1; ++cy) {
         for (int cx = x0; cx <= x1; ++cx) {
-            const std::size_t b = source.bucketAt(cx, cy);
-            if (source.bucketEpoch[b] != epoch_) continue;   // last tick's contents
-            const std::vector<Entity>& bucket = source.buckets[b];
+            const Bucket* bucket = findBucket(source, cx, cy);
+            if (!bucket) continue;
             // Room for the whole bucket, then written through a pointer and
             // trimmed to what was kept: a push_back per candidate was half of
             // what a query cost.
             const std::size_t base = out.size();
-            out.resize(base + bucket.size());
+            out.resize(base + bucket->members.size());
             Entity* write = out.data() + base;
-            for (const Entity e : bucket) {
+            for (const Entity e : bucket->members) {
                 const std::uint32_t idx = entityIndex(e);
                 if (idx < stamp_.size()) {
-                    if (stamp_[idx] == queryEpoch_) continue;   // another of its cells
+                    if (stamp_[idx] == queryEpoch_) continue; // another of its cells
                     stamp_[idx] = queryEpoch_;
                 }
                 *write++ = e;
@@ -224,26 +206,21 @@ int SpatialGrid::fineIndex(double offset) const {
     return cellIndex(offset, invCellSize_ * kFineSplit, kFineSplit);
 }
 
-const SpatialGrid::FineBucket& SpatialGrid::fineBucket(const Layer& source, std::size_t bucket,
+const SpatialGrid::FineBucket& SpatialGrid::fineBucket(const Layer& source, const Bucket& bucket,
                                                        int cx, int cy) const {
-    if (fineEpoch_ != epoch_) {
-        fineEpoch_ = epoch_;
-        fineUsed_ = 0;
+    // A later insert changes the count. Rebuild in place so alternating
+    // inserts and queries never need more than one split for this cell.
+    if (bucket.fineSlot == 0) {
+        if (fineUsed_ == fine_.size()) fine_.emplace_back();
+        bucket.fineSlot = static_cast<std::uint32_t>(++fineUsed_);
+    } else if (fine_[bucket.fineSlot - 1].memberCount == bucket.members.size()) {
+        return fine_[bucket.fineSlot - 1];
     }
-    if (source.fineEpoch[bucket] == epoch_) return fine_[source.fineSlot[bucket]];
+    FineBucket& split = fine_[bucket.fineSlot - 1];
+    split.memberCount = bucket.members.size();
 
-    if (fineUsed_ == fine_.size()) fine_.emplace_back();
-    const std::size_t slot = fineUsed_++;
-    source.fineEpoch[bucket] = epoch_;
-    source.fineSlot[bucket] = static_cast<std::uint32_t>(slot);
-    FineBucket& split = fine_[slot];
-
-    // Sub-cells are counted from the bucket's own corner and clamped into it,
-    // as the bucket's are clamped into the layer: whatever sits past an edge
-    // shares the edge's sub-cells, and the part of a circle in the bucket next
-    // door is that bucket's to file.
     const Vec2 corner{cx * cellSize_, cy * cellSize_};
-    const std::vector<Entity>& members = source.buckets[bucket];
+    const auto& members = bucket.members;
     const auto span = [&](const FiledCircle& circle, int& x0, int& x1, int& y0, int& y1) {
         // insert()'s own clamp, so a sub-cell covers what its bucket does.
         const double r = std::isfinite(circle.radius) && circle.radius > 0.0 ? circle.radius : 0.0;
@@ -262,10 +239,12 @@ const SpatialGrid::FineBucket& SpatialGrid::fineBucket(const Layer& source, std:
         int x0, x1, y0, y1;
         span(filedCircles_[entityIndex(e)], x0, x1, y0, y1);
         for (int sy = y0; sy <= y1; ++sy) {
-            for (int sx = x0; sx <= x1; ++sx) ++split.start[sy * kFineSplit + sx + 1];
+            for (int sx = x0; sx <= x1; ++sx)
+                ++split.start[sy * kFineSplit + sx + 1];
         }
     }
-    for (int c = 1; c <= kFineCells; ++c) split.start[c] += split.start[c - 1];
+    for (int c = 1; c <= kFineCells; ++c)
+        split.start[c] += split.start[c - 1];
     split.entries.resize(split.start[kFineCells]);
     std::array<std::uint32_t, kFineCells> cursor;
     std::copy(split.start.begin(), split.start.begin() + kFineCells, cursor.begin());
@@ -273,12 +252,9 @@ const SpatialGrid::FineBucket& SpatialGrid::fineBucket(const Layer& source, std:
         const FiledCircle& circle = filedCircles_[entityIndex(e)];
         int x0, x1, y0, y1;
         span(circle, x0, x1, y0, y1);
-        const double reach = std::isnan(circle.radius)
-                                 ? std::numeric_limits<double>::infinity()
-                                 : std::max(0.0, circle.radius);
         for (int sy = y0; sy <= y1; ++sy) {
             for (int sx = x0; sx <= x1; ++sx) {
-                split.entries[cursor[sy * kFineSplit + sx]++] = FineEntry{e, circle.position, reach};
+                split.entries[cursor[sy * kFineSplit + sx]++] = e;
             }
         }
     }
@@ -287,9 +263,7 @@ const SpatialGrid::FineBucket& SpatialGrid::fineBucket(const Layer& source, std:
 
 void SpatialGrid::queryOverlapping(Realm realm, Vec2 center, double radius,
                                    std::vector<Entity>& out) const {
-    // Filed twice, no one circle is an entity's: query()'s superset is what
-    // is left to give.
-    if (refiled_) {
+    if (storage_ == Storage::CandidatesOnly || refiled_) {
         query(realm, center, radius, out);
         return;
     }
@@ -314,9 +288,9 @@ void SpatialGrid::queryOverlapping(Realm realm, Vec2 center, double radius,
     }
     for (int cy = y0; cy <= y1; ++cy) {
         for (int cx = x0; cx <= x1; ++cx) {
-            const std::size_t b = source.bucketAt(cx, cy);
-            if (source.bucketEpoch[b] != epoch_) continue;   // last tick's contents
-            const FineBucket& split = fineBucket(source, b, cx, cy);
+            const Bucket* bucket = findBucket(source, cx, cy);
+            if (!bucket) continue;
+            const FineBucket& split = fineBucket(source, *bucket, cx, cy);
             const Vec2 corner{cx * cellSize_, cy * cellSize_};
             const int sx0 = fineIndex(min.x - corner.x);
             const int sx1 = fineIndex(max.x - corner.x);
@@ -326,13 +300,16 @@ void SpatialGrid::queryOverlapping(Realm realm, Vec2 center, double radius,
                 const std::uint32_t begin = split.start[sy * kFineSplit + sx0];
                 const std::uint32_t end = split.start[sy * kFineSplit + sx1 + 1];
                 for (std::uint32_t i = begin; i < end; ++i) {
-                    const FineEntry& entry = split.entries[i];
-                    const double reach = radius + entry.reach;
-                    if (distanceSq(entry.position, center) > reach * reach) continue;
-                    const std::uint32_t idx = entityIndex(entry.entity);
-                    if (stamp_[idx] == queryEpoch_) continue;   // another of its cells
+                    const Entity entity = split.entries[i];
+                    const auto idx = entityIndex(entity);
+                    const FiledCircle& circle = filedCircles_[idx];
+                    const double reach =
+                        radius + (std::isnan(circle.radius) ? std::numeric_limits<double>::infinity()
+                                                            : std::max(0.0, circle.radius));
+                    if (distanceSq(circle.position, center) > reach * reach) continue;
+                    if (stamp_[idx] == queryEpoch_) continue; // another of its cells
                     stamp_[idx] = queryEpoch_;
-                    out.push_back(entry.entity);
+                    out.push_back(entity);
                 }
             }
         }
@@ -341,9 +318,8 @@ void SpatialGrid::queryOverlapping(Realm realm, Vec2 center, double radius,
 
 std::size_t SpatialGrid::reservedEntries() const {
     std::size_t total = 0;
-    for (const Layer& layer : layers_) {
-        for (const std::vector<Entity>& bucket : layer.buckets) total += bucket.capacity();
-    }
+    for (const auto& bucket : buckets_)
+        total += bucket.members.capacity();
     return total;
 }
 

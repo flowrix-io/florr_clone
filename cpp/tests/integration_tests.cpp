@@ -350,10 +350,10 @@ TEST(a_client_redials_a_server_that_restarted) {
     CHECK(client.reconnecting());
     CHECK(!client.reconnected);
 
-    // The same port, because the harness takes the lowest free one and the
-    // first server has just released it. A client that redialled somewhere
-    // else would not be testing anything.
-    Harness second("restart-b", seed);
+    // The reconnect must reach the same address even if another test
+    // freed a lower port while the first server was running.
+    Harness second("restart-b", seed, flix::testsupport::dataDir(), -1,
+                   [port](ServerConfig& config) { config.port = port; });
     if (!second.ready) { CHECK(false); return; }
     CHECK(second.port == port);
 
@@ -2239,7 +2239,7 @@ TEST(a_yin_yang_turns_a_cpp_into_a_cminus_through_the_real_server_loop) {
     CHECK(turned != NULL_ENTITY);
     if (turned == NULL_ENTITY) return;
     CHECK(!world.has<Dead>(turned));
-    CHECK(world.get<Bounty>(turned).contributors.size() == 1);
+    CHECK(world.get<Bounty>(turned).contributors().size() == 1);
     // The ring is still on it, and the client has a second to see it yet.
     world.get<Health>(turned) = Health{1e15, 1e15, 0.0, 0.0};
 

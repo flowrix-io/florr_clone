@@ -1,0 +1,130 @@
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+#include "shared/game/config.h"
+#include "shared/game/spatial.h"
+
+namespace flix {
+
+// One entry per live band mob. Keep rows in census order because the
+// replacement pass rolls its random numbers in that order.
+class BandCensus {
+  public:
+    struct Entry {
+        Entity entity;
+        Vec2 position;
+        std::uint16_t zone;
+        std::uint16_t mobIndex;
+    };
+
+    auto begin() const { return rows_.begin(); }
+    auto end() const { return rows_.end(); }
+
+    void clear() {
+        rows_.clear();
+        positions_.clear();
+        counts_.clear();
+    }
+
+    void add(Entry entry) {
+        positions_[entry.entity] = rows_.size();
+        ++counts_[key(entry.zone, entry.mobIndex)];
+        rows_.push_back(entry);
+    }
+
+    int count(std::uint16_t zone, std::uint16_t type) const {
+        const auto found = counts_.find(key(zone, type));
+        return found == counts_.end() ? 0 : found->second;
+    }
+
+    void transform(Entity oldBody, Entity replacement, std::uint16_t type) {
+        auto found = positions_.find(oldBody);
+        if (found == positions_.end()) return;
+        const auto index = found->second;
+        positions_.erase(found);
+        positions_[replacement] = index;
+
+        auto& row = rows_[index];
+        --counts_[key(row.zone, row.mobIndex)];
+        row.entity = replacement;
+        row.mobIndex = type;
+        ++counts_[key(row.zone, row.mobIndex)];
+    }
+
+    void remove(Entity entity) {
+        const auto found = positions_.find(entity);
+        if (found == positions_.end()) return;
+        const auto index = found->second;
+        positions_.erase(found);
+        const auto& row = rows_[index];
+        --counts_[key(row.zone, row.mobIndex)];
+        if (index + 1 != rows_.size()) {
+            rows_[index] = rows_.back();
+            positions_[rows_[index].entity] = index;
+        }
+        rows_.pop_back();
+    }
+
+    template <class Predicate>
+    void removeIf(Predicate remove) {
+        // A realm reset preserves the relative order of the other realms.
+        auto kept = rows_.begin();
+        for (auto row = rows_.begin(); row != rows_.end(); ++row) {
+            if (remove(*row)) {
+                --counts_[key(row->zone, row->mobIndex)];
+                positions_.erase(row->entity);
+            } else {
+                positions_[row->entity] = static_cast<std::size_t>(kept - rows_.begin());
+                *kept++ = *row;
+            }
+        }
+        rows_.erase(kept, rows_.end());
+    }
+
+  private:
+    static std::uint32_t key(std::uint16_t zone, std::uint16_t type) {
+        return (static_cast<std::uint32_t>(zone) << 16) | type;
+    }
+    std::vector<Entry> rows_;
+    std::unordered_map<Entity, std::size_t> positions_;
+    std::unordered_map<std::uint32_t, int> counts_;
+};
+
+// Placement tests use the positions recorded at census time. The grid
+// identifies each sample by its row, so recycling an entity between two
+// censuses can't hide an earlier sample.
+class SpawnSpacing {
+  public:
+    void reset(const Terrain& terrain) {
+        if (!sized_) {
+            grid_.sizeToRealms(terrain);
+            sized_ = true;
+        }
+        grid_.clear();
+    }
+
+    void add(Realm realm, Vec2 position, double radius) {
+        grid_.insert(static_cast<Entity>(grid_.size() + 1), realm, position, radius);
+    }
+
+    bool occupied(Realm realm, Vec2 position, double radius, double gap) const {
+        grid_.query(realm, position, radius + gap, nearby_);
+        for (Entity id : nearby_) {
+            const auto& sample = *grid_.filedCircle(id);
+            const double reach = radius + sample.radius + gap;
+            if (distanceSq(position, sample.position) < reach * reach) return true;
+        }
+        return false;
+    }
+
+  private:
+    bool sized_ = false;
+    SpatialGrid grid_{1024.0};
+    mutable std::vector<Entity> nearby_;
+};
+
+} // namespace flix

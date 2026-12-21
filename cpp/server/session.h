@@ -1,12 +1,7 @@
 #pragma once
-// Per-connection state: the handshake, authentication, and the link between a
-// socket, an account, and a player entity.
-//
-// A connection is deliberately NOT a player. It exists from the moment a
-// socket opens; it acquires an account at login and a body at join, and it can
-// drop the body (back to the title screen) without losing the account. Keeping
-// those three lifetimes separate is what makes "leave to menu" and "reconnect"
-// ordinary operations rather than special cases.
+// A connection opens before login and can outlive several flowers. Keep
+// the socket, account and active body separate so returning to the lobby
+// can release one without signing the player out.
 
 #include <cstdint>
 #include <deque>
@@ -181,17 +176,20 @@ struct Session {
     /// GameServer::handleProfileCheck.
     std::uint32_t profileRevision = 0;
     double nextProfileCheckMillis = 0;
-    /// What kills and pickups changed since the last Profile or delta: the
-    /// bag's (petal, rarity) groups and the ledger's (mob, rarity) cells, each
-    /// listed once. GameServer::sendDueProfiles sends them with the next
-    /// snapshot, as a ProfileDelta.
-    struct ProfileCell {
-        std::uint16_t index = 0;
-        Rarity rarity = Rarity::Common;
-        bool operator==(const ProfileCell& o) const { return index == o.index && rarity == o.rarity; }
+    // Keep the order in which changes happened for the client. The sorted
+    // runs let the server merge them into its copy of the profile in one pass.
+    struct ProfileChanges {
+        std::vector<std::uint32_t> order;
+        std::map<std::uint32_t, std::vector<std::uint32_t>> runs;
+
+        void note(std::uint16_t index, Rarity rarity);
+        void clear() {
+            order.clear();
+            runs.clear();
+        }
     };
-    std::vector<ProfileCell> stacksDue;
-    std::vector<ProfileCell> killsDue;
+    ProfileChanges stacksDue;
+    ProfileChanges killsDue;
     /// Whether anything is owed: a delta has nothing to say but its header
     /// when a kill earned no ledger cell this client is shown.
     bool profileDue = false;
@@ -204,7 +202,7 @@ struct Session {
     /// `known` until a whole Profile has gone on this connection.
     struct ProfileShadow {
         struct Cell {
-            std::uint32_t key = 0;   ///< index << 8 | rarity
+            std::uint32_t key = 0; ///< index << 8 | rarity
             std::uint32_t count = 0;
         };
         bool known = false;
@@ -256,7 +254,7 @@ struct Session {
     /// the flower leaves or dies, and only a server restart wipes it.
     bool customRun = false;
     std::uint32_t adminToolsRevision = 0;
-    bool marketAccess = false; // Granted near Mr. Bee; revoked on leave/respawn.
+    bool marketAccess = false;              // Granted near Mr. Bee; revoked on leave/respawn.
     std::unique_ptr<PlayerRecord> eventKit; // Never persisted or refunded.
     // Temporarily hidden by event rules, restored when those rules permit it.
     std::unique_ptr<PlayerRecord> eventRestricted;

@@ -103,21 +103,32 @@ int main(int argc, char** argv) {
     std::vector<std::string> builds = {"plain", "lentil"};
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
-        if (arg == "--petals" && i + 1 < argc) petalFilter = splitCommas(argv[++i]);
-        else if (arg == "--tiers" && i + 1 < argc) tierNames = splitCommas(argv[++i]);
-        else if (arg == "--seconds" && i + 1 < argc) seconds = std::atof(argv[++i]);
-        else if (arg == "--armored") armored = true;
-        else if (arg == "--dummy") dummy = true;
-        else if (arg == "--mobdamage" && i + 1 < argc) mobDamage = std::atof(argv[++i]);
-        else if (arg == "--level" && i + 1 < argc) level = std::atoi(argv[++i]);
-        else if (arg == "--mobshift" && i + 1 < argc) mobShift = std::atoi(argv[++i]);
-        else if (arg == "--content" && i + 1 < argc) contentDir = argv[++i];
+        if (arg == "--petals" && i + 1 < argc)
+            petalFilter = splitCommas(argv[++i]);
+        else if (arg == "--tiers" && i + 1 < argc)
+            tierNames = splitCommas(argv[++i]);
+        else if (arg == "--seconds" && i + 1 < argc)
+            seconds = std::atof(argv[++i]);
+        else if (arg == "--armored")
+            armored = true;
+        else if (arg == "--dummy")
+            dummy = true;
+        else if (arg == "--mobdamage" && i + 1 < argc)
+            mobDamage = std::atof(argv[++i]);
+        else if (arg == "--level" && i + 1 < argc)
+            level = std::atoi(argv[++i]);
+        else if (arg == "--mobshift" && i + 1 < argc)
+            mobShift = std::atoi(argv[++i]);
+        else if (arg == "--content" && i + 1 < argc)
+            contentDir = argv[++i];
         else if (arg == "--targets" && i + 1 < argc) {
             targetSets.clear();
-            for (const std::string& n : splitCommas(argv[++i])) targetSets.push_back(std::atoi(n.c_str()));
+            for (const std::string& n : splitCommas(argv[++i]))
+                targetSets.push_back(std::atoi(n.c_str()));
         } else if (arg == "--builds" && i + 1 < argc) {
             builds.clear();
-            for (const std::string& b : splitCommas(argv[++i])) builds.push_back(b);
+            for (const std::string& b : splitCommas(argv[++i]))
+                builds.push_back(b);
         }
     }
 
@@ -126,15 +137,13 @@ int main(int argc, char** argv) {
     const int cells = 40;
     const double mid = cells * kTileSize * 0.5;
     const std::string dir = stageDataDir(
-        "petal-dps", {{"arena", fixtureMap(cells, cells,
-                                           fixtureDoor("arena", "Arena", mid - kTileSize * 0.5,
-                                                       mid - kTileSize * 0.5, kTileSize, kTileSize,
-                                                       true),
-                                           {}, {},
-                                           [&](int x, int y) {
-                                               return x == 0 || y == 0 || x == cells - 1 ||
-                                                      y == cells - 1;
-                                           })}});
+        "petal-dps",
+        {{"arena", fixtureMap(cells, cells,
+                              fixtureDoor("arena", "Arena", mid - kTileSize * 0.5,
+                                          mid - kTileSize * 0.5, kTileSize, kTileSize, true),
+                              {}, {}, [&](int x, int y) {
+                                  return x == 0 || y == 0 || x == cells - 1 || y == cells - 1;
+                              })}});
     if (dir.empty()) {
         std::fprintf(stderr, "could not stage the arena\n");
         return 1;
@@ -158,8 +167,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     client.joinGame(1920, 1080, {}, "tester");
-    if (!h.stepUntil({&client},
-                     [&] { return client.status() == NetClient::Status::Playing; })) {
+    if (!h.stepUntil({&client}, [&] { return client.status() == NetClient::Status::Playing; })) {
         std::fprintf(stderr, "never reached Playing\n");
         return 1;
     }
@@ -211,7 +219,8 @@ int main(int argc, char** argv) {
 
     const auto clearLoadout = [&] {
         Loadout& loadout = world.get<Loadout>(body);
-        for (int slot = 0; slot < kLoadoutActiveSlots; ++slot) loadout.slots[slot] = LoadoutSlot{};
+        for (int slot = 0; slot < kLoadoutActiveSlots; ++slot)
+            loadout.slots[slot] = LoadoutSlot{};
     };
 
     const auto step = [&](int ticks) {
@@ -236,8 +245,8 @@ int main(int argc, char** argv) {
         }
         // The rocks' tier: the petal's, or `--mobshift` tiers away from it, so
         // a petal can be set against the mob a tier above or below its own.
-        const Rarity mobTier = static_cast<Rarity>(std::clamp(
-            rarityIndex(tier) + mobShift, 0, rarityIndex(Rarity::Universal)));
+        const Rarity mobTier = static_cast<Rarity>(
+            std::clamp(rarityIndex(tier) + mobShift, 0, rarityIndex(Rarity::Universal)));
         for (const int targets : targetSets) {
             for (const std::string& build : builds) {
                 const bool withLentil = build != "plain";
@@ -257,9 +266,9 @@ int main(int argc, char** argv) {
                             dummy ? GameServerPeer::npcs(h.server).spawnNpc(
                                         world, h.server.terrain(), content(), rockIndex, mobTier,
                                         home + Vec2{0, 3000}, realm, h.clock)
-                                  : spawner.spawnMob(world, h.server.terrain(), content(),
-                                                     rockIndex, mobTier, home + Vec2{3000, 0},
-                                                     realm, h.clock, h.probeRng, false);
+                                  : spawner.spawnMob(world, h.server.terrain(), content(), rockIndex,
+                                                     mobTier, home + Vec2{3000, 0}, realm, h.clock,
+                                                     h.probeRng, false);
                         if (rock == NULL_ENTITY) continue;
                         rocks.push_back({rock, {}});
                     }
@@ -272,8 +281,8 @@ int main(int argc, char** argv) {
                     const double reach = world.get<Body>(rocks[0].entity).radius;
                     const double playerRadius = world.get<Body>(body).radius;
                     for (std::size_t r = 0; r < rocks.size(); ++r) {
-                        const double angle = (r == 0) ? 0.0 : ((r % 2 == 1) ? 1.0 : -1.0) *
-                                                                  (0.35 * ((r + 1) / 2));
+                        const double angle =
+                            (r == 0) ? 0.0 : ((r % 2 == 1) ? 1.0 : -1.0) * (0.35 * ((r + 1) / 2));
                         const double distance = playerRadius + reach + 60.0 + 40.0 * (r / 2);
                         rocks[r].at = home + Vec2{std::cos(angle), std::sin(angle)} * distance;
                     }
@@ -295,8 +304,8 @@ int main(int argc, char** argv) {
                             }
                             if (armored) {
                                 world.ensure<Armor>(rock.entity).amount =
-                                    10.0 * kMobArmorScale[static_cast<std::size_t>(
-                                               ladderIndex(mobTier))];
+                                    10.0 *
+                                    kMobArmorScale[static_cast<std::size_t>(ladderIndex(mobTier))];
                             } else if (Armor* armor = world.tryGet<Armor>(rock.entity)) {
                                 armor->amount = 0.0;
                             }
@@ -306,9 +315,9 @@ int main(int argc, char** argv) {
 
                     Loadout& loadout = world.get<Loadout>(body);
                     for (int slot = 0; slot < kLoadoutActiveSlots; ++slot) {
-                        const std::uint16_t wear = (withLentil && slot == 0) ? lentil
-                                                 : (withMana && slot >= 1 && slot <= 3) ? orb
-                                                                                       : petal;
+                        const std::uint16_t wear = (withLentil && slot == 0)              ? lentil
+                                                   : (withMana && slot >= 1 && slot <= 3) ? orb
+                                                                                          : petal;
                         loadout.slots[slot] = LoadoutSlot{wear, tier, 0.0, false};
                     }
 
@@ -317,7 +326,8 @@ int main(int argc, char** argv) {
                     double dealt = 0.0, healed = 0.0, shown = 0.0;
                     std::vector<std::uint32_t> rockIds;
                     for (const Rock& rock : rocks) {
-                        if (const NetId* id = world.tryGet<NetId>(rock.entity)) rockIds.push_back(id->value);
+                        if (const NetId* id = world.tryGet<NetId>(rock.entity))
+                            rockIds.push_back(id->value);
                     }
                     for (int t = 0; t < warm + measured; ++t) {
                         pinRocks();
@@ -328,7 +338,8 @@ int main(int argc, char** argv) {
                         if (t < warm) continue;
                         for (const ViewEvent& event : client.view().events()) {
                             if (event.kind != net::EventKind::Damage ||
-                                (event.flag & net::DamageByViewer) == 0) continue;
+                                (event.flag & net::DamageByViewer) == 0)
+                                continue;
                             if (std::find(rockIds.begin(), rockIds.end(), event.netId) != rockIds.end())
                                 shown += event.amount;
                         }
@@ -339,8 +350,8 @@ int main(int argc, char** argv) {
                         }
                     }
                     std::printf("%s,%s,%s,%d,%.6g,%.6g,%.6g\n", config.id.c_str(), tierName.c_str(),
-                                build.c_str(), targets, dealt / seconds,
-                                healed / seconds, shown / seconds);
+                                build.c_str(), targets, dealt / seconds, healed / seconds,
+                                shown / seconds);
                     std::fflush(stdout);
                     for (const Rock& rock : rocks) {
                         if (world.isAlive(rock.entity)) world.destroy(rock.entity);

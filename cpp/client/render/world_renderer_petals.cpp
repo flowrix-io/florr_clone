@@ -33,8 +33,7 @@ constexpr double kPetalGlowAlpha = 76.0 / 255.0;
 
 } // namespace
 
-void WorldRenderer::drawPetalGlow(Canvas& canvas, double radius, std::uint32_t rgb,
-                                  int bands) const {
+void WorldRenderer::drawPetalGlow(Canvas& canvas, double radius, std::uint32_t rgb, int bands) const {
     if (radius <= 1.0) return;
     // The browser build bakes a three-stop radial gradient: 0.6 at the centre,
     // 0.25 at 40%, 0 at the rim.
@@ -45,8 +44,8 @@ void WorldRenderer::drawPetalGlow(Canvas& canvas, double radius, std::uint32_t r
     });
 }
 
-void WorldRenderer::drawPetalSprite(Canvas& canvas, const RemoteEntity& entity,
-                                    const Camera& camera, Vec2 at, double timeSeconds) const {
+void WorldRenderer::drawPetalSprite(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
+                                    Vec2 at, double timeSeconds) const {
     const PetalConfig* config = content_ ? &content_->petal(entity.typeIndex) : nullptr;
     // Three entries in petals.json are pure modifiers with no artwork at all.
     if (config && config->hidden) return;
@@ -163,19 +162,19 @@ void WorldRenderer::drawPetalSprite(Canvas& canvas, const RemoteEntity& entity,
         MobMotion motion;
         motion.clockMs = timeSeconds * 1000.0;
         motion.seed = entity.netId;
-        sprites_->drawPetal(canvas, entity.typeIndex, entity.rarity, 0, 0, diameter, 0,
-                            timeSeconds, &motion);
+        sprites_->drawPetal(canvas, entity.typeIndex, entity.rarity, 0, 0, diameter, 0, timeSeconds,
+                            &motion);
     } else {
         ui::disc(canvas, {0, 0}, diameter * 0.5,
-                 config ? static_cast<std::uint32_t>(config->colorRgba >> 8) : 0xFFFFFFu,
-                 ui::kInk, zoom);
+                 config ? static_cast<std::uint32_t>(config->colorRgba >> 8) : 0xFFFFFFu, ui::kInk,
+                 zoom);
     }
     canvas.restore();
 }
 
-void WorldRenderer::drawDrop(Canvas& canvas, const Camera& camera, Vec2 at,
-                             std::uint16_t typeIndex, Rarity rarity, double rotation,
-                             double scale, double alpha, double timeSeconds) const {
+void WorldRenderer::drawDrop(Canvas& canvas, const Camera& camera, Vec2 at, std::uint16_t typeIndex,
+                             Rarity rarity, double rotation, double scale, double alpha,
+                             double timeSeconds) const {
     // The pulse rides on top of whatever the animations asked for, so a drop
     // flying to its taker or spinning out keeps breathing as it goes.
     scale *= 1.0 + std::sin(timeSeconds * kDropPulseRate) * kDropPulseAmount;
@@ -204,8 +203,8 @@ void WorldRenderer::drawDrop(Canvas& canvas, const Camera& camera, Vec2 at,
         static const char kDropOwner = 0;
         // The shadow reaches past the plate (68 of its 60 units).
         const double box = cell * 1.16;
-        const std::uint64_t variant = static_cast<std::uint64_t>(typeIndex) * 1000003u +
-                                      static_cast<std::uint64_t>(rarity);
+        const std::uint64_t variant =
+            static_cast<std::uint64_t>(typeIndex) * 1000003u + static_cast<std::uint64_t>(rarity);
         if (alpha < 1.0) canvas.setGlobalAlpha(static_cast<float>(alpha));
         const bool baked = drawCachedSprite(
             canvas, &kDropOwner, variant, -box * 0.5, -box * 0.5, box, box, [&](Canvas& bitmap) {

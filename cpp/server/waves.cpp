@@ -31,7 +31,8 @@ constexpr double kWaveSurveyMillis = 200.0;
 constexpr double kWaveSpectateSwitchMillis = 500.0;
 constexpr int kWaveMaxCatchUpSteps = 8;
 // The wire's u16, which is also as far as startNextWave counts.
-constexpr int kWaveMaxStartWave = std::numeric_limits<int>::max(); // nobody would ever get to max, giving 1b stars if you manage to do it :)
+constexpr int kWaveMaxStartWave = std::numeric_limits<
+    int>::max(); // nobody would ever get to max, giving 1b stars if you manage to do it :)
 constexpr std::size_t kWaveMaxIconGroups = 64;
 
 // The hourly rift (user, 2026-11-13): at the top of every wall-clock hour with
@@ -78,9 +79,13 @@ void GameServer::runStartWavesCommand(Session& admin, net::Connection& connectio
                                       const std::vector<std::string>& args) {
     const auto out = [&](const std::string& s) { sendSystem(connection, escapedMarkup(s)); };
     std::string biomes;
-    for (const WaveBiomeInfo& info : kWaveBiomes) biomes += (biomes.empty() ? "" : "|") + std::string(info.id);
+    for (const WaveBiomeInfo& info : kWaveBiomes)
+        biomes += (biomes.empty() ? "" : "|") + std::string(info.id);
     const std::string usage = "Usage: start_waves [" + biomes + "] [starting wave]";
-    if (args.size() > 2) { out(usage); return; }
+    if (args.size() > 2) {
+        out(usage);
+        return;
+    }
     WaveBiome biome = WaveBiome::Garden;
     bool biomeGiven = false;
     int startWave = 1;
@@ -89,8 +94,14 @@ void GameServer::runStartWavesCommand(Session& admin, net::Connection& connectio
         biomeGiven = true;
         ++next;
     }
-    if (next < args.size() && !readWaveNumber(args[next++], startWave)) { out(usage); return; }
-    if (next != args.size()) { out(usage); return; }
+    if (next < args.size() && !readWaveNumber(args[next++], startWave)) {
+        out(usage);
+        return;
+    }
+    if (next != args.size()) {
+        out(usage);
+        return;
+    }
 
     if (waves_.phase == WavePhase::Open || waves_.phase == WavePhase::Playing) {
         out("A rift is already open. /admin stop_waves closes it.");
@@ -117,8 +128,7 @@ void GameServer::runStartWavesCommand(Session& admin, net::Connection& connectio
              admin.username);
 }
 
-void GameServer::openRift(WaveBiome biome, int startWave, Realm realm, Vec2 at,
-                          const std::string& by) {
+void GameServer::openRift(WaveBiome biome, int startWave, Realm realm, Vec2 at, const std::string& by) {
     waves_ = WaveRun{};
     waves_.phase = WavePhase::Open;
     waves_.biome = biome;
@@ -177,11 +187,10 @@ std::vector<Realm> GameServer::hourlyRiftRealms() const {
         const MapData* map = worldMaps_.forRealm(realm);
         if (map == nullptr || map->prestige() || map->endless() != nullptr) continue;
         if (map->id() != map->templateId()) continue;
-        const bool grows = std::any_of(map->elements().begin(), map->elements().end(),
-                                       [](const MapElement& element) {
-                                           return element.isSpawnBand() && !element.isSingularBand() &&
-                                                  element.difficulty >= 0.0;
-                                       });
+        const bool grows =
+            std::any_of(map->elements().begin(), map->elements().end(), [](const MapElement& element) {
+                return element.isSpawnBand() && !element.isSingularBand() && element.difficulty >= 0.0;
+            });
         if (grows) realms.push_back(realm);
     }
     return realms;
@@ -300,9 +309,8 @@ void GameServer::stepRiftPortal(double nowMillis, double dt) {
             // rift is wherever the admin happened to be facing.
             const double pull = kTeleporterSuctionForce * (1.0 - distance / suction) * dt;
             const Body* shape = world_.tryGet<Body>(body);
-            stepCollide(*terrain_, transform->realm, transform->position,
-                        offset * (-pull / distance), shape ? shape->radius : kPlayerBaseRadius,
-                        1.0, true, true);
+            stepCollide(*terrain_, transform->realm, transform->position, offset * (-pull / distance),
+                        shape ? shape->radius : kPlayerBaseRadius, 1.0, true, true);
         }
         if (distance > reach) {
             state.chargingRift = false;
@@ -360,10 +368,9 @@ void GameServer::enterWaves(Session& session, double nowMillis) {
     // Wave_pool Start: anywhere from halfway out to the edge.
     const double angle = rng_.unit() * kTau;
     const double reach = (0.5 * rng_.unit() + 0.5) * terrain_->wavesRadius;
-    const Vec2 arrival =
-        terrain_->clampInside({kWavesCentre.x + std::cos(angle) * reach,
-                               kWavesCentre.y + std::sin(angle) * reach},
-                              kPlayerBaseRadius, kWavesRealm);
+    const Vec2 arrival = terrain_->clampInside(
+        {kWavesCentre.x + std::cos(angle) * reach, kWavesCentre.y + std::sin(angle) * reach},
+        kPlayerBaseRadius, kWavesRealm);
     moveEntityToRealm(session.entity, kWavesRealm, arrival);
     // Mobs were spawned clear of the flowers already here, not of this one.
     if (Health* health = world_.tryGet<Health>(session.entity)) {
@@ -424,9 +431,9 @@ void GameServer::reviveWaveFlowers(double nowMillis) {
         const double angle = rng_.unit() * kTau;
         const double reach = (0.5 * rng_.unit() + 0.5) * kWaveReviveDistance;
         if (Transform* at = world_.tryGet<Transform>(session->entity)) {
-            at->position = terrain_->clampInside({beside.x + std::cos(angle) * reach,
-                                                  beside.y + std::sin(angle) * reach},
-                                                 kPlayerBaseRadius, kWavesRealm);
+            at->position = terrain_->clampInside(
+                {beside.x + std::cos(angle) * reach, beside.y + std::sin(angle) * reach},
+                kPlayerBaseRadius, kWavesRealm);
         }
     }
 }
@@ -470,7 +477,8 @@ void GameServer::spawnWaveMob(const WaveMob& mob, double nowMillis) {
             // 1500 disc is all of it. The disc grows here, and a mob that only
             // looked as far as it does in the wild would wander the far side
             // for the rest of the wave. So it sees as far as any mob ever does.
-            if (MobAi* ai = world_.tryGet<MobAi>(spawned); ai != nullptr && ai->kind == AiKind::Hostile) {
+            if (MobAi* ai = world_.tryGet<MobAi>(spawned);
+                ai != nullptr && ai->kind == AiKind::Hostile) {
                 ai->aggroRange = std::max(ai->aggroRange, kMobTargetRetainRadius);
             }
             ++waves_.mobs;
@@ -499,7 +507,8 @@ void GameServer::stepWaveClock(double nowMillis) {
     const bool full = waves_.bodyArea >= kWaveMaxBodyArea || waves_.mobs >= kWaveMaxMobs;
     if (!waves_.red && !full) {
         waves_.spawner.step(waves_.biome, waves_.wave, rng_, waves_.due);
-        for (const WaveMob& mob : waves_.due) spawnWaveMob(mob, nowMillis);
+        for (const WaveMob& mob : waves_.due)
+            spawnWaveMob(mob, nowMillis);
     }
     // The count is only trusted once it has seen the last spawn: spawning adds
     // one to it, and a centipede is ten bodies.
@@ -533,8 +542,7 @@ void GameServer::spectateWaves(double nowMillis) {
         if (!world_.isAlive(body) || !world_.has<Dead>(body)) continue;
 
         const auto targetGone = [&] {
-            return session.waveSpectating == NULL_ENTITY ||
-                   !world_.isAlive(session.waveSpectating) ||
+            return session.waveSpectating == NULL_ENTITY || !world_.isAlive(session.waveSpectating) ||
                    world_.has<Dead>(session.waveSpectating) ||
                    world_.tryGet<Transform>(session.waveSpectating) == nullptr ||
                    world_.get<Transform>(session.waveSpectating).realm != kWavesRealm;
@@ -566,8 +574,7 @@ void GameServer::spectateWaves(double nowMillis) {
             session.waveSpectateSinceMillis = nowMillis;
             if (targetGone()) continue;
         }
-        world_.get<Transform>(body).position =
-            world_.get<Transform>(session.waveSpectating).position;
+        world_.get<Transform>(body).position = world_.get<Transform>(session.waveSpectating).position;
     }
 }
 
@@ -653,9 +660,8 @@ void GameServer::surveyWaves(double nowMillis) {
 void GameServer::stepWaves(double nowMillis) {
     stepHourlyRift();
     if (waves_.phase == WavePhase::Idle) return;
-    const double elapsed = waves_.lastTickMillis >= 0.0
-                               ? std::clamp(nowMillis - waves_.lastTickMillis, 0.0, 1000.0)
-                               : 0.0;
+    const double elapsed =
+        waves_.lastTickMillis >= 0.0 ? std::clamp(nowMillis - waves_.lastTickMillis, 0.0, 1000.0) : 0.0;
     waves_.lastTickMillis = nowMillis;
 
     stepRiftPortal(nowMillis, elapsed / 1000.0);
@@ -687,7 +693,8 @@ void GameServer::clearWaveRealm() {
         }
         remove.push_back(e);
     });
-    for (const Entity e : remove) destroyBody(e);
+    for (const Entity e : remove)
+        destroyBody(e);
 }
 
 void GameServer::closeWaves() {

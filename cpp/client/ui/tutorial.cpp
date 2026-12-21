@@ -1,9 +1,11 @@
 #include "client/ui/tutorial.h"
+#include "client/ui/tutorial_steps.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 
+#include "client/minimap.h"
 #include "client/net_client.h"
 #include "client/ui/draw.h"
 #include "client/ui/menu_style.h"
@@ -17,96 +19,18 @@ namespace flix::ui {
 
 namespace {
 
-// --- the reference's copy ----------------------------------------------------
-//
-// Verbatim from src/tutorial.ts (in git history), markup included, but for the
-// two lines that described the browser build's controls rather than this
-// client's: crafting is staged from the forge's own grid here, not from the
-// inventory, and Escape opens the settings rather than leaving the game.
-// `<strong>` is parsed and then dropped: the page already inherits
-// `font-weight: 700` from its body rule, and `bolder` on top of 700 resolves
-// to 900, which the four Ubuntu weights the page loads answer with 700 again.
-// Emphasis is therefore the one tag in this copy that changes anything on
-// screen.
-constexpr TutorialStep kSteps[Tutorial::kStepCount] = {
-    {"Welcome to flowrix.sussybite.dev!",
-     "Let's learn the basics! You'll learn how to move, use petals, equip items, and craft "
-     "upgrades.",
-     true, TutorialGesture::None},
-    {"Movement",
-     "Use <strong>W/A/S/D</strong> or <strong>Arrow Keys</strong> to move your flower around the "
-     "world. Try moving now!",
-     true, TutorialGesture::Movement},
-    {"Extending Petals",
-     "Hold <strong>SPACE</strong> to extend your petals outward for maximum reach and damage. Try "
-     "it now!<br><br>Your petals protect you and damage enemies that touch them.",
-     true, TutorialGesture::ExtendPetals},
-    {"Loadout Bar",
-     "This is your <strong>Loadout Bar</strong> at the bottom of the screen. Here you can equip "
-     "petals and items to use in battle.<br><br>Each slot can be accessed using keys "
-     "<strong>1-9 and 0</strong>.",
-     false, TutorialGesture::None},
-    {"Inventory",
-     "Press <strong>Z</strong> to open your inventory. This is where all your collected petals and "
-     "items are stored.<br><br>You can <strong>drag and drop</strong> items from your inventory to "
-     "your loadout bar to equip them.",
-     true, TutorialGesture::OpenInventory},
-    {"Equipping Petals",
-     "Try dragging a petal from your inventory to any slot in the loadout bar!<br><br><em>Tip: "
-     "Different petals have different abilities. Experiment to find your favorite "
-     "combination!</em>",
-     true, TutorialGesture::EquipPetal},
-    {"Crafting",
-     "Press <strong>C</strong> to open the crafting menu. Crafting allows you to combine 5 items "
-     "of the same type and rarity to create 1 item of higher rarity!",
-     true, TutorialGesture::OpenCrafting},
-    {"How to Craft",
-     "To craft:<br>1. Click on an item in the crafting menu (that you have at least 5 of) to add 5 "
-     "to the crafting circle<br>2. Click the <strong>Craft</strong> button<br>3. If successful, "
-     "you'll get a higher rarity item!<br><br><em>Note: Success chance decreases with higher "
-     "rarities. You can close this menu with C.</em>",
-     false, TutorialGesture::None},
-    {"Combat Tips",
-     "Your petals automatically damage enemies that touch them. More petals = more "
-     "protection!<br><br>\xE2\x80\xA2 <strong>Health</strong>: Each petal has health and will break "
-     "when damaged<br>\xE2\x80\xA2 <strong>Damage</strong>: Higher rarity petals deal more "
-     "damage<br>\xE2\x80\xA2 <strong>Strategy</strong>: Mix defensive and offensive petals for best "
-     "results",
-     false, TutorialGesture::None},
-    {"Additional Controls",
-     "<strong>K</strong> - Toggle mouse/keyboard controls<br><strong>H</strong> - Toggle "
-     "hitboxes<br><strong>+/-</strong> - Zoom in/out<br><strong>Enter</strong> - Open "
-     "chat<br><strong>ESC</strong> - Open settings<br><br>You can customize controls in the "
-     "Settings menu!",
-     false, TutorialGesture::None},
-    {"Tutorial Complete!",
-     "You're ready to explore! Defeat enemies, collect petals, craft upgrades, and become the "
-     "strongest flower in the garden!<br><br>Good luck!",
-     false, TutorialGesture::None},
-};
-
-/// The one step whose `highlightElement` can ever be seen -- see the note on
-/// `Tutorial::draw`.
-constexpr int kCraftingHighlightStep = 7;
-
-// --- the card, in numbers ---------------------------------------------------
-//
-// A gardn tooltip scaled up to a 500px card: paintTooltip's half-black plate
-// and radius, its outlined white text, and draw.h's gardn buttons.
-
 constexpr double kCardTop = 60.0;
 constexpr double kCardMaxWidth = 500.0;
 constexpr double kPadX = 16.0;
 constexpr double kPadY = 14.0;
-constexpr double kCardRadius = 6.0;     ///< paintTooltip's kTooltipRadius
-constexpr double kCardAlpha = 0.5;      ///< paintTooltip's half-black fill
+constexpr double kCardRadius = 6.0;
+constexpr double kCardAlpha = 0.5;
 
 constexpr double kHeadSize = 24.0;
 constexpr double kTitleGap = 10.0;
 constexpr double kCopySize = 16.0;
 constexpr double kBodyLeading = 1.4;
 constexpr double kBodyGap = 14.0;
-/// gardn's 0xffffff90: the stat rows' dim, used here for the <em> asides.
 constexpr double kAsideAlpha = 0.56;
 
 constexpr double kLabelSize = 16.0;
@@ -115,7 +39,7 @@ constexpr double kButtonH = 32.0;
 constexpr double kButtonGap = 10.0;
 constexpr double kButtonRim = 3.0;
 constexpr double kButtonRadius = 3.0;
-constexpr std::uint32_t kSkipFill = 0x666666u;      ///< the death card's Close
+constexpr std::uint32_t kSkipFill = 0x666666u;
 constexpr std::uint32_t kSkipArmedFill = 0xBB5555u;
 constexpr std::uint32_t kNextFill = kContinue;
 
@@ -129,67 +53,47 @@ constexpr double kDotRim = 1.5;
 constexpr double kActiveDotScale = 1.3;
 constexpr std::uint32_t kDotIdle = 0x777777u;
 
-constexpr double kIntroSeconds = 0.3;   ///< the box's `slideIn`
-/// The browser's own `setTimeout(..., 1000)` after the socket authenticates.
+constexpr double kIntroSeconds = 0.3;
 constexpr double kStartDelay = 1.0;
-/// How long a first click on Skip stands in for the confirm() dialog.
 constexpr double kSkipArmSeconds = 4.0;
-constexpr double kShadowSigma = 10.0;   ///< the highlight ring's blur
+constexpr double kShadowSigma = 10.0;
 
-/// The yellow ring `.tutorial-highlight` puts round an anchored element.
-/// Static, not the pulse the same rule also asks for: the pulse animates
-/// box-shadow and the rule's own box-shadow is `!important`, which outranks an
-/// animation in the cascade.
-constexpr std::uint32_t kHighlight = 0xFFFF00u;     ///< 0 0 20px rgba(255,255,0,0.8)
+constexpr std::uint32_t kHighlight = 0xFFFF00u;
 constexpr double kHighlightAlpha = 0.8;
-constexpr double kHighlightRadius = 3.0;            ///< .crafting-panel's own
+constexpr double kHighlightRadius = 3.0;
 
-// --- CSS line boxes ---------------------------------------------------------
-//
-// Ubuntu's hhea metrics, per em. A line box is built out of these; the em-box
-// split that text.h's ascent()/descent() report is a different division of the
-// same face (OS/2's sTypo pair) and lands every baseline here 1-3px out.
+// Ubuntu's line metrics keep the heading and body on the same baseline grid.
 constexpr double kHheaAscent = 0.932;
 constexpr double kHheaDescent = 0.189;
 constexpr double kHheaLineGap = 0.028;
 
-/// Blink rounds a face's ascent and descent to whole pixels when it builds its
-/// FontMetrics and leaves the line gap fractional, so a `normal` line box is
-/// round(A) + round(D) + gap and not the fractional sum. At 24px that is
-/// 22 + 5 + 0.672, which is the difference between the heading's baseline
-/// landing on 102 where the reference's does and landing on 103.
-double cssAscent(double size) { return std::round(kHheaAscent * size); }
-double cssDescent(double size) { return std::round(kHheaDescent * size); }
+double cssAscent(double size) {
+    return std::round(kHheaAscent * size);
+}
+double cssDescent(double size) {
+    return std::round(kHheaDescent * size);
+}
 
 double normalLineHeight(double size) {
     return cssAscent(size) + cssDescent(size) + kHheaLineGap * size;
 }
 
-/// The baseline's offset from the top of a line box of the given height. The
-/// leftover space is split above and below the text, which is what CSS calls
-/// half-leading.
+// Center the text vertically by sharing the extra space above and below it.
 double baselineIn(double size, double lineHeight) {
     return (lineHeight - (cssAscent(size) + cssDescent(size))) * 0.5 + cssAscent(size);
 }
 
-/// A text origin as it is really painted. Glyph rasterization is subpixel
-/// across the line and whole-pixel down it, so every baseline in the reference
-/// sits on an integer -- which is why its stems have a hard bottom edge and a
-/// soft top one.
-double baselinePixel(double y) { return std::round(y); }
+double baselinePixel(double y) {
+    return std::round(y);
+}
 
-/// A box as it is really painted. Blink snaps a background's edges to whole
-/// pixels one at a time, so a box does not keep its fractional height either:
-/// the 36.392px buttons come out 36 tall, from 199 to 235.
 Rect snapped(Rect r) {
     const double x = std::round(r.x);
     const double y = std::round(r.y);
     return Rect{x, y, std::round(r.x + r.w) - x, std::round(r.y + r.h) - y};
 }
 
-/// y for a `cubic-bezier(x1, y1, x2, y2)` at time x. Newton against the
-/// curve's own x, which converges in a handful of steps for the two shapes
-/// this file uses and needs no table.
+// Solve for the point on the curve whose x coordinate matches the elapsed time.
 double cubicBezier(double x1, double y1, double x2, double y2, double x) {
     if (x <= 0.0) return 0.0;
     if (x >= 1.0) return 1.0;
@@ -211,7 +115,9 @@ double cubicBezier(double x1, double y1, double x2, double y2, double x) {
     return axis(y1, y2, t);
 }
 
-double easeOut(double t) { return cubicBezier(0.0, 0.0, 0.58, 1.0, t); }
+double easeOut(double t) {
+    return cubicBezier(0.0, 0.0, 0.58, 1.0, t);
+}
 
 // --- description parsing -----------------------------------------------------
 
@@ -222,9 +128,7 @@ struct Word {
     bool lineBreak = false;
 };
 
-/// Splits a description into words and `<br>` breaks. Runs of whitespace
-/// collapse to nothing, since the layout puts a single space between words
-/// itself -- which is what CSS `white-space: normal` amounts to here.
+// The layout adds the spaces between words.
 std::vector<Word> parseDescription(const std::string& html) {
     std::vector<Word> words;
     bool italic = false;
@@ -244,11 +148,13 @@ std::vector<Word> parseDescription(const std::string& html) {
             const std::size_t close = html.find('>', i);
             if (close == std::string::npos) break;
             const std::string tag = lowerCase(html.substr(i + 1, close - i - 1));
-            // A word may straddle a tag ("<strong>1-9 and 0</strong>."), so the
-            // pending text is only flushed where the STYLE changes.
-            if (tag == "em") { flush(); italic = true; }
-            else if (tag == "/em") { flush(); italic = false; }
-            else if (tag == "br" || tag == "br/" || tag == "br /") {
+            if (tag == "em") {
+                flush();
+                italic = true;
+            } else if (tag == "/em") {
+                flush();
+                italic = false;
+            } else if (tag == "br" || tag == "br/" || tag == "br /") {
                 flush();
                 Word brk;
                 brk.lineBreak = true;
@@ -305,10 +211,6 @@ void Tutorial::beginGame(const ClientSettings& settings, double nowSeconds, bool
     visible_ = force;
     pending_ = !force;
     pendingUntil_ = nowSeconds + kStartDelay;
-    // Always zero, never the saved step. The browser writes `tutorial_step` on
-    // every Next and reads it back in its constructor -- and then start()
-    // assigns 0 over the top of it before anything can use it. So the file's
-    // only live rule is the completion flag, and there is no resume to port.
     step_ = 0;
     stepShownAt_ = nowSeconds;
     advanceAt_ = -1;
@@ -322,8 +224,7 @@ void Tutorial::beginGame(const ClientSettings& settings, double nowSeconds, bool
     inventoryOpened_ = false;
     itemEquipped_ = false;
     craftingOpened_ = false;
-    // A forced card is up for a screenshot, so it is up whole: the intro is
-    // dated far enough back that it has already finished on the first frame.
+    // Skip the intro for screenshots.
     shownAt_ = force ? nowSeconds - kIntroSeconds : nowSeconds;
 }
 
@@ -337,17 +238,13 @@ void Tutorial::showStep(int index, double nowSeconds) {
     step_ = index;
     stepShownAt_ = nowSeconds;
     advanceAt_ = -1;
-    // Every step is drawn from scratch, so a Skip armed on the last one is not
-    // still armed on this one.
     skipArmed_ = false;
 }
 
 void Tutorial::advance(ClientSettings& settings, double nowSeconds) {
     ++step_;
-    // Saved on every Next, exactly as saveProgress() is, and read by nothing --
-    // see the note in beginGame about why the reference's own resume is dead.
     settings.tutorialStep = step_;
-    if (step_ >= kStepCount) {
+    if (step_ >= kTutorialStepCount) {
         finish(settings);
         return;
     }
@@ -362,13 +259,19 @@ void Tutorial::finish(ClientSettings& settings) {
 }
 
 bool Tutorial::conditionMet() const {
-    switch (kSteps[step_].gesture) {
-        case TutorialGesture::Movement:      return movementDetected_;
-        case TutorialGesture::ExtendPetals:  return petalsExtended_;
-        case TutorialGesture::OpenInventory: return inventoryOpened_;
-        case TutorialGesture::EquipPetal:    return itemEquipped_;
-        case TutorialGesture::OpenCrafting:  return craftingOpened_;
-        case TutorialGesture::None:          break;
+    switch (kTutorialSteps[step_].gesture) {
+        case TutorialGesture::Movement:
+            return movementDetected_;
+        case TutorialGesture::ExtendPetals:
+            return petalsExtended_;
+        case TutorialGesture::OpenInventory:
+            return inventoryOpened_;
+        case TutorialGesture::EquipPetal:
+            return itemEquipped_;
+        case TutorialGesture::OpenCrafting:
+            return craftingOpened_;
+        case TutorialGesture::None:
+            break;
     }
     return false;
 }
@@ -384,38 +287,33 @@ bool Tutorial::capturesMouse(Vec2 mouse) const {
 Rect Tutorial::transformed(const Layout& l, Rect r) {
     const double cx = l.card.x + l.card.w * 0.5;
     const double cy = l.card.y + l.card.h * 0.5;
-    return Rect{cx + l.offset.x + (r.x - cx) * l.scale,
-                cy + l.offset.y + (r.y - cy) * l.scale, r.w * l.scale, r.h * l.scale};
+    return Rect{cx + l.offset.x + (r.x - cx) * l.scale, cy + l.offset.y + (r.y - cy) * l.scale,
+                r.w * l.scale, r.h * l.scale};
 }
 
-Tutorial::Layout Tutorial::layout(int viewWidth, double nowSeconds) const {
+Tutorial::Layout Tutorial::measureCard(int viewWidth) const {
     Layout out;
-    const TutorialStep& step = kSteps[step_];
+    const TutorialStep& step = kTutorialSteps[step_];
     const bool showSkip = step.skipButton;
     const bool showNext = step.gesture == TutorialGesture::None;
 
     const std::vector<Word> words = parseDescription(step.description);
     const double space = measure(" ", kCopySize);
 
-    // Two passes over the same words: the first with no wrap width at all,
-    // because the card is shrink-to-fit and its max-content width is what the
-    // 500px cap is applied to. Four of the eleven steps really are narrower
-    // than the cap -- "Additional Controls" is a column of short rows.
+    // Measure the natural width first, then wrap at the available width.
     const auto wrap = [&](double limit) {
         std::vector<Line> lines;
         lines.emplace_back();
         double x = 0;
         for (const Word& word : words) {
             if (word.lineBreak) {
-                // Two <br>s in a row leave an empty line box between them, so
-                // an empty line is started rather than skipped.
+                // Consecutive breaks leave a blank line.
                 lines.emplace_back();
                 x = 0;
                 continue;
             }
             const double width = measure(word.text, kCopySize);
-            // A hair of slack, so a segment that measured exactly as wide as
-            // the column it set does not then wrap out of it.
+            // Allow for rounding at the right edge.
             if (!lines.back().pieces.empty() && x + space + width > limit + 0.001) {
                 lines.emplace_back();
                 x = 0;
@@ -440,7 +338,8 @@ Tutorial::Layout Tutorial::layout(int viewWidth, double nowSeconds) const {
         double best = 0;
         for (const Line& line : lines) {
             double width = 0;
-            for (const Piece& piece : line.pieces) width += measure(piece.text, kCopySize);
+            for (const Piece& piece : line.pieces)
+                width += measure(piece.text, kCopySize);
             best = std::max(best, width);
         }
         return best;
@@ -451,7 +350,7 @@ Tutorial::Layout Tutorial::layout(int viewWidth, double nowSeconds) const {
     const double armedWidth = buttonWidth("Are you sure?");
     const double nextWidth = buttonWidth("Next");
     const double counterWidth =
-        measure(std::to_string(step_ + 1) + " / " + std::to_string(kStepCount), kCounterSize);
+        measure(std::to_string(step_ + 1) + " / " + std::to_string(kTutorialStepCount), kCounterSize);
 
     double buttonsWidth = 0;
     if (showSkip) buttonsWidth += skipArmed_ ? armedWidth : skipWidth;
@@ -460,14 +359,20 @@ Tutorial::Layout Tutorial::layout(int viewWidth, double nowSeconds) const {
 
     const double maxContent =
         std::max({titleWidth, widest(wrap(1e9)), buttonsWidth + kButtonGap + counterWidth});
-    const double cardW = std::min(kCardMaxWidth, maxContent + kPadX * 2.0);
+    const double cardW = std::min({kCardMaxWidth, maxContent + 2 * kPadX, viewWidth - 2 * kPadX});
+    // On narrow screens the minimap and its caption sit behind the first few lines.
+    const double margin = (viewWidth - cardW) * 0.5;
+    constexpr double kMapCaptionSpace = 40.0;
+    const double cardTop = margin < kMinimapSize + 2 * kMinimapPadding
+                               ? kMinimapPadding + kMinimapSize + kMapCaptionSpace
+                               : kCardTop;
     out.contentW = cardW - kPadX * 2.0;
     out.lines = wrap(out.contentW);
 
-    out.card = Rect{viewWidth * 0.5 - cardW * 0.5, kCardTop, cardW, 0};
+    out.card = Rect{margin, cardTop, cardW, 0};
     out.contentX = out.card.x + kPadX;
 
-    double y = kCardTop + kPadY;
+    double y = cardTop + kPadY;
     const double titleBox = normalLineHeight(kHeadSize);
     out.titleBaseline = y + baselineIn(kHeadSize, titleBox);
     y += titleBox + kTitleGap;
@@ -476,8 +381,7 @@ Tutorial::Layout Tutorial::layout(int viewWidth, double nowSeconds) const {
     out.firstBaseline = y + baselineIn(kCopySize, bodyLine);
     y += bodyLine * static_cast<double>(out.lines.size()) + kBodyGap;
 
-    const double rowH = std::max(buttonsWidth > 0 ? kButtonH : 0.0,
-                                 normalLineHeight(kCounterSize));
+    const double rowH = std::max(buttonsWidth > 0 ? kButtonH : 0.0, normalLineHeight(kCounterSize));
     double bx = out.contentX;
     const double by = y + (rowH - kButtonH) * 0.5;
     if (showSkip) {
@@ -491,26 +395,26 @@ Tutorial::Layout Tutorial::layout(int viewWidth, double nowSeconds) const {
 
     out.dotsTop = y;
     y += kDotRadius * 2.0;
-    out.card.h = y + kPadY - kCardTop;
+    out.card.h = y + kPadY - cardTop;
 
-    // The 0.3s intro. `slideIn` animates `transform`, and an animation outranks
-    // the inline `translateX(-50%)` that centres the box -- so for as long as
-    // it runs the card really does hang off the middle of the screen by its
-    // LEFT edge, and snaps into place when it ends. Reproduced rather than
-    // corrected: this is what the reference does for 300ms on every start.
-    const double t = clamp((nowSeconds - shownAt_) / kIntroSeconds, 0.0, 1.0);
-    if (t < 1.0) {
-        const double e = easeOut(t);
-        out.card.x = viewWidth * 0.5;
-        out.contentX = out.card.x + kPadX;
-        const double shift = out.card.x - (viewWidth * 0.5 - cardW * 0.5);
-        out.skip.x += shift;
-        out.next.x += shift;
-        out.scale = 0.9 + 0.1 * e;
-        out.offset = Vec2{0.0, -20.0 * (1.0 - e)};
-        out.alpha = e;
-    }
     return out;
+}
+
+const Tutorial::Layout& Tutorial::layout(int viewWidth, double nowSeconds) {
+    if (cachedWidth_ != viewWidth || cachedStep_ != step_ || cachedArmed_ != skipArmed_) {
+        cached_ = measureCard(viewWidth);
+        cachedWidth_ = viewWidth;
+        cachedStep_ = step_;
+        cachedArmed_ = skipArmed_;
+    }
+    // During the intro only the transform changes. Text wrapping and button
+    // placement stay the same for drawing and hit testing.
+    const double t = clamp((nowSeconds - shownAt_) / kIntroSeconds, 0.0, 1.0);
+    const double progress = t < 1.0 ? easeOut(t) : 1.0;
+    cached_.scale = 0.9 + 0.1 * progress;
+    cached_.offset = Vec2{0.0, -20.0 * (1.0 - progress)};
+    cached_.alpha = progress;
+    return cached_;
 }
 
 // ---------------------------------------------------------------------------
@@ -518,8 +422,6 @@ Tutorial::Layout Tutorial::layout(int viewWidth, double nowSeconds) const {
 // ---------------------------------------------------------------------------
 
 void Tutorial::noteGestures(const Gestures& gestures) {
-    // Watched over the same span the keys are: from the moment the card is
-    // armed, so a panel opened during an earlier step still counts later.
     if (!pending_ && !visible_) return;
     if (gestures.moved) movementDetected_ = true;
     if (gestures.extended) petalsExtended_ = true;
@@ -531,10 +433,6 @@ void Tutorial::update(Window& window, ClientSettings& settings, const Profile& p
                       double nowSeconds) {
     if (!pending_ && !visible_) return;
 
-    // Watched from the moment the tutorial is armed, exactly as the browser's
-    // document listener is: a key pressed during an earlier step still
-    // satisfies a later one, and the keys are the literal W/A/S/D/Z/C rather
-    // than whatever the player has rebound the menus to.
     if (window.keyPressed(Key::W) || window.keyPressed(Key::A) || window.keyPressed(Key::S) ||
         window.keyPressed(Key::D) || window.keyPressed(Key::Up) || window.keyPressed(Key::Down) ||
         window.keyPressed(Key::Left) || window.keyPressed(Key::Right)) {
@@ -544,10 +442,7 @@ void Tutorial::update(Window& window, ClientSettings& settings, const Profile& p
     if (window.keyPressed(Key::Z)) inventoryOpened_ = true;
     if (window.keyPressed(Key::C)) craftingOpened_ = true;
 
-    // There is no event bus here to carry the browser's `loadout:equip`, and a
-    // slot that has gained a petal is what that event announces. Emptying a
-    // slot deliberately does not count: dragging a petal to the trash is not
-    // equipping one.
+    // Removing a petal should never count as equipping one.
     std::vector<std::uint32_t> loadout;
     loadout.reserve(profile.loadout.size());
     for (const Profile::Slot& slot : profile.loadout) {
@@ -574,7 +469,7 @@ void Tutorial::update(Window& window, ClientSettings& settings, const Profile& p
         showStep(0, nowSeconds);
     }
 
-    Layout current = layout(window.width(), nowSeconds);
+    const Layout& current = layout(window.width(), nowSeconds);
     const Vec2 mouse{window.mouseX(), window.mouseY()};
     const Rect skip = transformed(current, current.skip);
     const Rect next = transformed(current, current.next);
@@ -590,10 +485,6 @@ void Tutorial::update(Window& window, ClientSettings& settings, const Profile& p
 
     if (window.mouseReleased(MouseButton::Left)) {
         if (overSkip) {
-            // The browser puts a confirm() up here. There is no dialog to put
-            // anywhere in this client, so the button asks for itself: it
-            // relabels, and only a second click inside the arming window
-            // actually ends the tutorial. Same guarantee, no DOM.
             if (skipArmed_) {
                 finish(settings);
                 return;
@@ -608,9 +499,8 @@ void Tutorial::update(Window& window, ClientSettings& settings, const Profile& p
         }
     }
 
-    // The gestures are polled on a 100ms interval started when the step went
-    // up, and the card waits another half second after the poll that sees one.
-    if (kSteps[step_].gesture != TutorialGesture::None) {
+    // Wait half a second after detecting the gesture so the player sees the result.
+    if (kTutorialSteps[step_].gesture != TutorialGesture::None) {
         if (advanceAt_ < 0 && conditionMet()) {
             const double since = std::max(0.0, nowSeconds - stepShownAt_);
             advanceAt_ = stepShownAt_ + 0.1 * std::ceil(since / 0.1) + 0.5;
@@ -621,7 +511,7 @@ void Tutorial::update(Window& window, ClientSettings& settings, const Profile& p
         }
     }
 
-    cached_ = layout(window.width(), nowSeconds);
+    if (cachedStep_ != step_ || cachedArmed_ != skipArmed_) layout(window.width(), nowSeconds);
 }
 
 // ---------------------------------------------------------------------------
@@ -632,14 +522,7 @@ void Tutorial::draw(Canvas& canvas, Rect highlightCard) {
     if (!visible_) return;
     const Layout& l = cached_;
 
-    // Only one of the three anchored steps can ever show anything. `#loadoutBar`
-    // is removed from the document by the inventory manager the moment the game
-    // starts (src/inventory.ts:226), so the two steps that name it find nothing
-    // to highlight AND fall through positionTutorialBox's element branch to the
-    // same top-60 centre as every other step. `#craftingPanel` does exist, so
-    // step 8 rings it -- and only while it is open, a hidden element having
-    // nothing to draw a shadow around.
-    if (step_ == kCraftingHighlightStep && highlightCard.w > 0 && highlightCard.h > 0) {
+    if (kTutorialSteps[step_].highlightCrafting && highlightCard.w > 0 && highlightCard.h > 0) {
         constexpr double kBand = 2.0;
         constexpr int kBands = 12;
         const double falloff = kShadowSigma * std::sqrt(2.0);
@@ -661,7 +544,7 @@ void Tutorial::draw(Canvas& canvas, Rect highlightCard) {
         canvas.restore();
     }
 
-    const TutorialStep& step = kSteps[step_];
+    const TutorialStep& step = kTutorialSteps[step_];
 
     canvas.save();
     canvas.setGlobalAlpha(static_cast<float>(l.alpha));
@@ -673,7 +556,6 @@ void Tutorial::draw(Canvas& canvas, Rect highlightCard) {
         canvas.translate(static_cast<float>(-cx), static_cast<float>(-cy));
     }
 
-    // The tooltip plate: half-black, no border, no shadow.
     const Rect plateBox = snapped(l.card);
     setFill(canvas, kInk, kCardAlpha);
     canvas.beginPath();
@@ -685,8 +567,6 @@ void Tutorial::draw(Canvas& canvas, Rect highlightCard) {
     TextCaptureScope off(false);
     text(canvas, step.title, l.contentX, baselinePixel(l.titleBaseline), cardText(kHeadSize));
 
-    // Through paintRun, as the tooltip's rows are, so an <em> aside can dim
-    // its fill and keep its outline opaque -- gardn's stat-row look.
     const TextStyle body = cardText(kCopySize);
     double baseline = l.firstBaseline;
     for (const Line& line : l.lines) {
@@ -706,23 +586,18 @@ void Tutorial::draw(Canvas& canvas, Rect highlightCard) {
                cardButton(kNextFill));
     }
 
-    const std::string counter = std::to_string(step_ + 1) + " / " + std::to_string(kStepCount);
-    const Vec2 counterPen = textPen(counter, l.contentX + l.contentW,
-                                    baselinePixel(l.counterBaseline),
+    const std::string counter = std::to_string(step_ + 1) + " / " + std::to_string(kTutorialStepCount);
+    const Vec2 counterPen = textPen(counter, l.contentX + l.contentW, baselinePixel(l.counterBaseline),
                                     cardText(kCounterSize, Align::Right));
-    paintRun(canvas, counter, counterPen.x, counterPen.y, cardText(kCounterSize), 1.0,
-             kCounterAlpha);
+    paintRun(canvas, counter, counterPen.x, counterPen.y, cardText(kCounterSize), 1.0, kCounterAlpha);
 
-    // The pagination dots as gardn draws any small disc: a fill with a black
-    // rim, the current step white and a size up.
     const double pitch = kDotRadius * 2.0 + kDotGap;
-    const double dotsWidth = kStepCount * pitch - kDotGap;
+    const double dotsWidth = kTutorialStepCount * pitch - kDotGap;
     const double dotsX = l.card.x + l.card.w * 0.5 - dotsWidth * 0.5 + kDotRadius;
-    for (int i = 0; i < kStepCount; ++i) {
+    for (int i = 0; i < kTutorialStepCount; ++i) {
         const bool active = i == step_;
         disc(canvas, Vec2{dotsX + i * pitch, l.dotsTop + kDotRadius},
-             kDotRadius * (active ? kActiveDotScale : 1.0), active ? kPaper : kDotIdle, kInk,
-             kDotRim);
+             kDotRadius * (active ? kActiveDotScale : 1.0), active ? kPaper : kDotIdle, kInk, kDotRim);
     }
 
     canvas.setGlobalAlpha(1.0f);

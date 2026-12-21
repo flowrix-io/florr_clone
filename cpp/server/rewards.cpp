@@ -2,7 +2,10 @@
 // and their star bounties -- and the chat lines bosses and rare finds get.
 
 #include "server/farming_boost.h"
+#include <unordered_set>
+#include <unordered_map>
 #include "server/game_server.h"
+#include "shared/net/farming_notices.h"
 
 #include <algorithm>
 #include <cmath>
@@ -112,7 +115,8 @@ void GameServer::announceBossSpawns() {
         }
         // The Infinite has no sections to be "here" in, but every point of it
         // is in a named area: everyone is told which.
-        if (const MapData* map = worldMaps_.forRealm(boss.realm); map != nullptr && map->endless() != nullptr) {
+        if (const MapData* map = worldMaps_.forRealm(boss.realm);
+            map != nullptr && map->endless() != nullptr) {
             const GeneratedSection area = map->endless()->sectionAt(boss.position);
             if (area.key != 0 && !area.name.empty()) {
                 const std::string named = line + " in " + escapedMarkup(area.name) + "!</b>";
@@ -160,42 +164,35 @@ void GameServer::bankPickups() {
             // sacrifice.
             database_.addItem(session->userId, pickup.rarity, inventoryKey(pickup.petalIndex), 1);
         } else {
-            // The farming boost: the pickup counts as `boost` petals, the part
-            // that is not whole going in as the rarities below at 30 for 1.
-            // The client counts each pickup as one item on the death card's
-            // "Collected this run", so it is told what the pickup really came
-            // to: the difference from that one, rarity by rarity.
+            // The client already counted one pickup at the original rarity.
+            // Only send the difference after splitting fractional drops.
             std::string loot;
             bool tookOwn = false;
-            for (const auto& [r, n] : farm_boost::boostedDrop(farm_boost::state(session->userId), pickup.rarity)) {
+            auto& boost = farmingBoosts_[session->userId];
+            for (const auto& [r, n] : farm_boost::boostedDrop(boost, pickup.rarity)) {
                 database_.addItem(session->userId, r, inventoryKey(pickup.petalIndex), n);
-                if (r != pickup.rarity) noteDue(session->stacksDue, pickup.petalIndex, r);
+                if (r != pickup.rarity) session->stacksDue.note(pickup.petalIndex, r);
                 const int extra = r == pickup.rarity ? n - 1 : n;
                 if (r == pickup.rarity) tookOwn = true;
-                if (extra != 0) {
-                    loot += std::to_string(pickup.petalIndex) + "," +
-                            std::to_string(static_cast<int>(r)) + "," + std::to_string(extra) + ";";
-                }
+                net::appendLootAdjustment(loot, pickup.petalIndex, r, extra);
             }
-            if (!tookOwn) {
-                loot += std::to_string(pickup.petalIndex) + "," +
-                        std::to_string(static_cast<int>(pickup.rarity)) + ",-1;";
-            }
+            if (!tookOwn) net::appendLootAdjustment(loot, pickup.petalIndex, pickup.rarity, -1);
             if (!loot.empty()) {
-                if (net::Connection* peer = listener_.find(session->connection))
-                    sendNotice(*peer, net::NoticeSeverity::Info, std::string("\x01" "farm-loot:") + loot);
+                if (net::Connection* peer = listener_.find(session->connection)) {
+                    sendNotice(*peer, net::NoticeSeverity::Info, loot);
+                }
             }
         }
         if (session->eventKit) enforceHostedRules(*session);
         database_.markDirty();
 
         // Owed, not sent: see sendDueProfiles.
-        noteDue(session->stacksDue, pickup.petalIndex, pickup.rarity);
+        session->stacksDue.note(pickup.petalIndex, pickup.rarity);
         session->profileDue = true;
         // Only the account's own bag is the one place it may be: a run's or
         // a hosted kit's is not the account, and is not the account's to lose.
-        const bool tracked = universal && !session->arena && !session->eventKit &&
-                             tracksUniversals(session->userId);
+        const bool tracked =
+            universal && !session->arena && !session->eventKit && tracksUniversals(session->userId);
         if (tracked) claimFoundUniversal(*session, pickup.petalIndex);
         // The Custom mode keeps its own: one found there is taken from the
         // mode's other runs, and from no account.
@@ -223,7 +220,7 @@ void GameServer::bankKills() {
     std::vector<Bounty::Share> ranked;
     std::vector<Entity> recipients;
     // Connections already credited for the corpse in hand; see the loop.
-    std::vector<net::ConnectionId> paidAccounts;
+    std::unordered_set<net::ConnectionId> paidAccounts;
     for (const CombatSystem::DeathRecord& death : combat_->deaths()) {
         if (death.wasPlayer) continue;
         if (inTrialGrounds(world_, death.entity)) continue;
@@ -251,27 +248,9 @@ void GameServer::bankKills() {
             continue;
         }
 
-        // The gallery entry and the star bounty go to every player who earned
-        // LOOT rights on the corpse, not to the finisher alone: five flowers
-        // that bring down an apex are five apex kills and five lots of 250
-        // stars. Same ledger and the same selectMobRewardRecipients() the XP and
-        // drop paths call -- squads, per-tier slot cap and damage floor
-        // included -- so the three cannot disagree about who was in on a kill.
-        ranked.clear();
-        if (const Bounty* bounty = world_.tryGet<Bounty>(death.entity)) {
-            for (const Bounty::Share& share : bounty->contributors) {
-                if (share.damage <= 0.0) continue;
-                if (world_.isAlive(share.player) && !world_.has<PlayerTag>(share.player)) continue;
-                ranked.push_back(share);
-            }
-        }
-        // Stable, because the ledger is in first-hit order and the reference's
-        // sort is specified stable: on an exact damage tie the slot at the cut
-        // belongs to whoever landed their damage first.
-        std::stable_sort(ranked.begin(), ranked.end(),
-                         [](const Bounty::Share& a, const Bounty::Share& b) {
-                             return a.damage > b.damage;
-                         });
+        // Gallery credit follows loot eligibility, including slots held by
+        // players who have already left.
+        rankContributors(world_, world_.tryGet<Bounty>(death.entity), Credit::IncludeDeparted, ranked);
         if (universal) {
             // The usual boss kill line and top damage dealer credit. Whoever
             // qualified for the event's loot (the same per-player damage floor) gets the
@@ -283,11 +262,7 @@ void GameServer::bankKills() {
                 Session* session = creditedSession(body);
                 if (session == nullptr || session->userId.empty()) continue;
                 if (!canBankReward(*session, source)) continue;
-                if (std::find(paidAccounts.begin(), paidAccounts.end(), session->connection) !=
-                    paidAccounts.end()) {
-                    continue;
-                }
-                paidAccounts.push_back(session->connection);
+                if (!paidAccounts.insert(session->connection).second) continue;
                 if (shard_ && session->lease == 0 && !session->customRun) {
                     shCreditKill(session->userId, universalMobId, Rarity::Universal, 0.0);
                     continue;
@@ -299,7 +274,7 @@ void GameServer::bankKills() {
                 }
                 payKillCoins(*session, Rarity::Universal);
                 database_.markDirty();
-                noteDue(session->killsDue, type->configIndex, Rarity::Universal);
+                session->killsDue.note(type->configIndex, Rarity::Universal);
                 session->profileDue = true;
             }
             continue;
@@ -313,8 +288,7 @@ void GameServer::bankKills() {
         for (const Bounty::Share& share : ranked) {
             // Only a flower that landed damage enters the gallery: a squad's
             // passenger is paid its drops and XP, but it did not kill this.
-            if (std::find(recipients.begin(), recipients.end(), share.player) ==
-                recipients.end()) {
+            if (std::find(recipients.begin(), recipients.end(), share.player) == recipients.end()) {
                 continue;
             }
             // A contributor who has left still holds their slot -- nobody is
@@ -329,11 +303,7 @@ void GameServer::bankKills() {
             // of wearing the petal. The slot is still spent -- the half that
             // ranked into it keeps it, and nobody is promoted into the gap --
             // which is the same rule loot_eligibility.h applies to drops.
-            if (std::find(paidAccounts.begin(), paidAccounts.end(), session->connection) !=
-                paidAccounts.end()) {
-                continue;
-            }
-            paidAccounts.push_back(session->connection);
+            if (!paidAccounts.insert(session->connection).second) continue;
 
             if (shard_ && session->lease == 0 && !session->customRun) {
                 // Their row is home, or lent to another server they have
@@ -366,16 +336,17 @@ void GameServer::bankKills() {
             }
             payKillCoins(*session, type->rarity);
             database_.markDirty();
-            {
-                const std::string note = farm_boost::onKill(farm_boost::state(session->userId), type->rarity, farm_boost::clock());
-                if (!note.empty())
-                    if (net::Connection* peer = listener_.find(session->connection))
-                        sendNotice(*peer, net::NoticeSeverity::Info, note);
+            const std::string note =
+                farm_boost::onKill(farmingBoosts_[session->userId], type->rarity, clockMillis_);
+            if (!note.empty()) {
+                if (auto* peer = listener_.find(session->connection)) {
+                    sendNotice(*peer, net::NoticeSeverity::Info, note);
+                }
             }
 
             // Owed, not sent: see sendDueProfiles. The stars ride in every
             // delta's header.
-            noteDue(session->killsDue, type->configIndex, type->rarity);
+            session->killsDue.note(type->configIndex, type->rarity);
             session->profileDue = true;
         }
 
@@ -390,7 +361,10 @@ namespace {
 /// that, in thousands, millions, billions or trillions. Rounded down, so a
 /// figure never reads as more than was dealt.
 std::string compactDamage(double value) {
-    static constexpr struct { double scale; const char* suffix; } kSteps[] = {
+    static constexpr struct {
+        double scale;
+        const char* suffix;
+    } kSteps[] = {
         {1e12, "t"}, {1e9, "b"}, {1e6, "m"}, {1e3, "k"}, {1.0, ""},
     };
     value = std::max(0.0, value);
@@ -458,21 +432,20 @@ void GameServer::reportBossDamage(Entity mob, const MobType& type) {
     // One line per PERSON: a splitter's two halves are two rows of the same
     // account, and what they dealt is one figure.
     std::vector<std::pair<net::ConnectionId, double>> dealt;
-    for (const Bounty::Share& share : bounty->contributors) {
+    std::unordered_map<net::ConnectionId, std::size_t> rowByConnection;
+    for (const Bounty::Share& share : bounty->contributors()) {
         if (share.damage <= 0.0) continue;
         if (world_.isAlive(share.player) && !world_.has<PlayerTag>(share.player)) continue;
         const Session* session = creditedSession(share.player);
         if (session == nullptr || !session->authenticated()) continue;
-        auto row = std::find_if(dealt.begin(), dealt.end(), [&](const auto& entry) {
-            return entry.first == session->connection;
-        });
-        if (row == dealt.end()) dealt.emplace_back(session->connection, share.damage);
-        else row->second += share.damage;
+        const auto [row, added] = rowByConnection.emplace(session->connection, dealt.size());
+        if (added) dealt.emplace_back(session->connection, 0.0);
+        dealt[row->second].second += share.damage;
     }
     if (dealt.empty()) return;
 
-    const std::string target = std::string(rarityLabel(type.rarity)) + " " +
-                               content().mob(type.configIndex).name;
+    const std::string target =
+        std::string(rarityLabel(type.rarity)) + " " + content().mob(type.configIndex).name;
     for (const auto& [connectionId, damage] : dealt) {
         net::Connection* connection = listener_.find(connectionId);
         if (connection == nullptr) continue;
@@ -503,8 +476,7 @@ void GameServer::announceBossDefeat(Entity mob, const MobType& type,
     // still gets the line, without the "by". One who died and has not spawned
     // again has not left: their rows move to their next body when it is made
     // (Session::lastBody), and until then creditedSession still finds them.
-    const Session* session =
-        ranked.empty() ? nullptr : creditedSession(ranked.front().player);
+    const Session* session = ranked.empty() ? nullptr : creditedSession(ranked.front().player);
     if (session == nullptr || !session->authenticated()) {
         announce(opening + "!</b>");
         return;
@@ -513,8 +485,7 @@ void GameServer::announceBossDefeat(Entity mob, const MobType& type,
     announce(opening + " by " + creditedPlayerMarkup(*session) + "</b>");
 }
 
-void GameServer::announceRarePickup(const Session& session, std::uint16_t petalIndex,
-                                    Rarity rarity) {
+void GameServer::announceRarePickup(const Session& session, std::uint16_t petalIndex, Rarity rarity) {
     if (petalIndex >= content().petalCount()) return;
     // Whatever a flower picks up in the Custom mode, nobody is told.
     if (session.customRun) return;

@@ -59,7 +59,9 @@ ComponentInfo makeComponentInfo(const char* name) {
     info.defaultConstruct = [](void* dst) { ::new (dst) T(); };
     info.destroy = [](void* p) { static_cast<T*>(p)->~T(); };
     info.moveConstruct = [](void* dst, void* src) { ::new (dst) T(std::move(*static_cast<T*>(src))); };
-    info.moveAssign = [](void* dst, void* src) { *static_cast<T*>(dst) = std::move(*static_cast<T*>(src)); };
+    info.moveAssign = [](void* dst, void* src) {
+        *static_cast<T*>(dst) = std::move(*static_cast<T*>(src));
+    };
     return info;
 }
 
@@ -73,10 +75,10 @@ ComponentInfo makeComponentInfo(const char* name) {
 template <class T>
 struct ComponentTraits;
 
-#define FLIX_COMPONENT(Type)                                    \
-    template <>                                                \
-    struct ::flix::ComponentTraits<Type> {                      \
-        static constexpr const char* name = #Type;             \
+#define FLIX_COMPONENT(Type)                                                                           \
+    template <>                                                                                        \
+    struct ::flix::ComponentTraits<Type> {                                                             \
+        static constexpr const char* name = #Type;                                                     \
     }
 
 /// The registry entry for `T`, assigned on first call.
@@ -91,7 +93,9 @@ const ComponentInfo& componentInfo() {
 }
 
 template <class T>
-ComponentId componentId() { return componentInfo<T>().id; }
+ComponentId componentId() {
+    return componentInfo<T>().id;
+}
 
 /// Number of component types registered so far. Diagnostics only.
 std::size_t componentCount();

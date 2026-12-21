@@ -72,16 +72,16 @@ inline constexpr double kDropWallRadius = 15.0;
 /// indices once, and the per-tick path is an array lookup. The source data is
 /// data/mob_drops.json, staged into the build's data/ directory beside mobs.json.
 class DropTables {
-public:
+  public:
     /// What one authored row hands out.
     ///
     /// The `random` sentinel names no petal at all, yet stays in the table: a
     /// row is a drop this mob HAS, and above common every drop it has comes
     /// out. Mobs drop no consumables; load skips a `consumable` row outright.
     enum class Kind : std::uint8_t {
-        Petal = 0,     ///< `petalIndex` names the item outright
-        RandomPetal,   ///< resolved per copy against droppablePetals()
-        ElementalStick,///< resolved per copy against elementalSticks()
+        Petal = 0,      ///< `petalIndex` names the item outright
+        RandomPetal,    ///< resolved per copy against droppablePetals()
+        ElementalStick, ///< resolved per copy against elementalSticks()
     };
 
     struct Entry {
@@ -192,12 +192,12 @@ public:
     /// for a sentinel row.
     std::uint16_t petalFor(const Entry& entry, Rng& rng, Rarity rarity) const;
 
-private:
+  private:
     struct SourceEntry {
         std::string mobId;
         std::string petalId;
         Kind kind = Kind::Petal;
-        int rarityOffset = 0;  ///< authored rarity index (legacy field name)
+        int rarityOffset = 0; ///< authored rarity index (legacy field name)
         double probability = 0.0;
         int minCount = 1;
         int maxCount = 1;
@@ -219,7 +219,7 @@ private:
     std::vector<std::string> unresolved_;
     std::vector<std::uint16_t> droppable_;
     std::vector<std::uint16_t> elementalSticks_;
-    std::uint16_t basicPetal_ = kNoPetal;   ///< the fallback when nothing is droppable
+    std::uint16_t basicPetal_ = kNoPetal; ///< the fallback when nothing is droppable
     const ContentRegistry* content_ = nullptr;
     std::uint32_t contentHash_ = 0;
     /// ContentRegistry::creationRevision() as of the last resolve: a design
@@ -250,7 +250,7 @@ inline constexpr int kUniversalGuaranteedEternalCopies = 50;
 inline constexpr double kMagnetPickupDelayMillis = 500.0;
 
 class LootSystem {
-public:
+  public:
     /// The tier of the best orb of each kind a flower wears, kRarityCount for
     /// none.
     struct WornOrbs {
@@ -263,9 +263,7 @@ public:
     struct OrbForm {
         std::uint16_t petal = kNoPetal;
         int cap = kRarityCount;
-        bool operator==(const OrbForm& other) const {
-            return petal == other.petal && cap == other.cap;
-        }
+        bool operator==(const OrbForm& other) const { return petal == other.petal && cap == other.cap; }
     };
 
     /// One petal that changed hands this tick. Applying it to the account is
@@ -276,7 +274,7 @@ public:
         Rarity rarity = Rarity::Common;
         /// Off an Eternal or Apex: see DropItem::fromBoss.
         bool fromBoss = false;
-        Realm sourceRealm = Realm::Overworld;  ///< The ground drop's or the corpse's realm.
+        Realm sourceRealm = Realm::Overworld; ///< The ground drop's or the corpse's realm.
     };
 
     /// Wire ids for the drops this system creates. Null in a unit test; the
@@ -350,7 +348,8 @@ public:
         return tables_.load(content, path, errorOut);
     }
 
-    void spawnPublicMobLoot(World&,const ContentRegistry&,Rng&,std::uint16_t mob,Rarity,Vec2,Realm);
+    void spawnPublicMobLoot(World&, const ContentRegistry&, Rng&, std::uint16_t mob, Rarity, Vec2,
+                            Realm);
 
     const DropTables& dropTables() const { return tables_; }
 
@@ -362,8 +361,8 @@ public:
 
     /// Places one drop and returns it. `eligible` may be empty, which means
     /// anyone may take it immediately.
-    Entity spawnDrop(World& world, std::uint16_t petalIndex, Rarity rarity, Vec2 position,
-                     Realm realm, const std::vector<Entity>& eligible);
+    Entity spawnDrop(World& world, std::uint16_t petalIndex, Rarity rarity, Vec2 position, Realm realm,
+                     const std::vector<Entity>& eligible);
 
     /// Apply the whole drop rarity pipeline to one GRADED table row -- the
     /// one drop a kill is measured by. See pickFeatured for which row that is.
@@ -392,7 +391,7 @@ public:
     /// survive its owner's death.
     static bool mayPickUp(const DropItem& drop, Entity player, net::ConnectionId owner);
 
-private:
+  private:
     void bind(World& world);
     void collectPickups(World& world, const SpatialGrid& grid, CommandBuffer& commands,
                         EventQueue& events);
@@ -408,9 +407,8 @@ private:
     /// `reachSq` is the flower's whole reach, magnet included; `baseReachSq`
     /// what it reaches without one, which is all a drop younger than its
     /// magnetReadyAtMillis answers to.
-    void tryCollect(World& world, Entity player, Vec2 playerPosition, Realm playerRealm,
-                    double reachSq, double baseReachSq, Entity candidate,
-                    CommandBuffer& commands, EventQueue& events);
+    void tryCollect(World& world, Entity player, Vec2 playerPosition, Realm playerRealm, double reachSq,
+                    double baseReachSq, Entity candidate, CommandBuffer& commands, EventQueue& events);
     /// Per-tick item maintenance, in the reference's order: wall push, bounds,
     /// expiry. The push is not a nicety -- nothing resolves the spawn scatter.
     void maintainDrops(double dt, CommandBuffer& commands);

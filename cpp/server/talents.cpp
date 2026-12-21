@@ -8,8 +8,7 @@
 
 namespace flix {
 
-void GameServer::handleUpgradeSkill(Session& session, net::Connection& connection,
-                                    ByteReader& reader) {
+void GameServer::handleUpgradeSkill(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint8_t rawSkill = reader.u8();
     const int tier = reader.u8();
     if (!reader.ok() || !session.authenticated()) return;
@@ -47,9 +46,8 @@ void GameServer::handleUpgradeSkill(Session& session, net::Connection& connectio
     if (!skills.prerequisiteMet(id)) {
         const SkillFork& fork = *skillFork(id);
         sendNotice(connection, net::NoticeSeverity::Warning,
-                   std::string(skillTierLabel(id, tier)) + " needs " +
-                       rarityLabel(fork.requirement) + " " +
-                       kSkillLabels[static_cast<std::size_t>(fork.parent)] + ".");
+                   std::string(skillTierLabel(id, tier)) + " needs " + rarityLabel(fork.requirement) +
+                       " " + kSkillLabels[static_cast<std::size_t>(fork.parent)] + ".");
         return;
     }
 

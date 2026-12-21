@@ -56,6 +56,9 @@ void seedTinkerer(const std::string& path, const std::function<void(PlayerRecord
     db.setPasswordCost(4);
     CreateResult created = db.createUser(kName, kPassword);
     if (!created.ok()) return;
+    // The first login can award a random petal. Claim the day before
+    // seeding the bag so the only new stacks come from the test.
+    db.processDailyStreak(created.account->id);
     PlayerRecord& record = db.progress(created.account->id);
     record.loadout.assign(kLoadoutSlots, std::nullopt);
     fill(record);
@@ -76,9 +79,9 @@ bool login(Harness& h, NetClient& client) {
 Profile& editInMemory(NetClient& client) { return const_cast<Profile&>(client.profile()); }
 
 void setHeldCount(NetClient& client, std::uint16_t petalIndex, Rarity rarity, std::uint32_t count) {
-    for (Profile::Stack& stack : editInMemory(client).inventory) {
+    for (const Profile::Stack& stack : editInMemory(client).inventory) {
         if (stack.petalIndex == petalIndex && stack.rarity == rarity) {
-            stack.count = count;
+            const_cast<Profile::Stack&>(stack).count = count;
             return;
         }
     }
@@ -460,8 +463,8 @@ TEST(a_delta_restates_every_stack_a_legacy_bag_keeps_for_one_petal) {
         return counts;
     };
     const std::vector<std::uint32_t> before = held();
-    // Both names survived the load, so this is the legacy bag it is about.
-    CHECK_EQ(before.size(), std::size_t(2));
+    // Both names and their original counts survived the load.
+    CHECK((before == std::vector<std::uint32_t>{2, 3}));
 
     dropUnder(h, body, rose, Rarity::Common);
     CHECK(h.stepUntil({&client}, [&] { return held() != before; }, 120));
@@ -492,6 +495,7 @@ bool sameAccount(const Profile& a, const Profile& b) {
                           });
     };
     if (a.username != b.username || a.guest != b.guest || a.hasPassword != b.hasPassword) return false;
+    if (a.profileHidden != b.profileHidden) return false;
     if (a.totalXp != b.totalXp || a.level != b.level || a.stars != b.stars) return false;
     if (bag(a) != bag(b) || !sameSlots(a.loadout, b.loadout)) return false;
     if (a.skills.tier != b.skills.tier || a.mobKills != b.mobKills) return false;

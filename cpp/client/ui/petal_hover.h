@@ -37,7 +37,7 @@ namespace flix {
 struct Profile;
 struct DragState;
 struct SkillSet;
-}  // namespace flix
+} // namespace flix
 
 namespace flix::ui {
 
@@ -46,9 +46,8 @@ namespace flix::ui {
 /// `reloadScale` (defined in menu_inventory.cpp, beside the rows it builds).
 /// `flowerHealth` is the viewer's own max health before petals -- what a
 /// health multiplier is shown as a number of.
-std::vector<TooltipLine> petalTooltip(std::uint16_t petalIndex, Rarity rarity,
-                                      const SkillSet& skills, const ReloadScale& reloadScale,
-                                      double flowerHealth);
+std::vector<TooltipLine> petalTooltip(std::uint16_t petalIndex, Rarity rarity, const SkillSet& skills,
+                                      const ReloadScale& reloadScale, double flowerHealth);
 
 /// Starts a frame's collection. `screen` is the canvas the frame is shown on,
 /// at its base transform -- design units, which is what the pointer is in.
@@ -73,13 +72,13 @@ void coverPetalHover(Rect designRect);
 /// and a tile scrolled half out of sight must not answer for the part of it
 /// that is not drawn.
 class PetalHoverClip {
-public:
+  public:
     PetalHoverClip(const Canvas& canvas, Rect rect);
     ~PetalHoverClip();
     PetalHoverClip(const PetalHoverClip&) = delete;
     PetalHoverClip& operator=(const PetalHoverClip&) = delete;
 
-private:
+  private:
     bool hadClip_ = false;
     Rect previous_{};
 };
@@ -87,7 +86,7 @@ private:
 /// Paints the tooltip for the petal under the pointer, fading it in, and
 /// fading out the last one shown once nothing is. Last thing in the frame's
 /// menu layer, over everything a tile could have been drawn on.
-void paintPetalHover(Canvas& canvas, Window& window, const DragState& drag,
-                     const Profile& profile, double timeSeconds);
+void paintPetalHover(Canvas& canvas, Window& window, const DragState& drag, const Profile& profile,
+                     double timeSeconds);
 
-}  // namespace flix::ui
+} // namespace flix::ui

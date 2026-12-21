@@ -27,8 +27,8 @@ namespace {
 // units taller on each side, floating 45 units clear of the speaker's body
 // with each older line 28 units above the one under it.
 constexpr double kChatBubbleTextSize = 18.0;
-constexpr double kChatBubblePadding = 3.0;      ///< pill half-height minus half the text
-constexpr double kChatBubbleGap = 45.0;         ///< clear of the body's edge
+constexpr double kChatBubblePadding = 3.0; ///< pill half-height minus half the text
+constexpr double kChatBubbleGap = 45.0;    ///< clear of the body's edge
 /// The "@accountname" over every flower while ALT is held, drawn the way
 /// ~/gardn draws a player's name (Client/Render/RenderName.cc): 18-unit
 /// white text with the default black outline, centred on a point 18 units
@@ -36,11 +36,11 @@ constexpr double kChatBubbleGap = 45.0;         ///< clear of the body's edge
 /// lower edge (kChatBubbleGap less half the pill, ~33).
 constexpr double kPlayerHandleSize = 36.0;
 constexpr double kPlayerHandleGap = 80.0;
-constexpr double kChatBubbleRowStep = 28.0;     ///< one row to the next
+constexpr double kChatBubbleRowStep = 28.0; ///< one row to the next
 /// The pill is the flower's own yellow at the reference's 0xc0 alpha, so a
 /// bubble reads as coming off the body it sits over.
 constexpr std::uint32_t kChatBubbleFill = 0xFFE763u;
-constexpr double kChatBubbleFillAlpha = 0.75;   // 0xc0/255
+constexpr double kChatBubbleFillAlpha = 0.75; // 0xc0/255
 /// A retiring bubble grows as it fades, which is what the reference's
 /// `scale(1 + 0.5 * deletion_animation)` does.
 constexpr double kChatBubbleExitScale = 0.5;
@@ -185,8 +185,8 @@ void WorldRenderer::drawFlowerHealthBar(Canvas& canvas, const RemoteEntity& enti
     // of what was just lost, the green -- tinted while spawn protection
     // lasts -- and the white shield line. A MOB's is the same bar with no
     // shield in it. Under one alpha, like everything in this slot.
-    ui::HealthBar health = plateHealthBar(
-        plateBar(playerSizeMultiplier(entity), camera, at, entity.isSelf()));
+    ui::HealthBar health =
+        plateHealthBar(plateBar(playerSizeMultiplier(entity), camera, at, entity.isSelf()));
     health.health = entity.healthBar.health;
     health.lag = entity.healthBar.lag;
     health.shield = entity.healthBar.shield;
@@ -203,13 +203,13 @@ double WorldRenderer::selfHealthBarOpacity(const RemoteEntity& entity) const {
     return entity.selfBarOpacity;
 }
 
-void WorldRenderer::drawSelfHealthBar(Canvas& canvas, const RemoteEntity& entity,
-                                      const Camera& camera, Vec2 at, double timeSeconds) const {
+void WorldRenderer::drawSelfHealthBar(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
+                                      Vec2 at, double timeSeconds) const {
     drawFlowerHealthBar(canvas, entity, camera, at, timeSeconds, selfHealthBarOpacity(entity));
 }
 
-void WorldRenderer::drawSelfManaBar(Canvas& canvas, const RemoteEntity& entity,
-                                    const Camera& camera, Vec2 at) const {
+void WorldRenderer::drawSelfManaBar(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
+                                    Vec2 at) const {
     // No pool, no bar. Most flowers wear nothing that grants one, and an empty
     // strip under the body on every one of them is furniture that says only
     // "this game has mana in it".
@@ -252,8 +252,8 @@ void WorldRenderer::drawSelfManaBar(Canvas& canvas, const RemoteEntity& entity,
     canvas.restore();
 }
 
-void WorldRenderer::drawPlayerPlate(Canvas& canvas, const RemoteEntity& entity,
-                                    const Camera& camera, Vec2 at, double timeSeconds) const {
+void WorldRenderer::drawPlayerPlate(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
+                                    Vec2 at, double timeSeconds) const {
     const PlateBar bar = plateBar(playerSizeMultiplier(entity), camera, at, false);
     const double zoom = bar.zoom;
     const double barY = bar.top;
@@ -268,8 +268,8 @@ void WorldRenderer::drawPlayerPlate(Canvas& canvas, const RemoteEntity& entity,
         // pen sits on the alphabetic baseline.
         style.baseline = ui::Baseline::Alphabetic;
         // In the name style the player wears, if any (an achievement's).
-        ui::styledName(canvas, entity.name.empty() ? "Unnamed" : entity.name, left,
-                       barY - 4.0 * zoom, style, entity.nameStyle, timeSeconds);
+        ui::styledName(canvas, entity.name.empty() ? "Unnamed" : entity.name, left, barY - 4.0 * zoom,
+                       style, entity.nameStyle, timeSeconds);
     }
 
     if (options.healthBars) {
@@ -303,15 +303,14 @@ void WorldRenderer::drawPlayerPlate(Canvas& canvas, const RemoteEntity& entity,
             const std::string tagLabel = "[" + entity.guildName + "]";
             const double tagRight =
                 right - ui::textWidth(canvas, levelLabel, level.size) - kGuildTagGap * zoom;
-            const double tagLeft =
-                std::min(left, tagRight - ui::textWidth(canvas, tagLabel, tag.size));
+            const double tagLeft = std::min(left, tagRight - ui::textWidth(canvas, tagLabel, tag.size));
             ui::text(canvas, tagLabel, tagLeft, barY + 20.0 * zoom, tag);
         }
     }
 }
 
-void WorldRenderer::drawPlayerHandle(Canvas& canvas, const RemoteEntity& entity,
-                                     const Camera& camera, Vec2 at) const {
+void WorldRenderer::drawPlayerHandle(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
+                                     Vec2 at) const {
     if (!options.handles || entity.handle.empty() || entity.dead()) return;
     const double zoom = camera.zoom();
     // gardn's draw_text defaults: white fill, black stroke at 0.12 of the
@@ -326,8 +325,8 @@ void WorldRenderer::drawPlayerHandle(Canvas& canvas, const RemoteEntity& entity,
     ui::text(canvas, "@" + entity.handle, screen.x, screen.y - lift * zoom, style);
 }
 
-void WorldRenderer::drawChatBubbles(Canvas& canvas, const EntityMap& entities,
-                                    const Camera& camera, Vec2 selfDrawn) const {
+void WorldRenderer::drawChatBubbles(Canvas& canvas, const EntityMap& entities, const Camera& camera,
+                                    Vec2 selfDrawn) const {
     if (chatBubbles_ == nullptr) return;
     const double zoom = camera.zoom();
 
@@ -358,7 +357,7 @@ void WorldRenderer::drawChatBubbles(Canvas& canvas, const EntityMap& entities,
         const double centreY = screen.y - lift * zoom;
 
         const double textSize = kChatBubbleTextSize * zoom * scale;
-        if (textSize < 1.0) continue;   // too far to read, and too small to cost a path
+        if (textSize < 1.0) continue; // too far to read, and too small to cost a path
         const double pillHeight = (kChatBubbleTextSize + 2.0 * kChatBubblePadding) * zoom * scale;
         const double textWidth = ui::textWidth(canvas, bubble.text, textSize);
         // The reference draws the pill as one round-capped stroke, so the caps
@@ -370,8 +369,7 @@ void WorldRenderer::drawChatBubbles(Canvas& canvas, const EntityMap& entities,
         // worldToScreen answers in. canvas.width() is a pixel count, and on a
         // window the base transform is scaling down it is the smaller number,
         // so culling against it drops bubbles that are on screen.
-        if (screen.x + pillWidth * 0.5 < 0 ||
-            screen.x - pillWidth * 0.5 > camera.viewportWidth() ||
+        if (screen.x + pillWidth * 0.5 < 0 || screen.x - pillWidth * 0.5 > camera.viewportWidth() ||
             centreY + pillHeight < 0 || centreY - pillHeight > camera.viewportHeight()) {
             continue;
         }
@@ -385,9 +383,8 @@ void WorldRenderer::drawChatBubbles(Canvas& canvas, const EntityMap& entities,
         ui::setFill(canvas, kChatBubbleFill, kChatBubbleFillAlpha);
         canvas.beginPath();
         canvas.roundRect(static_cast<float>(screen.x - pillWidth * 0.5),
-                         static_cast<float>(centreY - pillHeight * 0.5),
-                         static_cast<float>(pillWidth), static_cast<float>(pillHeight),
-                         static_cast<float>(pillHeight * 0.5));
+                         static_cast<float>(centreY - pillHeight * 0.5), static_cast<float>(pillWidth),
+                         static_cast<float>(pillHeight), static_cast<float>(pillHeight * 0.5));
         canvas.fill();
 
         ui::TextStyle style;
@@ -400,7 +397,7 @@ void WorldRenderer::drawChatBubbles(Canvas& canvas, const EntityMap& entities,
 }
 
 void WorldRenderer::drawHitbox(Canvas& canvas, const RemoteEntity& entity, const Camera& camera,
-                              Vec2 at) const {
+                               Vec2 at) const {
     const double zoom = camera.zoom();
     const Vec2 screen = camera.worldToScreen(at);
 
@@ -430,8 +427,8 @@ void WorldRenderer::drawHitbox(Canvas& canvas, const RemoteEntity& entity, const
         canvas.setLineWidth(static_cast<float>(2.0 * zoom));
         canvas.beginPath();
         canvas.rect(static_cast<float>(screen.x - 15.0 * zoom),
-                    static_cast<float>(screen.y - 15.0 * zoom),
-                    static_cast<float>(30.0 * zoom), static_cast<float>(30.0 * zoom));
+                    static_cast<float>(screen.y - 15.0 * zoom), static_cast<float>(30.0 * zoom),
+                    static_cast<float>(30.0 * zoom));
         canvas.stroke();
         return;
     } else if (entity.kind == net::EntityKind::Projectile) {
@@ -468,8 +465,7 @@ void WorldRenderer::drawMobLabel(Canvas& canvas, const Camera& camera, const Mob
     // zoom where it is drawn. The bar's length is florr's 80 + 10 per tier
     // whatever the body's size; its LINE is where the strokes run, with the
     // round caps standing half a thickness past both ends.
-    const double length =
-        kMobBarBaseLength + kMobBarLengthPerTier * static_cast<int>(mob.rarity);
+    const double length = kMobBarBaseLength + kMobBarLengthPerTier * static_cast<int>(mob.rarity);
     const double halfSpan = (length + kMobBarThickness) * 0.5;
     const double lineY = mob.radius + kMobBarGap + kMobBarThickness * 0.5;
     const auto sx = [&](double x) { return screen.x + x * zoom; };
@@ -527,8 +523,8 @@ void WorldRenderer::drawMobLabel(Canvas& canvas, const Camera& camera, const Mob
     // design size: text scales with the zoom, so the layout holds at any zoom.
     const auto pad = [](double size) { return 2.0 * std::floor(2.0 * size * ui::kTextStrokeRatio); };
     // One label whose padded box starts at `boxLeft`.
-    const auto label = [&](const std::string& text, double size, std::uint32_t fill,
-                           double boxLeft, double y) {
+    const auto label = [&](const std::string& text, double size, std::uint32_t fill, double boxLeft,
+                           double y) {
         if (mobTextDraws_ >= kMaxMobTextDraws) return;
         ++mobTextDraws_;
         ui::TextStyle style;
@@ -574,8 +570,7 @@ void WorldRenderer::drawMobLabel(Canvas& canvas, const Camera& camera, const Mob
     if (labelled && options.names) {
         const std::string tier = rarityLabel(mob.rarity);
         const double box = boxWidth(tier, kMobTierSize);
-        label(tier, kMobTierSize, rarityColor(mob.rarity), std::max(tierFloor, halfSpan - box),
-              rowY);
+        label(tier, kMobTierSize, rarityColor(mob.rarity), std::max(tierFloor, halfSpan - box), rowY);
     }
 
     // The dummy is the one mob that reports what it is being hit for -- by
@@ -585,7 +580,8 @@ void WorldRenderer::drawMobLabel(Canvas& canvas, const Camera& camera, const Mob
         double total = 0;
         const auto damage = dummyDamage_.find(mob.netId);
         if (damage != dummyDamage_.end()) {
-            for (const auto& sample : damage->second) total += sample.second;
+            for (const auto& sample : damage->second)
+                total += sample.second;
         }
         const std::string dps = "DPS: " + ui::formatCompact(total / kDpsWindowSeconds);
         label(dps, kMobTierSize, ui::kPaper, halfSpan - boxWidth(dps, kMobTierSize),

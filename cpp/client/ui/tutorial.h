@@ -1,14 +1,4 @@
 #pragma once
-// The onboarding tutorial: an eleven-step card over a live game.
-//
-// The card is drawn as a gardn tooltip -- the half-black rounded plate with
-// outlined white Ubuntu that every petal and mob tooltip uses (paintTooltip in
-// menu_widgets.cpp) -- and its two buttons are draw.h's gardn button(), so the
-// tutorial reads as part of the same game rather than a DOM box laid over it.
-//
-// Its persistent state is two values -- whether the tutorial is finished and
-// how far it had got -- which ride in ClientSettings so there is one client
-// settings file rather than a second store beside it.
 
 #include <cstdint>
 #include <string>
@@ -28,94 +18,44 @@ struct Profile;
 
 namespace flix::ui {
 
-/// What a step waits for instead of a click. The browser spells these as
-/// `condition` closures over one `completedSteps` set; there is one flag per
-/// member of that set and, like the set, they latch for the whole game.
-enum class TutorialGesture : std::uint8_t {
-    None = 0,       ///< the step shows a Next button and waits for nothing
-    Movement,       ///< W/A/S/D or an arrow key
-    ExtendPetals,   ///< SPACE
-    OpenInventory,  ///< Z
-    EquipPetal,     ///< a petal reaching a loadout slot
-    OpenCrafting,   ///< C
-};
-
-/// One step's static copy and its rules.
-struct TutorialStep {
-    const char* title;
-    /// The description, `<strong>`, `<em>` and `<br>` included -- the
-    /// browser's markup, kept as it was written there.
-    const char* description;
-    /// False on the steps whose `skipButton: false` hides the Skip button.
-    bool skipButton;
-    /// A step that waits for a gesture shows no Next button at all -- the
-    /// browser gates that button on `!step.condition`.
-    TutorialGesture gesture;
-};
-
 class Tutorial {
-public:
-    /// The eleven steps, which is also the counter's denominator and the
-    /// number of pagination dots.
-    static constexpr int kStepCount = 11;
-
-    /// Arms the card for a game that has just begun. The browser puts it up a
-    /// second after the socket authenticates, and not at all once the settings
-    /// say it is finished.
-    ///
-    /// `force` is what --tutorial passes: the card goes up at once, whatever
-    /// the settings file says, and without writing that flag the other way.
+  public:
+    // --tutorial shows the first card immediately, even after a completed run.
     void beginGame(const ClientSettings&, double nowSeconds, bool force);
 
-    /// Takes the card down without finishing it, for leaving the world. The
-    /// browser destroys the whole Tutorial with the Game that owns it.
     void endGame();
 
     bool visible() const { return visible_; }
 
-    /// One frame of input: the gestures the waiting steps watch for, then the
-    /// card's own two buttons. Runs before the world sees the same click, the
-    /// way the browser's DOM box takes it before the canvas does.
+    // Handle card clicks before the world gets them.
     void update(Window&, ClientSettings&, const Profile&, double nowSeconds);
 
-    /// The same gestures, made without the keys `update` watches for.
     struct Gestures {
-        bool moved = false;          ///< the on-screen stick is pushed
-        bool extended = false;       ///< the on-screen attack button is held
-        bool inventoryOpen = false;  ///< however it was opened
+        bool moved = false;         ///< the on-screen stick is pushed
+        bool extended = false;      ///< the on-screen attack button is held
+        bool inventoryOpen = false; ///< however it was opened
         bool craftingOpen = false;
     };
 
-    /// A phone has no W, Space, Z or C. It moves with the stick, extends with
-    /// the attack button and opens a panel by tapping its icon -- and a step
-    /// that waited for the keys alone had no Next button to fall back on, so
-    /// a phone player could not get past the second card. Latched exactly as
-    /// the keys are. Call it before `update` on the same frame.
+    // Call before update so touch controls count on the same frame as a key press.
     void noteGestures(const Gestures&);
 
-    /// Paints the card. `highlightCard` is the crafting panel's box while that
-    /// panel is open and empty otherwise -- see `kCraftingHighlightStep`.
+    // Pass an empty rectangle when the crafting panel is closed.
     void draw(Canvas&, Rect highlightCard);
 
-    /// True while the pointer is over the card. In the browser the box is a
-    /// DOM element on top of the canvas, so a click there never reaches the
-    /// game underneath.
     bool capturesMouse(Vec2 mouse) const;
 
-private:
-    /// One stretch of a description in a single style, already positioned.
+  private:
     struct Piece {
         std::string text;
         bool italic = false;
-        double x = 0;       ///< from the content column's left edge
+        double x = 0; ///< from the content column's left edge
     };
     struct Line {
         std::vector<Piece> pieces;
     };
 
-    /// Everything the card's paint and its hit-testing both need, in the
-    /// card's own untransformed coordinates. `scale`/`offset`/`alpha` are the
-    /// 0.3s intro, and are the identity once it has run.
+    // Drawing and hit testing share the same layout and intro transform.
     struct Layout {
         Rect card;
         double contentX = 0;
@@ -123,7 +63,6 @@ private:
         double titleBaseline = 0;
         std::vector<Line> lines;
         double firstBaseline = 0;
-        /// Zero-width when the step shows no such button.
         Rect skip;
         Rect next;
         double counterBaseline = 0;
@@ -133,62 +72,47 @@ private:
         double alpha = 1.0;
     };
 
-    Layout layout(int viewWidth, double nowSeconds) const;
-    /// A card-space rectangle in screen space, with the intro transform on it.
+    Layout measureCard(int viewWidth) const;
+    const Layout& layout(int viewWidth, double nowSeconds);
     static Rect transformed(const Layout&, Rect);
 
     void showStep(int index, double nowSeconds);
     void advance(ClientSettings&, double nowSeconds);
     void finish(ClientSettings&);
-    /// True when the step showing is waiting on a gesture that has happened.
     bool conditionMet() const;
 
     bool visible_ = false;
-    /// Set by beginGame and cleared once the card has actually gone up: the
-    /// browser's own start is a one-second setTimeout after the join.
     bool pending_ = false;
     double pendingUntil_ = 0;
 
     int step_ = 0;
-    /// When the current step was first painted, which the poll that watches
-    /// its condition is measured from.
     double stepShownAt_ = 0;
-    /// When the whole card was created, for the intro. Separate from
-    /// stepShownAt_ because the browser animates the box, not its contents:
-    /// replacing the innerHTML does not restart the animation.
+    // The intro runs once, even if the player moves through several cards.
     double shownAt_ = 0;
-    /// When a satisfied condition will advance the card, or negative.
+    // A negative value means no advance is scheduled.
     double advanceAt_ = -1;
 
-    /// The gestures the waiting steps watch for. One flag per member of the
-    /// browser's `completedSteps` set, and like that set they are latched for
-    /// the whole game rather than per step.
+    // An action taken early still counts when its card comes up.
     bool movementDetected_ = false;
     bool petalsExtended_ = false;
     bool inventoryOpened_ = false;
     bool itemEquipped_ = false;
     bool craftingOpened_ = false;
 
-    /// The loadout as it was last seen, so a slot that gains a petal can stand
-    /// in for the browser's `loadout:equip` event -- there is no event bus
-    /// here, and a filled slot is what that event announces.
+    // A new petal in a slot counts as an equip, even if the slot was full.
     std::vector<std::uint32_t> lastLoadout_;
 
-    /// Skip asks twice. The browser asks through a native confirm(), which
-    /// this client has no way to put on screen; arming the button instead is
-    /// what the talents panel's own destructive button already does.
+    // The first click arms Skip for a few seconds.
     bool skipArmed_ = false;
     double skipArmedUntil_ = 0;
 
-    /// The pointer over each button and the left button held, as the last
-    /// update() saw them: button() takes hover and press rather than tracking
-    /// them itself.
     bool overSkip_ = false;
     bool overNext_ = false;
     bool pressing_ = false;
 
-    /// The layout the last update() measured, so capturesMouse() and draw()
-    /// answer for the same card the click was tested against.
+    int cachedWidth_ = -1;
+    int cachedStep_ = -1;
+    bool cachedArmed_ = false;
     Layout cached_;
 };
 

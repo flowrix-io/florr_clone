@@ -18,7 +18,8 @@ Rarity reusableCorruption(const Loadout& loadout, std::uint16_t corruptionIndex)
     for (std::size_t i = 0; i < kLoadoutActiveSlots; ++i) {
         const LoadoutSlot& slot = loadout.slots[i];
         if (slot.configIndex != corruptionIndex || !corruptionAvailable(slot.rarity) ||
-            corruptionSpentOnUse(slot.rarity)) continue;
+            corruptionSpentOnUse(slot.rarity))
+            continue;
         if (slot.rarity == Rarity::Universal) return slot.rarity;
         found = slot.rarity;
     }
@@ -37,7 +38,8 @@ double GameServer::helConfinementRemaining(const Session& session) const {
 void GameServer::restoreHelCorruption(Session& session, Entity body) {
     const PlayerRecord* record = database_.findProgress(session.userId);
     if (record == nullptr || !record->extra[kHelCorruptionKey].asBool(false)) return;
-    const double grace = std::max(0.0, record->extra[kHelCorruptionGraceKey].asDouble() - database_.nowMillis());
+    const double grace =
+        std::max(0.0, record->extra[kHelCorruptionGraceKey].asDouble() - database_.nowMillis());
     if (PlayerVisuals* visuals = world_.tryGet<PlayerVisuals>(body)) {
         if (visuals->corrupted) return;
         visuals->corrupted = true;
@@ -62,12 +64,14 @@ void GameServer::clearHelCorruption(Session& session) {
 
 void GameServer::activateHelCorruption(Session& session) {
     if (!session.playing() || session.userId.empty() || session.arena || session.eventKit ||
-        !isStanding(world_, session.entity)) return;
+        !isStanding(world_, session.entity))
+        return;
     const PlayerRecord* before = database_.findProgress(session.userId);
     if (before == nullptr) return;
     if (before->extra[kHelCorruptionKey].asBool(false)) {
         // A shard Walk keeps a life, and does not buy another opening grace.
-        for (const Entity body : bodiesOf(session)) restoreHelCorruption(session, body);
+        for (const Entity body : bodiesOf(session))
+            restoreHelCorruption(session, body);
         return;
     }
     for (const Entity body : bodiesOf(session)) {
@@ -78,7 +82,8 @@ void GameServer::activateHelCorruption(Session& session) {
     if (loadout == nullptr) return;
     const auto corruptionIndex = content().petalIndex("corruption");
     if (corruptionIndex == kInvalidIndex ||
-        reusableCorruption(*loadout, corruptionIndex) != Rarity::Common) return;
+        reusableCorruption(*loadout, corruptionIndex) != Rarity::Common)
+        return;
     for (std::size_t i = 0; i < kLoadoutActiveSlots && i < before->loadout.size(); ++i) {
         const auto& item = before->loadout[i];
         if (!item || item->petalType != "corruption" || !corruptionSpentOnUse(item->rarity)) continue;
@@ -91,7 +96,8 @@ void GameServer::activateHelCorruption(Session& session) {
         PlayerRecord& record = database_.progress(session.userId);
         record.loadout[i].reset();
         record.extra[kHelCorruptionKey] = true;
-        record.extra[kHelCorruptionGraceKey] = static_cast<double>(database_.nowMillis()) + kCorruptionHarmlessMillis;
+        record.extra[kHelCorruptionGraceKey] =
+            static_cast<double>(database_.nowMillis()) + kCorruptionHarmlessMillis;
         // Ownership is durable before PvP changes or a profile is sent. The
         // equipped item is outside the bag already; no second bag copy is spent.
         if (!database_.flushJournal()) {
@@ -102,10 +108,12 @@ void GameServer::activateHelCorruption(Session& session) {
             return;
         }
         applyAccountToSession(session);
-        for (const Entity body : bodiesOf(session)) restoreHelCorruption(session, body);
+        for (const Entity body : bodiesOf(session))
+            restoreHelCorruption(session, body);
         sendProfile(session);
         if (net::Connection* connection = listener_.find(session.connection)) {
-            sendNotice(*connection, net::NoticeSeverity::Warning,
+            sendNotice(
+                *connection, net::NoticeSeverity::Warning,
                 "Eternal Corruption was consumed. You can fight other players until this life ends.");
         }
         return;
@@ -137,12 +145,12 @@ void GameServer::updateReusableCorruption(double nowMillis) {
         const bool wasCorrupted = visuals.isCorrupted();
         const auto wearer = wearers.find(body);
         visuals.equippedCorruption = wearer == wearers.end() ? Rarity::Common : wearer->second;
-        visuals.corruptionNearby = visuals.equippedCorruption == Rarity::Common &&
-            !auras.empty() && isStanding(world_, body) &&
+        visuals.corruptionNearby =
+            visuals.equippedCorruption == Rarity::Common && !auras.empty() &&
+            isStanding(world_, body) &&
             std::any_of(auras.begin(), auras.end(), [&](const RealmPoint& aura) {
-                return aura.realm == at.realm &&
-                       distanceSq(aura.position, at.position) <=
-                           kCorruptionAuraRange * kCorruptionAuraRange;
+                return aura.realm == at.realm && distanceSq(aura.position, at.position) <=
+                                                     kCorruptionAuraRange * kCorruptionAuraRange;
             });
         if (!wasCorrupted && visuals.isCorrupted()) {
             visuals.corruptionHarmless = true;
@@ -154,32 +162,38 @@ void GameServer::updateReusableCorruption(double nowMillis) {
 }
 
 bool GameServer::placeDarkMark(Entity petal, Entity target, double nowMillis) {
-    return false; // disabled for now
     const PetalInstance* source = world_.tryGet<PetalInstance>(petal);
     const Transform* placed = world_.tryGet<Transform>(petal);
     const Health* health = world_.tryGet<Health>(petal);
     const Transform* corpse = world_.tryGet<Transform>(target);
     if (!source || !placed || !health || !health->alive() || !corpse ||
-        content().petal(source->configIndex).id != "dark_mark" ||
-        isStanding(world_, target) || !world_.has<Dead>(target) || placed->realm != corpse->realm ||
-        distanceSq(placed->position, corpse->position) > kDarkMarkReach * kDarkMarkReach) return false;
+        content().petal(source->configIndex).id != "dark_mark" || isStanding(world_, target) ||
+        !world_.has<Dead>(target) || placed->realm != corpse->realm ||
+        distanceSq(placed->position, corpse->position) > kDarkMarkReach * kDarkMarkReach)
+        return false;
     Session* owner = sessionForEntity(source->owner);
     Session* victim = sessionForEntity(target);
-    if (!owner || !victim || owner == victim || victim->entity != target || owner->arena || victim->arena ||
-        owner->eventKit || victim->eventKit || !isWorldRealm(corpse->realm)) return false;
-    for (const Entity body : bodiesOf(*victim)) if (isStanding(world_, body)) return false;
+    if (!owner || !victim || owner == victim || victim->entity != target || owner->arena ||
+        victim->arena || owner->eventKit || victim->eventKit || !isWorldRealm(corpse->realm))
+        return false;
+    for (const Entity body : bodiesOf(*victim))
+        if (isStanding(world_, body)) return false;
     if (const Unrevivable* lock = world_.tryGet<Unrevivable>(target);
-        lock && lock->active(nowMillis) && source->rarity != Rarity::Admin) return false;
+        lock && lock->active(nowMillis) && source->rarity != Rarity::Admin)
+        return false;
     if (std::any_of(darkMarks_.begin(), darkMarks_.end(), [&](const PlacedDarkMark& mark) {
-        return mark.owner == source->owner && mark.target == target && world_.isAlive(mark.petal);
-    })) return false;
+            return mark.owner == source->owner && mark.target == target && world_.isAlive(mark.petal);
+        }))
+        return false;
 
     PetalInstance instance = *source;
     const Realm realm = corpse->realm;
     const Vec2 at = corpse->position;
     const Health pool = *health;
     const Body* sourceBody = world_.tryGet<Body>(petal);
-    const double radius = sourceBody ? sourceBody->radius : content().petalStats(instance.configIndex, instance.rarity).radius;
+    const double radius = sourceBody
+                              ? sourceBody->radius
+                              : content().petalStats(instance.configIndex, instance.rarity).radius;
     const Faction* sourceSide = world_.tryGet<Faction>(petal);
     const Faction side = sourceSide ? *sourceSide : Faction{Team::Players, false};
     world_.get<Health>(petal).current = 0;
@@ -202,11 +216,12 @@ bool GameServer::placeDarkMark(Entity petal, Entity target, double nowMillis) {
     replicated.spawnFlags = net::SpawnLoosePetal;
     world_.add<Replicated>(mark, replicated);
     world_.add<NetId>(mark, NetId{netIds_.next()});
-    darkMarks_.push_back({mark, instance.owner, target, realm,
-                         nowMillis + darkMarkActivationMillis(instance.rarity)});
+    darkMarks_.push_back(
+        {mark, instance.owner, target, realm, nowMillis + darkMarkActivationMillis(instance.rarity)});
     if (net::Connection* connection = listener_.find(victim->connection)) {
-        sendNotice(*connection, net::NoticeSeverity::Warning,
-                   "Dark Mark is binding your fallen flower. When it activates, you will revive in Hel for five minutes.");
+        sendNotice(
+            *connection, net::NoticeSeverity::Warning,
+            "Dark Mark is binding your fallen flower. When it activates, you will revive in Hel for five minutes.");
     }
     return true;
 }
@@ -253,15 +268,23 @@ void GameServer::serviceHelPetals(double nowMillis) {
         const Session* victim = sessionForEntity(mark.target);
         const Unrevivable* lock = world_.tryGet<Unrevivable>(mark.target);
         const PetalInstance* instance = world_.tryGet<PetalInstance>(mark.petal);
-        const bool valid = health && health->alive() && !world_.has<Dead>(mark.petal) &&
-            owner && victim && owner->playing() && victim->entity == mark.target && target &&
+        const bool valid =
+            health && health->alive() && !world_.has<Dead>(mark.petal) && owner && victim &&
+            owner->playing() && victim->entity == mark.target && target &&
             target->realm == mark.realm && world_.has<Dead>(mark.target) &&
             (!lock || !lock->active(nowMillis) || (instance && instance->rarity == Rarity::Admin));
-        if (valid && nowMillis < mark.activatesAtMillis) { ++i; continue; }
+        if (valid && nowMillis < mark.activatesAtMillis) {
+            ++i;
+            continue;
+        }
         if (valid) completeDarkMark(mark.owner, mark.target);
         if (world_.isAlive(mark.petal)) world_.destroy(mark.petal);
         darkMarks_.erase(darkMarks_.begin() + static_cast<std::ptrdiff_t>(i));
     }
+
+    // Dark Mark is on hold. Keep resolving existing marks, but don't place new ones.
+    constexpr bool enableDarkMark = false;
+    if (!enableDarkMark) return;
 
     const auto index = content().petalIndex("dark_mark");
     if (index == kInvalidIndex) return;
@@ -269,7 +292,8 @@ void GameServer::serviceHelPetals(double nowMillis) {
     Query<PetalInstance, Transform, Health> candidates{world_};
     candidates.each([&](Entity entity, PetalInstance& instance, Transform&, Health& health) {
         if (instance.configIndex == index && instance.slot < kLoadoutActiveSlots && health.alive() &&
-            !world_.has<Dead>(entity)) petals.push_back(entity);
+            !world_.has<Dead>(entity))
+            petals.push_back(entity);
     });
     for (const Entity petal : petals) {
         for (auto& entry : sessions_) {

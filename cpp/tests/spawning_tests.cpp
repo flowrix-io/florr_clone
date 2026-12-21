@@ -1759,7 +1759,7 @@ TEST(a_mob_turned_into_another_is_the_same_animal_in_the_same_bands_slot) {
     CHECK(sim.world.get<MobType>(turned).rarity == tier);
     CHECK_NEAR(distance(sim.world.get<Transform>(turned).position, at), 0.0, 1e-9);
     CHECK_NEAR(sim.world.get<Health>(turned).fraction(), 0.25, 1e-9);
-    const std::vector<Bounty::Share>& ledger = sim.world.get<Bounty>(turned).contributors;
+    const std::vector<Bounty::Share>& ledger = sim.world.get<Bounty>(turned).contributors();
     CHECK_EQ(ledger.size(), std::size_t(1));
     if (ledger.size() == 1) {
         CHECK_EQ(ledger[0].player, flower);
@@ -1847,10 +1847,10 @@ TEST(a_divided_mob_comes_apart_into_pieces_holding_a_share_each) {
         CHECK_NEAR(sim.world.get<ContactDamage>(piece).amount, bite * 0.5, 1e-9);
         const Bounty& pay = sim.world.get<Bounty>(piece);
         CHECK_NEAR(pay.xp, xp * 0.5, 1e-9);
-        CHECK_EQ(pay.contributors.size(), std::size_t(1));
-        if (pay.contributors.size() == 1) {
-            CHECK_EQ(pay.contributors[0].player, flower);
-            CHECK_NEAR(pay.contributors[0].damage, 20.0, 1e-9);
+        CHECK_EQ(pay.contributors().size(), std::size_t(1));
+        if (pay.contributors().size() == 1) {
+            CHECK_EQ(pay.contributors()[0].player, flower);
+            CHECK_NEAR(pay.contributors()[0].damage, 20.0, 1e-9);
         }
         const Afflictions& ailing = sim.world.get<Afflictions>(piece);
         CHECK_NEAR(ailing.poisonPerSecond, 4.0, 1e-9);
@@ -3712,10 +3712,10 @@ TEST(a_shipped_leech_dies_whole_when_its_tail_is_finished) {
         CHECK_EQ(sim.world.get<Dead>(at).killer, player);
         // One ledger for the whole leech: the bodies pay no XP of their own,
         // reserve no loot slot and enter no kill gallery.
-        if (i > 0) CHECK(sim.world.get<Bounty>(at).contributors.empty());
+        if (i > 0) CHECK(sim.world.get<Bounty>(at).contributors().empty());
         at = sim.world.get<BodySegment>(at).behind;
     }
-    CHECK_EQ(sim.world.get<Bounty>(head).contributors.size(), std::size_t(1));
+    CHECK_EQ(sim.world.get<Bounty>(head).contributors().size(), std::size_t(1));
 }
 
 TEST(random_size_jitters_the_body_and_nothing_else) {
@@ -4073,7 +4073,7 @@ TEST(a_fire_ant_hole_falls_with_its_last_ant_and_pays_everyone_who_fought) {
     // the loot floor, the helper with one ant of ten. Unscaled, one ultra ant
     // is under 1% of a super hole and the helper would get nothing.
     const Bounty& bounty = sim.world.get<Bounty>(nest);
-    std::vector<Bounty::Share> ranked = bounty.contributors;
+    std::vector<Bounty::Share> ranked = bounty.contributors();
     std::stable_sort(ranked.begin(), ranked.end(),
                      [](const Bounty::Share& a, const Bounty::Share& b) {
                          return a.damage > b.damage;
@@ -4123,12 +4123,12 @@ TEST(a_fire_ant_hole_whose_brood_vanished_unbeaten_is_armed_again) {
         1.0 + std::max(0.0, CombatSystem::effectiveArmor(sim.world, brood.front(), sim.now)),
         sim.now);
     CHECK(!sim.world.has<Dead>(brood.front()));
-    CHECK(!sim.world.get<Bounty>(nest).contributors.empty());
+    CHECK(!sim.world.get<Bounty>(nest).contributors().empty());
     for (const Entity ant : brood) sim.world.destroy(ant);
     sim.tick({kCentre});
     CHECK(!sim.world.has<Dead>(nest));
     CHECK(!sim.world.get<AmbushNest>(nest).released);
-    CHECK(sim.world.get<Bounty>(nest).contributors.empty());
+    CHECK(sim.world.get<Bounty>(nest).contributors().empty());
 
     // Still standing at the rim, so the next pass sends a fresh brood.
     sim.tick({kCentre});

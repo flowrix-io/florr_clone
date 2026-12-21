@@ -1,26 +1,13 @@
 #pragma once
-// Combat: every path in the game that removes health, and the death that
-// follows.
+// Route hits through applyDamage so team checks, immunity, damage credit,
+// effects and death all agree. Heals, revives and pool adjustments have
+// their own rules.
 //
-// The whole point of this file is that there is exactly ONE function that
-// DEALS damage -- applyDamage(). Invulnerability, the same-team refusal, the
-// hurt flash, the contribution ledger, the damage event and the transition to
-// Dead are consequences of a hit, and a consequence that lives in only one
-// place cannot be forgotten by the next damage source somebody adds. Every hit
-// goes through it; a system that wants to hurt something should reach for
-// applyDamage rather than write Health::current. The writes that do not go
-// through it are not hits: heals and revives, a level-up's refill and a
-// max-health rescale, Second Chance's 1 HP, fell(), a shared chain mirroring
-// its pool, a shot spending its own pool on what it struck, and the petal
-// system spending or cracking a petal by zeroing it.
-//
-// STRUCTURAL TRAP: applyDamage() adds the Dead tag, which relocates the victim
-// between archetypes and invalidates every column pointer a Query::each is
-// holding. It must therefore never be called from inside each(). Every pass
-// below is written as gather-then-apply for exactly this reason, and any
-// system that wants to deal damage must do the same.
+// Collect targets before applying damage. Adding Dead moves a victim to
+// another archetype and can invalidate every pointer in Query::each.
 
 #include <array>
+#include <unordered_set>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -149,9 +136,9 @@ inline constexpr int kMaxOwnerHops = 8;
 /// What the kind actually decides is the white flash, which is also the signal
 /// a neutral mob retaliates on, and the colour the number is drawn in.
 enum class DamageKind : std::uint8_t {
-    Direct = 0,     ///< a landed hit: flashes, and so provokes a neutral mob
-    Periodic = 1,   ///< a drip, reported in the ordinary colour
-    Poison = 2,     ///< a drip the client tints purple and offsets sideways
+    Direct = 0,   ///< a landed hit: flashes, and so provokes a neutral mob
+    Periodic = 1, ///< a drip, reported in the ordinary colour
+    Poison = 2,   ///< a drip the client tints purple and offsets sideways
     /// A lightning strike. A landed hit in every respect that the simulation
     /// can see -- it flashes, it provokes, a shell absorbs it and it grants the
     /// post-hit window -- and differs from Direct in exactly one place: the
@@ -179,15 +166,14 @@ enum class DamageKind : std::uint8_t {
     /// The Universal's phase-three entry wave. A discrete lethal encounter
     /// hit, retaining only that encounter's limited death-prevention saves.
     UniversalDomain = 8,
-    UniversalLaser = 9,  ///< rotating encounter beam, using the same limited saves
+    UniversalLaser = 9, ///< rotating encounter beam, using the same limited saves
 };
 
 /// Whether this kind is a landed hit rather than a drip. Everything in
 /// applyDamage that used to ask `kind == Direct` asks this.
 inline constexpr bool isDirectHit(DamageKind kind) {
-    return kind == DamageKind::Direct || kind == DamageKind::Lightning ||
-           kind == DamageKind::Glitch || kind == DamageKind::UniversalDomain ||
-           kind == DamageKind::UniversalLaser;
+    return kind == DamageKind::Direct || kind == DamageKind::Lightning || kind == DamageKind::Glitch ||
+           kind == DamageKind::UniversalDomain || kind == DamageKind::UniversalLaser;
 }
 
 /// Whether the victim's Armor comes off this kind. Every landed hit, and the
@@ -214,9 +200,9 @@ inline constexpr double glitchDamageScale(double roll) {
 }
 
 struct DamageResult {
-    double applied = 0;      ///< health actually removed, after clamping to what was left
-    bool killed = false;     ///< this application is the one that marked Dead
-    bool refused = false;    ///< nothing happened: invulnerable, same side, already dead
+    double applied = 0;   ///< health actually removed, after clamping to what was left
+    bool killed = false;  ///< this application is the one that marked Dead
+    bool refused = false; ///< nothing happened: invulnerable, same side, already dead
     /// The victim's evasion roll made this hit miss. Not a refusal: the swing
     /// was legitimate and spends whatever pacing a landed one would, but it
     /// touched nothing, so a caller lands none of its riders on the victim.
@@ -261,7 +247,7 @@ struct MobDivision {
 Vec2 bounceOffBody(Vec2 velocity, Vec2 toBody);
 
 class CombatSystem {
-public:
+  public:
     CombatSystem();
     ~CombatSystem();
     CombatSystem(const CombatSystem&) = delete;
@@ -295,16 +281,16 @@ public:
     /// One complete combat tick. Kept for focused simulations; GameServer uses
     /// the three phase methods below so flower/petal contact can happen before
     /// mob movement while projectiles and ground effects happen after it.
-    void run(World& world, const SpatialGrid& grid, const ContentRegistry& content,
-             double nowMillis, double dt, CommandBuffer& commands, EventQueue& events);
+    void run(World& world, const SpatialGrid& grid, const ContentRegistry& content, double nowMillis,
+             double dt, CommandBuffer& commands, EventQueue& events);
 
     /// Opens a combat tick and applies poison/status expiry. Call exactly once.
     void beginTick(World& world, double nowMillis, double dt, EventQueue& events);
 
     /// Resolves body and petal contact from the pre-mob-movement world, which
     /// is where the TypeScript player pipeline performs those collisions.
-    void runContactPhase(World& world, const SpatialGrid& grid,
-                         const ContentRegistry& content, double nowMillis);
+    void runContactPhase(World& world, const SpatialGrid& grid, const ContentRegistry& content,
+                         double nowMillis);
 
     /// Resolves post-movement projectiles/ground fields and closes the tick.
     /// Called with a name after each step of runWorldPhase, so the server's
@@ -312,8 +298,8 @@ public:
     /// phase -- projectiles, clouds, lightning -- instead of one "combat".
     /// The name must be a string literal: it is kept by pointer.
     std::function<void(const char*)> onPhase;
-    void runWorldPhase(World& world, const SpatialGrid& grid,
-                       const ContentRegistry& content, double nowMillis, double dt);
+    void runWorldPhase(World& world, const SpatialGrid& grid, const ContentRegistry& content,
+                       double nowMillis, double dt);
 
     /// The single damage path. Returns what actually landed.
     ///
@@ -329,11 +315,11 @@ public:
 
     /// The phase-three entry wave: one lethal hit to each flower in this
     /// realm and radius. Called after beginTick so deaths and cues are kept.
-    void universalDomainWave(World& world, Entity root, Vec2 centre, Realm realm,
-                             double radius, double nowMillis);
+    void universalDomainWave(World& world, Entity root, Vec2 centre, Realm realm, double radius,
+                             double nowMillis);
 
-    void universalLasers(World& world, Entity root, double visualScale,
-                         double fromMillis, double nowMillis);
+    void universalLasers(World& world, Entity root, double visualScale, double fromMillis,
+                         double nowMillis);
 
     /// One lightning strike thrown BY A MOB: every flower whose centre is
     /// inside `radius` of `at` takes `damage` as DamageKind::Lightning, and the
@@ -348,8 +334,8 @@ public:
     /// would mean a second victim rule inside a loop that already carries one.
     ///
     /// Public because it is a weapon, and tests fire weapons directly.
-    void strikeLightning(World& world, const SpatialGrid& grid, Entity source, Vec2 at,
-                         Realm realm, double radius, double damage, double nowMillis);
+    void strikeLightning(World& world, const SpatialGrid& grid, Entity source, Vec2 at, Realm realm,
+                         double radius, double damage, double nowMillis);
 
     /// Queue the TypeScript petal/projectile mob push: direction times
     /// `strength / victimMass`. This REPLACES a prior queued push, matching
@@ -363,8 +349,7 @@ public:
     /// Flowers are excluded: a shot moves them through applyKnockback, which
     /// movement drains. A mob takes this INSTEAD of a queued knockback, so the
     /// momentum is the whole of the shove and is not replaced by the next hit.
-    void pushFromImpact(World& world, Entity victim, Vec2 offset, double shotMass,
-                        double shotSpeed);
+    void pushFromImpact(World& world, Entity victim, Vec2 offset, double shotMass, double shotSpeed);
 
     /// A mob holds one poison stack per poisoning PLAYER and every one of them
     /// ticks, so two flowers biting the same boss deal both their rates and
@@ -384,8 +369,7 @@ public:
     /// flower's poison on the same mob is theirs to drip. The poison's length
     /// is untouched. Nothing of theirs live, nothing happens -- this never
     /// poisons. Each hit pays again, so privets stack.
-    void applyExtraPoison(World& world, Entity victim, Entity source, double millis,
-                          double nowMillis);
+    void applyExtraPoison(World& world, Entity victim, Entity source, double millis, double nowMillis);
 
     /// A slow never weakens while it is live: the deeper factor wins and the
     /// expiry never comes closer, so a common petal grazing a mob cannot wipe
@@ -541,7 +525,7 @@ public:
     /// body's is (DeathRecord::struck).
     void fell(World& world, Entity victim, Entity killer, bool struck = false);
 
-private:
+  private:
     /// A touching body about to be tested against everything near it. Mob
     /// bodies, flower bodies and petals all reduce to this, so there is one
     /// overlap-and-cooldown loop rather than three that drift apart.
@@ -837,15 +821,14 @@ private:
     /// rather than by the faction alone, throttled per victim, costing the
     /// petal a flat point, and shoving the victim away from the FLOWER rather
     /// than away from the petal. It carries neither poison nor slow.
-    void resolvePetalPvp(World& world, const MeleeSource& source, Entity victim,
-                         Vec2 victimPosition, double victimRadius, double nowMillis);
+    void resolvePetalPvp(World& world, const MeleeSource& source, Entity victim, Vec2 victimPosition,
+                         double victimRadius, double nowMillis);
     void tickProjectiles(World& world, const SpatialGrid& grid, const ContentRegistry& content,
                          double nowMillis);
     /// Transfers the existing shot and spends the mirror's ordinary reload.
     /// The returned shot deals at most `damageCap` (zero: uncapped).
-    bool reflectProjectile(World& world, Entity mirror, Entity shot,
-                           double speedMultiplier, double damageMultiplier, double damageCap,
-                           Vec2 at, bool swept);
+    bool reflectProjectile(World& world, Entity mirror, Entity shot, double speedMultiplier,
+                           double damageMultiplier, double damageCap, Vec2 at, bool swept);
 
     /// Files every projectile in the shot index, and resolves the flower each
     /// one is answerable to. Run at the top of both phases, at the same points the
@@ -918,8 +901,7 @@ private:
     void prepareShotTrades(World& world, std::size_t realm);
     /// Whether `attacker` can damage any shot of `group` in `realm`:
     /// canDamage() asked of one shot for each of the group's sides.
-    bool canDamageShotGroup(World& world, Entity attacker, std::size_t realm,
-                            std::uint32_t group);
+    bool canDamageShotGroup(World& world, Entity attacker, std::size_t realm, std::uint32_t group);
     /// Spread a shared chain's pool across the bodies that draw on it: every
     /// segment behind `owner` is given the owner's health FRACTION and its
     /// flash, and -- when the hit was fatal -- the same death.
@@ -998,8 +980,8 @@ private:
     /// Behind applyDamage, and through it: each cotton takes its share as an
     /// ordinary hit, so it flashes, it breaks, and the slot reloads by the one
     /// path every other petal does. Not const-safe against iteration.
-    double soakIntoCotton(World& world, Entity flower, Entity source, double amount,
-                          double nowMillis, DamageKind kind);
+    double soakIntoCotton(World& world, Entity flower, Entity source, double amount, double nowMillis,
+                          DamageKind kind);
 
     /// Reports a hit on a body the game puts no number over -- a flower's
     /// petal, a seed on a mob's ring, a shot -- so the client flashes it: a
@@ -1211,7 +1193,7 @@ private:
     std::vector<Vec2> strikeArms_;
     /// TypeScript stops after the first legitimate mob body-contact for a
     /// player each tick. Reused rather than allocated in resolveMelee().
-    std::vector<Entity> mobContactedPlayers_;
+    std::unordered_set<Entity> mobContactedPlayers_;
 
     /// How many times unthrottled contact bites on this tick, and when
     /// (kContactBitesPerSecond). Advanced once a tick, by beginTick().
@@ -1230,7 +1212,8 @@ private:
     void markMoved(Entity e) {
         if (e == NULL_ENTITY) return;
         const std::uint32_t idx = entityIndex(e);
-        if (idx >= movedStamp_.size()) movedStamp_.resize(std::max<std::size_t>(idx + 1, movedStamp_.size() * 2), 0);
+        if (idx >= movedStamp_.size())
+            movedStamp_.resize(std::max<std::size_t>(idx + 1, movedStamp_.size() * 2), 0);
         movedStamp_[idx] = movedEpoch_;
     }
     bool movedThisPhase(Entity e) const {

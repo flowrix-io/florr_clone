@@ -57,8 +57,8 @@ double numberArc(double t) {
 /// Keep ordinary hit numbers whole; large hits use the shared suffix range
 /// instead of overflowing llround's signed 64-bit result.
 std::string formatDamage(double value) {
-    return !std::isfinite(value) || std::fabs(value) >= 1e12
-               ? ui::abbreviate(value) : ui::formatWhole(value);
+    return !std::isfinite(value) || std::fabs(value) >= 1e12 ? ui::abbreviate(value)
+                                                             : ui::formatWhole(value);
 }
 
 } // namespace
@@ -84,25 +84,26 @@ void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera) const {
 
     // The entry hit is already resolved by the server. Three fading echo
     // rings explain its reach without pretending to be a moving hitbox.
-    if (universalEchoRealm_ == realm_) for (const UniversalEcho& echo : universalEchoes_) {
-        if (!onScreen(echo.position, echo.radius + 12.0)) continue;
-        const Vec2 at = camera.worldToScreen(echo.position);
-        canvas.save();
-        for (int ring = 0; ring < 3; ++ring) {
-            const double t = (echo.ageSeconds - ring * 0.13) / 1.15;
-            if (t < 0 || t >= 1) continue;
-            const double radius = echo.radius * (1.0 - std::pow(1.0 - t, 2.0)) * zoom;
-            const double alpha = std::sin(t * kPi) * (1.0 - ring * 0.16) * 0.65;
-            canvas.setGlobalAlpha(static_cast<float>(alpha));
-            ui::setStroke(canvas, ring == 0 ? ui::kPaper : rarityColor(Rarity::Universal));
-            canvas.setLineWidth(static_cast<float>(std::max(1.5, (7.0 - ring) * zoom)));
-            canvas.beginPath();
-            canvas.arc(static_cast<float>(at.x), static_cast<float>(at.y),
-                       static_cast<float>(radius), 0.0f, static_cast<float>(kTau));
-            canvas.stroke();
+    if (universalEchoRealm_ == realm_)
+        for (const UniversalEcho& echo : universalEchoes_) {
+            if (!onScreen(echo.position, echo.radius + 12.0)) continue;
+            const Vec2 at = camera.worldToScreen(echo.position);
+            canvas.save();
+            for (int ring = 0; ring < 3; ++ring) {
+                const double t = (echo.ageSeconds - ring * 0.13) / 1.15;
+                if (t < 0 || t >= 1) continue;
+                const double radius = echo.radius * (1.0 - std::pow(1.0 - t, 2.0)) * zoom;
+                const double alpha = std::sin(t * kPi) * (1.0 - ring * 0.16) * 0.65;
+                canvas.setGlobalAlpha(static_cast<float>(alpha));
+                ui::setStroke(canvas, ring == 0 ? ui::kPaper : rarityColor(Rarity::Universal));
+                canvas.setLineWidth(static_cast<float>(std::max(1.5, (7.0 - ring) * zoom)));
+                canvas.beginPath();
+                canvas.arc(static_cast<float>(at.x), static_cast<float>(at.y),
+                           static_cast<float>(radius), 0.0f, static_cast<float>(kTau));
+                canvas.stroke();
+            }
+            canvas.restore();
         }
-        canvas.restore();
-    }
 
     for (const Effect& e : effects_) {
         const double t = clamp(e.ageSeconds / e.lifeSeconds, 0.0, 1.0);
@@ -112,8 +113,7 @@ void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera) const {
                 // Ballistic: the sideways leg runs at a constant speed, the
                 // vertical one along the arc, which is what a thrown thing
                 // does and what makes the path a parabola rather than a line.
-                const Vec2 world{e.position.x + e.drift.x * t,
-                                 e.position.y + e.drift.y * numberArc(t)};
+                const Vec2 world{e.position.x + e.drift.x * t, e.position.y + e.drift.y * numberArc(t)};
                 // A damage number is at most a handful of characters centred on
                 // `world`; six text sizes of world margin is well past the
                 // widest one this ever draws.
@@ -134,8 +134,8 @@ void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera) const {
                 ui::text(canvas, "-" + formatDamage(e.value), screen.x, screen.y, style);
                 if (e.element != ElementalDamage::None) {
                     style.size *= 0.62;
-                    ui::text(canvas, std::string(elementalLabel(e.element).name),
-                             screen.x, screen.y - style.size * 1.65, style);
+                    ui::text(canvas, std::string(elementalLabel(e.element).name), screen.x,
+                             screen.y - style.size * 1.65, style);
                 }
                 canvas.setGlobalAlpha(1.0f);
                 break;
@@ -151,8 +151,8 @@ void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera) const {
                     const double left = p.lifeSeconds / p.maxLifeSeconds;
                     if (left <= 0) continue;
                     const bool puff = p.growth > 0;
-                    const double radius = puff ? p.size * (1.0 + p.growth * (1.0 - left))
-                                               : p.size * left;
+                    const double radius =
+                        puff ? p.size * (1.0 + p.growth * (1.0 - left)) : p.size * left;
                     if (!onScreen(p.position, radius)) continue;
                     const Vec2 at = camera.worldToScreen(p.position);
                     canvas.setGlobalAlpha(static_cast<float>(puff ? 0.85 * left : left));
@@ -165,7 +165,8 @@ void WorldRenderer::drawEffects(Canvas& canvas, const Camera& camera) const {
             }
             case Effect::Kind::Sparkle: {
                 // Particles only: the glint has no body of its own.
-                for (const EffectParticle& p : e.particles) drawPetalGlint(canvas, camera, p);
+                for (const EffectParticle& p : e.particles)
+                    drawPetalGlint(canvas, camera, p);
                 // The discs fade through globalAlpha, so the layer has to put
                 // it back before anything else is painted.
                 canvas.setGlobalAlpha(1.0f);
@@ -180,10 +181,9 @@ void WorldRenderer::drawSacrificeRituals(Canvas& canvas, const EntityMap& entiti
     // Forget the rituals that have gone, so one id reused later starts over.
     for (auto it = ritualSeen_.begin(); it != ritualSeen_.end();) {
         const auto live = entities.find(it->first);
-        const bool ritual = live != entities.end() &&
-                            live->second.kind == net::EntityKind::Effect &&
-                            live->second.typeIndex ==
-                                static_cast<std::uint16_t>(GroundEffectKind::Sacrifice);
+        const bool ritual =
+            live != entities.end() && live->second.kind == net::EntityKind::Effect &&
+            live->second.typeIndex == static_cast<std::uint16_t>(GroundEffectKind::Sacrifice);
         it = ritual ? std::next(it) : ritualSeen_.erase(it);
     }
 
@@ -208,8 +208,7 @@ void WorldRenderer::drawSacrificeRituals(Canvas& canvas, const EntityMap& entiti
         }
         const bool complete = (entity.state & net::StateRitualComplete) != 0;
         const double traced =
-            complete ? 1.0
-                     : clamp((nowSeconds_ - seen) * 1000.0 / kSacrificeRitualMillis, 0.0, 1.0);
+            complete ? 1.0 : clamp((nowSeconds_ - seen) * 1000.0 / kSacrificeRitualMillis, 0.0, 1.0);
         // On screen and its mob not out yet: it shakes the screen.
         if (!complete) ritualsTracing_.emplace_back(entity.netId, traced);
 
@@ -226,8 +225,10 @@ void WorldRenderer::drawSacrificeRituals(Canvas& canvas, const EntityMap& entiti
         canvas.beginPath();
         for (int i = 0; i < 10; ++i) {
             const Vec2 p = point(i * 0.5, (i % 2 == 0) ? r : r * kSacrificeStarInner);
-            if (i == 0) canvas.moveTo(static_cast<float>(p.x), static_cast<float>(p.y));
-            else canvas.lineTo(static_cast<float>(p.x), static_cast<float>(p.y));
+            if (i == 0)
+                canvas.moveTo(static_cast<float>(p.x), static_cast<float>(p.y));
+            else
+                canvas.lineTo(static_cast<float>(p.x), static_cast<float>(p.y));
         }
         canvas.closePath();
         canvas.desaturate();

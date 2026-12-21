@@ -145,7 +145,11 @@ bool covers(const std::string& utf8) {
     return true;
 }
 
-float ascent(float pixelSize) { return emBoxEdge(kEmAscent, pixelSize); }
-float descent(float pixelSize) { return emBoxEdge(kEmDescent, pixelSize); }
+float ascent(float pixelSize) {
+    return emBoxEdge(kEmAscent, pixelSize);
+}
+float descent(float pixelSize) {
+    return emBoxEdge(kEmDescent, pixelSize);
+}
 
 } // namespace flix::ui::face_metrics

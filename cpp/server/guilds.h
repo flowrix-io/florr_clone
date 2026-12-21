@@ -34,7 +34,8 @@ inline constexpr std::int64_t kGuildInviteMillis = 60000;
 /// are the same guild and cannot both be created.
 inline std::string normalizeGuildName(const std::string& raw) {
     std::string name = trimmed(raw);
-    for (char& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    for (char& c : name)
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     return name;
 }
 

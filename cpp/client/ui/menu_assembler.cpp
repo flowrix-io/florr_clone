@@ -147,8 +147,8 @@ int affordable(const Profile& profile, const AssemblyRecipe& recipe, Rarity tier
     for (const AssemblyRecipe::Stack& output : recipe.outputs) {
         const std::int64_t net = recipe.makes(output.petal) - recipe.takes(output.petal);
         if (net <= 0) continue;
-        const std::int64_t room = std::max<std::int64_t>(
-            0, static_cast<std::int64_t>(kMaxStackCount) - profile.stackCount(output.petal, tier));
+        const std::int64_t room = std::max<std::int64_t>(0, static_cast<std::int64_t>(kMaxStackCount) -
+                                                                profile.stackCount(output.petal, tier));
         most = std::min(most, room / net);
     }
     return static_cast<int>(most);
@@ -183,7 +183,9 @@ Rect arrowHit(Vec2 at, double facing) {
 
 } // namespace
 
-Vec2 AssemblerPanel::size() { return {kWindowWidth, kWindowHeight}; }
+Vec2 AssemblerPanel::size() {
+    return {kWindowWidth, kWindowHeight};
+}
 
 void AssemblerPanel::reset() {
     motion_.clear();
@@ -199,7 +201,8 @@ void AssemblerPanel::reset() {
     seatGrow_.fill(0.0);
     seatShow_ = 1.0;
     resultKey_.fill(kNothing);
-    for (SlotMotion& pop : pops_) pop.clear();
+    for (SlotMotion& pop : pops_)
+        pop.clear();
 }
 
 bool AssemblerPanel::render(MenuContext& ctx, std::uint16_t mobIndex, Rarity tier,
@@ -311,17 +314,17 @@ bool AssemblerPanel::render(MenuContext& ctx, std::uint16_t mobIndex, Rarity tie
     const std::size_t seats = std::min(recipe.inputs.size(), kAssemblerMaxInputs);
     // The seats fade out while a product shows and back in once it is
     // collected, as the forge's ring does under its upgrade.
-    seatShow_ += ((phase_ == Phase::Result ? 0.0 : 1.0) - seatShow_) *
-                 (1.0 - std::exp(-kGrowRate * dtMs));
+    seatShow_ +=
+        ((phase_ == Phase::Result ? 0.0 : 1.0) - seatShow_) * (1.0 - std::exp(-kGrowRate * dtMs));
     std::array<Vec2, kAssemblerMaxInputs> centres{};
     canvas.setGlobalAlpha(static_cast<float>(std::clamp(seatShow_, 0.0, 1.0)));
     for (std::size_t i = 0; i < seats; ++i) {
         centres[i] = card.slot + seatOffset(i, seats);
         if (seatShow_ < 0.001) continue;
-        drawSlotPlate(canvas, ctx.sprites,
-                      {centres[i].x - kSeatSide * 0.5, centres[i].y - kSeatSide * 0.5, kSeatSide,
-                       kSeatSide},
-                      kAssemblerSkin);
+        drawSlotPlate(
+            canvas, ctx.sprites,
+            {centres[i].x - kSeatSide * 0.5, centres[i].y - kSeatSide * 0.5, kSeatSide, kSeatSide},
+            kAssemblerSkin);
     }
     canvas.setGlobalAlpha(1.0f);
     // The grains go under every tile.
@@ -410,22 +413,22 @@ bool AssemblerPanel::render(MenuContext& ctx, std::uint16_t mobIndex, Rarity tie
         drawSlotLine(canvas, card, refusal_, kSlotCardRefusalInk);
     } else {
         refusal_.clear();
-        if (recipe.availableAtEveryStation && recipe.inputs.size() == 1 &&
-            recipe.outputs.size() == 1) {
+        if (recipe.availableAtEveryStation && recipe.inputs.size() == 1 && recipe.outputs.size() == 1) {
             const auto& input = recipe.inputs.front();
             const auto& output = recipe.outputs.front();
             const std::uint64_t runs = static_cast<std::uint64_t>(std::max(1, count));
-            const std::string summary = stackCountText(input.count * runs) + " " +
-                content().petal(input.petal).name + " to " + stackCountText(output.count * runs) +
-                " " + content().petal(output.petal).name;
+            const std::string summary =
+                stackCountText(input.count * runs) + " " + content().petal(input.petal).name + " to " +
+                stackCountText(output.count * runs) + " " + content().petal(output.petal).name;
             drawSlotLine(canvas, card, summary);
-            const bool outputFull = recipe.makes(output.petal) > recipe.takes(output.petal) &&
+            const bool outputFull =
+                recipe.makes(output.petal) > recipe.takes(output.petal) &&
                 profile.stackCount(output.petal, tier) >= static_cast<std::uint32_t>(kMaxStackCount);
-            drawSlotLine(canvas, card,
-                         outputFull ? "Your output stack is full." :
-                             std::string(rarityLabel(tier)) + " inputs and output - 100% success",
-                         outputFull ? std::optional<std::uint32_t>(kSlotCardRefusalInk) : std::nullopt,
-                         true);
+            drawSlotLine(
+                canvas, card,
+                outputFull ? "Your output stack is full."
+                           : std::string(rarityLabel(tier)) + " inputs and output - 100% success",
+                outputFull ? std::optional<std::uint32_t>(kSlotCardRefusalInk) : std::nullopt, true);
         } else {
             drawSlotLine(canvas, card, kAssemblerInstructions);
         }
@@ -441,21 +444,22 @@ bool AssemblerPanel::render(MenuContext& ctx, std::uint16_t mobIndex, Rarity tie
         for (std::size_t i = 0; i < choices.size(); ++i) {
             const auto index = choices[i];
             const AssemblyRecipe& candidate = recipes[index];
-            const Rect rect{panel.x + 20.0 + i * (width + gap), panel.bottom() - 48.0,
-                            width, kRecipeChoiceHeight};
+            const Rect rect{panel.x + 20.0 + i * (width + gap), panel.bottom() - 48.0, width,
+                            kRecipeChoiceHeight};
             choiceRects.push_back(rect);
-            const std::string label = candidate.availableAtEveryStation &&
-                                      !candidate.outputs.empty() &&
-                                      knownPetal(candidate.outputs.front().petal)
+            const std::string label = candidate.availableAtEveryStation && !candidate.outputs.empty() &&
+                                              knownPetal(candidate.outputs.front().petal)
                                           ? content().petal(candidate.outputs.front().petal).name
                                           : "Station recipe";
             const std::string clipped = ellipsize(label, 16.0, width - 24.0);
             const bool selected = index == selectedRecipe_;
-            drawSlotButton(canvas, rect, clipped.c_str(),
-                           canChoose ? std::optional<std::uint32_t>(
-                                           selected ? rarityColor(tier) : kAssemblerSkin.accent) : std::nullopt,
-                           canChoose && rect.contains(mouse),
-                           selected || (rect.contains(mouse) && ctx.window.mouseDown(MouseButton::Left)));
+            drawSlotButton(
+                canvas, rect, clipped.c_str(),
+                canChoose
+                    ? std::optional<std::uint32_t>(selected ? rarityColor(tier) : kAssemblerSkin.accent)
+                    : std::nullopt,
+                canChoose && rect.contains(mouse),
+                selected || (rect.contains(mouse) && ctx.window.mouseDown(MouseButton::Left)));
         }
     }
 

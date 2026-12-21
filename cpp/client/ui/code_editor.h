@@ -30,12 +30,12 @@ struct MenuContext;
 namespace flix::ui {
 
 class CodeEditor {
-public:
+  public:
     struct Layout {
-        Rect box;     ///< the editor's plate
-        Rect gutter;  ///< line numbers, or a hex dump's offsets
-        Rect view;    ///< where lines are drawn and where a press places the caret
-        Rect bar;     ///< the vertical scrollbar's track
+        Rect box;    ///< the editor's plate
+        Rect gutter; ///< line numbers, or a hex dump's offsets
+        Rect view;   ///< where lines are drawn and where a press places the caret
+        Rect bar;    ///< the vertical scrollbar's track
     };
 
     /// What one frame of input did.
@@ -77,7 +77,7 @@ public:
 
     void draw(Canvas&, const Layout&, Vec2 mouse, double timeSeconds) const;
 
-private:
+  private:
     std::size_t rowCount() const;
     std::size_t lineEnd(std::size_t line) const;
     std::size_t visibleStart(std::size_t line) const;

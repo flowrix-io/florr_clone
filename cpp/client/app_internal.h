@@ -54,7 +54,9 @@ inline constexpr int kDesignHeight = 1080;
 /// True while the pointer is over this client's window. Window gets the answer
 /// from DOM enter/leave callbacks in a page and SDL focus on the desktop; a
 /// bounds test against the last position cannot answer after the pointer left.
-inline bool pointerInWindow(const Window& window) { return window.pointerInside(); }
+inline bool pointerInWindow(const Window& window) {
+    return window.pointerInside();
+}
 
 /// "ant_hell" -> "Ant Hell": a map or biome id, which is a file stem rather
 /// than something anyone wrote to be read, as a label. Shared by the spawn
@@ -69,8 +71,7 @@ inline std::string titleCaseId(const std::string& id) {
             wordStart = true;
             continue;
         }
-        out.push_back(wordStart ? static_cast<char>(std::toupper(static_cast<unsigned char>(c)))
-                                : c);
+        out.push_back(wordStart ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c);
         wordStart = false;
     }
     return out;

@@ -7,8 +7,8 @@ namespace flix {
 namespace {
 
 /// Allowance refill rates, per second.
-constexpr double kLoginRefillPerSecond = 0.2;    // one attempt every 5s
-constexpr double kChatRefillPerSecond = 0.5;     // one message every 2s
+constexpr double kLoginRefillPerSecond = 0.2; // one attempt every 5s
+constexpr double kChatRefillPerSecond = 0.5;  // one message every 2s
 /// Inputs refill at the rate the client sends them at, with a little room for
 /// the two clocks to disagree; the rest of the slack is the bucket's depth.
 constexpr double kInputRefillPerSecond = net::kInputsPerSecond * 1.1;
@@ -51,10 +51,10 @@ void refillAllowances(Session& session, double nowMillis) {
         std::min(kMaxInputAllowance, session.inputAllowance + elapsed * kInputRefillPerSecond);
     session.inventoryAllowance = std::min(
         kMaxInventoryAllowance, session.inventoryAllowance + elapsed * kInventoryRefillPerSecond);
-    session.requestAllowance = std::min(
-        kMaxRequestAllowance, session.requestAllowance + elapsed * kRequestRefillPerSecond);
-    session.commandAllowance = std::min(
-        kMaxCommandAllowance, session.commandAllowance + elapsed * kCommandRefillPerSecond);
+    session.requestAllowance =
+        std::min(kMaxRequestAllowance, session.requestAllowance + elapsed * kRequestRefillPerSecond);
+    session.commandAllowance =
+        std::min(kMaxCommandAllowance, session.commandAllowance + elapsed * kCommandRefillPerSecond);
 }
 
 bool claimChatCooldown(Session& session, double nowMillis) {
@@ -104,7 +104,8 @@ std::string sanitizePlayerName(const std::string& name) {
     // A cut mid-sequence would put broken UTF-8 on the wire: walk back to the
     // start of the last character and drop it whole if it did not fit.
     std::size_t at = out.size();
-    while (at > 0 && (static_cast<unsigned char>(out[at - 1]) & 0xC0) == 0x80) --at;
+    while (at > 0 && (static_cast<unsigned char>(out[at - 1]) & 0xC0) == 0x80)
+        --at;
     if (at > 0) {
         const auto lead = static_cast<unsigned char>(out[at - 1]);
         const std::size_t need = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;

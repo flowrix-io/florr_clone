@@ -95,13 +95,13 @@ namespace {
 /// one term of power() below; anything else -- durations, ranges, counts,
 /// speeds, fractions like lifesteal -- is behaviour and is never touched.
 const char* const kScaledFields[] = {
-    "damage", "bodyDamage", "elementalDamage", "poison",
-    "health", "burstHeal",  "burstShield",     "passiveHeal", "killHeal",
+    "damage",    "bodyDamage",  "elementalDamage", "poison",   "health",
+    "burstHeal", "burstShield", "passiveHeal",     "killHeal",
 };
 
 /// What the model reads off one petal entry.
 struct PetalModel {
-    std::map<std::string, double> magnitude;  ///< kScaledFields present as numbers
+    std::map<std::string, double> magnitude; ///< kScaledFields present as numbers
     double count = 1;
     double projectileCount = 1;
     double cooldownMillis = 2500;
@@ -157,10 +157,9 @@ double magnitude(const PetalModel& m, const char* field) {
 double power(const PetalModel& m) {
     const double perPetal = magnitude(m, "damage") + magnitude(m, "bodyDamage") +
                             magnitude(m, "elementalDamage") +
-                            magnitude(m, "poison") * m.poisonDurationMillis +
-                            magnitude(m, "health") + magnitude(m, "burstHeal") +
-                            magnitude(m, "burstShield") + magnitude(m, "passiveHeal") +
-                            magnitude(m, "killHeal");
+                            magnitude(m, "poison") * m.poisonDurationMillis + magnitude(m, "health") +
+                            magnitude(m, "burstHeal") + magnitude(m, "burstShield") +
+                            magnitude(m, "passiveHeal") + magnitude(m, "killHeal");
     const double copies = std::max(1.0, m.count) * std::max(1.0, m.projectileCount);
     return copies * perPetal / (m.cooldownMillis / 1000.0 + 1.0);
 }
@@ -207,7 +206,7 @@ std::map<std::string, double> availability(const DropModel& d, const char* which
         auto health = d.mobHealth.find(mob);
         if (health == d.mobHealth.end() || health->second <= 0) {
             warnings.push_back(std::string(which) + ": mob '" + mob +
-                              "' has drops but no positive health (a stub?); its rows are skipped");
+                               "' has drops but no positive health (a stub?); its rows are skipped");
             continue;
         }
         for (const Json& row : d.drops[mob].items()) {
@@ -229,8 +228,8 @@ bool readJson(const std::string& path, Json& out) {
     return true;
 }
 
-int snapshot(const std::string& petalsPath, const std::string& mobsPath,
-             const std::string& dropsPath, const std::string& outPath) {
+int snapshot(const std::string& petalsPath, const std::string& mobsPath, const std::string& dropsPath,
+             const std::string& outPath) {
     Json petals, mobs, drops;
     if (!readJson(petalsPath, petals) || !readJson(mobsPath, mobs) || !readJson(dropsPath, drops)) {
         return 1;
@@ -241,10 +240,12 @@ int snapshot(const std::string& petalsPath, const std::string& mobsPath,
                     "mob_drops.json at 21c634bb (its src/mob_drops.ts table, extracted "
                     "verbatim). Written by petal_balance --snapshot.";
     Json petalModels = Json::object();
-    for (const std::string& id : petals.keys()) petalModels[id] = modelToJson(modelOf(petals[id]));
+    for (const std::string& id : petals.keys())
+        petalModels[id] = modelToJson(modelOf(petals[id]));
     out["petals"] = petalModels;
     Json health = Json::object();
-    for (const auto& [mob, h] : d.mobHealth) health[mob] = h;
+    for (const auto& [mob, h] : d.mobHealth)
+        health[mob] = h;
     out["mobHealth"] = health;
     out["drops"] = d.drops;
     if (!out.writeFile(outPath, 2)) {
@@ -267,7 +268,7 @@ struct Span {
 };
 
 class LiteralScanner {
-public:
+  public:
     explicit LiteralScanner(const std::string& text) : s_(text) {}
 
     /// Fills `out[id][field]` for every numeric member at depth 2.
@@ -279,19 +280,21 @@ public:
         return i_ == s_.size();
     }
 
-private:
+  private:
     const std::string& s_;
     std::size_t i_ = 0;
     std::map<std::string, std::map<std::string, Span>>* out_ = nullptr;
     std::string petal_;
 
     void skipWs() {
-        while (i_ < s_.size() && std::strchr(" \t\r\n", s_[i_]) != nullptr) ++i_;
+        while (i_ < s_.size() && std::strchr(" \t\r\n", s_[i_]) != nullptr)
+            ++i_;
     }
     bool string(std::string* text) {
         if (i_ >= s_.size() || s_[i_] != '"') return false;
         const std::size_t start = ++i_;
-        while (i_ < s_.size() && s_[i_] != '"') i_ += s_[i_] == '\\' ? 2 : 1;
+        while (i_ < s_.size() && s_[i_] != '"')
+            i_ += s_[i_] == '\\' ? 2 : 1;
         if (i_ >= s_.size()) return false;
         if (text) *text = s_.substr(start, i_ - start);
         ++i_;
@@ -317,14 +320,18 @@ private:
                 }
                 if (!value(depth + 1, object ? member : std::string())) return false;
                 skipWs();
-                if (i_ < s_.size() && s_[i_] == ',') { ++i_; continue; }
+                if (i_ < s_.size() && s_[i_] == ',') {
+                    ++i_;
+                    continue;
+                }
                 if (i_ < s_.size() && s_[i_] == (object ? '}' : ']')) return ++i_, true;
                 return false;
             }
         }
         if (c == '"') return string(nullptr);
         const std::size_t start = i_;
-        while (i_ < s_.size() && std::strchr(",}] \t\r\n", s_[i_]) == nullptr) ++i_;
+        while (i_ < s_.size() && std::strchr(",}] \t\r\n", s_[i_]) == nullptr)
+            ++i_;
         if (i_ == start) return false;
         if (depth == 2 && (c == '-' || (c >= '0' && c <= '9'))) {
             (*out_)[petal_][key] = Span{start, i_};
@@ -371,8 +378,8 @@ struct Row {
     double baseAvail = 0, nowAvail = 0;
     double basePower = 0, nowPower = 0;
     double target = 0;
-    double multiplier = 1;  ///< after strength and clamp
-    std::string status;     ///< empty when it is rebalanced
+    double multiplier = 1; ///< after strength and clamp
+    std::string status;    ///< empty when it is rebalanced
     bool clamped = false;
     /// The literals as written: the baseline's, today's petals.json's, and what
     /// --write puts there ("-" for a field the petal does not have). Taken
@@ -380,7 +387,7 @@ struct Row {
     std::string baseHp = "-", baseDamage = "-";
     std::string nowHp = "-", nowDamage = "-";
     std::string newHp = "-", newDamage = "-";
-    std::string otherChanges;  ///< "poison 0.0125->0.015, ..." for the rest
+    std::string otherChanges; ///< "poison 0.0125->0.015, ..." for the rest
 };
 
 /// A baseline figure, printed the way a person would have authored it.
@@ -399,11 +406,10 @@ double median(std::vector<double> v) {
 }
 
 int usage() {
-    std::fprintf(stderr,
-                 "usage: petal_balance [--data DIR] [--baseline FILE] [--elasticity E]\n"
-                 "                     [--max-change X] [--strength S] [--threshold T]\n"
-                 "                     [--drops-only] [--include-new] [--csv] [--write]\n"
-                 "       petal_balance --snapshot PETALS MOBS MOB_DROPS --out FILE\n");
+    std::fprintf(stderr, "usage: petal_balance [--data DIR] [--baseline FILE] [--elasticity E]\n"
+                         "                     [--max-change X] [--strength S] [--threshold T]\n"
+                         "                     [--drops-only] [--include-new] [--csv] [--write]\n"
+                         "       petal_balance --snapshot PETALS MOBS MOB_DROPS --out FILE\n");
     return 2;
 }
 
@@ -461,16 +467,28 @@ int balance(const Options& opt) {
         const PetalModel now = modelOf(petals[id]);
         r.nowPower = power(now);
         if (auto it = nowAvail.find(id); it != nowAvail.end()) r.nowAvail = it->second;
-        const bool anchored = baseAvail.count(id) && baseAvail.at(id) > 0 &&
-                              baseline["petals"][id].isObject();
+        const bool anchored =
+            baseAvail.count(id) && baseAvail.at(id) > 0 && baseline["petals"][id].isObject();
         if (anchored) {
             r.baseAvail = baseAvail.at(id);
             r.basePower = power(modelFromJson(baseline["petals"][id]));
         }
 
-        if (petals[id]["isAdminPetal"].asBool()) { r.status = "admin petal"; rows.push_back(r); continue; }
-        if (r.nowAvail <= 0) { r.status = "drops from no mob"; rows.push_back(r); continue; }
-        if (r.nowPower <= 0) { r.status = "nothing to scale"; rows.push_back(r); continue; }
+        if (petals[id]["isAdminPetal"].asBool()) {
+            r.status = "admin petal";
+            rows.push_back(r);
+            continue;
+        }
+        if (r.nowAvail <= 0) {
+            r.status = "drops from no mob";
+            rows.push_back(r);
+            continue;
+        }
+        if (r.nowPower <= 0) {
+            r.status = "nothing to scale";
+            rows.push_back(r);
+            continue;
+        }
 
         double raw;
         if (anchored && opt.dropsOnly) {
@@ -480,18 +498,23 @@ int balance(const Options& opt) {
             r.target = r.basePower * std::pow(r.baseAvail / r.nowAvail, opt.elasticity);
             raw = r.target / r.nowPower;
         } else if (anchored) {
-            r.status = "no scalable stats in baseline"; rows.push_back(r); continue;
+            r.status = "no scalable stats in baseline";
+            rows.push_back(r);
+            continue;
         } else if (opt.includeNew) {
             r.target = std::exp(lineIntercept - opt.elasticity * std::log(r.nowAvail));
             raw = r.target / r.nowPower;
         } else {
-            r.status = "new since baseline (--include-new)"; rows.push_back(r); continue;
+            r.status = "new since baseline (--include-new)";
+            rows.push_back(r);
+            continue;
         }
         double m = std::pow(raw, opt.strength);
         const double clamped = std::clamp(m, 1.0 / opt.maxChange, opt.maxChange);
         r.clamped = clamped != m;
         r.multiplier = clamped;
-        if (std::fabs(std::log(r.multiplier)) < std::log1p(opt.threshold)) r.status = "within threshold";
+        if (std::fabs(std::log(r.multiplier)) < std::log1p(opt.threshold))
+            r.status = "within threshold";
         rows.push_back(r);
     }
 
@@ -519,7 +542,8 @@ int balance(const Options& opt) {
             }
         }
         // health: null is an unbreakable petal, not a missing figure.
-        if (petals[r.id].contains("health") && petals[r.id]["health"].isNull()) r.nowHp = r.newHp = "none";
+        if (petals[r.id].contains("health") && petals[r.id]["health"].isNull())
+            r.nowHp = r.newHp = "none";
     }
 
     std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
@@ -527,7 +551,8 @@ int balance(const Options& opt) {
         return std::fabs(std::log(a.multiplier)) > std::fabs(std::log(b.multiplier));
     });
 
-    for (const std::string& w : warnings) std::fprintf(stderr, "warning: %s\n", w.c_str());
+    for (const std::string& w : warnings)
+        std::fprintf(stderr, "warning: %s\n", w.c_str());
     if (opt.csv) {
         std::printf("petal,base_hp,now_hp,new_hp,base_damage,now_damage,new_damage,base_avail,"
                     "now_avail,base_power,now_power,target_power,multiplier,clamped,other_changes,"
@@ -536,8 +561,8 @@ int balance(const Options& opt) {
             std::printf("%s,%s,%s,%s,%s,%s,%s,%.6g,%.6g,%.6g,%.6g,%.6g,%.4f,%d,\"%s\",%s\n",
                         r.id.c_str(), r.baseHp.c_str(), r.nowHp.c_str(), r.newHp.c_str(),
                         r.baseDamage.c_str(), r.nowDamage.c_str(), r.newDamage.c_str(), r.baseAvail,
-                        r.nowAvail, r.basePower, r.nowPower, r.target, r.multiplier,
-                        r.clamped ? 1 : 0, r.otherChanges.c_str(), r.status.c_str());
+                        r.nowAvail, r.basePower, r.nowPower, r.target, r.multiplier, r.clamped ? 1 : 0,
+                        r.otherChanges.c_str(), r.status.c_str());
         }
     } else {
         std::printf("petal_balance: elasticity %.3f, max change x%.2f, strength %.2f, mode %s%s\n",
@@ -550,7 +575,8 @@ int balance(const Options& opt) {
                     "HP new", "DMG base", "DMG now", "DMG new", "drops x", "mult", "note");
         for (const Row& r : rows) {
             char ratio[16] = "-";
-            if (r.baseAvail > 0 && r.nowAvail > 0) std::snprintf(ratio, sizeof ratio, "%.3g", r.nowAvail / r.baseAvail);
+            if (r.baseAvail > 0 && r.nowAvail > 0)
+                std::snprintf(ratio, sizeof ratio, "%.3g", r.nowAvail / r.baseAvail);
             std::string note = r.status;
             if (r.clamped) note = "clamped";
             if (!r.otherChanges.empty()) note += (note.empty() ? "" : "; ") + r.otherChanges;
@@ -562,7 +588,8 @@ int balance(const Options& opt) {
 
     if (!opt.write) {
         int changes = 0;
-        for (const Row& r : rows) changes += r.status.empty();
+        for (const Row& r : rows)
+            changes += r.status.empty();
         std::fprintf(stderr, "%d petals would change; pass --write to apply to %s\n", changes,
                      petalsPath.c_str());
         return 0;
@@ -570,7 +597,8 @@ int balance(const Options& opt) {
 
     std::sort(edits.begin(), edits.end(),
               [](const auto& a, const auto& b) { return a.first.begin > b.first.begin; });
-    for (const auto& [span, literal] : edits) text.replace(span.begin, span.end - span.begin, literal);
+    for (const auto& [span, literal] : edits)
+        text.replace(span.begin, span.end - span.begin, literal);
 
     Json check;
     std::string error;
@@ -590,7 +618,7 @@ int balance(const Options& opt) {
     return 0;
 }
 
-}  // namespace
+} // namespace
 
 int main(int argc, char** argv) {
     Options opt;
@@ -613,20 +641,33 @@ int main(int argc, char** argv) {
             }
             return v;
         };
-        if (arg == "--data") opt.dataDir = next("--data");
-        else if (arg == "--baseline") opt.baselinePath = next("--baseline");
-        else if (arg == "--elasticity") opt.elasticity = positive("--elasticity");
-        else if (arg == "--max-change") opt.maxChange = std::max(1.0, positive("--max-change"));
-        else if (arg == "--strength") opt.strength = positive("--strength");
-        else if (arg == "--threshold") opt.threshold = std::atof(next("--threshold"));
-        else if (arg == "--drops-only") opt.dropsOnly = true;
-        else if (arg == "--include-new") opt.includeNew = true;
-        else if (arg == "--csv") opt.csv = true;
-        else if (arg == "--write") opt.write = true;
+        if (arg == "--data")
+            opt.dataDir = next("--data");
+        else if (arg == "--baseline")
+            opt.baselinePath = next("--baseline");
+        else if (arg == "--elasticity")
+            opt.elasticity = positive("--elasticity");
+        else if (arg == "--max-change")
+            opt.maxChange = std::max(1.0, positive("--max-change"));
+        else if (arg == "--strength")
+            opt.strength = positive("--strength");
+        else if (arg == "--threshold")
+            opt.threshold = std::atof(next("--threshold"));
+        else if (arg == "--drops-only")
+            opt.dropsOnly = true;
+        else if (arg == "--include-new")
+            opt.includeNew = true;
+        else if (arg == "--csv")
+            opt.csv = true;
+        else if (arg == "--write")
+            opt.write = true;
         else if (arg == "--snapshot") {
-            for (int k = 0; k < 3; ++k) snapshotFiles.push_back(next("--snapshot"));
-        } else if (arg == "--out") snapshotOut = next("--out");
-        else return usage();
+            for (int k = 0; k < 3; ++k)
+                snapshotFiles.push_back(next("--snapshot"));
+        } else if (arg == "--out")
+            snapshotOut = next("--out");
+        else
+            return usage();
     }
     if (!snapshotFiles.empty()) {
         if (snapshotOut.empty()) return usage();

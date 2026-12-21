@@ -127,10 +127,10 @@ constexpr double kGardnShrinkAbove = 20.0;
 /// this is a port, not a taste.
 struct GardnIcon {
     const char* id;
-    double drawn;   ///< the picture's width in gardn units, outline included
-    double radius;  ///< gardn's PETAL_DATA radius, for the shrink rule
-    double clump;   ///< gardn's clump_radius; 0 means kClusterRing
-    double tilt;    ///< gardn's `icon_angle`, radians, applied to each icon
+    double drawn;  ///< the picture's width in gardn units, outline included
+    double radius; ///< gardn's PETAL_DATA radius, for the shrink rule
+    double clump;  ///< gardn's clump_radius; 0 means kClusterRing
+    double tilt;   ///< gardn's `icon_angle`, radians, applied to each icon
     /// How much of ITS OWN viewBox this game's artwork actually covers.
     ///
     /// A sprite is fitted to the box it is asked for, so a document whose
@@ -146,97 +146,97 @@ struct GardnIcon {
     double box;
 };
 constexpr GardnIcon kGardnIcon[] = {
-    {"antennae",           33, 12.5,  0,       0,     1},
-    {"basic",              23,   10,  0,       0,     1},
-    {"bone",             38.5,   12,  0,       1, 0.664},   // art fills 66% of its box
-    {"bubble",             27,   12,  0,       0,     1},
-    {"cactus",           33.5,   15,  0,       0, 0.824},   // art fills 82% of its box
-    {"poison_cactus",           33.5,   15,  0,       0, 0.824},   // art fills 82% of its box
-    {"corn",               32,   16,  0,     0.5, 0.965},   // art fills 96% of its box
-    {"cutter",             70,   40,  0,       0, 0.875},   // shrinks 20/40; fills 88% of its box
-    {"lightning_cutter",             70,   40,  0,       0, 0.875},   // shrinks 20/40; fills 88% of its box
-    {"dahlia",             17,    7, 10,       0,     1},
-    {"dandelion",          31,   10,  0,       1, 0.795},   // art fills 80% of its box
-    {"egg",                28, 12.5,  0,       0, 0.938},   // art fills 94% of its box
-    {"faster",             17,    7,  0,       0,     1},
+    {"antennae", 33, 12.5, 0, 0, 1},
+    {"basic", 23, 10, 0, 0, 1},
+    {"bone", 38.5, 12, 0, 1, 0.664}, // art fills 66% of its box
+    {"bubble", 27, 12, 0, 0, 1},
+    {"cactus", 33.5, 15, 0, 0, 0.824},         // art fills 82% of its box
+    {"poison_cactus", 33.5, 15, 0, 0, 0.824},  // art fills 82% of its box
+    {"corn", 32, 16, 0, 0.5, 0.965},           // art fills 96% of its box
+    {"cutter", 70, 40, 0, 0, 0.875},           // shrinks 20/40; fills 88% of its box
+    {"lightning_cutter", 70, 40, 0, 0, 0.875}, // shrinks 20/40; fills 88% of its box
+    {"dahlia", 17, 7, 10, 0, 1},
+    {"dandelion", 31, 10, 0, 1, 0.795}, // art fills 80% of its box
+    {"egg", 28, 12.5, 0, 0, 0.938},     // art fills 94% of its box
+    {"faster", 17, 7, 0, 0, 1},
     // rysteria_gardn's kPoisonPeas: peas' radius, clump and drawing, recoloured.
-    {"grapes",             17,    7,  8,       0,     1},
-    {"heaviest",           35,   12,  0,       0,     1},
-    {"honey",              25,   11,  0,       0,     1},
-    {"iris",               17,    7,  0,       0,     1},
-    {"leaf",            38.25,   10,  0,      -1,     1},
-    {"light",             17,    7,  0,       0,     1},
-    {"lightning",          21,   10,  0,       1,     1},
-    {"lotus",            26.5,   12,  0,     0.1,     1},
-    {"magnet",           42.5,   12,  0,       0,     1},
-    {"missile",            27,   10,  0,       1,     1},
+    {"grapes", 17, 7, 8, 0, 1},
+    {"heaviest", 35, 12, 0, 0, 1},
+    {"honey", 25, 11, 0, 0, 1},
+    {"iris", 17, 7, 0, 0, 1},
+    {"leaf", 38.25, 10, 0, -1, 1},
+    {"light", 17, 7, 0, 0, 1},
+    {"lightning", 21, 10, 0, 1, 1},
+    {"lotus", 26.5, 12, 0, 0.1, 1},
+    {"magnet", 42.5, 12, 0, 0, 1},
+    {"missile", 27, 10, 0, 1, 1},
     // The recorder that measured these does not clip, and gardn clips the
     // moon's craters to its disc: 126 was the craters spilling past it. What
     // shows is the disc and the outer half of its 5-unit outline, 105. The
     // painter draws that outline OUTSIDE the radius it is handed, so its art
     // covers 105% of the box.
-    {"moon",              105,   50,  0,       0,  1.05},   // shrinks 20/50
-    {"observer",           35, 12.5,  0,       0,     1},
-    {"peas",               17,    7,  8,       0,     1},
-    {"pincer",             23,   10,  0,     0.7,     1},
-    {"pollen",             17,    7,  0,       0,     1},
-    {"powder",           15.5,   10,  0,       0, 0.727},   // art fills 73% of its box
-    {"rice",               25,   13,  0,     0.7,     1},
-    {"rock",             29.5,   12,  0,       0, 0.986},   // art fills 99% of its box
-    {"rose",               23,   10,  0,       0,     1},
-    {"salt",            25.75,   10,  0,       0,  0.99},   // art fills 99% of its box
-    {"sand",               17,    7, 10,       0, 0.852},   // art fills 85% of its box
-    {"shell",              31,   10,  0,       0, 0.973},   // art fills 97% of its box
-    {"shovel",           37.5,   10,  0,      -1, 0.872},   // florr's tile: rotate -1 rad; art 87% of its box
-    {"soil",               24,   10,  0,       0, 0.488},   // art fills 49% of its box
-    {"sponge",           34.5,   12,  0,       1, 0.983},   // art fills 98% of its box
-    {"square",           23.5,   15,  0,  1.7854, 0.969},   // art fills 97% of its box
-    {"starfish",           26,    8,  0,       -1, 0.797},   // art fills 80% of its box
-    {"stick",              27,   15,  0,       1,     1},
-    {"stinger",          15.5,    7,  0,       0,     1},
-    {"blood_stinger",    15.5,    7,  0,       0,     1},
+    {"moon", 105, 50, 0, 0, 1.05}, // shrinks 20/50
+    {"observer", 35, 12.5, 0, 0, 1},
+    {"peas", 17, 7, 8, 0, 1},
+    {"pincer", 23, 10, 0, 0.7, 1},
+    {"pollen", 17, 7, 0, 0, 1},
+    {"powder", 15.5, 10, 0, 0, 0.727}, // art fills 73% of its box
+    {"rice", 25, 13, 0, 0.7, 1},
+    {"rock", 29.5, 12, 0, 0, 0.986}, // art fills 99% of its box
+    {"rose", 23, 10, 0, 0, 1},
+    {"salt", 25.75, 10, 0, 0, 0.99},        // art fills 99% of its box
+    {"sand", 17, 7, 10, 0, 0.852},          // art fills 85% of its box
+    {"shell", 31, 10, 0, 0, 0.973},         // art fills 97% of its box
+    {"shovel", 37.5, 10, 0, -1, 0.872},     // florr's tile: rotate -1 rad; art 87% of its box
+    {"soil", 24, 10, 0, 0, 0.488},          // art fills 49% of its box
+    {"sponge", 34.5, 12, 0, 1, 0.983},      // art fills 98% of its box
+    {"square", 23.5, 15, 0, 1.7854, 0.969}, // art fills 97% of its box
+    {"starfish", 26, 8, 0, -1, 0.797},      // art fills 80% of its box
+    {"stick", 27, 15, 0, 1, 1},
+    {"stinger", 15.5, 7, 0, 0, 1},
+    {"blood_stinger", 15.5, 7, 0, 0, 1},
     // gardn's drawing of this one hard-codes `ctx.scale(0.5)` and ignores the
     // radius, so its picture is a 10.75-unit speck -- the one place the
     // measurement does not transfer. Sized from the radius like every other
     // petal instead: 2r plus its 1.5 outline.
-    {"third_eye",        26.5,   20,  0,       0,     1},
-    {"uranium",            21,   10,  0,       0,     1},
-    {"web",                24,   10,  0,       0, 0.957},   // art fills 96% of its box
-    {"wing",               33,   10,  0,       1,     1},
-    {"yggdrasil",        26.5,   12,  0,     kPi, 0.932},   // art fills 93% of its box
-    {"yin_yang",           23,   10,  0,       0,     1},
-    {"yucca",              31,   10,  0,      -1, 0.969},   // art fills 97% of its box
-    {"fang",              31,   10,  0,      1, 0.969},   // art fills 97% of its box
-    {"coral",              31,   10,  0,      1, 0.969},   // art fills 97% of its box
-    {"golden_leaf",            38.25,   10,  0,      -1,     1},
-    {"coin",              31,   10,  0,       0.2,     1},
-    {"wax",              33,   10,  0,       -0.1,     1},
-    {"talisman",              26.5,   10,  0,       1,     0.969},
-    {"mimic",           33, 12.5,  0,       0,     1},
-    {"ram",              31,   10,  0,      -1, 0.969},
-    {"cursor",              33,   10,  0,       0,     1},
-    {"computer_chip",              33,   10,  0,       0,     1},
-    {"sawblade",              41.5,   10,  0,       0.2,     1},
-    {"c++",              31,   10,  0,       0,     1},
+    {"third_eye", 26.5, 20, 0, 0, 1},
+    {"uranium", 21, 10, 0, 0, 1},
+    {"web", 24, 10, 0, 0, 0.957}, // art fills 96% of its box
+    {"wing", 33, 10, 0, 1, 1},
+    {"yggdrasil", 26.5, 12, 0, kPi, 0.932}, // art fills 93% of its box
+    {"yin_yang", 23, 10, 0, 0, 1},
+    {"yucca", 31, 10, 0, -1, 0.969}, // art fills 97% of its box
+    {"fang", 31, 10, 0, 1, 0.969},   // art fills 97% of its box
+    {"coral", 31, 10, 0, 1, 0.969},  // art fills 97% of its box
+    {"golden_leaf", 38.25, 10, 0, -1, 1},
+    {"coin", 31, 10, 0, 0.2, 1},
+    {"wax", 33, 10, 0, -0.1, 1},
+    {"talisman", 26.5, 10, 0, 1, 0.969},
+    {"mimic", 33, 12.5, 0, 0, 1},
+    {"ram", 31, 10, 0, -1, 0.969},
+    {"cursor", 33, 10, 0, 0, 1},
+    {"computer_chip", 33, 10, 0, 0, 1},
+    {"sawblade", 41.5, 10, 0, 0.2, 1},
+    {"c++", 31, 10, 0, 0, 1},
     // Not gardn's: florr's own clover (~/florr_images/petal_svg/clover.svg),
     // which draws 26.2 across where florr's basic draws gardn's 23 -- the two
     // games share their units. Radius from our size 1.
-    {"clover",           26.2,   10,  0,       0, 0.875},   // art fills 88% of its box
+    {"clover", 26.2, 10, 0, 0, 0.875}, // art fills 88% of its box
     // Not gardn's: the square's radius and outline (0.15 r) on a pentagon, so
     // the two shapes sit on a plate at one scale.
-    {"pentagon",        30.78,   15,  0,       1, 0.954},   // art fills 95% of its box
-    {"c--",              31,   10,  0,       0,     1},
+    {"pentagon", 30.78, 15, 0, 1, 0.954}, // art fills 95% of its box
+    {"c--", 31, 10, 0, 0, 1},
     // Not gardn's: florr's own totem (~/florr_images/petal_svg/totem.svg),
     // 38.3 across on florr's radius of 13. florr's tile adds no tilt and
     // leaves it lying on its side; this one is turned back -1 (user's choice).
-    {"totem",            38.3,   13,  0,       -1, 0.955},   // art fills 96% of its box
-    {"paperclip",            38.3,   13,  0,       -1, 0.955},
-    {"fire_stick",              27,   15,  0,       1,     1},
-    {"water_stick",              27,   15,  0,       1,     1},
-    {"ice_stick",              27,   15,  0,       1,     1},
-    {"poison_stick",              27,   15,  0,       1,     1},
-    {"lightning_stick",              27,   15,  0,       1,     1},
-    {"glitch_stick",              27,   15,  0,       1,     1},
+    {"totem", 38.3, 13, 0, -1, 0.955}, // art fills 96% of its box
+    {"paperclip", 38.3, 13, 0, -1, 0.955},
+    {"fire_stick", 27, 15, 0, 1, 1},
+    {"water_stick", 27, 15, 0, 1, 1},
+    {"ice_stick", 27, 15, 0, 1, 1},
+    {"poison_stick", 27, 15, 0, 1, 1},
+    {"lightning_stick", 27, 15, 0, 1, 1},
+    {"glitch_stick", 27, 15, 0, 1, 1},
 };
 
 /// What gardn draws basic at, per unit of `size`: the picture a petal on the
@@ -252,9 +252,9 @@ static_assert(kFallbackDrawn > 0.0, "kGardnIcon lost its basic row");
 
 /// How one petal is laid out inside a tile, in design units.
 struct ClusterShape {
-    double diameter = 0;  ///< one icon
-    double ring = 0;      ///< how far each icon of a stack sits off centre
-    double shrink = 1;    ///< gardn's oversize clamp, applied to both
+    double diameter = 0; ///< one icon
+    double ring = 0;     ///< how far each icon of a stack sits off centre
+    double shrink = 1;   ///< gardn's oversize clamp, applied to both
     /// gardn's `icon_angle`: a fixed tilt each icon is turned by, on top of
     /// whichever way round the ring it sits. Many petals carry one -- a leaf
     /// lies back, a square stands on its corner, yggdrasil is upside down --
@@ -316,10 +316,10 @@ ClusterShape clusterShape(const SpriteCache* sprites, std::uint16_t petalIndex, 
 
     ClusterShape out;
     // The petal's own `icon_scale`, on top of whichever rule sizes it below.
-    const double iconScale = petalIndex < content().petalCount() &&
-                                     content().petal(petalIndex).iconScale > 0.0
-                                 ? content().petal(petalIndex).iconScale
-                                 : 1.0;
+    const double iconScale =
+        petalIndex < content().petalCount() && content().petal(petalIndex).iconScale > 0.0
+            ? content().petal(petalIndex).iconScale
+            : 1.0;
     // And its own `icon_ring`, on the spacing of a multi-copy cluster.
     const double iconRing =
         petalIndex < content().petalCount() ? content().petal(petalIndex).iconRing : 1.0;
@@ -365,10 +365,11 @@ const SkillSet* viewerSkills = nullptr;
 
 } // namespace
 
-void setViewerSkills(const SkillSet* skills) { viewerSkills = skills; }
+void setViewerSkills(const SkillSet* skills) {
+    viewerSkills = skills;
+}
 
-PetalIconMetric petalIconMetric(std::uint16_t petalIndex, double sizeStat,
-                                const SpriteCache* sprites) {
+PetalIconMetric petalIconMetric(std::uint16_t petalIndex, double sizeStat, const SpriteCache* sprites) {
     const ClusterShape shape = clusterShape(sprites, petalIndex, sizeStat, 1);
     return PetalIconMetric{shape.diameter * shape.shrink, shape.tilt};
 }
@@ -411,8 +412,7 @@ void drawPetalCluster(Canvas& canvas, const SpriteCache& sprites, std::uint16_t 
 
     const auto paintCluster = [&](Canvas& into, double ox, double oy) {
         if (drawCount == 1) {
-            sprites.drawPetal(into, petalIndex, rarity, ox, oy, diameter, shape.tilt,
-                              timeSeconds);
+            sprites.drawPetal(into, petalIndex, rarity, ox, oy, diameter, shape.tilt, timeSeconds);
             return;
         }
         for (int i = 0; i < drawCount; ++i) {
@@ -460,10 +460,8 @@ void drawPetalCluster(Canvas& canvas, const SpriteCache& sprites, std::uint16_t 
         variant = variant * 1000003u + q(ring);
         variant = variant * 1000003u + q(shape.tilt);
         variant = variant * 2u + (facesInward ? 1u : 0u);
-        if (drawCachedPicture(canvas, &sprites, variant, cx - side * 0.5, cy - side * 0.5, side,
-                              side, [&](Canvas& bitmap) {
-                                  paintCluster(bitmap, side * 0.5, side * 0.5);
-                              })) {
+        if (drawCachedPicture(canvas, &sprites, variant, cx - side * 0.5, cy - side * 0.5, side, side,
+                              [&](Canvas& bitmap) { paintCluster(bitmap, side * 0.5, side * 0.5); })) {
             return;
         }
     }
@@ -496,9 +494,9 @@ void drawItemTile(Canvas& canvas, const SpriteCache& sprites, Rect rect, const I
     if (tile.shadow) {
         setFill(canvas, kInk, kShadowAlpha);
         canvas.beginPath();
-        canvas.roundRect(static_cast<float>(-kShadowSide * 0.5),
-                         static_cast<float>(-kShadowSide * 0.5), static_cast<float>(kShadowSide),
-                         static_cast<float>(kShadowSide), static_cast<float>(kShadowRadius));
+        canvas.roundRect(static_cast<float>(-kShadowSide * 0.5), static_cast<float>(-kShadowSide * 0.5),
+                         static_cast<float>(kShadowSide), static_cast<float>(kShadowSide),
+                         static_cast<float>(kShadowRadius));
         canvas.fill();
     }
 
@@ -516,8 +514,8 @@ void drawItemTile(Canvas& canvas, const SpriteCache& sprites, Rect rect, const I
         const double faceHeight = kFaceSide * standing;
         setFill(canvas, base);
         canvas.fillRect(static_cast<float>(-kFaceSide * 0.5),
-                        static_cast<float>(kFaceSide * 0.5 - faceHeight),
-                        static_cast<float>(kFaceSide), static_cast<float>(faceHeight));
+                        static_cast<float>(kFaceSide * 0.5 - faceHeight), static_cast<float>(kFaceSide),
+                        static_cast<float>(faceHeight));
     }
 
     if (tile.hovered) {
@@ -551,16 +549,16 @@ void drawItemTile(Canvas& canvas, const SpriteCache& sprites, Rect rect, const I
         const int copies = petalCopies(stats.count, viewerSkills);
         canvas.save();
         canvas.translate(0.0f, static_cast<float>(-kItemTileIconRise));
-        canvas.scale(static_cast<float>(kItemTileIconScale),
-                     static_cast<float>(kItemTileIconScale));
+        canvas.scale(static_cast<float>(kItemTileIconScale), static_cast<float>(kItemTileIconScale));
         // A clump the world draws pointing inward is drawn that way here too
         // -- all but the mythic stinger, whose three outward triangles close
         // up into one bigger triangle and are kept that way on purpose. Keyed
         // on the three rather than on the tier: a Duplicator's fourth stinger
         // breaks the triangle, and four outward points read as a star.
         const PetalConfig& config = content().petal(tile.petalIndex);
-        const bool facesInward = config.clumpFacesInward &&
-                                 !((config.id == "stinger" || config.id == "blood_stinger") && copies == 3);
+        const bool facesInward =
+            config.clumpFacesInward &&
+            !((config.id == "stinger" || config.id == "blood_stinger") && copies == 3);
         // No cap: gardn's own oversize rule lives inside the cluster, and every
         // petal it measures already fits its plate. The face clip is what
         // catches anything this game later adds that does not.
@@ -568,8 +566,8 @@ void drawItemTile(Canvas& canvas, const SpriteCache& sprites, Rect rect, const I
         // part of save()/restore(), so it is put back by hand.
         const Color outerTint = canvas.colorTint();
         if (tile.flash.a != 0) canvas.setColorTint(tile.flash);
-        drawPetalCluster(canvas, sprites, tile.petalIndex, tile.rarity, stats.size, copies,
-                         0.0, 0.0, 0.0, tile.timeSeconds, facesInward);
+        drawPetalCluster(canvas, sprites, tile.petalIndex, tile.rarity, stats.size, copies, 0.0, 0.0,
+                         0.0, tile.timeSeconds, facesInward);
         canvas.setColorTint(outerTint);
         canvas.restore();
     }
@@ -594,7 +592,7 @@ void drawItemTile(Canvas& canvas, const SpriteCache& sprites, Rect rect, const I
         }
     }
 
-    canvas.restore();  // unclip
+    canvas.restore(); // unclip
 
     // The counter's pill: the border itself, swollen around the number and
     // centred on the border's mid-line. Outside the face clip, so neither the
@@ -653,8 +651,8 @@ void drawItemTile(Canvas& canvas, const SpriteCache& sprites, Rect rect, const I
         canvas.save();
         canvas.translate(static_cast<float>(tile.badgeCentred ? kBadgeCentreX : kBadgeAnchorX),
                          static_cast<float>(tile.badgeCentred ? kBadgeCentreY : kBadgeAnchorY));
-        canvas.rotate(static_cast<float>(tile.badgeCentred ? kBadgeCentredTiltRadians
-                                                           : kBadgeTiltRadians));
+        canvas.rotate(
+            static_cast<float>(tile.badgeCentred ? kBadgeCentredTiltRadians : kBadgeTiltRadians));
         text(canvas, tile.badge, 0.0, 0.0, badge);
         canvas.restore();
     }
@@ -667,17 +665,17 @@ void drawItemTile(Canvas& canvas, const SpriteCache& sprites, Rect rect, const I
         canvas.beginPath();
         canvas.roundRect(static_cast<float>(-kPlateSide * 0.5 + 1.5),
                          static_cast<float>(-kPlateSide * 0.5 + 1.5),
-                         static_cast<float>(kPlateSide - 3.0),
-                         static_cast<float>(kPlateSide - 3.0), static_cast<float>(kPlateRadius));
+                         static_cast<float>(kPlateSide - 3.0), static_cast<float>(kPlateSide - 3.0),
+                         static_cast<float>(kPlateRadius));
         canvas.stroke();
     }
 
     if (tile.disabled) {
         setFill(canvas, kDisabledFill, kDisabledAlpha);
         canvas.beginPath();
-        canvas.roundRect(static_cast<float>(-kPlateSide * 0.5),
-                         static_cast<float>(-kPlateSide * 0.5), static_cast<float>(kPlateSide),
-                         static_cast<float>(kPlateSide), static_cast<float>(kPlateRadius));
+        canvas.roundRect(static_cast<float>(-kPlateSide * 0.5), static_cast<float>(-kPlateSide * 0.5),
+                         static_cast<float>(kPlateSide), static_cast<float>(kPlateSide),
+                         static_cast<float>(kPlateRadius));
         canvas.fill();
     }
 

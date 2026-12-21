@@ -21,7 +21,8 @@ struct UniversalDefenses {
     std::vector<UniversalDefenseCharges> encounters;
 
     const UniversalDefenseCharges* find(Entity root) const {
-        for (const auto& entry : encounters) if (entry.root == root) return &entry;
+        for (const auto& entry : encounters)
+            if (entry.root == root) return &entry;
         return nullptr;
     }
 };

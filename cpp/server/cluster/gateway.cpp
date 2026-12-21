@@ -67,7 +67,9 @@ ByteReader frameBody(const ByteReader& frame) {
 
 /// The unmodelled tables a simulation server reads, sent to every one of them
 /// as they change.
-bool sharedTable(const std::string& key) { return key == "guilds" || key == "chatTerms"; }
+bool sharedTable(const std::string& key) {
+    return key == "guilds" || key == "chatTerms";
+}
 
 /// The ones a biome's server WRITES, sent with the biome and written back by
 /// whoever has it.
@@ -154,7 +156,8 @@ bool GameServer::startGateway(std::string& errorOut) {
             shown.passwordHash.clear();
             ByteWriter w = begin(ToServer::Account);
             w.blob(accountRecordJson(shown).dump(0));
-            for (const auto& told : session.elsewhere.told) gwSend(told.first, w);
+            for (const auto& told : session.elsewhere.told)
+                gwSend(told.first, w);
         }
     };
     std::printf("[cluster] gateway: %zu biomes to place, servers dial the game's port, %u\n",
@@ -184,8 +187,8 @@ void GameServer::gwBuildBiomes() {
         // of it for a prestige twin: the same ground, for far fewer players.
         // An endless realm is as big as the ground its players stand round,
         // not the 8000-tile square they could walk: costed as a big map.
-        const double tiles = map.endless() != nullptr ? 384.0 * 384.0
-                                                      : static_cast<double>(map.width()) * map.height();
+        const double tiles =
+            map.endless() != nullptr ? 384.0 * 384.0 : static_cast<double>(map.width()) * map.height();
         add(biomeOfRealm(map.realm()), map.realm(), tiles / 5000.0 * (map.prestige() ? 0.5 : 1.0));
     }
     add(kMazeSpawnChoice, Realm::Maze, 0.5);
@@ -199,7 +202,8 @@ bool GameServer::ubiquitousRealm(Realm realm) const {
     // another server to stand in one.
     if (isTrialRealm(realm) || realm == kWavesRealm) return true;
     const MapData* map = worldMaps_.forRealm(realm);
-    if (map == nullptr) return realm != Realm::Arena && realm != Realm::Maze && realm != kAdminArenaRealm;
+    if (map == nullptr)
+        return realm != Realm::Arena && realm != Realm::Maze && realm != kAdminArenaRealm;
     return !map->prestige() && worldMaps_.copiesOf(map->templateId()).size() > 1;
 }
 
@@ -207,7 +211,8 @@ bool GameServer::gwDraining() {
     Gateway& g = *gateway_;
     if (g.drainUntilMillis < 0) {
         g.drainUntilMillis = monotonicMillis() + kDrainMillis;
-        for (auto& entry : sessions_) gwRelease(entry.second);
+        for (auto& entry : sessions_)
+            gwRelease(entry.second);
         if (exitCode_ == kRestartExit) gwRestartServers();
         gwFlush();
     }
@@ -270,16 +275,16 @@ bool GameServer::gwHandshake(net::Connection& link, ByteReader& reader, std::uin
         server.nonce = crypto::secureRandom().hex(16);
         ByteWriter w = begin(ToServer::Challenge);
         w.str(server.nonce);
-        w.str(cluster::linkProof(config_.clusterSecret, "gateway", server.greetingDigest, server.nonce));
+        w.str(
+            cluster::linkProof(config_.clusterSecret, "gateway", server.greetingDigest, server.nonce));
         link.send(w);
         return true;
     }
     if (message == static_cast<std::uint8_t>(ToGateway::Proof) && server.greeted) {
         const std::string proof = reader.str();
-        if (!reader.ok() ||
-            !crypto::constantTimeEquals(
-                proof, cluster::linkProof(config_.clusterSecret, "server", server.nonce,
-                                          server.greetingDigest))) {
+        if (!reader.ok() || !crypto::constantTimeEquals(
+                                proof, cluster::linkProof(config_.clusterSecret, "server", server.nonce,
+                                                          server.greetingDigest))) {
             return refuse("its cluster key is not ours");
         }
         server.cipher.start(config_.clusterSecret, server.greetingDigest, server.nonce, true);
@@ -292,8 +297,9 @@ bool GameServer::gwHandshake(net::Connection& link, ByteReader& reader, std::uin
         // The same server back before its old link was noticed dead.
         for (auto& entry : g.servers) {
             if (entry.first == link.id() || entry.second.slot == 0) continue;
-            const bool same = server.greeting.id.empty() ? entry.second.name == server.name
-                                                         : entry.second.greeting.id == server.greeting.id;
+            const bool same = server.greeting.id.empty()
+                                  ? entry.second.name == server.name
+                                  : entry.second.greeting.id == server.greeting.id;
             if (!same) continue;
             if (net::Connection* stale = g.door.find(entry.first)) stale->closeGracefully();
             const int slot = entry.second.slot;
@@ -306,14 +312,16 @@ bool GameServer::gwHandshake(net::Connection& link, ByteReader& reader, std::uin
             server.name = cluster::serverName(server.greeting.name) + "-" + std::to_string(n);
         }
         int slot = 1;
-        while (slot <= cluster::kMaxServers && g.bySlot(slot) != nullptr) ++slot;
+        while (slot <= cluster::kMaxServers && g.bySlot(slot) != nullptr)
+            ++slot;
         if (slot > cluster::kMaxServers) return refuse("there are no slots left");
         server.slot = slot;
         // A stranger gets the frames a client does; only a server, the ones a
         // whole table takes.
         link.maxFrameBytes = cluster::kLinkMaxFrame;
-        server.journalKey = server.greeting.id.empty() ? "name:" + sanitizePlayerName(server.greeting.name)
-                                                       : server.greeting.id;
+        server.journalKey = server.greeting.id.empty()
+                                ? "name:" + sanitizePlayerName(server.greeting.name)
+                                : server.greeting.id;
         server.publicHost = server.greeting.publicHost;
         server.publicPort = server.greeting.publicPort;
         // Straight, it is where its link came from -- unless that is this
@@ -330,19 +338,23 @@ bool GameServer::gwHandshake(net::Connection& link, ByteReader& reader, std::uin
             std::to_string(server.directPort);
         const auto domain = g.domains.find(lowerCase(server.name));
         const std::string viaHost = domain != g.domains.end() ? domain->second.host : server.publicHost;
-        const std::uint16_t viaPort = domain != g.domains.end() ? domain->second.port : server.publicPort;
+        const std::uint16_t viaPort =
+            domain != g.domains.end() ? domain->second.port : server.publicPort;
         if (server.greeting.local) {
-            std::printf("[cluster] %s, this process's own simulation, joined; its clients stay on this port\n",
-                        server.name.c_str());
+            std::printf(
+                "[cluster] %s, this process's own simulation, joined; its clients stay on this port\n",
+                server.name.c_str());
         } else if (viaHost.empty()) {
-            std::printf("[cluster] %s joined from %s; clients that dial straight are sent to %s. Players who "
-                        "come through a proxy cannot be sent to it until it has a domain: /admin shards "
-                        "domain %s <its hostname>\n",
-                        server.name.c_str(), link.peer().c_str(), straight.c_str(), server.name.c_str());
+            std::printf(
+                "[cluster] %s joined from %s; clients that dial straight are sent to %s. Players who "
+                "come through a proxy cannot be sent to it until it has a domain: /admin shards "
+                "domain %s <its hostname>\n",
+                server.name.c_str(), link.peer().c_str(), straight.c_str(), server.name.c_str());
         } else {
             std::printf("[cluster] %s joined from %s; clients are sent to %s:%s (straight: %s)\n",
                         server.name.c_str(), link.peer().c_str(), viaHost.c_str(),
-                        viaPort != 0 ? std::to_string(viaPort).c_str() : "(their port)", straight.c_str());
+                        viaPort != 0 ? std::to_string(viaPort).c_str() : "(their port)",
+                        straight.c_str());
         }
         const Json& taken = std::as_const(database_).storedTable("leaseJournals")[server.journalKey];
         ByteWriter w = begin(ToServer::Welcome);
@@ -471,12 +483,15 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             }
             break;
         }
-        case ToGateway::Recovered: gwRecovered(slot, reader); break;
+        case ToGateway::Recovered:
+            gwRecovered(slot, reader);
+            break;
         case ToGateway::SquadNote: {
             const net::ConnectionId id = reader.u32();
             const std::uint8_t kind = reader.u8();
             const std::uint8_t first = reader.u8();
-            if (Session* session = reader.ok() ? clientOf(id) : nullptr) gwNoteSquad(*session, slot, kind, first);
+            if (Session* session = reader.ok() ? clientOf(id) : nullptr)
+                gwNoteSquad(*session, slot, kind, first);
             break;
         }
         case ToGateway::Rows: {
@@ -498,7 +513,9 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             if (reader.ok()) gwTable(slot, key, text);
             break;
         }
-        case ToGateway::LeaseReturned: gwLeaseReturned(slot, reader); break;
+        case ToGateway::LeaseReturned:
+            gwLeaseReturned(slot, reader);
+            break;
         case ToGateway::ClientState: {
             const net::ConnectionId id = reader.u32();
             const cluster::ClientState state = cluster::ClientState::read(reader);
@@ -601,7 +618,8 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             const std::string here = reader.str();
             const std::string elsewhere = reader.str();
             std::unordered_set<net::ConnectionId> present;
-            for (int n = reader.u16(); n > 0 && reader.ok(); --n) present.insert(reader.u32());
+            for (int n = reader.u16(); n > 0 && reader.ok(); --n)
+                present.insert(reader.u32());
             if (!reader.ok()) break;
             for (auto& entry : sessions_) {
                 if (!entry.second.authenticated()) continue;
@@ -748,7 +766,8 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             gwSend(to, w);
             break;
         }
-        default: break;
+        default:
+            break;
     }
 }
 
@@ -865,7 +884,8 @@ void GameServer::gwServerLost(int slot, const std::string& name) {
         sendNotice(*client, net::NoticeSeverity::Warning,
                    "Your biome's server restarted. Taking you back to your spawn point.");
     }
-    for (auto& entry : sessions_) gwDrainHeld(entry.first);
+    for (auto& entry : sessions_)
+        gwDrainHeld(entry.first);
     (void)name;
 }
 
@@ -993,7 +1013,8 @@ bool GameServer::gwRoute(Session& session, net::Connection& connection, net::Cli
             e.enteringSinceMillis = monotonicMillis();
             gwDispatch(session);
             return true;
-        default: break;
+        default:
+            break;
     }
 
     if (e.slot == 0) return false;
@@ -1002,9 +1023,13 @@ bool GameServer::gwRoute(Session& session, net::Connection& connection, net::Cli
         e.leaving = true;
     } else {
         switch (id == net::ClientMessage::AdminTools ? Where::Fenced : whereHandled(id)) {
-            case Where::Here: return false;
-            case Where::There: gwForward(session, e.slot, frame); return true;
-            case Where::Fenced: break;
+            case Where::Here:
+                return false;
+            case Where::There:
+                gwForward(session, e.slot, frame);
+                return true;
+            case Where::Fenced:
+                break;
         }
         if (e.viaCarrier && e.carrier == e.slot) {
             // Sent by the server the flower is on, which carried out
@@ -1107,10 +1132,9 @@ bool GameServer::gwRouteChat(Session& session, net::Connection& connection, Byte
         // The maze is every process's, this one's included: it is what a
         // joining client is told to build.
         const std::string command = lowerCase(words[0]);
-        const bool bulkPlayerAction = (command == "kill" || command == "revive") &&
-                                      words.size() == 2 && lowerCase(words[1]) == "all";
-        const bool runsHere = bulkPlayerAction || command == "change-maze" ||
-                              command == "change_maze";
+        const bool bulkPlayerAction = (command == "kill" || command == "revive") && words.size() == 2 &&
+                                      lowerCase(words[1]) == "all";
+        const bool runsHere = bulkPlayerAction || command == "change-maze" || command == "change_maze";
         if (!runsHere) recordAdminCommand(session, line);
         return !runsHere;
     }
@@ -1145,9 +1169,9 @@ int GameServer::gwServerForCommand(Session& session, const std::vector<std::stri
     }
     // `apex` and `trials` only read what their server simulates: asked of the
     // gateway alone they always answered "none".
-    if (any({"set_max_enemies", "set_bot_count", "squads", "bots", "killall", "kill_all",
-             "clear_mobs", "clear_npcs", "teleport_all", "tpall", "teleport_bots", "tpbots",
-             "fixnpc", "change-maze", "change_maze", "apex", "trials"})) {
+    if (any({"set_max_enemies", "set_bot_count", "squads", "bots", "killall", "kill_all", "clear_mobs",
+             "clear_npcs", "teleport_all", "tpall", "teleport_bots", "tpbots", "fixnpc", "change-maze",
+             "change_maze", "apex", "trials"})) {
         return -1;
     }
     if (any({"sacrifice", "spawn_sacrifice", "spawn-sacrifice"})) {
@@ -1235,14 +1259,16 @@ void GameServer::gwDispatch(Session& session) {
     std::string targetHost;
     std::uint16_t targetPort = 0;
     if (slot != 0 && !gwRedirectTarget(session, slot, targetHost, targetPort)) {
-        gwArrivalFailed(session, "That biome's server cannot be reached from where you are connected yet.");
+        gwArrivalFailed(session,
+                        "That biome's server cannot be reached from where you are connected yet.");
         return;
     }
     if (slot == 0 || g.leases.count(session.userId) != 0) {
         if (waited > kArrivalPatienceMillis) {
-            gwArrivalFailed(session, slot == 0
-                                         ? "That biome's server is not up yet. Try again in a moment."
-                                         : "Your last flower is still leaving the world. Try again in a moment.");
+            gwArrivalFailed(
+                session, slot == 0
+                             ? "That biome's server is not up yet. Try again in a moment."
+                             : "Your last flower is still leaving the world. Try again in a moment.");
         }
         return;
     }
@@ -1322,7 +1348,8 @@ void GameServer::gwRelease(Session& session) {
     Session::Elsewhere& e = session.elsewhere;
     ByteWriter w = begin(ToServer::ClientGone);
     w.u32(session.connection);
-    for (const auto& told : e.told) gwSend(told.first, w);
+    for (const auto& told : e.told)
+        gwSend(told.first, w);
     if (const auto lease = g.leases.find(session.userId);
         lease != g.leases.end() && lease->second.client == session.connection) {
         // Still out: the row is the server's until it says so, and its last
@@ -1370,8 +1397,10 @@ void GameServer::gwDoorOpened(net::Connection& socket) {
     if (cameThroughProxy(socket.peer(), socket.forwarded())) g.sawProxy = true;
     const net::ConnectionId id = listener_.reserveId();
     const std::string address = clientAddress(socket.peer(), socket.forwarded());
-    net::Connection& client = listener_.adopt(
-        id, socket.peer(), [this, id](const std::byte* data, std::size_t size) { gwDeliver(id, data, size); });
+    net::Connection& client =
+        listener_.adopt(id, socket.peer(), [this, id](const std::byte* data, std::size_t size) {
+            gwDeliver(id, data, size);
+        });
     g.doorOf[socket.id()] = id;
     onConnect(client);
     if (Session* session = sessionFor(id)) {
@@ -1381,7 +1410,8 @@ void GameServer::gwDoorOpened(net::Connection& socket) {
     }
 }
 
-bool GameServer::gwRedirectTarget(const Session& session, int slot, std::string& host, std::uint16_t& port) {
+bool GameServer::gwRedirectTarget(const Session& session, int slot, std::string& host,
+                                  std::uint16_t& port) {
     Gateway& g = *gateway_;
     Gateway::Server* server = g.bySlot(slot);
     if (server == nullptr) return false;
@@ -1411,10 +1441,11 @@ bool GameServer::gwRedirectTarget(const Session& session, int slot, std::string&
     if (session.elsewhere.viaProxy) {
         if (!server->warnedUnreachable && server->reach != Gateway::Reach::Silent) {
             server->warnedUnreachable = true;
-            std::fprintf(stderr,
-                         "[cluster] %s has no domain, so players who come through a proxy cannot be sent to "
-                         "it: give it its own proxied hostname with /admin shards domain %s <hostname>\n",
-                         server->name.c_str(), server->name.c_str());
+            std::fprintf(
+                stderr,
+                "[cluster] %s has no domain, so players who come through a proxy cannot be sent to "
+                "it: give it its own proxied hostname with /admin shards domain %s <hostname>\n",
+                server->name.c_str(), server->name.c_str());
         }
         return false;
     }
@@ -1433,8 +1464,10 @@ void GameServer::gwDoorFrame(net::Connection& socket, ByteReader& reader) {
         if (waiting.socket != socket.id()) continue;
         // The simulation's to hear, once it has the socket. A client says
         // nothing until it is let in; one that does not is not one of ours.
-        if (waiting.after.size() >= 64) socket.closeGracefully();
-        else waiting.after.emplace_back(reader.rest(), reader.rest() + reader.remaining());
+        if (waiting.after.size() >= 64)
+            socket.closeGracefully();
+        else
+            waiting.after.emplace_back(reader.rest(), reader.rest() + reader.remaining());
         return;
     }
     const auto at = g.doorOf.find(socket.id());
@@ -1461,9 +1494,10 @@ void GameServer::gwDoorClosed(net::Connection& socket, const std::string& reason
         gwLinkClosed(socket.id(), reason);
         return;
     }
-    g.handOvers.erase(std::remove_if(g.handOvers.begin(), g.handOvers.end(),
-                                     [&](const Gateway::HandOver& h) { return h.socket == socket.id(); }),
-                      g.handOvers.end());
+    g.handOvers.erase(
+        std::remove_if(g.handOvers.begin(), g.handOvers.end(),
+                       [&](const Gateway::HandOver& h) { return h.socket == socket.id(); }),
+        g.handOvers.end());
     const auto at = g.doorOf.find(socket.id());
     if (at == g.doorOf.end()) return;
     const net::ConnectionId id = at->second;
@@ -1628,7 +1662,8 @@ void GameServer::gwAttachHome(net::Connection& socket, Session& greeted, const s
     e.ticket.clear();
     e.transitSinceMillis = 0;
     socket.send(attachedAnswer(true));
-    for (const std::vector<std::byte>& frame : e.outbox) socket.send(frame.data(), frame.size());
+    for (const std::vector<std::byte>& frame : e.outbox)
+        socket.send(frame.data(), frame.size());
     e.outbox.clear();
     e.outboxBytes = 0;
     if (e.pendingCarrier != 0) {
@@ -1681,7 +1716,8 @@ bool parseDomain(std::string text, std::string& host, std::uint16_t& port) {
     for (const char* scheme : {"https://", "http://", "wss://", "ws://"}) {
         if (text.rfind(scheme, 0) == 0) text.erase(0, std::char_traits<char>::length(scheme));
     }
-    while (!text.empty() && text.back() == '/') text.pop_back();
+    while (!text.empty() && text.back() == '/')
+        text.pop_back();
     port = 0;
     if (!cluster::parseAddress(text, host, port) || host.size() > 253) return false;
     for (const char c : host) {
@@ -1806,7 +1842,8 @@ void GameServer::gwServiceReach(double now) {
         }
         if (check.outcome == 0 && now - check.startedMillis > kReachPatienceMillis) {
             check.outcome = -1;
-            check.why = "no answer in " + std::to_string(static_cast<int>(kReachPatienceMillis / 1000)) + " s";
+            check.why =
+                "no answer in " + std::to_string(static_cast<int>(kReachPatienceMillis / 1000)) + " s";
         }
         // A copy: settling lets go of the check, and the reason with it.
         const std::string why = check.why;
@@ -1825,7 +1862,8 @@ void GameServer::gwStartReach(int slot, const std::string& host, std::uint16_t p
 #endif
     auto check = std::make_shared<Gateway::ReachCheck>();
     check->nonce = crypto::secureRandom().hex(16);
-    check->expected = cluster::linkProof(config_.clusterSecret, "reach", check->nonce, server.greetingDigest);
+    check->expected =
+        cluster::linkProof(config_.clusterSecret, "reach", check->nonce, server.greetingDigest);
     check->startedMillis = now;
     check->dialer.webSocketPath = net::ws::kReachPath;
     check->dialer.secure = tls;
@@ -1854,10 +1892,12 @@ void GameServer::gwSettleReach(int slot, int answered, const std::string& why, d
     if (was == is && asked == 0) return;
     std::string line;
     if (is == Gateway::Reach::Answers) {
-        line = server.reachDomain + " reaches " + server.name + ": players who come through the proxy are sent "
+        line = server.reachDomain + " reaches " + server.name +
+               ": players who come through the proxy are sent "
                "there.";
     } else if (is == Gateway::Reach::Silent) {
-        line = server.reachDomain + " does not reach " + server.name + " (" + why + "): the biomes it would "
+        line = server.reachDomain + " does not reach " + server.name + " (" + why +
+               "): the biomes it would "
                "have are simulated on the gateway meanwhile, and it is looked at again every " +
                std::to_string(static_cast<int>(kReachRetryMillis / 1000)) + " s.";
     } else {
@@ -1892,11 +1932,14 @@ void GameServer::gwReadDomains() {
 void GameServer::gwWriteDomains() {
     const Gateway& g = *gateway_;
     Json domains = Json::object();
-    for (const auto& [name, d] : g.domains) domains[name] = Json(domainText(d.host, d.port));
+    for (const auto& [name, d] : g.domains)
+        domains[name] = Json(domainText(d.host, d.port));
     Json& table = database_.rawTable("cluster");
     table["domains"] = std::move(domains);
-    if (g.address.host.empty()) table.erase("address");
-    else table["address"] = Json(domainText(g.address.host, g.address.port));
+    if (g.address.host.empty())
+        table.erase("address");
+    else
+        table["address"] = Json(domainText(g.address.host, g.address.port));
     database_.markDirty();
 }
 
@@ -1917,23 +1960,37 @@ void GameServer::runDomainCommand(net::Connection& connection, const std::vector
             told.insert(key);
             const auto d = g.domains.find(key);
             std::string where;
-            if (server.greeting.local) where = "this process's own: on the gateway's port";
-            else if (d != g.domains.end()) where = domainText(d->second.host, d->second.port);
+            if (server.greeting.local)
+                where = "this process's own: on the gateway's port";
+            else if (d != g.domains.end())
+                where = domainText(d->second.host, d->second.port);
             else if (!server.publicHost.empty())
                 where = domainText(server.publicHost, server.publicPort) + " (its --public-host)";
-            else where = "no domain: players who come through the proxy cannot be sent to it";
+            else
+                where = "no domain: players who come through the proxy cannot be sent to it";
             switch (server.reach) {
-                case Gateway::Reach::None: break;
-                case Gateway::Reach::Checking: where += ", being looked at"; break;
-                case Gateway::Reach::Answers: where += ", reaches it"; break;
-                case Gateway::Reach::Silent: where += ", does not reach it (" + server.reachWhy + ")"; break;
-                case Gateway::Reach::Unchecked: where += ", not looked at (" + server.reachWhy + ")"; break;
+                case Gateway::Reach::None:
+                    break;
+                case Gateway::Reach::Checking:
+                    where += ", being looked at";
+                    break;
+                case Gateway::Reach::Answers:
+                    where += ", reaches it";
+                    break;
+                case Gateway::Reach::Silent:
+                    where += ", does not reach it (" + server.reachWhy + ")";
+                    break;
+                case Gateway::Reach::Unchecked:
+                    where += ", not looked at (" + server.reachWhy + ")";
+                    break;
             }
-            if (!server.greeting.local && !gwPlaceable(server.slot)) where += "; its biomes are on the gateway";
+            if (!server.greeting.local && !gwPlaceable(server.slot))
+                where += "; its biomes are on the gateway";
             out(server.name + ": " + where);
         }
         for (const auto& [name, d] : g.domains) {
-            if (told.count(name) == 0) out(name + ": " + domainText(d.host, d.port) + " (not connected)");
+            if (told.count(name) == 0)
+                out(name + ": " + domainText(d.host, d.port) + " (not connected)");
         }
         return;
     }
@@ -1946,8 +2003,9 @@ void GameServer::runDomainCommand(net::Connection& connection, const std::vector
     const bool clear = value == "none" || value == "clear" || value == "off";
     Gateway::Domain d;
     if (!clear && !parseDomain(value, d.host, d.port)) {
-        out(words[3] + " is not a hostname. Give the one players reach that server at through Cloudflare, "
-                       "such as shard1.example.com.");
+        out(words[3] +
+            " is not a hostname. Give the one players reach that server at through Cloudflare, "
+            "such as shard1.example.com.");
         return;
     }
     if (name == "gateway") {
@@ -1964,17 +2022,21 @@ void GameServer::runDomainCommand(net::Connection& connection, const std::vector
             w.u16(port);
             gwSend(entry.second.slot, w);
         }
-        out(clear ? "The gateway has no domain now." : "The gateway is " + domainText(d.host, d.port) + ".");
+        out(clear ? "The gateway has no domain now."
+                  : "The gateway is " + domainText(d.host, d.port) + ".");
         return;
     }
     Gateway::Server* server = g.byName(name);
     if (server != nullptr && server->greeting.local) {
-        out(server->name + " is this process's own simulation: its players stay on the gateway's port, and "
-                           "need no domain.");
+        out(server->name +
+            " is this process's own simulation: its players stay on the gateway's port, and "
+            "need no domain.");
         return;
     }
-    if (clear) g.domains.erase(name);
-    else g.domains[name] = d;
+    if (clear)
+        g.domains.erase(name);
+    else
+        g.domains[name] = d;
     gwWriteDomains();
     const std::string label = server != nullptr ? server->name : words[2];
     if (server != nullptr) {
@@ -2070,7 +2132,8 @@ void GameServer::gwRecovered(int slot, ByteReader& reader) {
         for (auto& entry : sessions_) {
             Session& session = entry.second;
             if (!session.authenticated() || session.elsewhere.slot != 0) continue;
-            if (std::find(users.begin(), users.end(), session.userId) != users.end()) sendProfile(session);
+            if (std::find(users.begin(), users.end(), session.userId) != users.end())
+                sendProfile(session);
         }
     }
     gwNoteTaken(slot, seq);
@@ -2106,8 +2169,8 @@ void GameServer::gwPassEdits() {
     }
 }
 
-void GameServer::gwTakeRow(const std::string& userId, std::uint32_t id, int slot,
-                           std::uint32_t ack, std::string row) {
+void GameServer::gwTakeRow(const std::string& userId, std::uint32_t id, int slot, std::uint32_t ack,
+                           std::string row) {
     Gateway& g = *gateway_;
     const auto found = g.leases.find(userId);
     if (found == g.leases.end() || found->second.id != id || found->second.slot != slot) return;
@@ -2117,12 +2180,14 @@ void GameServer::gwTakeRow(const std::string& userId, std::uint32_t id, int slot
     // An admin deleted the account while its flower was out.
     if (std::as_const(database_).findUserById(userId) == nullptr) return;
     Gateway::Lease& lease = found->second;
-    while (!lease.pending.empty() && lease.pending.front().first <= ack) lease.pending.pop_front();
+    while (!lease.pending.empty() && lease.pending.front().first <= ack)
+        lease.pending.pop_front();
     if (!lease.pending.empty()) {
         // Written before the server had taken these: put back on top, so the
         // row here is never without an edit its player was shown.
         Json value = Json::parseOrNull(row);
-        for (const auto& pending : lease.pending) applyRowDifference(value, pending.second);
+        for (const auto& pending : lease.pending)
+            applyRowDifference(value, pending.second);
         row = playerRecordText(parsePlayerRecord(value));
     }
     lease.shadow = row;
@@ -2237,7 +2302,8 @@ void GameServer::gwHost(std::size_t at, int slot) {
     ByteWriter w = begin(ToServer::Host);
     w.str(biome.name);
     w.u8(static_cast<std::uint8_t>(biome.realms.size()));
-    for (const Realm realm : biome.realms) w.u8(static_cast<std::uint8_t>(realm));
+    for (const Realm realm : biome.realms)
+        w.u8(static_cast<std::uint8_t>(realm));
     w.blob(biome.drops);
     gwSend(slot, w);
     biome.slot = slot;
@@ -2284,7 +2350,8 @@ void GameServer::gwPlace(double nowMillis) {
     if (slots.empty()) return;
     // The gateway's own simulation, alone where players can reach: every
     // biome goes on there rather than one staying shut.
-    if (slots.size() == 1 && g.simulation != nullptr && g.simulation->shardSlot() == slots[0] && connected > 1) {
+    if (slots.size() == 1 && g.simulation != nullptr && g.simulation->shardSlot() == slots[0] &&
+        connected > 1) {
         servers[0].takesAll = true;
     }
     if (!g.placedOnce) {
@@ -2391,7 +2458,8 @@ void GameServer::gwTick(double) {
         const double since = entry.second.elsewhere.transitSinceMillis;
         if (since > 0 && now - since > cluster::kAttachPatienceMillis) lost.push_back(entry.first);
     }
-    for (const net::ConnectionId id : lost) gwDropClient(id);
+    for (const net::ConnectionId id : lost)
+        gwDropClient(id);
     std::vector<net::ConnectionId> waiting;
     for (auto& entry : sessions_) {
         Session& session = entry.second;
@@ -2434,12 +2502,15 @@ int GameServer::slotOf(const std::string& name) const {
 std::vector<std::string> GameServer::biomeNames() const {
     std::vector<std::string> names;
     if (gateway_) {
-        for (const Gateway::Biome& b : gateway_->biomes) names.push_back(b.name);
+        for (const Gateway::Biome& b : gateway_->biomes)
+            names.push_back(b.name);
     }
     return names;
 }
 
-std::size_t GameServer::leaseCount() const { return gateway_ ? gateway_->leases.size() : 0; }
+std::size_t GameServer::leaseCount() const {
+    return gateway_ ? gateway_->leases.size() : 0;
+}
 
 bool GameServer::moveBiome(const std::string& biome, const std::string& to, std::string& why) {
     if (!gateway_) {
@@ -2560,7 +2631,8 @@ bool GameServer::assignBiomes(const std::vector<std::string>& biomes, const std:
             return false;
         }
     }
-    for (Gateway::Biome* b : chosen) b->home = name;
+    for (Gateway::Biome* b : chosen)
+        b->home = name;
     gwWriteDistribution();
     return true;
 }
@@ -2585,7 +2657,8 @@ void GameServer::runShardsCommand(Session&, net::Connection& connection,
     };
     const auto joined = [](const std::vector<std::string>& all, std::size_t from) {
         std::string text;
-        for (std::size_t i = from; i < all.size(); ++i) text += (i > from ? ", " : "") + lowerCase(all[i]);
+        for (std::size_t i = from; i < all.size(); ++i)
+            text += (i > from ? ", " : "") + lowerCase(all[i]);
         return text;
     };
     std::string why;
@@ -2636,8 +2709,8 @@ void GameServer::runShardsCommand(Session&, net::Connection& connection,
                       (b.handingOver ? " (leaving)" : "");
         }
         std::snprintf(line, sizeof line, "%s: %d biome%s, tick %.1f ms, %d player%s%s",
-                      server.name.c_str(), held, held == 1 ? "" : "s", server.stats.tickMillis,
-                      humans, humans == 1 ? "" : "s", server.leaving ? ", stopping" : "");
+                      server.name.c_str(), held, held == 1 ? "" : "s", server.stats.tickMillis, humans,
+                      humans == 1 ? "" : "s", server.leaving ? ", stopping" : "");
         out(line);
         out("  " + (biomes.empty() ? std::string("no biomes") : biomes));
         out("  database: " + gwCopyState(server.slot));
@@ -2666,8 +2739,10 @@ std::string GameServer::biomeBreakdownFromServers() const {
             if (label.empty()) continue;
             auto at = std::find_if(counts.begin(), counts.end(),
                                    [&](const auto& c) { return c.first == label; });
-            if (at == counts.end()) counts.emplace_back(label, load.flowers);
-            else at->second += load.flowers;
+            if (at == counts.end())
+                counts.emplace_back(label, load.flowers);
+            else
+                at->second += load.flowers;
         }
     }
     if (counts.empty()) return "No players are currently in any biome.";

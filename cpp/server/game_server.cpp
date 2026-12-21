@@ -13,7 +13,7 @@
 //   realms.cpp           realm changes, biomes, spawn doors, the arena run,
 //                        the maze
 //   chat.cpp             Global and Local chat, screening, the backlog
-//   chat_commands.cpp    everything typed with a leading '/'
+//   chat_commands.cpp    slash commands, with handlers and help in commands/
 //   loadout.cpp          equipping, swapping and saved presets
 //   crafting.cpp         crafting, and the oracle, trader, assembler and titan
 //   rewards.cpp          banking pickups and kills; boss and rare-find lines
@@ -37,7 +37,6 @@
 //   inventory.cpp        the bag and the worn ring as the database keeps them
 // and game_server_internal.h holds the helpers more than one of them uses.
 
-#include "server/farming_boost.h"
 #include "server/game_server.h"
 #include "shared/game/universal_phase.h"
 #include "shared/game/universal_laser.h"
@@ -199,8 +198,10 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // worse, save that over the file they still had.
     // A server of a sharded game has no database to load: its rows are lent.
     const bool shard = config.role == ServerConfig::Role::Shard;
-    if (shard) database_.openReplica();
-    else if (!database_.load(config.databasePath, errorOut)) return false;
+    if (shard)
+        database_.openReplica();
+    else if (!database_.load(config.databasePath, errorOut))
+        return false;
     if (database_.journalLinesReplayed() > 0) {
         std::printf("[db] journal: replayed %d change batch(es) written after the last save\n",
                     database_.journalLinesReplayed());
@@ -273,18 +274,17 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
     // but a stream of its own -- see botRng_.
     botRng_.reseed(config.worldSeed ^ 0x80757331B07B07ull);
     sacrificeRng_.reseed(config.worldSeed ^ 0x5AC21F1CEull);
-    killCoinRng_.reseed(config.worldSeed ^ 0xC0175ull ^
-                        static_cast<std::uint64_t>(
-                            std::chrono::steady_clock::now().time_since_epoch().count()) ^
-                        static_cast<std::uint64_t>(
-                            std::chrono::system_clock::now().time_since_epoch().count()));
+    killCoinRng_.reseed(
+        config.worldSeed ^ 0xC0175ull ^
+        static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()) ^
+        static_cast<std::uint64_t>(std::chrono::system_clock::now().time_since_epoch().count()));
     terrain_ = std::make_unique<Terrain>();
     // Every map the data directory stages, in manifest order: each one gets a
     // realm, a tile grid inside `terrain_` and an annotation layer inside
     // `worldMaps_`. A map that will not load IS fatal -- a teleporter aimed at
     // a missing map would drop players into a realm of solid wall -- while an
     // annotation layer that will not load is only reported.
-    if (!worldMaps_.load(config.dataDir, terrain_.get(), errorOut)) return false;
+    if (!worldMaps_.load(config.dataDir, terrain_.get(), errorOut, MapArt::Discard)) return false;
     for (const std::string& warning : worldMaps_.warnings()) {
         contentWarning("[map] %s\n", warning.c_str());
     }
@@ -333,9 +333,9 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
             site.rarity = Rarity::Universal;
             // Its own stream: placing it moves no roll the world makes.
             Rng placing(config.worldSeed ^ 0x717A2C057011ull);
-            site.position = terrain_->findOpenSpawn(
-                placing, Vec2{0.0, 0.0},
-                NpcSystem::npcRadius(content(), titan, site.rarity), kCustomRealm);
+            site.position = terrain_->findOpenSpawn(placing, Vec2{0.0, 0.0},
+                                                    NpcSystem::npcRadius(content(), titan, site.rarity),
+                                                    kCustomRealm);
             npcs_->addFixedSite(site);
         }
     }
@@ -418,16 +418,13 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
         // of one map share one pad, and each belongs to a different nest.
         if (const Transform* at = world_.tryGet<Transform>(entity)) {
             const Body* body = world_.tryGet<Body>(entity);
-            dungeons_->exitFor(at->realm, rng_, body != nullptr ? body->radius : 25.0, realm,
-                               position);
+            dungeons_->exitFor(at->realm, rng_, body != nullptr ? body->radius : 25.0, realm, position);
         }
         moveEntityToRealm(entity, realm, position);
     };
     dungeons_->worldMaps = &worldMaps_;
     combat_->worldMaps = &worldMaps_;
-    combat_->realmRarity = [this](Realm realm, Rarity& out) {
-        return dungeons_->rarityOf(realm, out);
-    };
+    combat_->realmRarity = [this](Realm realm, Rarity& out) { return dungeons_->rarityOf(realm, out); };
     dungeons_->moveToRealm = [this](Entity entity, Realm realm, Vec2 position) {
         moveEntityToRealm(entity, realm, position);
     };
@@ -616,9 +613,9 @@ void GameServer::restoreBossClocks(double nowMillis) {
         const Json& entry = table[biome];
         if (!entry["uniqueReadyAt"].isNumber() || !entry["apexReadyAt"].isNumber()) continue;
         const double eternal = std::min(entry["uniqueReadyAt"].asDouble() + offset,
-                                       nowMillis + kEternalSpawnCooldownMillis);
-        const double apex = std::min(entry["apexReadyAt"].asDouble() + offset,
-                                     nowMillis + kApexSpawnCooldownMaxMillis);
+                                        nowMillis + kEternalSpawnCooldownMillis);
+        const double apex =
+            std::min(entry["apexReadyAt"].asDouble() + offset, nowMillis + kApexSpawnCooldownMaxMillis);
         // Absent while no window was open, and held to one window likewise.
         // One that ran out while the server was down is due at once: never
         // below 1, because zero means no window and this run's clock may be
@@ -643,11 +640,10 @@ void GameServer::persistBossClocks() {
         // less could still read as cooling. Once the boss dies the real ready
         // time goes back in.
         const double eternal = clock.eternalStanding
-                                  ? clock.eternalReadyMillis - kEternalSpawnCooldownMillis
-                                  : clock.eternalReadyMillis;
-        const double apex = clock.apexStanding
-                                ? clock.apexReadyMillis - kApexSpawnCooldownMaxMillis
-                                : clock.apexReadyMillis;
+                                   ? clock.eternalReadyMillis - kEternalSpawnCooldownMillis
+                                   : clock.eternalReadyMillis;
+        const double apex = clock.apexStanding ? clock.apexReadyMillis - kApexSpawnCooldownMaxMillis
+                                               : clock.apexReadyMillis;
         SavedBossClock* saved = nullptr;
         for (SavedBossClock& candidate : savedBossClocks_) {
             if (candidate.biome == clock.biome) saved = &candidate;
@@ -707,9 +703,8 @@ bool GameServer::step() {
         // smoothedDeltaSeconds_. Sampled before the tick so a slow tick
         // shows up in the NEXT step's delta, exactly as the reference's
         // performance.now() sample at the top of its interval does.
-        double raw = lastTickWallMillis_ > 0
-                         ? (tickNow - lastTickWallMillis_) / 1000.0
-                         : net::kTickSeconds;
+        double raw =
+            lastTickWallMillis_ > 0 ? (tickNow - lastTickWallMillis_) / 1000.0 : net::kTickSeconds;
         const double wallMillis = raw * 1000.0;
         lastTickWallMillis_ = tickNow;
         if (raw > kMaxDeltaSeconds) raw = kMaxDeltaSeconds;
@@ -835,8 +830,7 @@ std::string GameServer::describeTickPhases(double tookMillis) const {
         // The phases that cost nothing are most of them, and listing them
         // buries the one that did.
         if (took < 1.0) continue;
-        std::snprintf(buffer, sizeof buffer, "%s %s %.1f", any ? "," : "", tickPhases_[i].name,
-                      took);
+        std::snprintf(buffer, sizeof buffer, "%s %s %.1f", any ? "," : "", tickPhases_[i].name, took);
         line += buffer;
         any = true;
     }
@@ -898,7 +892,8 @@ void GameServer::reportTickPhases(bool print) {
             line += buffer;
             first = false;
         };
-        for (const TickPhaseTotal& phase : tickReportTotals_) put(phase);
+        for (const TickPhaseTotal& phase : tickReportTotals_)
+            put(phase);
         put(tickReportOther_);
         std::size_t mobs = Query<MobTag>{world_}.count();
         std::size_t petals = Query<PetalInstance>{world_}.count();
@@ -912,7 +907,8 @@ void GameServer::reportTickPhases(bool print) {
         std::printf("%s\n", line.c_str());
         std::fflush(stdout);
     }
-    for (TickPhaseTotal& phase : tickReportTotals_) phase = TickPhaseTotal{phase.name};
+    for (TickPhaseTotal& phase : tickReportTotals_)
+        phase = TickPhaseTotal{phase.name};
     tickReportOther_ = TickPhaseTotal{tickReportOther_.name};
     tickReportMillis_ = 0;
     tickReportMaxMillis_ = 0;
@@ -923,8 +919,8 @@ void GameServer::tick(double nowMillis) {
     ++tick_;
     clockMillis_ = nowMillis;
     expirePoll();
-    if(nowMillis>=nextMarketExpiryCheckMillis_){
-        nextMarketExpiryCheckMillis_=nowMillis+1000;
+    if (nowMillis >= nextMarketExpiryCheckMillis_) {
+        nextMarketExpiryCheckMillis_ = nowMillis + 1000;
         expireMarketListings();
     }
     tickPhaseCount_ = 0;
@@ -941,7 +937,8 @@ void GameServer::tick(double nowMillis) {
         reapParkedSessions();
     }
 
-    for (auto& entry : sessions_) refillAllowances(entry.second, nowMillis);
+    for (auto& entry : sessions_)
+        refillAllowances(entry.second, nowMillis);
 
     // Invitations lapse on the server's own clock rather than on a timer per
     // invite, which is a timer that has to be cancelled when its target
@@ -1098,7 +1095,7 @@ void GameServer::streamEndlessTerrain() {
     // the spot whatever happens here; this bakes the ring AHEAD of everyone a
     // couple of chunks a tick, so walking never waits on one, and forgets the
     // ones nobody is near.
-    constexpr int kStreamRadiusChunks = 3;   // what the bands round a flower can reach
+    constexpr int kStreamRadiusChunks = 3; // what the bands round a flower can reach
     constexpr int kKeepChunks = 5;
     constexpr int kBakesPerTick = 2;
     for (int r = 0; r < kMaxRealms; ++r) {
@@ -1138,7 +1135,8 @@ void GameServer::runSystems(double nowMillis, double dt) {
     // playerModifiers system sits in Phase.Input, ahead of playerMovement).
     // Folded only inside the petal phase below, a speed or size petal would not
     // reach movement until the tick after it was equipped.
-    for (auto& entry : sessions_) activateHelCorruption(entry.second);
+    for (auto& entry : sessions_)
+        activateHelCorruption(entry.second);
     petals_->foldModifiers(world_, content());
 
     serviceAdminPhase();
@@ -1202,8 +1200,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     applyUniversalBossWaves(nowMillis);
     markTickPhase("contact");
 
-    mobAi_->run(world_, *terrain_, grid_, observerViews_, nowMillis, net::kTickSeconds,
-                commands_);
+    mobAi_->run(world_, *terrain_, grid_, observerViews_, nowMillis, net::kTickSeconds, commands_);
     markTickPhase("mob ai");
     movement_->runWorldPhase(world_, *terrain_, nowMillis, net::kTickSeconds);
     markTickPhase("mob movement");
@@ -1233,22 +1230,21 @@ void GameServer::runSystems(double nowMillis, double dt) {
     markTickPhase("combat: shot landings");
     // So is a C++ a yin yang landed on; the C-- it becomes is the spawner's.
     for (const MobConversion& conversion : combat_->conversions()) {
-        spawning_->convertMob(world_, *terrain_, content(), conversion.mob, conversion.into,
-                              nowMillis, rng_);
+        spawning_->convertMob(world_, *terrain_, content(), conversion.mob, conversion.into, nowMillis,
+                              rng_);
     }
     // And a mob a divider landed on. The petal breaks only if the mob came
     // apart, and then whatever else it touched this tick stays whole.
     for (const MobDivision& division : combat_->divisions()) {
         if (!world_.isAlive(division.petal)) continue;
-        if (spawning_->divideMob(world_, *terrain_, content(), division.mob, division.pieces,
-                                 nowMillis, rng_)) {
-            petals_->breakSlot(world_, content(), division.owner, division.slot, nowMillis,
-                               events_);
+        if (spawning_->divideMob(world_, *terrain_, content(), division.mob, division.pieces, nowMillis,
+                                 rng_)) {
+            petals_->breakSlot(world_, content(), division.owner, division.slot, nowMillis, events_);
         }
     }
     markTickPhase("combat: conversions");
-    spawning_->run(world_, *terrain_, content(), activePlayers_, rng_, nowMillis,
-                   net::kTickSeconds, commands_);
+    spawning_->run(world_, *terrain_, content(), activePlayers_, rng_, nowMillis, net::kTickSeconds,
+                   commands_);
     // What this tick's dead leave behind -- a tomb's mummy, its opened shell
     // -- read while combat's corpses are still in the world.
     {
@@ -1262,8 +1258,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     markTickPhase("spawning");
     // After combat, so a dungeon cleared this tick drops its nest this tick,
     // and before loot, so the nest's drops are rolled in the same pass.
-    dungeons_->run(world_, *terrain_, content(), *spawning_, *combat_, rng_, nowMillis,
-                   commands_);
+    dungeons_->run(world_, *terrain_, content(), *spawning_, *combat_, rng_, nowMillis, commands_);
     // The arena and the maze are filled whole rather than by viewport, and only
     // while someone is in them.
     modes_->run(world_, *terrain_, content(), *spawning_, grid_, humanPlayers_, humanLaps_, rng_,
@@ -1271,10 +1266,11 @@ void GameServer::runSystems(double nowMillis, double dt) {
     runCustomPetalDrops(nowMillis);
     // Every flower, bots included, is somebody an NPC can turn to look at.
     npcs_->run(world_, *terrain_, content(), activePlayers_, nowMillis);
-    if(nowMillis>=nextMarketGiftCheckMillis_){
-        nextMarketGiftCheckMillis_=nowMillis+1000;
-        for(const auto& site:npcs_->marketGiftSites(world_,nowMillis))
-            loot_->spawnPublicMobLoot(world_,content(),rng_,content().mobIndex("bee"),Rarity::Ultra,site.position,site.realm);
+    if (nowMillis >= nextMarketGiftCheckMillis_) {
+        nextMarketGiftCheckMillis_ = nowMillis + 1000;
+        for (const auto& site : npcs_->marketGiftSites(world_, nowMillis))
+            loot_->spawnPublicMobLoot(world_, content(), rng_, content().mobIndex("bee"), Rarity::Ultra,
+                                      site.position, site.realm);
     }
     markTickPhase("modes+npcs");
     loot_->run(world_, grid_, content(), rng_, nowMillis, dt, commands_, events_);
@@ -1398,6 +1394,7 @@ void GameServer::replicate(double nowMillis) {
     // Every client's gather reads one listing of the world, taken here: no
     // build changes the world, so it holds for the whole loop.
     refreshGuildBodies();
+    BoardResults boards;
     replicator_.beginPass(world_, nowMillis);
     for (auto& entry : sessions_) {
         Session& session = entry.second;
@@ -1440,8 +1437,8 @@ void GameServer::replicate(double nowMillis) {
         // Revalidate even when a modified client stops reporting its window.
         // Removing camera equipment must revoke the previously granted view.
         if (PlayerLocation* own = world_.tryGet<PlayerLocation>(session.entity)) {
-            own->viewport = claimableViewport(world_, session.entity, content(),
-                                             own->viewport.x, own->viewport.y);
+            own->viewport =
+                claimableViewport(world_, session.entity, content(), own->viewport.x, own->viewport.y);
         }
 
         collectSquadBodies(session, squadBodies);
@@ -1462,7 +1459,8 @@ void GameServer::replicate(double nowMillis) {
                 if (const auto* type = world_.tryGet<MobType>(e)) {
                     const auto& config = content().mob(type->configIndex);
                     if (universalUsesLasers(config, boss.phase))
-                        visible |= gap <= universalLaserShape(body.radius, config.visualScale).outer + 1200.0;
+                        visible |=
+                            gap <= universalLaserShape(body.radius, config.visualScale).outer + 1200.0;
                 }
                 if (visible) squadBodies.push_back(e);
             });
@@ -1493,7 +1491,7 @@ void GameServer::replicate(double nowMillis) {
             connection->send(scratch_);
             if (held != heldPickupCues_.end()) heldPickupCues_.erase(held);
         }
-        sendMobDamageBoard(session, *connection, nowMillis);
+        sendMobDamageBoard(session, *connection, nowMillis, boards);
     }
     replicator_.endPass();
 }
@@ -1501,8 +1499,7 @@ void GameServer::replicate(double nowMillis) {
 void GameServer::broadcastDebugStats() {
     // Drained whether or not anyone is listening, so a window that spanned an
     // empty server does not pour its samples into the first client to join.
-    const double avgMillis =
-        debugTickSamples_ > 0 ? debugTickAccumMillis_ / debugTickSamples_ : 0.0;
+    const double avgMillis = debugTickSamples_ > 0 ? debugTickAccumMillis_ / debugTickSamples_ : 0.0;
     const double maxMillis = debugTickMaxMillis_;
     const int ticks = debugTickSamples_;
     debugTickAccumMillis_ = 0;
@@ -1511,7 +1508,10 @@ void GameServer::broadcastDebugStats() {
 
     bool anyone = false;
     for (const auto& entry : sessions_) {
-        if (entry.second.authenticated()) { anyone = true; break; }
+        if (entry.second.authenticated()) {
+            anyone = true;
+            break;
+        }
     }
 
     ByteWriter w;
@@ -1526,7 +1526,8 @@ void GameServer::broadcastDebugStats() {
         // idle gate, and rows of zeroes would say the work was free rather
         // than that it never happened.
         std::uint8_t ran = 0;
-        for (const TickPhaseTotal& phase : tickPhaseTotals_) ran += phase.runs > 0 ? 1 : 0;
+        for (const TickPhaseTotal& phase : tickPhaseTotals_)
+            ran += phase.runs > 0 ? 1 : 0;
         if (tickOtherTotal_.runs > 0) ++ran;
         w.u8(ran);
         const auto put = [&w](const TickPhaseTotal& phase) {
@@ -1536,10 +1537,12 @@ void GameServer::broadcastDebugStats() {
             w.f32(static_cast<float>(phase.maxMillis));
             w.u16(static_cast<std::uint16_t>(std::min(phase.runs, 0xFFFF)));
         };
-        for (const TickPhaseTotal& phase : tickPhaseTotals_) put(phase);
+        for (const TickPhaseTotal& phase : tickPhaseTotals_)
+            put(phase);
         put(tickOtherTotal_);
     }
-    for (TickPhaseTotal& phase : tickPhaseTotals_) phase = TickPhaseTotal{phase.name};
+    for (TickPhaseTotal& phase : tickPhaseTotals_)
+        phase = TickPhaseTotal{phase.name};
     tickOtherTotal_ = TickPhaseTotal{tickOtherTotal_.name};
     if (!anyone) return;
     listener_.each([&](net::Connection& connection) {
@@ -1547,51 +1550,6 @@ void GameServer::broadcastDebugStats() {
         const Session* session = sessionFor(connection.id());
         if (session && hearsHere(*session) && !playingElsewhere(*session)) connection.send(w);
     });
-}
-
-void GameServer::stepFarmingBoost(double nowMillis) {
-    farm_boost::clock() = nowMillis;
-    // How much each flower has put into the Eternals and Apexes still alive:
-    // when that goes up, the flower is fighting a boss, which counts as farming.
-    std::unordered_map<Entity, double> bossDamage;
-    Query<MobType, Bounty> bosses{world_};
-    bosses.each([&](Entity, MobType& type, Bounty& bounty) {
-        if (type.rarity != Rarity::Eternal && type.rarity != Rarity::Apex) return;
-        for (const Bounty::Share& share : bounty.contributors) bossDamage[share.player] += share.damage;
-    });
-    for (auto& entry : sessions_) {
-        Session& session = entry.second;
-        if (session.userId.empty() || session.entity == NULL_ENTITY || !world_.isAlive(session.entity)) continue;
-        const Transform* transform = world_.tryGet<Transform>(session.entity);
-        if (transform == nullptr) continue;
-        const auto hit = bossDamage.find(session.entity);
-        const PlayerInput* input = world_.tryGet<PlayerInput>(session.entity);
-        const double bossHit = hit == bossDamage.end() ? 0.0 : hit->second;
-        const std::string note =
-            input != nullptr
-                ? farm_boost::tick(farm_boost::state(session.userId), transform->position, nowMillis,
-                                   bossHit, input->current.moveAngle, input->current.moveStrength)
-                : farm_boost::tick(farm_boost::state(session.userId), transform->position, nowMillis,
-                                   bossHit);
-        if (!note.empty())
-            if (net::Connection* peer = listener_.find(session.connection))
-                sendNotice(*peer, net::NoticeSeverity::Info, note);
-        // The exact figure for the HUD readout (client/boost_view.h),
-        // a few times a second and only when it changed.
-        farm_boost::State& st = farm_boost::state(session.userId);
-        if (st.conn != static_cast<std::uint64_t>(session.connection)) {   // a new login sees it at once
-            st.conn = static_cast<std::uint64_t>(session.connection);
-            st.sent = -1;
-        }
-        if (nowMillis >= st.nextSend && st.boost != st.sent) {
-            st.nextSend = nowMillis + 200.0;
-            st.sent = st.boost;
-            char buf[64];
-            std::snprintf(buf, sizeof buf, "\x01" "farm-boost:%.6f", st.boost);
-            if (net::Connection* peer = listener_.find(session.connection))
-                sendNotice(*peer, net::NoticeSeverity::Info, buf);
-        }
-    }
 }
 
 } // namespace flix

@@ -23,7 +23,7 @@ namespace flix::ui {
 /// and handed to the window at the end of the frame, the same one-frame
 /// contract as TextFieldRegions.
 class TouchScrollRegions {
-public:
+  public:
     static TouchScrollRegions& instance();
 
     /// Drops last frame's set. Called once, at the top of the frame.
@@ -31,7 +31,7 @@ public:
     void record(Rect box) { boxes_.push_back(box); }
     const std::vector<Rect>& boxes() const { return boxes_; }
 
-private:
+  private:
     std::vector<Rect> boxes_;
 };
 

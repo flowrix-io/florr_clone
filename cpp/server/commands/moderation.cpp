@@ -1,0 +1,196 @@
+#include "server/game_server_internal.h"
+#include "server/commands/arguments.h"
+#include "server/text.h"
+#include "server/chat_moderation.h"
+#include "server/guilds.h"
+
+namespace flix {
+using namespace command;
+
+namespace {
+constexpr const char* kModCommands =
+    "Moderator commands: /mod mute <username>, /mod unmute <username>, /mod muted (who is "
+    "muted), /mod terms (the chat filter's terms). Open chat and select Delete beside a "
+    "player message, then Confirm to remove it for everyone who received it.";
+constexpr const char* kTermCommands =
+    "/mod terms list (every term), /mod terms block <word> [word|start|anywhere], /mod terms "
+    "unblock <word>, /mod terms allow <word> (let a word through that holds a blocked one), "
+    "/mod terms unallow <word>, /mod terms check <text> (what the filter says of a line)";
+} // namespace
+
+void GameServer::runModCommand(Session& session, net::Connection& connection,
+                               const std::string& command) {
+    // Escaped, as the admin console's answers are: they quote what was typed.
+    const auto out = [&](const std::string& text) { sendSystem(connection, escapedMarkup(text)); };
+    const std::vector<std::string> words = splitWords(command);
+    const std::string verb = words.empty() ? std::string() : lowerCase(words[0]);
+
+    if (verb == "mute" || verb == "unmute") {
+        if (words.size() != 2) {
+            out("Usage: /mod " + verb + " <username>");
+            return;
+        }
+        std::string said;
+        setMuted(session, words[1], verb == "mute", said);
+        out(said);
+        return;
+    }
+
+    if (verb == "muted") {
+        // Every account, online or not, as unmute_all walks them: a mute is on
+        // the account and outlives the session.
+        const std::int64_t now = database_.nowMillis();
+        std::vector<std::string> rows;
+        for (const std::string& name : database_.usernames()) {
+            const Account* account = std::as_const(database_).findUser(name);
+            if (account == nullptr || !account->muted) continue;
+            rows.push_back(
+                account->username +
+                (account->mutedBy.empty() ? std::string() : " \xE2\x80\x94 by " + account->mutedBy) +
+                (account->mutedAtMillis != 0 ? ", " + agoLabel(now - account->mutedAtMillis)
+                                             : std::string()));
+        }
+        if (rows.empty()) {
+            out("Nobody is muted.");
+            return;
+        }
+        // The newest last, where the eye lands, and few enough to read.
+        constexpr std::size_t kShown = 40;
+        out("Muted accounts (" + std::to_string(rows.size()) + "):");
+        const std::size_t from = rows.size() > kShown ? rows.size() - kShown : 0;
+        if (from > 0) out("  ... and " + std::to_string(from) + " more before these");
+        for (std::size_t i = from; i < rows.size(); ++i)
+            out("  " + rows[i]);
+        return;
+    }
+
+    if (verb == "terms") {
+        runChatTermsCommand(session, connection, words, argumentOf(trimmed(command)));
+        return;
+    }
+
+    out(kModCommands);
+}
+
+void GameServer::runChatTermsCommand(Session& session, net::Connection& connection,
+                                     const std::vector<std::string>& words, const std::string& rest) {
+    const auto out = [&](const std::string& text) { sendSystem(connection, escapedMarkup(text)); };
+    const std::string sub = words.size() >= 2 ? lowerCase(words[1]) : std::string();
+    const ChatTerms& terms = database_.chatTerms();
+    const auto listed = [](const std::vector<std::string>& names) {
+        std::string line;
+        for (const std::string& name : names)
+            line += (line.empty() ? "" : ", ") + name;
+        return line;
+    };
+
+    if (sub.empty()) {
+        // What this server changed, which is what a moderator coming back to
+        // the filter wants to know first; the whole list is one word away.
+        const ChatTermEdits edits = database_.chatTermEdits();
+        out("The chat filter blocks " +
+            plural(static_cast<int>(terms.blocked.size()), "term", "terms") + " and allows " +
+            plural(static_cast<int>(terms.allowed.size()), "word", "words") + " that hold one.");
+        if (edits.empty()) {
+            out("It runs the built-in lists: nothing has been changed here.");
+        } else {
+            std::vector<std::string> added;
+            for (const ChatTerm& term : edits.blocked) {
+                added.push_back(term.word + " (" + termFitName(term.fit) + ")");
+            }
+            if (!added.empty()) out("Blocked here: " + listed(added));
+            if (!edits.unblocked.empty())
+                out("Built-in terms switched off: " + listed(edits.unblocked));
+            if (!edits.allowed.empty()) out("Allowed here: " + listed(edits.allowed));
+            if (!edits.unallowed.empty()) {
+                out("Built-in allowed words switched off: " + listed(edits.unallowed));
+            }
+        }
+        out(kTermCommands);
+        return;
+    }
+
+    if (sub == "list") {
+        for (const TermFit fit : {TermFit::Anywhere, TermFit::Start, TermFit::Word}) {
+            std::vector<std::string> names;
+            for (const ChatTerm& term : terms.blocked) {
+                if (term.fit == fit) names.push_back(term.word);
+            }
+            if (names.empty()) continue;
+            std::string label = termFitLabel(fit);
+            if (fit == TermFit::Word) label += " or its plural";
+            out("Blocked " + label + " (" + std::to_string(names.size()) + "): " + listed(names));
+        }
+        std::vector<std::string> allowed;
+        for (const ChatTerm& term : terms.allowed)
+            allowed.push_back(term.word);
+        out("Allowed (" + std::to_string(allowed.size()) +
+            "): " + (allowed.empty() ? std::string("none") : listed(allowed)));
+        return;
+    }
+
+    if (sub == "check") {
+        const std::string line = argumentOf(rest);
+        if (line.empty()) {
+            out("Usage: /mod terms check <text>");
+            return;
+        }
+        // The word check a chat line gets (screenChatLine), on the line as
+        // typed here; a name gets more readings (blockedWordInName).
+        const std::string word = blockedWordIn(line, terms);
+        const std::string name = blockedWordInName(line, terms);
+        if (!word.empty()) {
+            out("Blocked in chat: it reads as \"" + word + "\".");
+        } else if (!name.empty()) {
+            out("Passes in chat, but is blocked as a name: it reads as \"" + name + "\".");
+        } else {
+            out("Passes: the filter finds no blocked term in it.");
+        }
+        return;
+    }
+
+    const bool blocking = sub == "block", unblocking = sub == "unblock";
+    const bool allowing = sub == "allow", unallowing = sub == "unallow";
+    if (!blocking && !unblocking && !allowing && !unallowing) {
+        out(kTermCommands);
+        return;
+    }
+    if (words.size() < 3 || words.size() > (blocking ? 4u : 3u)) {
+        out(blocking ? "Usage: /mod terms block <word> [word|start|anywhere]  (default: a new "
+                       "term is a whole word, or its plural)"
+                     : "Usage: /mod terms " + sub + " <word>");
+        return;
+    }
+    const std::string word = lowerCase(words[2]);
+    std::string reason;
+    if (!ChatTermEdits::validTerm(word, reason)) {
+        out(reason);
+        return;
+    }
+    TermFit fit = TermFit::Word;
+    if (words.size() == 4 && !parseTermFit(words[3], fit)) {
+        out("\"" + words[3] +
+            "\" is not a fit. word = the whole word or its plural (ass, asses; "
+            "not class), start = the start of a word (cunt, cunts; not Scunthorpe), anywhere = "
+            "anywhere inside a word (fuck in motherfucking).");
+        return;
+    }
+    ChatTermEdits edits = database_.chatTermEdits();
+    std::string said;
+    const bool changed = blocking     ? edits.block(word, words.size() == 4 ? &fit : nullptr, said)
+                         : unblocking ? edits.unblock(word, said)
+                         : allowing   ? edits.allow(word, said)
+                                      : edits.unallow(word, said);
+    if (changed) {
+        database_.setChatTermEdits(edits);
+        // The log is the record of who changed the filter: the reply reaches
+        // the one who typed it.
+        std::printf("[chat] %s (%s) edited the chat filter: %s\n", session.username.c_str(),
+                    effectiveAdmin(session) ? adminTierLabel(adminTier(session)).c_str()
+                                            : "chat moderator",
+                    said.c_str());
+    }
+    out(said);
+}
+
+} // namespace flix

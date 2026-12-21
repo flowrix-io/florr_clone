@@ -30,9 +30,8 @@ std::string restartReasonText(const std::string& reason) {
 std::string restartWarning(double millis, const std::string& reason) {
     if (millis >= 60000.0) {
         const long minutes = std::lround(millis / 60000.0);
-        return "<span style=\"color:#ffb74d;\">Server will restart in " +
-               std::to_string(minutes) + (minutes == 1 ? " minute (" : " minutes (") +
-               restartReasonText(reason) + ").</span>";
+        return "<span style=\"color:#ffb74d;\">Server will restart in " + std::to_string(minutes) +
+               (minutes == 1 ? " minute (" : " minutes (") + restartReasonText(reason) + ").</span>";
     }
     const long seconds = std::lround(millis / 1000.0);
     return "<span style=\"color:#ff6b6b;\">Server restarting in " + std::to_string(seconds) +
@@ -106,14 +105,12 @@ void GameServer::serviceScheduledRestart(double nowMillis) {
     restart_.stopAtMillis = nowMillis + 1000.0;
     broadcastChat(net::ChatChannel::System, "System",
                   "<span style=\"color:#ff6b6b;\">Server restarting now (" +
-                      restartReasonText(restart_.reason) +
-                      "). Reconnecting shortly...</span>");
+                      restartReasonText(restart_.reason) + "). Reconnecting shortly...</span>");
     std::printf("[restart] scheduled restart triggered (reason: %s)\n", restart_.reason.c_str());
 }
 
 void GameServer::serviceAutoUpdate() {
-    net::Connection* requester =
-        updateRequester_ != 0 ? listener_.find(updateRequester_) : nullptr;
+    net::Connection* requester = updateRequester_ != 0 ? listener_.find(updateRequester_) : nullptr;
 
     // Drained whether or not anybody is still listening: the lines are also
     // the JS side's console output, and leaving them queued would replay a

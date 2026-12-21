@@ -46,8 +46,7 @@ bool DungeonSystem::isInstance(Realm realm) const {
 
 bool DungeonSystem::rarityOf(Realm realm, Rarity& out) const {
     if (!isInstance(realm)) return false;
-    const Instance& instance =
-        instances_[static_cast<std::size_t>(byRealm_[realmIndex(realm)])];
+    const Instance& instance = instances_[static_cast<std::size_t>(byRealm_[realmIndex(realm)])];
     if (!instance.live) return false;
     out = instance.rarity;
     return true;
@@ -60,8 +59,7 @@ DungeonSystem::Instance* DungeonSystem::claim(const std::string& mapId) {
     return nullptr;
 }
 
-Vec2 DungeonSystem::arrivalPoint(const Instance& instance, Rng& rng,
-                                 const Terrain& terrain) const {
+Vec2 DungeonSystem::arrivalPoint(const Instance& instance, Rng& rng, const Terrain& terrain) const {
     const MapData* map = worldMaps != nullptr ? worldMaps->forRealm(instance.realm) : nullptr;
     if (map == nullptr) return {};
     // The map's front door: its first player spawn in button order.
@@ -84,8 +82,8 @@ bool DungeonSystem::exitFor(Realm realm, Rng& rng, double bodyRadius, Realm& out
 }
 
 bool DungeonSystem::populate(World& world, const Terrain& terrain, const ContentRegistry& content,
-                             SpawnSystem& spawning, Rng& rng, double nowMillis,
-                             Instance& instance, Entity entrance) {
+                             SpawnSystem& spawning, Rng& rng, double nowMillis, Instance& instance,
+                             Entity entrance) {
     const MobType* type = world.tryGet<MobType>(entrance);
     const Transform* at = world.tryGet<Transform>(entrance);
     const Body* body = world.tryGet<Body>(entrance);
@@ -153,9 +151,9 @@ bool DungeonSystem::populate(World& world, const Terrain& terrain, const Content
                 where = map->defaultSpawn(rng, terrain);
             }
             const bool queen = !queenLaid && entry.mobIndex == queenIndex;
-            const Entity mob = spawning.spawnMob(world, terrain, content, entry.mobIndex,
-                                                 queen ? queenRarity : rarity, where,
-                                                 instance.realm, nowMillis, rng, !queen);
+            const Entity mob =
+                spawning.spawnMob(world, terrain, content, entry.mobIndex, queen ? queenRarity : rarity,
+                                  where, instance.realm, nowMillis, rng, !queen);
             if (mob == NULL_ENTITY) continue;
             if (queen) {
                 queenLaid = true;
@@ -214,7 +212,7 @@ void DungeonSystem::release(World& world, Instance& instance, CommandBuffer& com
             door->claimed = false;
             door->broodHealth = 0.0;
         }
-        if (Bounty* bounty = world.tryGet<Bounty>(entrance)) bounty->contributors.clear();
+        if (Bounty* bounty = world.tryGet<Bounty>(entrance)) bounty->replaceContributors({});
         if (world.has<KeepAwake>(entrance)) world.remove<KeepAwake>(entrance);
     }
 
@@ -247,7 +245,7 @@ void DungeonSystem::run(World& world, const Terrain& terrain, const ContentRegis
     });
 
     std::vector<Approach> stillApproaching;
-    std::vector<std::pair<Entity, Entity>> entering;   // (player, nest)
+    std::vector<std::pair<Entity, Entity>> entering; // (player, nest)
     Query<DungeonEntrance, Transform, Body> nests{world};
     nests.each([&](Entity nest, DungeonEntrance&, Transform& transform, Body& body) {
         if (!isStanding(world, nest)) return;
@@ -352,7 +350,7 @@ void DungeonSystem::run(World& world, const Terrain& terrain, const ContentRegis
                 Entity killer = NULL_ENTITY;
                 if (const Bounty* bounty = world.tryGet<Bounty>(nest)) {
                     double best = 0.0;
-                    for (const Bounty::Share& share : bounty->contributors) {
+                    for (const Bounty::Share& share : bounty->contributors()) {
                         if (share.damage > best && world.isAlive(share.player)) {
                             best = share.damage;
                             killer = share.player;

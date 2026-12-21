@@ -18,8 +18,8 @@ namespace {
 
 /// How closely a preset load came to what was saved.
 struct PresetLoad {
-    int downgraded = 0;   ///< equipped, but at a lower rarity than was saved
-    int missing = 0;      ///< not owned at the saved rarity or any below it
+    int downgraded = 0; ///< equipped, but at a lower rarity than was saved
+    int missing = 0;    ///< not owned at the saved rarity or any below it
 };
 
 /// Re-equips a saved preset onto `record`.
@@ -66,8 +66,10 @@ PresetLoad equipPreset(PlayerRecord& record, const std::vector<std::optional<Sto
                 next[i] = petalItem(preset[i]->petalType, rarity);
             }
         }
-        if (next[i]) ++result.downgraded;
-        else ++result.missing;
+        if (next[i])
+            ++result.downgraded;
+        else
+            ++result.missing;
     }
 
     // A slot that ends up holding what it already held keeps its own item,
@@ -119,8 +121,7 @@ bool GameServer::presetsClosed(const Session& session, net::Connection& connecti
     return true;
 }
 
-void GameServer::handleSetLoadout(Session& session, net::Connection& connection,
-                                  ByteReader& reader) {
+void GameServer::handleSetLoadout(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint8_t slot = reader.u8();
     const std::uint16_t petalIndex = reader.u16();
     const Rarity rarity = clampRarity(reader.u8());
@@ -159,8 +160,7 @@ void GameServer::handleSetLoadout(Session& session, net::Connection& connection,
     recordEdited(session, connection);
 }
 
-void GameServer::handleSwapLoadout(Session& session, net::Connection& connection,
-                                   ByteReader& reader) {
+void GameServer::handleSwapLoadout(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint8_t a = reader.u8();
     const std::uint8_t b = reader.u8();
     if (!reader.ok() || !session.authenticated()) return;
@@ -193,7 +193,8 @@ void GameServer::handleSaveLoadoutPreset(Session& session, net::Connection& conn
     storeLoadoutPreset(session, preset);
     // The profile carries the presets, and the bar's K/L row is drawn from it.
     sendProfile(session, connection);
-    sendNotice(connection, net::NoticeSeverity::Good, "Saved loadout " + loadoutPresetName(preset) + " with talents.");
+    sendNotice(connection, net::NoticeSeverity::Good,
+               "Saved loadout " + loadoutPresetName(preset) + " with talents.");
 }
 
 GameServer::TalentLoad GameServer::loadPresetTalents(Session& session, PlayerRecord& record,
@@ -294,7 +295,7 @@ void GameServer::handleLoadLoadoutPreset(Session& session, net::Connection& conn
     const auto saved = permanent.loadoutPresets.find(name);
     const std::vector<std::optional<StoredItem>> slots =
         saved != permanent.loadoutPresets.end() ? saved->second
-                                             : std::vector<std::optional<StoredItem>>(kLoadoutSlots);
+                                                : std::vector<std::optional<StoredItem>>(kLoadoutSlots);
     const PresetLoad result = equipPreset(record, slots);
     if (!session.eventKit) permanent.activeLoadoutPreset = preset;
     const TalentLoad talents = loadPresetTalents(session, permanent, name);
@@ -319,9 +320,8 @@ void GameServer::handleLoadLoadoutPreset(Session& session, net::Connection& conn
     if (talents == TalentLoad::TooFewPoints) text += " Talents kept: not enough talent points.";
     if (talents == TalentLoad::NotHere) text += " Talents kept: they can't be changed here.";
     sendNotice(connection,
-               result.missing > 0 || talents == TalentLoad::TooFewPoints
-                   ? net::NoticeSeverity::Warning
-                   : net::NoticeSeverity::Good,
+               result.missing > 0 || talents == TalentLoad::TooFewPoints ? net::NoticeSeverity::Warning
+                                                                         : net::NoticeSeverity::Good,
                text);
 }
 

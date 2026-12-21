@@ -44,10 +44,12 @@ void WorldRenderer::setSprites(const SpriteCache* sprites) {
     if (sprites_ && sprites_ != sprites) sprites_->clearRendererPainter(this);
     sprites_ = sprites;
     if (!sprites_) return;
-    sprites_->setRendererPainter([this](Canvas& canvas, std::uint16_t mobIndex, Rarity rarity,
-                                      double radius, double timeSeconds) {
-        drawRendererMobPicture(canvas, mobIndex, rarity, radius, timeSeconds);
-    }, this);
+    sprites_->setRendererPainter(
+        [this](Canvas& canvas, std::uint16_t mobIndex, Rarity rarity, double radius,
+               double timeSeconds) {
+            drawRendererMobPicture(canvas, mobIndex, rarity, radius, timeSeconds);
+        },
+        this);
 }
 
 WorldRenderer::~WorldRenderer() {
@@ -87,7 +89,7 @@ double dropRestRotation(std::uint32_t netId) {
     h ^= h >> 15;
     h *= 2246822519u;
     h ^= h >> 13;
-    const double unit = static_cast<double>(h % 2001u) / 2000.0;  // 0..1
+    const double unit = static_cast<double>(h % 2001u) / 2000.0; // 0..1
     return (unit - 0.5) * 2.0 * kDropRestTiltDegrees * kPi / 180.0;
 }
 
@@ -203,8 +205,7 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
             // no handle -- is left to give it away. The viewer's own included,
             // so its player sees what everyone else does; its mana bar stays,
             // which nothing else on screen shows.
-            if (entity.disguised() &&
-                drawDisguisedFlower(canvas, entity, camera, at, timeSeconds)) {
+            if (entity.disguised() && drawDisguisedFlower(canvas, entity, camera, at, timeSeconds)) {
                 if (entity.isSelf()) drawSelfManaBar(canvas, entity, camera, at);
                 break;
             }
@@ -399,8 +400,8 @@ void WorldRenderer::drawEntity(Canvas& canvas, const RemoteEntity& entity, const
     }
 }
 
-void WorldRenderer::draw(Canvas& canvas, const WorldView& view, const Camera& camera,
-                         Vec2 selfDrawn, double timeSeconds) const {
+void WorldRenderer::draw(Canvas& canvas, const WorldView& view, const Camera& camera, Vec2 selfDrawn,
+                         double timeSeconds) const {
     realm_ = view.realm();
     // Anti-aliasing: every bitmap the world blits scaled -- the cached
     // sprites, the terrain chunks -- filtered or nearest-texel, as the
@@ -411,7 +412,8 @@ void WorldRenderer::draw(Canvas& canvas, const WorldView& view, const Camera& ca
     // The world, the viewer's flower with it, is drawn through a camera
     // pushed by the shake; the caller's stays where the cursor expects it.
     const bool still = shakeOffset_.x == 0.0 && shakeOffset_.y == 0.0;
-    draw(canvas, view.entities(), still ? camera : shakenCamera(camera), selfDrawn, timeSeconds, view.serverRenderMillis());
+    draw(canvas, view.entities(), still ? camera : shakenCamera(camera), selfDrawn, timeSeconds,
+         view.serverRenderMillis());
     canvas.restore();
 }
 
@@ -492,9 +494,9 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     }
     drawRift(canvas, camera, timeSeconds);
     chargeOps(ops_.terrain);
-    terrainStats_.millis += std::chrono::duration<double, std::milli>(
-                                std::chrono::steady_clock::now() - groundStarted)
-                                .count();
+    terrainStats_.millis +=
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - groundStarted)
+            .count();
 
     // A dark map: florr draws every entity into a layer cut down to its
     // lights' outer discs, so out of the light the ground shows and nothing on
@@ -542,11 +544,10 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     // anything moving past it passes over it, and its plate joins theirs --
     // the labels are all laid at the end of the mob layer.
     static constexpr net::EntityKind kOrder[] = {
-        net::EntityKind::Effect, net::EntityKind::Npc, net::EntityKind::Mob,
-        net::EntityKind::Player, net::EntityKind::Petal, net::EntityKind::Drop,
+        net::EntityKind::Effect,     net::EntityKind::Npc,   net::EntityKind::Mob,
+        net::EntityKind::Player,     net::EntityKind::Petal, net::EntityKind::Drop,
         net::EntityKind::Projectile,
     };
-
 
     // Per-layer cost, reported through sectionTiming(). The clock is only read
     // at layer boundaries -- six reads a frame -- so measuring the frame does
@@ -659,8 +660,8 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     // bodies and plates above world combat, with chat and menus still above.
     std::vector<const RemoteEntity*> foregroundNpcs;
     const auto foregroundNpc = [this](const RemoteEntity& entity) {
-        return entity.kind==net::EntityKind::Npc && content_ &&
-               content_->mob(entity.typeIndex).npc.service==NpcService::Market;
+        return entity.kind == net::EntityKind::Npc && content_ &&
+               content_->mob(entity.typeIndex).npc.service == NpcService::Market;
     };
     mobLabels_.clear();
     mobTextDraws_ = 0;
@@ -670,7 +671,8 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         // covered the tile it came off, and the burst a landing drop throws hid
         // the icon it was announcing.
         if (kind == net::EntityKind::Drop) {
-            for (const EffectParticle& p : dropSparkles_) drawSparkleGrain(canvas, camera, p);
+            for (const EffectParticle& p : dropSparkles_)
+                drawSparkleGrain(canvas, camera, p);
             canvas.setGlobalAlpha(1.0f);
         }
 
@@ -698,7 +700,10 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         for (const auto& entry : entities) {
             const RemoteEntity& entity = entry.second;
             if (layerOf(entity) != kind) continue;
-            if (foregroundNpc(entity)) { foregroundNpcs.push_back(&entity); continue; }
+            if (foregroundNpc(entity)) {
+                foregroundNpcs.push_back(&entity);
+                continue;
+            }
             if (mobs && sacrificed(entity)) continue;
             // A ring seed's typeIndex is a PETAL index, so it must be ruled
             // out before isHole reads it as a mob's.
@@ -713,10 +718,10 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
             drawRadiation(canvas, camera);
         }
         chargeOps(kind == net::EntityKind::Mob || kind == net::EntityKind::Npc ? ops_.mobs
-                  : kind == net::EntityKind::Petal      ? ops_.petals
-                  : kind == net::EntityKind::Drop       ? ops_.items
-                  : kind == net::EntityKind::Projectile ? ops_.projectiles
-                                                        : ops_.flowers);
+                  : kind == net::EntityKind::Petal                             ? ops_.petals
+                  : kind == net::EntityKind::Drop                              ? ops_.items
+                  : kind == net::EntityKind::Projectile                        ? ops_.projectiles
+                                                                               : ops_.flowers);
 
         // Loot the snapshot has already removed finishes its flight to the
         // player who took it, or spins out where it lay, in the layer its live
@@ -724,9 +729,8 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
         if (kind == net::EntityKind::Drop) {
             for (const DyingDrop& drop : dyingDrops_) {
                 const bool taken = drop.takerNetId != 0;
-                const double t = clamp(drop.ageSeconds / (taken ? kDropPickupSeconds
-                                                                : kDropDespawnSeconds),
-                                       0.0, 1.0);
+                const double t = clamp(
+                    drop.ageSeconds / (taken ? kDropPickupSeconds : kDropDespawnSeconds), 0.0, 1.0);
                 Vec2 where = drop.position;
                 double rotation = dropRestRotation(drop.netId);
                 double scale = 1.0;
@@ -751,8 +755,8 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
                 }
                 if (!onScreen(where, kDropBackdropSide)) continue;
                 ++timing_.itemCount;
-                drawDrop(canvas, camera, where, drop.typeIndex, drop.rarity, rotation, scale,
-                         alpha, timeSeconds);
+                drawDrop(canvas, camera, where, drop.typeIndex, drop.rarity, rotation, scale, alpha,
+                         timeSeconds);
             }
         }
 
@@ -764,9 +768,12 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
             const double now = sectionClock();
             const double spent = now - layerStarted;
             layerStarted = now;
-            if (kind == net::EntityKind::Petal) timing_.mobsMillis += spent;
-            else if (kind == net::EntityKind::Drop) timing_.itemsMillis += spent;
-            else timing_.projectilesMillis += spent;
+            if (kind == net::EntityKind::Petal)
+                timing_.mobsMillis += spent;
+            else if (kind == net::EntityKind::Drop)
+                timing_.itemsMillis += spent;
+            else
+                timing_.projectilesMillis += spent;
         }
 
         if (!mobs) continue;
@@ -794,48 +801,54 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
             drawLive(entity);
         }
         chargeOps(ops_.mobs);
-        for (const MobDraw& mob : mobLabels_) drawMobLabel(canvas, camera, mob);
+        for (const MobDraw& mob : mobLabels_)
+            drawMobLabel(canvas, camera, mob);
         chargeOps(ops_.labels);
     }
 
     // Draw over bodies and projectiles, including for late arrivals that never
     // received the phase-entry event. Geometry and phase clock match the server.
-    if (content_) for (const auto& entry : entities) {
-        const auto& entity = entry.second;
-        if (entity.kind != net::EntityKind::Mob || entity.rarity != Rarity::Universal ||
-            entity.healthFraction <= 0 || entity.typeIndex >= content_->mobCount()) continue;
-        const auto& config = content_->mob(entity.typeIndex);
-        if (!universalUsesLasers(config, entity.universalPhase)) continue;
-        const double age = serverMillis - entity.universalPhaseStartedAtMillis;
-        if (age < 0) continue;
-        const bool warning = age < kUniversalLaserWarningMillis;
-        const auto shape = universalLaserShape(entity.radius, config.visualScale);
-        const double angle = universalLaserAngle(entity.universalPhase, age);
-        canvas.save();
-        canvas.setLineCap("round");
-        ui::setStroke(canvas, 0xffffff);
-        for (int beam = 0; beam < 2; ++beam) {
-            const Vec2 axis = Vec2::fromAngle(angle + beam * kPi);
-            const Vec2 a = camera.worldToScreen(entity.position + axis * shape.inner);
-            const Vec2 b = camera.worldToScreen(entity.position + axis * shape.outer);
-            for (int layer = 0; layer < 2; ++layer) {
-                canvas.setGlobalAlpha(warning ? .12 + .16 * age / kUniversalLaserWarningMillis : (layer == 0 ? .22 : 1.0));
-                canvas.setLineWidth(static_cast<float>(2.0 * shape.halfWidth * camera.zoom() * (layer == 0 ? 2.5 : 1.0)));
-                canvas.beginPath();
-                canvas.moveTo(static_cast<float>(a.x), static_cast<float>(a.y));
-                canvas.lineTo(static_cast<float>(b.x), static_cast<float>(b.y));
-                canvas.stroke();
+    if (content_)
+        for (const auto& entry : entities) {
+            const auto& entity = entry.second;
+            if (entity.kind != net::EntityKind::Mob || entity.rarity != Rarity::Universal ||
+                entity.healthFraction <= 0 || entity.typeIndex >= content_->mobCount())
+                continue;
+            const auto& config = content_->mob(entity.typeIndex);
+            if (!universalUsesLasers(config, entity.universalPhase)) continue;
+            const double age = serverMillis - entity.universalPhaseStartedAtMillis;
+            if (age < 0) continue;
+            const bool warning = age < kUniversalLaserWarningMillis;
+            const auto shape = universalLaserShape(entity.radius, config.visualScale);
+            const double angle = universalLaserAngle(entity.universalPhase, age);
+            canvas.save();
+            canvas.setLineCap("round");
+            ui::setStroke(canvas, 0xffffff);
+            for (int beam = 0; beam < 2; ++beam) {
+                const Vec2 axis = Vec2::fromAngle(angle + beam * kPi);
+                const Vec2 a = camera.worldToScreen(entity.position + axis * shape.inner);
+                const Vec2 b = camera.worldToScreen(entity.position + axis * shape.outer);
+                for (int layer = 0; layer < 2; ++layer) {
+                    canvas.setGlobalAlpha(warning ? .12 + .16 * age / kUniversalLaserWarningMillis
+                                                  : (layer == 0 ? .22 : 1.0));
+                    canvas.setLineWidth(static_cast<float>(2.0 * shape.halfWidth * camera.zoom() *
+                                                           (layer == 0 ? 2.5 : 1.0)));
+                    canvas.beginPath();
+                    canvas.moveTo(static_cast<float>(a.x), static_cast<float>(a.y));
+                    canvas.lineTo(static_cast<float>(b.x), static_cast<float>(b.y));
+                    canvas.stroke();
+                }
             }
+            canvas.restore();
         }
-        canvas.restore();
-    }
     drawEffects(canvas, camera);
     chargeOps(ops_.effects);
-    const auto foregroundLabelStart=mobLabels_.size();
-    for (const auto* npc:foregroundNpcs) drawLive(*npc);
+    const auto foregroundLabelStart = mobLabels_.size();
+    for (const auto* npc : foregroundNpcs)
+        drawLive(*npc);
     chargeOps(ops_.mobs);
-    for (std::size_t i=foregroundLabelStart;i<mobLabels_.size();++i)
-        drawMobLabel(canvas,camera,mobLabels_[i]);
+    for (std::size_t i = foregroundLabelStart; i < mobLabels_.size(); ++i)
+        drawMobLabel(canvas, camera, mobLabels_[i]);
     chargeOps(ops_.labels);
     if (lightClipped) canvas.restore();
     // Last of all, over every body and every effect: what somebody is saying

@@ -26,7 +26,6 @@ struct RemoteImage {
 RemoteImage remoteImage(const std::string& url);
 
 /// Draws `url` into the box, if it has loaded. Nothing otherwise.
-void drawRemoteImage(Canvas& canvas, const std::string& url, double x, double y, double w,
-                     double h);
+void drawRemoteImage(Canvas& canvas, const std::string& url, double x, double y, double w, double h);
 
 } // namespace flix::ui

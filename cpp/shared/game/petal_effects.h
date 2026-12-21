@@ -48,7 +48,8 @@ inline constexpr double kLightningCutterIntervalMillis = 500.0;
 /// Common figures. The strike goes up the same 3x petal ladder a lightning
 /// petal's does, so an apex capacitor charges at 3^n points a millisecond.
 inline constexpr double kCapacitorChargePerMillis = 1;
-inline constexpr double kCapacitorMaxCharge = 90.0; // adjusted to compensate the 30hz to 20hz tick rate change
+inline constexpr double kCapacitorMaxCharge =
+    90.0; // adjusted to compensate the 30hz to 20hz tick rate change
 inline constexpr double kCapacitorWindowMillis = 1000.0;
 
 /// Blast reach per unit of the petal's `size` stat: 120, so a size-2 bomb
@@ -123,4 +124,4 @@ inline constexpr double kWebSlowFactor = 0.5;
 inline constexpr double kAdminWebSlowFactor = 0.05;
 inline constexpr double kWebLifetimeSeconds = 10.0;
 
-}  // namespace flix
+} // namespace flix

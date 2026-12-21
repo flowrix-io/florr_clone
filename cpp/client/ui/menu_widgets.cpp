@@ -49,8 +49,8 @@ void toggleBox(Canvas& canvas, Rect r, double lerpAmount) {
                     static_cast<float>(r.w - inset * 2), static_cast<float>(r.h - inset * 2));
 }
 
-void scrollbar(Canvas& canvas, Rect view, double contentHeight, double scroll,
-               std::uint32_t thumb, double width) {
+void scrollbar(Canvas& canvas, Rect view, double contentHeight, double scroll, std::uint32_t thumb,
+               double width) {
     // The track stops 5px short of the panel's bottom edge, but the VIEWPORT
     // -- what decides both the thumb's length and how far it may travel -- is
     // the full body height. `view` is the track, so the viewport is 5px taller
@@ -72,8 +72,7 @@ void scrollbar(Canvas& canvas, Rect view, double contentHeight, double scroll,
     setFill(canvas, kPaper, 0.1);
     canvas.beginPath();
     canvas.roundRect(static_cast<float>(view.right() - width), static_cast<float>(view.y),
-                     static_cast<float>(width), static_cast<float>(view.h),
-                     static_cast<float>(radius));
+                     static_cast<float>(width), static_cast<float>(view.h), static_cast<float>(radius));
     canvas.fill();
 
     setFill(canvas, thumb);
@@ -113,11 +112,15 @@ constexpr const char* kReloadIconPath =
     "128.17-128.168 51.656-9.108 103.323 7.98 139.17 43.862L327 192h128V64l-46.34 "
     "46.342C370.242 71.962 317.83 50.03 263.09 50z";
 
-double rowHeight(double size) { return std::ceil(size * 1.2); }
+double rowHeight(double size) {
+    return std::ceil(size * 1.2);
+}
 
 /// florr's Text box pad, 2 * int(2 * size * outline ratio): the glyphs sit
 /// centred in their advance plus this.
-double badgePad() { return 2.0 * std::floor(2.0 * kBadgeSize * 0.12); }
+double badgePad() {
+    return 2.0 * std::floor(2.0 * kBadgeSize * 0.12);
+}
 
 double badgesWidth(const std::vector<TooltipBadge>& badges) {
     double width = 0;
@@ -283,8 +286,8 @@ void paintBadges(Canvas& canvas, const std::vector<TooltipBadge>& badges, double
     for (const TooltipBadge& badge : badges) {
         TextStyle style = labelStyle(kBadgeSize, badge.color);
         style.roundJoin = true;
-        paintRow(canvas, badge.text, penX + badgePad() * 0.5,
-                 centreY - rowHeight(kBadgeSize) * 0.5, style, 1.0);
+        paintRow(canvas, badge.text, penX + badgePad() * 0.5, centreY - rowHeight(kBadgeSize) * 0.5,
+                 style, 1.0);
         penX += measure(badge.text, kBadgeSize) + badgePad();
         if (badge.icon == TooltipIcon::None) continue;
         paintBadgeIcon(canvas, badge.icon, penX, centreY - kBadgeIcon * 0.5);
@@ -312,24 +315,26 @@ TooltipLayout layoutRows(const std::vector<TooltipLine>& lines, bool alt) {
         std::size_t start = 0;
         while (true) {
             const std::size_t end = body.find('\n', start);
-            wrapParagraph(body.substr(start, end == std::string::npos ? std::string::npos
-                                                                       : end - start),
-                          start, line.size, line.maxWidth, pieces);
+            wrapParagraph(
+                body.substr(start, end == std::string::npos ? std::string::npos : end - start), start,
+                line.size, line.maxWidth, pieces);
             if (end == std::string::npos) break;
             start = end + 1;
         }
 
         for (const auto& [begin, end] : pieces) {
-            TooltipRow row{&line, body.substr(begin, end - begin), {}, y,
+            TooltipRow row{&line,
+                           body.substr(begin, end - begin),
+                           {},
+                           y,
                            out.rows.empty() || out.rows.back().line != &line};
             if (line.markup) {
                 for (std::size_t i = begin; i < end; ++i) {
                     const std::int32_t tint = marked.tint[i];
                     if (row.runs.empty() || row.runs.back().marked != (tint >= 0) ||
                         (tint >= 0 && row.runs.back().color != static_cast<std::uint32_t>(tint))) {
-                        row.runs.push_back({{}, tint >= 0 ? static_cast<std::uint32_t>(tint)
-                                                          : line.color,
-                                            tint >= 0});
+                        row.runs.push_back(
+                            {{}, tint >= 0 ? static_cast<std::uint32_t>(tint) : line.color, tint >= 0});
                     }
                     row.runs.back().text += body[i];
                 }
@@ -446,12 +451,15 @@ Vec2 tooltipAnchor(Rect anchor, Vec2 size, double viewWidth, double viewHeight) 
 // ---------------------------------------------------------------------------
 
 namespace {
-struct NumberTier { double scale; const char* suffix; };
+struct NumberTier {
+    double scale;
+    const char* suffix;
+};
 constexpr NumberTier kNumberTiers[] = {
     {1e57, "OcD"}, {1e54, "SpD"}, {1e51, "SxD"}, {1e48, "QiD"}, {1e45, "QaD"},
-    {1e42, "TD"}, {1e39, "DD"}, {1e36, "UD"}, {1e33, "Dc"}, {1e30, "No"},
-    {1e27, "Oc"}, {1e24, "Sp"}, {1e21, "Sx"}, {1e18, "Qi"}, {1e15, "Qa"},
-    {1e12, "T"}, {1e9, "B"}, {1e6, "M"}, {1e3, "K"},
+    {1e42, "TD"},  {1e39, "DD"},  {1e36, "UD"},  {1e33, "Dc"},  {1e30, "No"},
+    {1e27, "Oc"},  {1e24, "Sp"},  {1e21, "Sx"},  {1e18, "Qi"},  {1e15, "Qa"},
+    {1e12, "T"},   {1e9, "B"},    {1e6, "M"},    {1e3, "K"},
 };
 std::string compactNumber(double value, bool trimZero) {
     if (std::isnan(value)) return "NaN";
@@ -477,7 +485,9 @@ std::string compactNumber(double value, bool trimZero) {
 }
 } // namespace
 
-std::string abbreviate(double value) { return compactNumber(value, true); }
+std::string abbreviate(double value) {
+    return compactNumber(value, true);
+}
 
 std::string withSeparators(double value) {
     if (!std::isfinite(value)) return abbreviate(value);
@@ -498,7 +508,9 @@ std::string fixedDecimals(double value, int decimals) {
     return buffer;
 }
 
-std::string formatCompact(double value) { return compactNumber(value, false); }
+std::string formatCompact(double value) {
+    return compactNumber(value, false);
+}
 
 std::string formatWhole(double value) {
     if (std::fabs(value) < 9.2e18) return std::to_string(static_cast<long long>(std::llround(value)));

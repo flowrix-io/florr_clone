@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -27,7 +28,6 @@
 
 namespace flix {
 
-
 /// Allocates the ids entities are known by on the wire.
 ///
 /// Separate from Entity because Entity encodes a slot that gets recycled: a
@@ -35,20 +35,43 @@ namespace flix {
 /// meant for a brand-new entity to the corpse of the old one. Net ids are
 /// monotonic and never reused within a server's lifetime.
 class NetIdAllocator {
-public:
+  public:
     std::uint32_t next() { return ++counter_; }
     /// Counts on from `base`. Two servers of a sharded game must never hand
     /// out one id between them: a client's chat bubbles name a flower by it
     /// whichever server that flower is on.
     void startFrom(std::uint32_t base) { counter_ = base; }
 
-private:
+  private:
     std::uint32_t counter_ = 0;
+};
+
+// The last player appearance sent to a viewer. Strings go on the wire in
+// full, but the change check only needs their hashes.
+struct PlayerAppearance {
+    std::uint32_t renderFlags = PlayerRenderNone;
+    std::uint32_t arenaScore = 0;
+    std::uint32_t skinHash = 0;
+    std::uint32_t guildTagHash = 0;
+    std::uint16_t equipFlags = EquipNone;
+    std::uint16_t level = 1;
+    std::uint16_t disguiseMob = PlayerVisuals::kNoDisguise;
+    std::uint8_t faceFlags = FaceNone;
+    Rarity bestRarity = Rarity::Common;
+    Rarity disguiseRarity = Rarity::Common;
+    std::uint8_t nameStyle = 0;
+    std::uint8_t shield = 0; // fraction of max health, in 255ths
+
+    auto fields() const {
+        return std::tie(renderFlags, arenaScore, skinHash, guildTagHash, equipFlags, level, disguiseMob,
+                        faceFlags, bestRarity, disguiseRarity, nameStyle, shield);
+    }
+    bool operator!=(const PlayerAppearance& other) const { return fields() != other.fields(); }
 };
 
 /// What one client is believed to already know.
 class ClientView {
-public:
+  public:
     /// The last values sent for one entity, so the next tick can send only
     /// what actually changed.
     struct Tracked {
@@ -65,30 +88,9 @@ public:
         /// bar sat still through the whole fight.
         double healthFraction = -1;
         double radius = -1;
-        std::uint8_t state = 0xFF;    ///< 0xFF is not a valid state, forcing a first send
-        std::uint8_t faceFlags = 0xFF;
-        std::uint16_t equipFlags = 0xFFFF;
-        std::uint32_t renderFlags = 0xFFFFFFFFu;
-        std::uint16_t level = 0;      ///< 0 is not a valid level, forcing a first send
-        std::uint8_t bestRarity = 0xFF;
-        /// The worn name style. Sits in the padding after bestRarity, so it
-        /// costs the per-entity record nothing.
-        std::uint8_t nameStyle = 0;
-        std::uint32_t arenaScore = 0;
-        std::uint8_t shield = 0;
-        std::uint8_t disguiseRarity = 0;
-        std::uint16_t disguiseMob = 0xFFFF;
-        /// A hash of the equipped skin id, not the id itself.
-        ///
-        /// One Tracked exists per entity per viewer -- mobs, petals, drops and
-        /// all -- so a std::string here would be 32 bytes on every one of them
-        /// to describe something only players ever have. The hash is used for
-        /// change detection alone; the wire always carries the real id. 0 is
-        /// the hash of "", so the sentinel for "never sent" has to be
-        /// something else.
-        std::uint32_t skinIdHash = 0xFFFFFFFFu;
-        /// The same for the guild tag.
-        std::uint32_t guildTagHash = 0xFFFFFFFFu;
+        std::uint8_t state = 0xFF; ///< 0xFF is not a valid state, forcing a first send
+        // Only players need a slot. All other entities share the same sentinel.
+        std::uint32_t playerSlot = UINT32_MAX;
     };
 
     /// What this client is believed to hold, sorted by net id -- the order
@@ -99,12 +101,13 @@ public:
         Tracked value;
     };
     std::vector<Entry> tracked;
+    std::vector<PlayerAppearance> players;
 
     /// The tracked entry for `netId`, or null.
     const Tracked* find(std::uint32_t netId) const {
-        const auto it = std::lower_bound(
-            tracked.begin(), tracked.end(), netId,
-            [](const Entry& entry, std::uint32_t id) { return entry.netId < id; });
+        const auto it =
+            std::lower_bound(tracked.begin(), tracked.end(), netId,
+                             [](const Entry& entry, std::uint32_t id) { return entry.netId < id; });
         return it != tracked.end() && it->netId == netId ? &it->value : nullptr;
     }
 
@@ -124,6 +127,7 @@ public:
     /// rather than inheriting a stale belief about it.
     void reset() {
         tracked.clear();
+        players.clear();
         selfSent = false;
     }
 };
@@ -139,8 +143,8 @@ public:
 /// orders of magnitude across the tier ladder, and any fixed fraction of it is
 /// enormous at the top.
 struct ReplicationTolerances {
-    double position = 0.05;     ///< world units
-    double angle = 0.01;        ///< radians, ~0.6 degrees
+    double position = 0.05; ///< world units
+    double angle = 0.01;    ///< radians, ~0.6 degrees
     double radius = 0.05;
 };
 
@@ -198,7 +202,7 @@ struct WireEvent {
 
 /// Collects the tick's events, then hands each client the ones it can see.
 class EventQueue {
-public:
+  public:
     void clear() { events_.clear(); }
 
     /// `flags` is a net::DamageEventFlags mask. Poison is called out on the
@@ -209,10 +213,9 @@ public:
     /// victim's max health, which is how bright the client flashes it.
     /// `struck` is the body `netId` names; see WireEvent::struck. Returns the
     /// event, for the fields only some hits carry (WireEvent::wornBy).
-    WireEvent& damage(std::uint32_t netId, double amount, Vec2 at, Realm realm,
-                      std::uint8_t flags = 0, Entity dealtBy = NULL_ENTITY,
-                      net::ConnectionId dealtByConnection = 0, double share = 0,
-                      Entity struck = NULL_ENTITY) {
+    WireEvent& damage(std::uint32_t netId, double amount, Vec2 at, Realm realm, std::uint8_t flags = 0,
+                      Entity dealtBy = NULL_ENTITY, net::ConnectionId dealtByConnection = 0,
+                      double share = 0, Entity struck = NULL_ENTITY) {
         WireEvent e;
         e.kind = net::EventKind::Damage;
         e.netId = netId;
@@ -288,10 +291,9 @@ public:
                    std::uint8_t flag = 0) {
         if (targets.size() > net::kMaxLightningTargets) {
             const auto cap = static_cast<std::ptrdiff_t>(net::kMaxLightningTargets);
-            std::partial_sort(targets.begin(), targets.begin() + cap, targets.end(),
-                              [at](const Vec2& a, const Vec2& b) {
-                                  return distanceSq(a, at) < distanceSq(b, at);
-                              });
+            std::partial_sort(
+                targets.begin(), targets.begin() + cap, targets.end(),
+                [at](const Vec2& a, const Vec2& b) { return distanceSq(a, at) < distanceSq(b, at); });
             targets.resize(net::kMaxLightningTargets);
         }
         WireEvent e;
@@ -305,8 +307,8 @@ public:
         events_.push_back(std::move(e));
     }
 
-    void universalPhase(std::uint32_t netId, Vec2 at, Realm realm,
-                        std::uint8_t phase, double waveRadius) {
+    void universalPhase(std::uint32_t netId, Vec2 at, Realm realm, std::uint8_t phase,
+                        double waveRadius) {
         if (phase > 4) return;
         WireEvent e;
         e.kind = net::EventKind::UniversalPhase;
@@ -322,41 +324,12 @@ public:
 
     const std::vector<WireEvent>& events() const { return events_; }
 
-private:
+  private:
     std::vector<WireEvent> events_;
 };
 
-/// The player-specific flag families that define the flower sprite. Keeping
-/// these separate from EntityState lets ordinary entities retain their compact
-/// generic state while players carry the sprite's own flag families, as the
-/// TypeScript renderer they were ported from drew them.
-struct PlayerVisualState {
-    std::uint8_t faceFlags = FaceNone;
-    std::uint16_t equipFlags = EquipNone;
-    std::uint32_t renderFlags = PlayerRenderNone;
-    /// The plate under every flower reads its own level and tints itself with
-    /// the best rarity anywhere in that flower's loadout, so both belong to
-    /// the viewer of a player rather than to the player being viewed.
-    std::uint16_t level = 1;
-    Rarity bestRarity = Rarity::Common;
-    /// The arena leaderboard's number; zero for anyone not in the ring.
-    std::uint32_t arenaScore = 0;
-    /// A worn Disguise petal's look: the mob this flower is drawn as, and its
-    /// tier. PlayerVisuals::kNoDisguise for an ordinary flower.
-    std::uint16_t disguiseMob = PlayerVisuals::kNoDisguise;
-    Rarity disguiseRarity = Rarity::Common;
-    /// The worn name style (PlayerVisuals::nameStyle); 0 for the plain name.
-    std::uint8_t nameStyle = 0;
-    /// The live shield, as 255ths of this flower's MAX health -- which is the
-    /// scale the bar it is drawn on is measured in. Zero when none is up, so
-    /// a flower with no Shell in its loadout sends nothing but zeroes here.
-    std::uint8_t shield = 0;
-    /// Borrowed from PlayerVisuals, never owned: this is rebuilt for every
-    /// player in every viewer's snapshot, and copying a ~20-character id that
-    /// many times a second is a heap allocation per player per viewer for a
-    /// string that has not changed since login. Null is "no custom skin", and
-    /// the pointee outlives the snapshot it is written into -- the world is
-    /// not mutated while one is being built.
+// Strings are borrowed only while the current snapshot is being written.
+struct PlayerVisualState : PlayerAppearance {
     const std::string* equippedSkinId = nullptr;
     /// Borrowed likewise. Null is "in no guild".
     const std::string* guildTag = nullptr;
@@ -376,7 +349,7 @@ inline const std::string& guildTagOf(const PlayerVisualState& visuals) {
 
 /// Builds the Snapshot message for one client.
 class Replicator {
-public:
+  public:
     /// Everything the snapshot needs that is not in the world.
     struct Frame {
         std::uint32_t tick = 0;
@@ -485,7 +458,7 @@ public:
     /// transport's limit.
     std::size_t maxEntities = 8000;
 
-private:
+  private:
     struct Candidate {
         Entity entity;
         std::uint32_t netId;
@@ -504,8 +477,8 @@ private:
         Vec2 position;
         std::uint32_t netId;
         Realm realm;
-        bool drop;     ///< carries a DropItem, whose claims are per viewer
-        bool market;   ///< a market NPC, streamed from any distance
+        bool drop;                   ///< carries a DropItem, whose claims are per viewer
+        bool market;                 ///< a market NPC, streamed from any distance
         double customMobReach = 0.0; ///< scaled mobs can overlap a view from outside its bounds
     };
     void indexWorld(World& world, double nowMillis);
@@ -523,13 +496,11 @@ private:
         net::EntityKind kind = net::EntityKind::Mob;
         std::uint8_t state = 0;
         double angle = 0;
-        double radius = 10;         ///< replicatedRadius: what a spawn says
-        double bodyRadius = 0;      ///< the Body's, when hasBody: what an update compares
-        double healthFraction = 1;  ///< raw, as written
-        double healthSent = -1;     ///< quantized at its width, as compared
-        PlayerVisualState visuals;
-        std::uint32_t skinHash = 0;
-        std::uint32_t guildTagHash = 0;
+        double radius = 10;        ///< replicatedRadius: what a spawn says
+        double bodyRadius = 0;     ///< the Body's, when hasBody: what an update compares
+        double healthFraction = 1; ///< raw, as written
+        double healthSent = -1;    ///< quantized at its width, as compared
+        std::uint32_t playerSlot = UINT32_MAX;
     };
     const Facts& factsOf(World& world, std::uint32_t at);
 
@@ -592,14 +563,17 @@ private:
     std::vector<std::uint32_t> gathered_;
     /// indexWorld()'s sort scratch, kept for its capacity.
     std::vector<std::uint64_t> sortKeys_;
+    std::vector<std::uint64_t> keyScratch_;
     std::vector<Indexed> sorted_;
     std::vector<Facts> facts_;
+    std::vector<PlayerVisualState> playerVisuals_;
     double indexedAtMillis_ = 0;
     bool passIndexed_ = false;
     std::vector<Candidate> candidates_;
     std::vector<std::uint32_t> removals_;
     /// The view's next tracked list, built beside the old one and swapped in.
     std::vector<ClientView::Entry> nextTracked_;
+    std::vector<PlayerAppearance> nextPlayers_;
 };
 
 /// Derives the EntityState bits the client draws from. Called once per

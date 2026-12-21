@@ -25,7 +25,7 @@ namespace {
 /// The running server, for flix_server_wake. Null before start() and again
 /// once shutdown() has run.
 flix::ServerHost* g_wasmServer = nullptr;
-}  // namespace
+} // namespace
 
 /// Handles what has just arrived, between two passes of the main loop. Called
 /// from JavaScript only, from the hook armWakeOnArrival installs.
@@ -56,7 +56,7 @@ void armTickTimer() {
         },
         nullptr, static_cast<int>(std::ceil(wait)));
 }
-}  // namespace
+} // namespace
 #endif
 
 namespace {
@@ -76,8 +76,10 @@ void onSignal(int) {
 std::string environmentValue(const char* name) {
 #ifdef __EMSCRIPTEN__
     char value[512] = {0};
+    // clang-format off
     EM_ASM({ stringToUTF8(process.env[UTF8ToString($0)] || "", $1, $2); }, name, value,
            static_cast<int>(sizeof value));
+    // clang-format on
     return value;
 #else
     const char* value = std::getenv(name);
@@ -139,61 +141,60 @@ bool unlinkServer(const flix::ServerConfig& config) {
 }
 
 void usage(const char* program) {
-    std::printf(
-        "usage: %s [options]\n"
-        "  --port <number>    listen port (default 2096)\n"
-        "  --host <address>   bind address (default: all interfaces)\n"
-        "  --data <dir>       the staged content: mobs.json, petals.json,\n"
-        "                     mob_drops.json and the maps (default data)\n"
-        "  --db <path>        account database (default inventory.json)\n"
-        "  --seed <number>    simulation random seed\n"
-        "\n"
-        "sharding (cpp/docs/ARCHITECTURE.md):\n"
-        "  (with no --role, as `/admin cluster` left it: see <db>.cluster)\n"
-        "  --promote          make this linked server the gateway, out of its copy of\n"
-        "                     the database: for a gateway that is not coming back\n"
-        "  --unlink           make this linked server a server of one, its own\n"
-        "                     database back: for one whose gateway is gone\n"
-        "  --role <role>      alone, gateway or shard, whatever was linked\n"
-        "  --cluster-secret <text>\n"
-        "                     what proves the servers to each other; or put it in\n"
-        "                     FLIX_CLUSTER_SECRET, where `ps` does not show it\n"
+    std::printf("usage: %s [options]\n"
+                "  --port <number>    listen port (default 2096)\n"
+                "  --host <address>   bind address (default: all interfaces)\n"
+                "  --data <dir>       the staged content: mobs.json, petals.json,\n"
+                "                     mob_drops.json and the maps (default data)\n"
+                "  --db <path>        account database (default inventory.json)\n"
+                "  --seed <number>    simulation random seed\n"
+                "\n"
+                "sharding (cpp/docs/ARCHITECTURE.md):\n"
+                "  (with no --role, as `/admin cluster` left it: see <db>.cluster)\n"
+                "  --promote          make this linked server the gateway, out of its copy of\n"
+                "                     the database: for a gateway that is not coming back\n"
+                "  --unlink           make this linked server a server of one, its own\n"
+                "                     database back: for one whose gateway is gone\n"
+                "  --role <role>      alone, gateway or shard, whatever was linked\n"
+                "  --cluster-secret <text>\n"
+                "                     what proves the servers to each other; or put it in\n"
+                "                     FLIX_CLUSTER_SECRET, where `ps` does not show it\n"
 
-        "  --shards <n>       gateway: how many servers to wait for before dealing the\n"
-        "                     biomes out (default and least 2)\n"
-        "  --gateway <host:port>\n"
-        "                     shard: the gateway to dial, at its game port, which\n"
-        "                     takes servers as well as players (default\n"
-        "                     127.0.0.1:2096)\n"
-        "  --shard-name <n>   shard: what logs and /admin shards call it\n"
-        "  --copy <path>      shard: where to keep its copy of the database\n"
-        "  --public-host <host[:port]>\n"
-        "                     the hostname players who come through the game's\n"
-        "                     proxy (Cloudflare) reach this server at, e.g. a\n"
-        "                     proxied DNS name or tunnel for this machine. The\n"
-        "                     gateway relays no client's traffic and never sends\n"
-        "                     such a player to a server's own port, so behind\n"
-        "                     Cloudflare every shard needs a domain. Usually set\n"
-        "                     on the gateway instead, which wins: /admin shards\n"
-        "                     domain <server> <host>\n"
-        "  --public-port <n>  the port with it (default: the one the player already\n"
-        "                     uses, 443 behind Cloudflare)\n"
-        "  --lease-journal <path>\n"
-        "                     shard: where it records the rows lent to it before\n"
-        "                     its players see them (default <copy>.leases)\n"
-        "  --simulate         gateway: simulate a share of the biomes as well, its\n"
-        "                     players on the gateway's own port. Started anyway\n"
-        "                     when a server's domain does not reach it\n"
+                "  --shards <n>       gateway: how many servers to wait for before dealing the\n"
+                "                     biomes out (default and least 2)\n"
+                "  --gateway <host:port>\n"
+                "                     shard: the gateway to dial, at its game port, which\n"
+                "                     takes servers as well as players (default\n"
+                "                     127.0.0.1:2096)\n"
+                "  --shard-name <n>   shard: what logs and /admin shards call it\n"
+                "  --copy <path>      shard: where to keep its copy of the database\n"
+                "  --public-host <host[:port]>\n"
+                "                     the hostname players who come through the game's\n"
+                "                     proxy (Cloudflare) reach this server at, e.g. a\n"
+                "                     proxied DNS name or tunnel for this machine. The\n"
+                "                     gateway relays no client's traffic and never sends\n"
+                "                     such a player to a server's own port, so behind\n"
+                "                     Cloudflare every shard needs a domain. Usually set\n"
+                "                     on the gateway instead, which wins: /admin shards\n"
+                "                     domain <server> <host>\n"
+                "  --public-port <n>  the port with it (default: the one the player already\n"
+                "                     uses, 443 behind Cloudflare)\n"
+                "  --lease-journal <path>\n"
+                "                     shard: where it records the rows lent to it before\n"
+                "                     its players see them (default <copy>.leases)\n"
+                "  --simulate         gateway: simulate a share of the biomes as well, its\n"
+                "                     players on the gateway's own port. Started anyway\n"
+                "                     when a server's domain does not reach it\n"
 #ifdef __EMSCRIPTEN__
-        "  --cert <path>      TLS certificate. Without it, cert.crt then\n"
-        "                     dev-cert.crt are looked for in the working\n"
-        "                     directory; https also enables WebTransport\n"
-        "  --key <path>       private key for --cert\n"
-        "  --web-root <dir>   directory the client is served from (default:\n"
-        "                     the build directory this module is in)\n"
+                "  --cert <path>      TLS certificate. Without it, cert.crt then\n"
+                "                     dev-cert.crt are looked for in the working\n"
+                "                     directory; https also enables WebTransport\n"
+                "  --key <path>       private key for --cert\n"
+                "  --web-root <dir>   directory the client is served from (default:\n"
+                "                     the build directory this module is in)\n"
 #endif
-        ,
-        program);
+                ,
+                program);
 }
 
 #ifdef __EMSCRIPTEN__
@@ -214,6 +215,7 @@ bool mountDatabaseDirectory(std::string& databasePath, std::string& errorOut) {
     // The caller owns the buffer, as in shared/net/web_channel.cpp: a path or
     // a failure message, and neither is worth exporting malloc for.
     char answer[1024] = {0};
+    // clang-format off
     const int failed = EM_ASM_INT({
         const path = require("path");
         const fs = require("fs");
@@ -235,10 +237,12 @@ bool mountDatabaseDirectory(std::string& databasePath, std::string& errorOut) {
         stringToUTF8(file, $1, $2);
         return 0;
     }, databasePath.c_str(), answer, static_cast<int>(sizeof answer));
+    // clang-format on
 
     if (failed) {
         errorOut = "the database directory cannot be reached from the host "
-                   "filesystem (" + std::string(answer) + ")";
+                   "filesystem (" +
+                   std::string(answer) + ")";
         return false;
     }
     databasePath = answer;
@@ -271,6 +275,7 @@ void mountBackupDirectory(const std::string& databasePath) {
         return;
     }
     char answer[1024] = {0};
+    // clang-format off
     const int failed = EM_ASM_INT({
         const fs = require("fs");
         const directory = UTF8ToString($0);
@@ -284,6 +289,7 @@ void mountBackupDirectory(const std::string& databasePath) {
         }
         return 0;
     }, backups.c_str(), answer, static_cast<int>(sizeof answer));
+    // clang-format on
     if (failed) {
         std::fprintf(stderr,
                      "[db] the backup directory cannot be reached from the host filesystem "
@@ -305,6 +311,7 @@ void mountBackupDirectory(const std::string& databasePath) {
 /// arrived: the main loop reads it on its next pass and makes the same stop()
 /// the native handler makes, so the final save is written by the ordinary way
 /// out.
+// clang-format off
 EM_JS(void, flix_catch_stop_signals, (), {
     Module.flixStopSignal = "";
     const note = (name) => {
@@ -313,9 +320,12 @@ EM_JS(void, flix_catch_stop_signals, (), {
     process.on("SIGINT", () => note("SIGINT"));
     process.on("SIGTERM", () => note("SIGTERM"));
 });
+// clang-format on
 
 /// Whether one of those signals has arrived since the listeners went in.
+// clang-format off
 EM_JS(int, flix_stop_signalled, (), { return Module.flixStopSignal ? 1 : 0; });
+// clang-format on
 
 /// Has bytes landing on any socket run flix_server_wake, so what arrived is
 /// answered at once rather than at the main loop's next pass. That loop is a
@@ -324,6 +334,7 @@ EM_JS(int, flix_stop_signalled, (), { return Module.flixStopSignal ? 1 : 0; });
 /// many sockets spoke in it: setImmediate runs after Node has dispatched all
 /// the I/O it found, which is also what keeps the wake outside any callback
 /// that is itself inside the module. Off again with 0.
+// clang-format off
 EM_JS(void, flix_wake_on_arrival, (int on), {
     const net = Module.flixNet;
     if (!net) return;
@@ -338,6 +349,7 @@ EM_JS(void, flix_wake_on_arrival, (int on), {
         });
     };
 });
+// clang-format on
 #endif
 
 } // namespace
@@ -364,43 +376,57 @@ int main(int argc, char** argv) {
             }
             return argv[++i];
         };
-        if (arg == "--port") config.port = static_cast<std::uint16_t>(std::atoi(next("--port")));
-        else if (arg == "--host") config.bindHost = next("--host");
-        else if (arg == "--data") config.dataDir = next("--data");
-        else if (arg == "--db") config.databasePath = next("--db");
-        else if (arg == "--seed") config.worldSeed = std::strtoull(next("--seed"), nullptr, 10);
-        else if (arg == "--cert") config.certPath = next("--cert");
-        else if (arg == "--key") config.keyPath = next("--key");
-        else if (arg == "--web-root") config.webRoot = next("--web-root");
+        if (arg == "--port")
+            config.port = static_cast<std::uint16_t>(std::atoi(next("--port")));
+        else if (arg == "--host")
+            config.bindHost = next("--host");
+        else if (arg == "--data")
+            config.dataDir = next("--data");
+        else if (arg == "--db")
+            config.databasePath = next("--db");
+        else if (arg == "--seed")
+            config.worldSeed = std::strtoull(next("--seed"), nullptr, 10);
+        else if (arg == "--cert")
+            config.certPath = next("--cert");
+        else if (arg == "--key")
+            config.keyPath = next("--key");
+        else if (arg == "--web-root")
+            config.webRoot = next("--web-root");
         else if (arg == "--role") {
             const std::string role = next("--role");
             pinned = true;
-            if (role == "gateway") config.role = flix::ServerConfig::Role::Gateway;
-            else if (role == "shard") config.role = flix::ServerConfig::Role::Shard;
+            if (role == "gateway")
+                config.role = flix::ServerConfig::Role::Gateway;
+            else if (role == "shard")
+                config.role = flix::ServerConfig::Role::Shard;
             else if (role != "alone") {
                 std::fprintf(stderr, "--role is alone, gateway or shard\n");
                 return 2;
             }
-        }
-        else if (arg == "--cluster-secret") config.clusterSecret = next("--cluster-secret");
+        } else if (arg == "--cluster-secret")
+            config.clusterSecret = next("--cluster-secret");
         else if (arg == "--cluster-port" || arg == "--cluster-host") {
             // The servers link on the game's own port now: there is no other.
             const std::string flag = arg;
             next(flag.c_str());
-            std::fprintf(stderr, "%s is gone: servers dial the gateway's game port (--port)\n", flag.c_str());
-        }
-        else if (arg == "--shards") config.expectedShards = std::atoi(next("--shards"));
-        else if (arg == "--shard-name") config.shardName = next("--shard-name");
-        else if (arg == "--copy") config.copyPath = next("--copy");
-        else if (arg == "--simulate") config.simulates = true;
+            std::fprintf(stderr, "%s is gone: servers dial the gateway's game port (--port)\n",
+                         flag.c_str());
+        } else if (arg == "--shards")
+            config.expectedShards = std::atoi(next("--shards"));
+        else if (arg == "--shard-name")
+            config.shardName = next("--shard-name");
+        else if (arg == "--copy")
+            config.copyPath = next("--copy");
+        else if (arg == "--simulate")
+            config.simulates = true;
         else if (arg == "--simulation-port" || arg == "--simulation-public-host") {
             // The gateway's own simulation takes its players on the gateway's port.
             const std::string flag = arg;
             next(flag.c_str());
-            std::fprintf(stderr, "%s is gone: the gateway's own simulation takes its players on --port\n",
+            std::fprintf(stderr,
+                         "%s is gone: the gateway's own simulation takes its players on --port\n",
                          flag.c_str());
-        }
-        else if (arg == "--public-host") {
+        } else if (arg == "--public-host") {
             const std::string flag = arg;
             std::string host = next(flag.c_str());
             std::uint16_t port = 0;
@@ -418,20 +444,24 @@ int main(int argc, char** argv) {
             }
             config.publicHost = host;
             if (port != 0) config.publicPort = port;
-        }
-        else if (arg == "--public-port") config.publicPort = static_cast<std::uint16_t>(std::atoi(next("--public-port")));
-        else if (arg == "--lease-journal") config.leaseJournalPath = next("--lease-journal");
-        else if (arg == "--promote") promote = true;
-        else if (arg == "--unlink") unlink = true;
+        } else if (arg == "--public-port")
+            config.publicPort = static_cast<std::uint16_t>(std::atoi(next("--public-port")));
+        else if (arg == "--lease-journal")
+            config.leaseJournalPath = next("--lease-journal");
+        else if (arg == "--promote")
+            promote = true;
+        else if (arg == "--unlink")
+            unlink = true;
         else if (arg == "--gateway") {
             const std::string where = next("--gateway");
             if (!flix::cluster::parseAddress(where, config.gatewayHost, config.gatewayPort)) {
                 std::fprintf(stderr, "--gateway is host:port, not %s\n", where.c_str());
                 return 2;
             }
-        }
-        else if (arg == "--help" || arg == "-h") { usage(argv[0]); return 0; }
-        else {
+        } else if (arg == "--help" || arg == "-h") {
+            usage(argv[0]);
+            return 0;
+        } else {
             std::fprintf(stderr, "unknown option: %s\n", arg.c_str());
             usage(argv[0]);
             return 2;
@@ -439,7 +469,8 @@ int main(int argc, char** argv) {
     }
 
     if ((promote || unlink) && (pinned || (promote && unlink))) {
-        std::fprintf(stderr, "--promote or --unlink is for a server linked by /admin cluster, with no --role\n");
+        std::fprintf(
+            stderr, "--promote or --unlink is for a server linked by /admin cluster, with no --role\n");
         return 2;
     }
     if (config.role != flix::ServerConfig::Role::Alone && config.clusterSecret.empty()) {
@@ -473,7 +504,8 @@ int main(int argc, char** argv) {
     }
     // Beside the copy, which is on the real disk; one named on its own is put
     // on it too.
-    if (shard && !config.leaseJournalPath.empty() && !mountDatabaseDirectory(config.leaseJournalPath, error)) {
+    if (shard && !config.leaseJournalPath.empty() &&
+        !mountDatabaseDirectory(config.leaseJournalPath, error)) {
         std::fprintf(stderr, "could not start: %s\n", error.c_str());
         return 1;
     }
@@ -540,7 +572,9 @@ int main(int argc, char** argv) {
             // false alarm an operator would have to learn to ignore. Nothing is
             // left to tear down in any case -- shutdown() above has already
             // flushed every account and the database.
+            // clang-format off
             EM_ASM({ process.exit($0); }, code);
+            // clang-format on
         },
         server,
         // 0 lets the runtime pick; on Node that is a timer well above the

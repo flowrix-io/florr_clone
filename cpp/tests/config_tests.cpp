@@ -2,6 +2,7 @@
 
 #include "shared/core/json.h"
 #include "shared/game/config.h"
+#include "shared/game/petal_effects.h"
 
 #include <sys/stat.h>
 
@@ -756,9 +757,8 @@ TEST(projectile_reflection_invalid_settings_are_sanitized) {
     }
 }
 
-TEST(a_universal_petal_is_an_apex_one_with_three_times_its_health_and_damage) {
+TEST(universal_slots_triple_apex_health_and_damage_across_all_pieces) {
     const ContentRegistry& r = shipped().registry;
-    // One more 3x step of the ladder (user's rule, 2026-12-02; it was sqrt(2)).
     const double boost = 3.0;
     const auto near = [](double universal, double expected) {
         return std::fabs(universal - expected) <= std::max(1e-9, std::fabs(expected) * 1e-12);
@@ -776,11 +776,16 @@ TEST(a_universal_petal_is_an_apex_one_with_three_times_its_health_and_damage) {
         const bool flatBody = id == "yggdrasil";
         const bool flatHealth = flatBody || id == "glitch_lightning" || id == "privet" ||
                                 r.petal(i).flatHealth;
-        if (!near(u.damage, flatBody ? a.damage : a.damage * boost)) {
+        // Universal eggs split the same slot budget across twice as many pieces.
+        const bool egg = isEggPetalId(id);
+        if (egg) CHECK_EQ(a.count, 5);
+        CHECK_EQ(u.count, egg ? 10 : a.count);
+        const double pieceBoost = egg ? boost / 2 : boost;
+        if (!near(u.damage, flatBody ? a.damage : a.damage * pieceBoost)) {
             std::printf("    %s universal damage %g, apex %g\n", id.c_str(), u.damage, a.damage);
             CHECK(false);
         }
-        if (!near(u.health, flatHealth ? a.health : a.health * boost)) {
+        if (!near(u.health, flatHealth ? a.health : a.health * pieceBoost)) {
             std::printf("    %s universal health %g, apex %g\n", id.c_str(), u.health, a.health);
             CHECK(false);
         }
@@ -824,7 +829,7 @@ TEST(a_universal_petal_is_an_apex_one_with_three_times_its_health_and_damage) {
             near(u.slowDurationMillis, a.slowDurationMillis) && near(u.webRadius, a.webRadius) &&
             near(u.spongeDamageDurationMillis, a.spongeDamageDurationMillis) &&
             near(u.attractionForce, a.attractionForce) && near(u.radius, a.radius) &&
-            u.count == a.count && near(u.cameraZoom, a.cameraZoom) &&
+            near(u.cameraZoom, a.cameraZoom) &&
             near(u.modifiers.maxHealth, a.modifiers.maxHealth) &&
             near(u.modifiers.speed, a.modifiers.speed) &&
             near(u.modifiers.attackRange, a.modifiers.attackRange) &&
@@ -2343,23 +2348,18 @@ TEST(an_egg_hatches_half_a_second_after_it_reaches_the_ring) {
     }
 }
 
-TEST(soil_and_cactus_extra_health_triple_every_tier_from_florrs_figures) {
+TEST(soil_and_cactus_double_their_extra_health_each_tier) {
     const ContentRegistry& r = shipped().registry;
     const std::uint16_t soil = r.petalIndex("soil");
     const std::uint16_t cactus = r.petalIndex("cactus");
     const std::uint16_t poisonCactus = r.petalIndex("poison_cactus");
     CHECK(soil != kInvalidIndex && cactus != kInvalidIndex && poisonCactus != kInvalidIndex);
     if (soil == kInvalidIndex || cactus == kInvalidIndex || poisonCactus == kInvalidIndex) return;
-    // florr's flat flower health (soil +50, cactus +30 at common, tripling a
-    // tier) as a share of a florr flower at an average level, 11.6k (the
-    // user's figure, 2026-12-13): the same share of ours, which is about 2.4
-    // times the pool. A poison cactus is a cactus.
     for (int t = 0; t < kLadderRarityCount; ++t) {
         const Rarity tier = static_cast<Rarity>(t);
-        const double ladder = std::pow(3.0, t);
-        const double tolerance = 1e-6 * (1.0 + ladder);
-        CHECK_NEAR(r.petalStats(soil, tier).modifiers.maxHealth - 1.0, 50.0 / 11600.0 * ladder, tolerance);
-        CHECK_NEAR(r.petalStats(cactus, tier).modifiers.maxHealth - 1.0, 30.0 / 11600.0 * ladder, tolerance);
+        const double growth = std::pow(2.0, t);
+        CHECK_NEAR(r.petalStats(soil, tier).modifiers.maxHealth - 1.0, 0.04004517 * growth, 1e-10);
+        CHECK_NEAR(r.petalStats(cactus, tier).modifiers.maxHealth - 1.0, 0.02002258 * growth, 1e-10);
         CHECK_NEAR(r.petalStats(poisonCactus, tier).modifiers.maxHealth - 1.0,
                    r.petalStats(cactus, tier).modifiers.maxHealth - 1.0, 1e-12);
     }
@@ -2632,7 +2632,8 @@ TEST(admin_petals_boost_universal_combat_and_utility_effects) {
         // petal whose figure is flat -- universal no higher than apex, as a
         // lightning's pool or a yggdrasil's hit -- still takes Admin's 25.
         const PetalStats& apex = r.petalStats(i, Rarity::Apex);
-        const double over = kAdminStrengthBoost / kUniversalStrengthBoost;
+        const double split = isEggPetalId(r.petal(i).id) ? 2.0 : 1.0;
+        const double over = kAdminStrengthBoost / kUniversalStrengthBoost * split;
         const double damageOver = u.damage == apex.damage ? 25.0 : over;
         const double healthOver = u.health == apex.health ? 25.0 : over;
         CHECK_NEAR(a.damage, sparkle ? 0x1p64 : u.damage * damageOver,

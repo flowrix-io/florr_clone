@@ -43,10 +43,10 @@ std::vector<SkinShape> shapesFromJson(const Json& shapes) {
 /// One board's keys, the open one's and each parked one's alike. The stats
 /// are written for a Petal or a Mob only, so a skin's board -- and so a skin
 /// draft as a whole -- is spelled exactly as it was before there were kinds.
-void putBoard(Json& out, SkinKind kind, const std::vector<SkinShape>& shapes,
-              const std::string& name, int selected, const CreationStats& stats,
-              const std::string& editingId, const std::vector<SkinShape>& asideShapes,
-              const std::string& asideName, const CreationStats& asideStats) {
+void putBoard(Json& out, SkinKind kind, const std::vector<SkinShape>& shapes, const std::string& name,
+              int selected, const CreationStats& stats, const std::string& editingId,
+              const std::vector<SkinShape>& asideShapes, const std::string& asideName,
+              const CreationStats& asideStats) {
     out["name"] = name;
     out["selected"] = selected;
     out["shapes"] = shapesToJson(shapes);
@@ -80,8 +80,8 @@ SkinBoard readBoard(SkinKind kind, const Json& in) {
 
 std::string skinDraftText(const SkinDraft& draft) {
     Json out = Json::object();
-    putBoard(out, draft.kind, draft.shapes, draft.name, draft.selected, draft.stats,
-             draft.editingId, draft.asideShapes, draft.asideName, draft.asideStats);
+    putBoard(out, draft.kind, draft.shapes, draft.name, draft.selected, draft.stats, draft.editingId,
+             draft.asideShapes, draft.asideName, draft.asideStats);
     if (draft.textMode) out["text"] = draft.text;
     if (draft.kind != SkinKind::Skin) out["kind"] = skinKindName(draft.kind);
     Json parked = Json::object();
@@ -90,8 +90,8 @@ std::string skinDraftText(const SkinDraft& draft) {
         const SkinBoard& board = draft.parked[static_cast<std::size_t>(k)];
         if (kind == draft.kind || !board.used) continue;
         Json one = Json::object();
-        putBoard(one, kind, board.shapes, board.name, board.selected, board.stats,
-                 board.editingId, board.asideShapes, board.asideName, board.asideStats);
+        putBoard(one, kind, board.shapes, board.name, board.selected, board.stats, board.editingId,
+                 board.asideShapes, board.asideName, board.asideStats);
         parked[skinKindName(kind)] = std::move(one);
     }
     if (parked.size() > 0) out["parked"] = std::move(parked);

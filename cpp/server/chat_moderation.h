@@ -72,7 +72,7 @@ const char* termFitLabel(TermFit fit);
 bool parseTermFit(const std::string& name, TermFit& out);
 
 struct ChatTerm {
-    std::string word;   ///< lower-case a-z
+    std::string word; ///< lower-case a-z
     TermFit fit = TermFit::Word;
 };
 
@@ -139,8 +139,7 @@ struct ChatTermEdits {
 /// spells it, or an empty string when it draws none. The word is for the
 /// server's log; a speaker is never shown it. The server passes its own
 /// lists (Database::chatTerms); the built-in ones are for tests.
-std::string blockedWordIn(const std::string& line,
-                          const ChatTerms& terms = ChatTerms::builtIn());
+std::string blockedWordIn(const std::string& line, const ChatTerms& terms = ChatTerms::builtIn());
 
 /// The same check for a name a player chose -- a username, a nameplate, a
 /// skin's name -- as `blockedWordIn` says it. A name differs from a chat line
@@ -150,8 +149,7 @@ std::string blockedWordIn(const std::string& line,
 /// start a new word ("BigAss", "xXDickXx", "dick4u") and after a lead-in like
 /// "big" or "my" ("bigdick", "kissmyass"). Run together with anything else, a
 /// whole word still passes ("pussylover"): that is the price of "Hitchcock".
-std::string blockedWordInName(const std::string& name,
-                              const ChatTerms& terms = ChatTerms::builtIn());
+std::string blockedWordInName(const std::string& name, const ChatTerms& terms = ChatTerms::builtIn());
 
 /// What a line draws, folded for "is this the same line again": lower-cased,
 /// spaces, punctuation and invisible characters gone, pictures kept by

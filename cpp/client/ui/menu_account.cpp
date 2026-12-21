@@ -146,12 +146,17 @@ bool masked(int field) {
 
 std::size_t fieldCap(int field) {
     switch (field) {
-        case kUsername:        return kMaxUsernameBytes;
-        case kCurrentPassword: return kMaxTypedPasswordBytes;
+        case kUsername:
+            return kMaxUsernameBytes;
+        case kCurrentPassword:
+            return kMaxTypedPasswordBytes;
         case kNewPassword:
-        case kConfirmPassword: return kMaxNewPasswordBytes;
-        case kLoginName:       return kMaxLoginNameBytes;
-        default:               return kMaxTypedPasswordBytes;
+        case kConfirmPassword:
+            return kMaxNewPasswordBytes;
+        case kLoginName:
+            return kMaxLoginNameBytes;
+        default:
+            return kMaxTypedPasswordBytes;
     }
 }
 
@@ -184,7 +189,11 @@ struct RequestLine {
     bool ok = false;
     std::string message;
 
-    void clear() { pending = false; ok = false; message.clear(); }
+    void clear() {
+        pending = false;
+        ok = false;
+        message.clear();
+    }
 };
 
 struct PanelState {
@@ -192,7 +201,7 @@ struct PanelState {
     /// One caret for every box, as the auth form keeps one for its four: only
     /// the focused box has a caret to draw.
     ui::TextFieldState caret;
-    int focused = -1;      ///< a Field, or -1
+    int focused = -1; ///< a Field, or -1
     int pressed = kNoButton;
     Page page = Page::Home;
 
@@ -242,8 +251,10 @@ void focusField(PanelState& st, int field, double timeSeconds) {
     const std::string& value = st.values[static_cast<std::size_t>(field)];
     // A masked box takes the caret at the end rather than selecting all: it has
     // no visible selection to explain what a keystroke would replace.
-    if (masked(field)) st.caret.focusAtEnd(value, timeSeconds);
-    else st.caret.focus(value, timeSeconds);
+    if (masked(field))
+        st.caret.focusAtEnd(value, timeSeconds);
+    else
+        st.caret.focus(value, timeSeconds);
 }
 
 /// The next box Tab lands on, skipping the ones this page does not show.
@@ -263,7 +274,8 @@ void openPage(PanelState& st, Page page, double timeSeconds) {
     st.armed = kNoButton;
     st.pressed = kNoButton;
     focusField(st, -1, timeSeconds);
-    for (std::size_t i = 0; i < st.values.size(); ++i) st.values[i].clear();
+    for (std::size_t i = 0; i < st.values.size(); ++i)
+        st.values[i].clear();
     for (RequestLine* line : {&st.signup, &st.password, &st.login}) {
         if (!line->pending) line->clear();
     }
@@ -504,8 +516,7 @@ struct Painter {
         const Rect r{x, cy, w, kChoiceHeight};
         cy += kChoiceHeight + 6.0;
         if (over(r) && ctx.pressed()) st.pressed = id;
-        ui::button(canvas(), r, caption, over(r), st.pressed == id,
-                   gardnStyle(fill, kChoiceTextSize));
+        ui::button(canvas(), r, caption, over(r), st.pressed == id, gardnStyle(fill, kChoiceTextSize));
         return click(r);
     }
 
@@ -514,8 +525,7 @@ struct Painter {
         const Rect r{x, cy, kBackWidth, kBackHeight};
         cy += kBackHeight + 14.0;
         if (over(r) && ctx.pressed()) st.pressed = kBack;
-        ui::button(canvas(), r, "< Back", over(r), st.pressed == kBack,
-                   gardnStyle(kNeutralFill, 13.0));
+        ui::button(canvas(), r, "< Back", over(r), st.pressed == kBack, gardnStyle(kNeutralFill, 13.0));
         return click(r);
     }
 };
@@ -572,8 +582,8 @@ void readAnswers(MenuContext& ctx, PanelState& st) {
                 finishSignUp(ctx, st, false, {});
                 st.signup.clear();
                 openPage(st, Page::Password, ctx.timeSeconds);
-                st.password.message = "Your username is saved, but not the password: " +
-                                      changed.message;
+                st.password.message =
+                    "Your username is saved, but not the password: " + changed.message;
             }
         } else {
             st.password.pending = false;
@@ -624,8 +634,12 @@ void readAnswers(MenuContext& ctx, PanelState& st) {
 
 } // namespace
 
-double AccountPanel::preferredWidth() { return kWidth; }
-double AccountPanel::preferredHeight() { return kHeight; }
+double AccountPanel::preferredWidth() {
+    return kWidth;
+}
+double AccountPanel::preferredHeight() {
+    return kHeight;
+}
 
 void AccountPanel::reset() {
     // Typed passwords and names do not outlive the card, and neither does what
@@ -667,9 +681,12 @@ bool AccountPanel::render(MenuContext& ctx) {
             focusField(st, nextField(st.focused, st.page, profile), ctx.timeSeconds);
         } else if (ctx.window.keyPressed(Key::Enter)) {
             // Enter submits the page's one form.
-            if (st.page == Page::Home) submitSignUp(ctx, st);
-            else if (st.page == Page::Password) submitPassword(ctx, st);
-            else if (st.page == Page::LogIn) submitLogin(ctx, st);
+            if (st.page == Page::Home)
+                submitSignUp(ctx, st);
+            else if (st.page == Page::Password)
+                submitPassword(ctx, st);
+            else if (st.page == Page::LogIn)
+                submitLogin(ctx, st);
         } else if (masked(st.focused)) {
             TextEditOptions typing;
             typing.maxBytes = fieldCap(st.focused);
@@ -696,8 +713,7 @@ bool AccountPanel::render(MenuContext& ctx) {
     panelCard(canvas, panel, kAccountSkin);
     const double contentX = panel.x + kPad;
     const double contentW = panel.w - kPad * 2;
-    text(canvas, "Account", contentX, panel.y + kPad + kHeaderHeight * 0.5,
-         bodyStyle(20.0, kPaper));
+    text(canvas, "Account", contentX, panel.y + kPad + kHeaderHeight * 0.5, bodyStyle(20.0, kPaper));
 
     const bool inPanel = panel.contains(mouse);
     bool keepOpen = true;
@@ -725,9 +741,13 @@ bool AccountPanel::render(MenuContext& ctx) {
                 static_cast<float>(panel.w), static_cast<float>(viewHeight));
     canvas.clip();
 
-    Painter p{ctx, st, contentX, contentW,
+    Painter p{ctx,
+              st,
+              contentX,
+              contentW,
               inPanel && mouse.y >= contentTop && mouse.y <= contentBottom,
-              contentTop - scroll_.offset, false};
+              contentTop - scroll_.offset,
+              false};
     const double contentStart = p.cy;
 
     if (!ctx.net.haveSession()) {
@@ -777,7 +797,8 @@ bool AccountPanel::render(MenuContext& ctx) {
                 } else {
                     if (!profile.hasPassword) {
                         p.note("This account has no password yet. Set one to log in from "
-                               "anywhere.", kGuestBadge);
+                               "anywhere.",
+                               kGuestBadge);
                         p.cy += 6.0;
                     }
                     if (p.choice(profile.hasPassword ? "Change Password" : "Set Password",
@@ -799,11 +820,10 @@ bool AccountPanel::render(MenuContext& ctx) {
                     st.hideWanted = !hidden;
                     st.hideUntil = ctx.timeSeconds + kToggleWaitSeconds;
                 }
-                p.note(hidden
-                           ? "Other players who use /profile on you are told your profile is "
-                             "private."
-                           : "Anyone can use /profile to see your level, stats, loadout and "
-                             "inventory.");
+                p.note(hidden ? "Other players who use /profile on you are told your profile is "
+                                "private."
+                              : "Anyone can use /profile to see your level, stats, loadout and "
+                                "inventory.");
                 p.cy += kSectionGap;
 
                 // --- leaving ------------------------------------------------------
@@ -812,8 +832,7 @@ bool AccountPanel::render(MenuContext& ctx) {
                 // An account with no password asks first: logging out of it is
                 // losing it.
                 const bool logoutArmed = armedNow(st, kLogOut, ctx.timeSeconds);
-                if (p.button(logoutArmed ? "Are you sure?" : "Log Out", kDangerFill, kLogOut,
-                             false) &&
+                if (p.button(logoutArmed ? "Are you sure?" : "Log Out", kDangerFill, kLogOut, false) &&
                     confirm(st, kLogOut, !profile.hasPassword, ctx.timeSeconds)) {
                     ctx.logoutRequested = true;
                     keepOpen = false;
@@ -834,8 +853,8 @@ bool AccountPanel::render(MenuContext& ctx) {
                 p.field(kNewPassword, "New Password");
                 p.field(kConfirmPassword, "Confirm New Password");
                 p.answer(st.password);
-                if (p.button(profile.hasPassword ? "Change Password" : "Set Password",
-                             kActionFill, kChangePassword, st.password.pending)) {
+                if (p.button(profile.hasPassword ? "Change Password" : "Set Password", kActionFill,
+                             kChangePassword, st.password.pending)) {
                     submitPassword(ctx, st);
                 }
                 break;

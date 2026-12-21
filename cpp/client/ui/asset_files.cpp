@@ -23,9 +23,15 @@ std::string lowered(std::string text) {
     return text;
 }
 
-bool isDigit(char c) { return c >= '0' && c <= '9'; }
-bool isAlpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
-bool isSpace(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\f'; }
+bool isDigit(char c) {
+    return c >= '0' && c <= '9';
+}
+bool isAlpha(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+bool isSpace(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\f';
+}
 
 /// Appends a run, folding it into the last one when that is the same colour
 /// and ends where this one starts.
@@ -84,12 +90,12 @@ std::size_t scanWord(const std::string& line, std::size_t at, const char* extra)
 
 bool isScriptKeyword(const std::string& word) {
     static const char* const kKeywords[] = {
-        "async",    "await",  "break",      "case",   "catch",  "class",  "const",
-        "continue", "default", "delete",    "do",     "else",   "export", "extends",
-        "false",    "finally", "for",       "from",   "function", "if",   "import",
-        "in",       "instanceof", "let",    "new",    "null",   "of",     "return",
-        "static",   "super",  "switch",     "this",   "throw",  "true",   "try",
-        "typeof",   "undefined", "var",     "void",   "while",  "yield",
+        "async",    "await",      "break",  "case", "catch",    "class",  "const",
+        "continue", "default",    "delete", "do",   "else",     "export", "extends",
+        "false",    "finally",    "for",    "from", "function", "if",     "import",
+        "in",       "instanceof", "let",    "new",  "null",     "of",     "return",
+        "static",   "super",      "switch", "this", "throw",    "true",   "try",
+        "typeof",   "undefined",  "var",    "void", "while",    "yield",
     };
     for (const char* keyword : kKeywords) {
         if (word == keyword) return true;
@@ -105,7 +111,8 @@ void highlightJson(const std::string& line, std::vector<Span>& spans) {
             const std::size_t end = scanString(line, i, '"', true);
             // A string followed by a colon is a key.
             std::size_t next = end;
-            while (next < line.size() && isSpace(line[next])) ++next;
+            while (next < line.size() && isSpace(line[next]))
+                ++next;
             push(spans, i, end,
                  next < line.size() && line[next] == ':' ? Token::Attribute : Token::String);
             i = end;
@@ -117,8 +124,7 @@ void highlightJson(const std::string& line, std::vector<Span>& spans) {
             const std::size_t end = scanWord(line, i, "_");
             const std::string word = line.substr(i, end - i);
             push(spans, i, end,
-                 word == "true" || word == "false" || word == "null" ? Token::Keyword
-                                                                     : Token::Text);
+                 word == "true" || word == "false" || word == "null" ? Token::Keyword : Token::Text);
             i = end;
         } else if (std::strchr("{}[],:", c) != nullptr && c != '\0') {
             push(spans, i, i + 1, Token::Punctuation);
@@ -171,7 +177,8 @@ void highlightMarkup(const std::string& line, std::vector<Span>& spans) {
     // A line that opens on an attribute is inside a tag begun above it: the
     // attribute list an SVG writes one to a line.
     std::size_t first = 0;
-    while (first < line.size() && isSpace(line[first])) ++first;
+    while (first < line.size() && isSpace(line[first]))
+        ++first;
     bool inTag = first < line.size() && line[first] != '<' &&
                  (isAlpha(line[first]) || line[first] == '_' || line[first] == ':') &&
                  (line.find("=\"") != std::string::npos || line.find("='") != std::string::npos);
@@ -246,7 +253,7 @@ bool listDirectory(const std::string& path, std::vector<Entry>& out, std::string
         Entry entry;
         entry.name = item->d_name;
         if (entry.name == "." || entry.name == "..") continue;
-        struct stat info {};
+        struct stat info{};
         if (::stat(joinPath(path, entry.name).c_str(), &info) == 0) {
             entry.directory = S_ISDIR(info.st_mode);
             if (!entry.directory) entry.size = static_cast<std::uint64_t>(info.st_size);
@@ -265,12 +272,12 @@ bool listDirectory(const std::string& path, std::vector<Entry>& out, std::string
 }
 
 bool isDirectory(const std::string& path) {
-    struct stat info {};
+    struct stat info{};
     return ::stat(path.c_str(), &info) == 0 && S_ISDIR(info.st_mode);
 }
 
 bool exists(const std::string& path) {
-    struct stat info {};
+    struct stat info{};
     return ::stat(path.c_str(), &info) == 0;
 }
 
@@ -284,7 +291,8 @@ std::string parentPath(const std::string& path) {
     if (path.empty()) return ".";
     if (path == "." || path == "/") return path;
     std::string trimmed = path;
-    while (trimmed.size() > 1 && trimmed.back() == '/') trimmed.pop_back();
+    while (trimmed.size() > 1 && trimmed.back() == '/')
+        trimmed.pop_back();
     const std::size_t slash = trimmed.find_last_of('/');
     if (slash == std::string::npos) return ".";
     if (slash == 0) return "/";
@@ -293,7 +301,8 @@ std::string parentPath(const std::string& path) {
 
 std::string baseName(const std::string& path) {
     std::string trimmed = path;
-    while (trimmed.size() > 1 && trimmed.back() == '/') trimmed.pop_back();
+    while (trimmed.size() > 1 && trimmed.back() == '/')
+        trimmed.pop_back();
     const std::size_t slash = trimmed.find_last_of('/');
     return slash == std::string::npos || trimmed == "/" ? trimmed : trimmed.substr(slash + 1);
 }
@@ -314,7 +323,7 @@ bool validFileName(const std::string& name) {
 }
 
 bool readWhole(const std::string& path, std::string& out, std::size_t limit, std::string& error) {
-    struct stat info {};
+    struct stat info{};
     if (::stat(path.c_str(), &info) != 0) {
         error = std::strerror(errno);
         return false;
@@ -324,8 +333,7 @@ bool readWhole(const std::string& path, std::string& out, std::size_t limit, std
         return false;
     }
     if (static_cast<std::uint64_t>(info.st_size) > limit) {
-        error = "too large to open here (" + formatSize(static_cast<std::uint64_t>(info.st_size)) +
-                ")";
+        error = "too large to open here (" + formatSize(static_cast<std::uint64_t>(info.st_size)) + ")";
         return false;
     }
     std::ifstream in(path, std::ios::binary);
@@ -394,10 +402,20 @@ bool looksLikeText(const std::string& bytes) {
         std::size_t length = 0;
         std::uint32_t point = 0;
         std::uint32_t smallest = 0;
-        if ((lead & 0xE0) == 0xC0) { length = 2; point = lead & 0x1F; smallest = 0x80; }
-        else if ((lead & 0xF0) == 0xE0) { length = 3; point = lead & 0x0F; smallest = 0x800; }
-        else if ((lead & 0xF8) == 0xF0) { length = 4; point = lead & 0x07; smallest = 0x10000; }
-        else return false;
+        if ((lead & 0xE0) == 0xC0) {
+            length = 2;
+            point = lead & 0x1F;
+            smallest = 0x80;
+        } else if ((lead & 0xF0) == 0xE0) {
+            length = 3;
+            point = lead & 0x0F;
+            smallest = 0x800;
+        } else if ((lead & 0xF8) == 0xF0) {
+            length = 4;
+            point = lead & 0x07;
+            smallest = 0x10000;
+        } else
+            return false;
         if (i + length > bytes.size()) return false;
         for (std::size_t k = 1; k < length; ++k) {
             const auto next = static_cast<unsigned char>(bytes[i + k]);
@@ -419,8 +437,7 @@ std::string formatSize(std::uint64_t bytes) {
     } else if (bytes < 1024ull * 1024ull) {
         std::snprintf(buffer, sizeof buffer, "%.1f KB", static_cast<double>(bytes) / 1024.0);
     } else {
-        std::snprintf(buffer, sizeof buffer, "%.1f MB",
-                      static_cast<double>(bytes) / (1024.0 * 1024.0));
+        std::snprintf(buffer, sizeof buffer, "%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
     }
     return buffer;
 }
@@ -456,13 +473,16 @@ std::string scriptSummary(const std::string& source) {
         if (i == std::string::npos) return {};
     }
     const auto skipBlank = [&] {
-        while (i < source.size() && (isSpace(source[i]) || source[i] == '\n')) ++i;
+        while (i < source.size() && (isSpace(source[i]) || source[i] == '\n'))
+            ++i;
     };
     const auto trim = [](std::string text) {
         std::size_t a = 0;
-        while (a < text.size() && (isSpace(text[a]) || text[a] == '*')) ++a;
+        while (a < text.size() && (isSpace(text[a]) || text[a] == '*'))
+            ++a;
         std::size_t b = text.size();
-        while (b > a && isSpace(text[b - 1])) --b;
+        while (b > a && isSpace(text[b - 1]))
+            --b;
         return text.substr(a, b - a);
     };
     skipBlank();
@@ -527,10 +547,18 @@ Syntax syntaxFor(const std::string& name) {
 std::vector<Span> highlightLine(const std::string& line, Syntax syntax) {
     std::vector<Span> spans;
     switch (syntax) {
-        case Syntax::Json: highlightJson(line, spans); break;
-        case Syntax::Script: highlightScript(line, spans); break;
-        case Syntax::Markup: highlightMarkup(line, spans); break;
-        case Syntax::Plain: push(spans, 0, line.size(), Token::Text); break;
+        case Syntax::Json:
+            highlightJson(line, spans);
+            break;
+        case Syntax::Script:
+            highlightScript(line, spans);
+            break;
+        case Syntax::Markup:
+            highlightMarkup(line, spans);
+            break;
+        case Syntax::Plain:
+            push(spans, 0, line.size(), Token::Text);
+            break;
     }
     return spans;
 }
@@ -554,7 +582,8 @@ void EditHistory::record(const std::string& text, const TextSelection& before,
     // front and the longest they share at the back.
     const std::size_t shorter = std::min(shadow_.size(), text.size());
     std::size_t prefix = 0;
-    while (prefix < shorter && shadow_[prefix] == text[prefix]) ++prefix;
+    while (prefix < shorter && shadow_[prefix] == text[prefix])
+        ++prefix;
     std::size_t suffix = 0;
     while (suffix < shorter - prefix &&
            shadow_[shadow_.size() - 1 - suffix] == text[text.size() - 1 - suffix]) {
@@ -569,7 +598,8 @@ void EditHistory::record(const std::string& text, const TextSelection& before,
     edit.at = timeSeconds;
     shadow_ = text;
 
-    for (const Edit& dropped : redo_) bytes_ -= dropped.removed.size() + dropped.inserted.size();
+    for (const Edit& dropped : redo_)
+        bytes_ -= dropped.removed.size() + dropped.inserted.size();
     redo_.clear();
     bytes_ += edit.removed.size() + edit.inserted.size();
 
@@ -582,10 +612,11 @@ void EditHistory::record(const std::string& text, const TextSelection& before,
                             edit.offset == last.offset + last.inserted.size();
         const bool backspacing = burst && last.inserted.empty() && edit.inserted.empty() &&
                                  edit.offset + edit.removed.size() == last.offset;
-        const bool deleting = burst && last.inserted.empty() && edit.inserted.empty() &&
-                              edit.offset == last.offset;
+        const bool deleting =
+            burst && last.inserted.empty() && edit.inserted.empty() && edit.offset == last.offset;
         if (typing || backspacing || deleting) {
-            if (typing) last.inserted += edit.inserted;
+            if (typing)
+                last.inserted += edit.inserted;
             else if (backspacing) {
                 last.removed = edit.removed + last.removed;
                 last.offset = edit.offset;

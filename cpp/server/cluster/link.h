@@ -59,93 +59,95 @@ inline constexpr std::size_t kMaxTransitBytes = 8u << 20;
 /// How many servers a game can have, and how the wire ids are shared out: the
 /// top six bits of a net id are the server's slot, and slot 0 is nobody's.
 inline constexpr int kMaxServers = 63;
-inline constexpr std::uint32_t netIdBase(int slot) { return static_cast<std::uint32_t>(slot) << 26; }
+inline constexpr std::uint32_t netIdBase(int slot) {
+    return static_cast<std::uint32_t>(slot) << 26;
+}
 
 enum class ToGateway : std::uint8_t {
-    Hello = 1,       ///< Greeting -- in the clear, as Challenge and Proof are
-    Proof,           ///< str proof. Everything after it, both ways, is sealed
-    ClientFrame,     ///< u32 client, bytes -- for a client whose socket is not at this
-                     ///< server's port (a squad here, an admin command run here):
-                     ///< the gateway delivers it wherever the client is
-    ClientClose,     ///< u32 client -- its socket at this server's port closed
-    Rows,            ///< u64 seq, u16 n, { str user, u32 lease, u32 patchAck, blob row }*
-    Table,           ///< str key, blob json
-    LeaseReturned,   ///< u64 seq, u32 client, str user, u32 lease, u32 patchAck, blob row,
-                     ///< u32 profileRevision, f64 oracleWait, f64 traderWait, u8 onward,
-                     ///< FlowerState -- when onward, for the gateway to find a server
-    ClientState,     ///< u32 client, ClientState
-    FenceAck,        ///< u32 client, u32 fence, u8 access (kAtMarket | kAtKillCoins)
-    Released,        ///< str biome, blob drops
-    Stats,           ///< ServerStats
-    Chat,            ///< u8 channel, str author, str text, u32 speakerNetId
-                     ///< followed by { u32 client }* for Local and Squad only
-    Announce,        ///< str here, str elsewhere, u16 n, { u32 client }*
-    Notification,    ///< str type, str message, str subject (version 12)
-    TitanForged,     ///< str user, str username, u16 petal
-    TitanHolder,     ///< u32 client, u16 petal
-    CreditKill,      ///< str user, str mob, u8 rarity, f64 stars
-    TempAdminEnded,  ///< u32 client
-    SquadMoved,      ///< u32 client, SquadState -- the squad left with that client
+    Hello = 1,      ///< Greeting -- in the clear, as Challenge and Proof are
+    Proof,          ///< str proof. Everything after it, both ways, is sealed
+    ClientFrame,    ///< u32 client, bytes -- for a client whose socket is not at this
+                    ///< server's port (a squad here, an admin command run here):
+                    ///< the gateway delivers it wherever the client is
+    ClientClose,    ///< u32 client -- its socket at this server's port closed
+    Rows,           ///< u64 seq, u16 n, { str user, u32 lease, u32 patchAck, blob row }*
+    Table,          ///< str key, blob json
+    LeaseReturned,  ///< u64 seq, u32 client, str user, u32 lease, u32 patchAck, blob row,
+                    ///< u32 profileRevision, f64 oracleWait, f64 traderWait, u8 onward,
+                    ///< FlowerState -- when onward, for the gateway to find a server
+    ClientState,    ///< u32 client, ClientState
+    FenceAck,       ///< u32 client, u32 fence, u8 access (kAtMarket | kAtKillCoins)
+    Released,       ///< str biome, blob drops
+    Stats,          ///< ServerStats
+    Chat,           ///< u8 channel, str author, str text, u32 speakerNetId
+                    ///< followed by { u32 client }* for Local and Squad only
+    Announce,       ///< str here, str elsewhere, u16 n, { u32 client }*
+    Notification,   ///< str type, str message, str subject (version 12)
+    TitanForged,    ///< str user, str username, u16 petal
+    TitanHolder,    ///< u32 client, u16 petal
+    CreditKill,     ///< str user, str mob, u8 rarity, f64 stars
+    TempAdminEnded, ///< u32 client
+    SquadMoved,     ///< u32 client, SquadState -- the squad left with that client
     Heartbeat,
-    FromClient,      ///< u32 client, u8 access, bytes -- what a client at this
-                     ///< server's port asked that is the gateway's to answer, behind
-                     ///< everything it asked before; `access` as FenceAck's
-    Attached,        ///< u32 client -- a redirected client has arrived at this port
-    CopyAck,         ///< u64 seq -- that much of the database copy is on disk here
-    Recovered,       ///< u64 seq, u16 n, { str user, blob base, blob row }* -- rows
-                     ///< from the lease journal that the gateway never took
-    SquadNote,       ///< u32 client, u8 message, u8 first byte -- a SquadUpdate or
-                     ///< SquadInviteReceived sent straight to a client here, which
-                     ///< says where its squad is, which is where its squad
-                     ///< commands have to go
-    UniversalFound,  ///< str user, str username, u16 petal -- picked up off the
-                     ///< ground at universal: TitanForged without the refund
-    CreditLoot,      ///< str user, u16 n, { str petal, u8 rarity, u32 count }* --
-                     ///< drops reserved here for somebody who no longer plays
-                     ///< here, for the gateway to put in their bag
+    FromClient,           ///< u32 client, u8 access, bytes -- what a client at this
+                          ///< server's port asked that is the gateway's to answer, behind
+                          ///< everything it asked before; `access` as FenceAck's
+    Attached,             ///< u32 client -- a redirected client has arrived at this port
+    CopyAck,              ///< u64 seq -- that much of the database copy is on disk here
+    Recovered,            ///< u64 seq, u16 n, { str user, blob base, blob row }* -- rows
+                          ///< from the lease journal that the gateway never took
+    SquadNote,            ///< u32 client, u8 message, u8 first byte -- a SquadUpdate or
+                          ///< SquadInviteReceived sent straight to a client here, which
+                          ///< says where its squad is, which is where its squad
+                          ///< commands have to go
+    UniversalFound,       ///< str user, str username, u16 petal -- picked up off the
+                          ///< ground at universal: TitanForged without the refund
+    CreditLoot,           ///< str user, u16 n, { str petal, u8 rarity, u32 count }* --
+                          ///< drops reserved here for somebody who no longer plays
+                          ///< here, for the gateway to put in their bag
     UniversalSpawnResult, ///< str request id, u8 placed -- only the addressed host answers
 };
 
 enum class ToServer : std::uint8_t {
-    Challenge = 1,   ///< str nonce, str proof
-    Refused,         ///< str reason
-    Ready,           ///< to a probe: the key is right and a server may join
-    Welcome,         ///< u8 slot, i64 mazeDay, u64 taken, str host, u16 port --
-                     ///< `taken` the last lease journal entry of this server's
-                     ///< that the gateway has; host:port where clients sign in
-                     ///< (an empty host: the one the server dials)
-    Client,          ///< u32 client, ClientInfo -- opens it, or restates it
-    ClientGone,      ///< u32 client
-    ClientFrame,     ///< u32 client, bytes -- a frame of that client's for this server
-                     ///< to carry out
-    Grant,           ///< u32 client, u32 lease, blob row, u32 profileRevision,
-                     ///< f64 oracleWait, f64 traderWait, FlowerState
-    RowPatch,        ///< str user, u32 lease, u32 seq, blob difference
-    Fence,           ///< u32 client, u32 fence
-    Account,         ///< blob json
-    Table,           ///< str key, blob json
-    Host,            ///< str biome, u8 n, { u8 realm }*, blob drops
-    Release,         ///< str biome
-    Reachable,       ///< kMaxRealms bytes: the realms some server simulates
+    Challenge = 1, ///< str nonce, str proof
+    Refused,       ///< str reason
+    Ready,         ///< to a probe: the key is right and a server may join
+    Welcome,       ///< u8 slot, i64 mazeDay, u64 taken, str host, u16 port --
+                   ///< `taken` the last lease journal entry of this server's
+                   ///< that the gateway has; host:port where clients sign in
+                   ///< (an empty host: the one the server dials)
+    Client,        ///< u32 client, ClientInfo -- opens it, or restates it
+    ClientGone,    ///< u32 client
+    ClientFrame,   ///< u32 client, bytes -- a frame of that client's for this server
+                   ///< to carry out
+    Grant,         ///< u32 client, u32 lease, blob row, u32 profileRevision,
+                   ///< f64 oracleWait, f64 traderWait, FlowerState
+    RowPatch,      ///< str user, u32 lease, u32 seq, blob difference
+    Fence,         ///< u32 client, u32 fence
+    Account,       ///< blob json
+    Table,         ///< str key, blob json
+    Host,          ///< str biome, u8 n, { u8 realm }*, blob drops
+    Release,       ///< str biome
+    Reachable,     ///< kMaxRealms bytes: the realms some server simulates
     BotRaid,
-    SquadLeaving,    ///< u32 client, str biome -- about to appear there
-    Squad,           ///< SquadState
+    SquadLeaving, ///< u32 client, str biome -- about to appear there
+    Squad,        ///< SquadState
     Heartbeat,
-    Restart,         ///< stop, handing everything back, and exit to be started again
-    Update,          ///< f64 delay -- install the latest build, if it is this server's own to install
-    Leave,           ///< be a server of one again, as it was before it was linked
-    Deliver,         ///< u32 client, bytes -- the gateway's word to a client at this port
-    Expect,          ///< u32 client, str ticket -- that client is being sent here
-    Handled,         ///< u32 client -- the gateway has carried out the request of its
-                     ///< that this server was holding the client's next ones behind
-    RowsTaken,       ///< u64 seq -- the gateway's journal has this server's rows up to it
-    CopyBegin,       ///< the whole database follows
-    CopyRows,        ///< u64 seq, u16 n, { u8 table, str key, u8 exists, blob text }*
-    CopyComplete,    ///< u64 seq -- all of it has been sent
-    Address,         ///< str host, u16 port -- where clients that come through the
-                     ///< proxy sign in, as Welcome's, since an admin set it
-                     ///< (`/admin shards domain gateway`)
-    UniversalSpawn,  ///< str request id, u16 mob index, u8 realm -- gateway authorized the request
+    Restart,        ///< stop, handing everything back, and exit to be started again
+    Update,         ///< f64 delay -- install the latest build, if it is this server's own to install
+    Leave,          ///< be a server of one again, as it was before it was linked
+    Deliver,        ///< u32 client, bytes -- the gateway's word to a client at this port
+    Expect,         ///< u32 client, str ticket -- that client is being sent here
+    Handled,        ///< u32 client -- the gateway has carried out the request of its
+                    ///< that this server was holding the client's next ones behind
+    RowsTaken,      ///< u64 seq -- the gateway's journal has this server's rows up to it
+    CopyBegin,      ///< the whole database follows
+    CopyRows,       ///< u64 seq, u16 n, { u8 table, str key, u8 exists, blob text }*
+    CopyComplete,   ///< u64 seq -- all of it has been sent
+    Address,        ///< str host, u16 port -- where clients that come through the
+                    ///< proxy sign in, as Welcome's, since an admin set it
+                    ///< (`/admin shards domain gateway`)
+    UniversalSpawn, ///< str request id, u16 mob index, u8 realm -- gateway authorized the request
 };
 
 /// The first thing a server says. In the clear, and believed only once the
@@ -219,9 +221,9 @@ struct RingSlot {
 /// A flower on its way to a server.
 struct FlowerState {
     enum class How : std::uint8_t {
-        Join = 0,   ///< from the title screen: answered with JoinAccepted
-        Fresh,      ///< a respawn, or a server lost under a living flower
-        Walk,       ///< through a pad, carrying what it was
+        Join = 0, ///< from the title screen: answered with JoinAccepted
+        Fresh,    ///< a respawn, or a server lost under a living flower
+        Walk,     ///< through a pad, carrying what it was
     };
     How how = How::Join;
     Realm realm = Realm::Overworld;
@@ -243,7 +245,7 @@ struct FlowerState {
     // Walk only.
     bool dead = false;
     double angle = 0;
-    double health = 1;       ///< fraction
+    double health = 1; ///< fraction
     double shield = 0;
     double mana = 0;
     double invulnerableLeft = 0;
@@ -260,7 +262,7 @@ struct FlowerState {
     std::uint8_t disguiseRarity = 0;
     bool corrupted = false;
     std::uint8_t equippedCorruption = 0;
-    double corruptionHarmlessLeft = -1;   ///< negative: not in its harmless opening
+    double corruptionHarmlessLeft = -1; ///< negative: not in its harmless opening
 
     void write(ByteWriter& w) const;
     static FlowerState read(ByteReader& r);
@@ -268,9 +270,9 @@ struct FlowerState {
 
 /// Who carries out a client's frame while its flower is on a simulation server.
 enum class Where : std::uint8_t {
-    Here,    ///< the gateway
-    There,   ///< the server the flower is on
-    Fenced,  ///< the gateway, once the server has carried out everything before it
+    Here,   ///< the gateway
+    There,  ///< the server the flower is on
+    Fenced, ///< the gateway, once the server has carried out everything before it
 };
 Where whereHandled(net::ClientMessage id);
 /// What a server sends the gateway and then holds the client's next frames
@@ -311,9 +313,9 @@ struct ServerStats {
     struct RealmLoad {
         Realm realm = Realm::Overworld;
         std::uint16_t humans = 0;
-        std::uint16_t flowers = 0;   ///< bots included
+        std::uint16_t flowers = 0; ///< bots included
         std::uint32_t mobs = 0;
-        bool boss = false;           ///< an eternal or an apex is standing
+        bool boss = false; ///< an eternal or an apex is standing
     };
     std::vector<RealmLoad> realms;
     struct BossClock {
@@ -342,7 +344,7 @@ std::string linkProof(const std::string& secret, const char* who, const std::str
 /// servers joined by an admin command are as often as not on two rented
 /// machines with the internet between.
 class LinkCipher {
-public:
+  public:
     void start(const std::string& secret, const std::string& serverNonce,
                const std::string& gatewayNonce, bool gateway);
     bool started() const { return started_; }
@@ -350,7 +352,7 @@ public:
     /// The frame's content, or false for one the other end did not seal.
     bool open(const std::byte* data, std::size_t size, std::vector<std::byte>& out);
 
-private:
+  private:
     bool started_ = false;
     std::uint8_t sendKey_[32] = {};
     std::uint8_t receiveKey_[32] = {};

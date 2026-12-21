@@ -1,16 +1,7 @@
 #pragma once
-// Every component in the game.
-//
-// Two rules shape this list:
-//
-//  * A component is what an entity HAS, not what it is allowed to do. Systems
-//    are selected by which components an entity carries, so "can be damaged"
-//    is a Health component and not a flag inside a giant Actor struct.
-//
-//  * State that toggles frequently lives in a FIELD, not in its own tag.
-//    Adding or removing a component moves the entity between archetypes, which
-//    copies all of its data. Tags are reserved for what an entity fundamentally
-//    is -- and that changes at most once in its lifetime.
+// Systems query entities by the components they carry. Adding or removing
+// a component moves the entire entity between archetypes. Use a field
+// for values that change often and tags for stable roles.
 
 #include <array>
 #include <cmath>
@@ -22,6 +13,7 @@
 #include "shared/core/entity.h"
 #include "shared/core/types.h"
 #include "shared/core/world.h"
+#include "shared/game/bounty.h"
 #include "shared/game/constants.h"
 #include "shared/game/elements.h"
 #include "shared/game/npc.h"
@@ -59,7 +51,7 @@ struct Dead {
 
 struct Transform {
     Vec2 position;
-    double angle = 0;      ///< facing, radians
+    double angle = 0; ///< facing, radians
     /// Which coordinate space `position` is in. Copied from whatever an entity
     /// is spawned by -- a petal from its flower, a drop from its mob -- so a
     /// thing never appears in a realm other than the one that made it.
@@ -67,7 +59,7 @@ struct Transform {
 };
 
 struct Motion {
-    Vec2 velocity;         ///< units per second
+    Vec2 velocity; ///< units per second
 };
 
 struct Body {
@@ -219,7 +211,10 @@ struct HitCooldowns {
 
     void arm(Entity victim, double readyAtMillis) {
         for (Entry& e : entries) {
-            if (e.victim == victim) { e.readyAtMillis = readyAtMillis; return; }
+            if (e.victim == victim) {
+                e.readyAtMillis = readyAtMillis;
+                return;
+            }
         }
         entries.push_back({victim, readyAtMillis});
     }
@@ -242,8 +237,10 @@ struct HitCooldowns {
             }
             if (spare == nullptr && nowMillis >= e.readyAtMillis) spare = &e;
         }
-        if (spare != nullptr) *spare = {victim, readyAtMillis};
-        else entries.push_back({victim, readyAtMillis});
+        if (spare != nullptr)
+            *spare = {victim, readyAtMillis};
+        else
+            entries.push_back({victim, readyAtMillis});
         return true;
     }
 
@@ -310,7 +307,7 @@ struct ElementalStatus {
     /// entry there used to be the whole burn, so a second player's sticks
     /// could neither start nor feed it while the first player's ran.
     struct Dot {
-        std::uint8_t rule = 0;     ///< index into the reaction rules
+        std::uint8_t rule = 0; ///< index into the reaction rules
         ElementalDamage damage = ElementalDamage::None;
         Entity source = NULL_ENTITY;
         double tickDamage = 0;
@@ -336,7 +333,7 @@ struct Afflictions {
     /// CombatSystem::applyPoison).
     std::vector<PoisonStack> poisonStacks;
 
-    double slowFactor = 1.0;      ///< multiplies speed; 1 = unaffected
+    double slowFactor = 1.0; ///< multiplies speed; 1 = unaffected
     double slowUntilMillis = 0;
 
     /// A MOB's web holding a flower. gardn's web halves the speed of anything
@@ -379,11 +376,11 @@ struct Afflictions {
     /// alike. It is a lockout rather than a rate, so there is nothing to sum.
     double noHealUntilMillis = 0;
 
-    bool poisoned(double nowMillis) const { return nowMillis < poisonUntilMillis && poisonPerSecond > 0; }
-    bool slowed(double nowMillis) const { return nowMillis < slowUntilMillis && slowFactor < 1.0; }
-    bool webbed(double nowMillis) const {
-        return nowMillis < webbedUntilMillis && webbedFactor < 1.0;
+    bool poisoned(double nowMillis) const {
+        return nowMillis < poisonUntilMillis && poisonPerSecond > 0;
     }
+    bool slowed(double nowMillis) const { return nowMillis < slowUntilMillis && slowFactor < 1.0; }
+    bool webbed(double nowMillis) const { return nowMillis < webbedUntilMillis && webbedFactor < 1.0; }
     bool healBlocked(double nowMillis) const { return nowMillis < noHealUntilMillis; }
 
     /// Armour currently stripped off, or zero once the debuff has lapsed.
@@ -479,7 +476,9 @@ struct ManaPool {
     bool infinite = false;
 
     bool has() const { return max > 0.0; }
-    bool canAfford(double cost) const { return std::isfinite(cost) && (cost <= 0.0 || infinite || current >= cost); }
+    bool canAfford(double cost) const {
+        return std::isfinite(cost) && (cost <= 0.0 || infinite || current >= cost);
+    }
 };
 
 /// Root's armour, which a flower COLLECTS and SPENDS.
@@ -518,61 +517,6 @@ struct SpongeDamageState {
     std::vector<SpongeDamageEffect> effects;
 };
 
-/// XP awarded for landing the killing blow, and the ledger of who contributed.
-///
-/// Contributions are tracked so that loot and XP go to everyone who fought the
-/// mob rather than whoever happened to land the last hit.
-struct Bounty {
-    double xp = 0;
-    /// When the mob was spawned, on the server's clock. 0 when unknown. Only
-    /// the damage board's "spawned ... ago" line reads it.
-    double spawnedAtMillis = 0;
-    struct Share {
-        Entity player = NULL_ENTITY;
-        double damage = 0;
-    };
-    std::vector<Share> contributors;
-
-    void credit(Entity player, double damage) {
-        for (Share& s : contributors) {
-            if (s.player == player) { s.damage += damage; return; }
-        }
-        contributors.push_back({player, damage});
-    }
-
-    /// Moves `from`'s row onto `to`: the same person carrying on in another
-    /// body. A row names a flower by its BODY, and a body is one life -- a
-    /// respawn makes a new one, a splitter half coming off leaves only the
-    /// other. Left behind, the row names an entity that no longer exists, and
-    /// everything that reads the ledger by player -- the defeat line's credit,
-    /// the gallery, the XP and the drops -- takes whoever did that damage for
-    /// someone who has left. The reference keyed this tally by socket id,
-    /// which a respawn does not change.
-    ///
-    /// When `to` already has a row the two are summed into whichever came
-    /// FIRST: the ledger is in first-hit order, and that order breaks an exact
-    /// tie at the loot cut.
-    static void handOver(std::vector<Share>& shares, Entity from, Entity to) {
-        if (from == to || from == NULL_ENTITY || to == NULL_ENTITY) return;
-        const std::size_t none = shares.size();
-        std::size_t fromAt = none;
-        std::size_t toAt = none;
-        for (std::size_t i = 0; i < shares.size(); ++i) {
-            if (shares[i].player == from) fromAt = i;
-            else if (shares[i].player == to) toAt = i;
-        }
-        if (fromAt == none) return;
-        if (toAt == none) {
-            shares[fromAt].player = to;
-            return;
-        }
-        const std::size_t keep = fromAt < toAt ? fromAt : toAt;
-        const std::size_t drop = fromAt < toAt ? toAt : fromAt;
-        shares[keep] = Share{to, shares[fromAt].damage + shares[toAt].damage};
-        shares.erase(shares.begin() + static_cast<std::ptrdiff_t>(drop));
-    }
-};
-
 // ---------------------------------------------------------------------------
 // Players
 // ---------------------------------------------------------------------------
@@ -607,7 +551,7 @@ struct Loadout {
 /// of a flower's petals necessarily agree about where the ring is.
 struct PetalRing {
     double radius = kPlayerBaseRadius + kPetalOrbitRestGap;
-    double spin = 0;       ///< current ring rotation, radians
+    double spin = 0; ///< current ring rotation, radians
     /// Where the clumps' grains point: turned at kPetalClumpSpinShare of the
     /// ring's rate. Its own accumulator, because `spin` is wrapped to a turn
     /// and a fifth of a wrapped angle would jump every time it wrapped.
@@ -647,8 +591,8 @@ struct PlayerInput {
     /// InputFrame::moveAngle), and a resting client may send anything there.
     void trackStillness(double dtMillis) {
         const bool resting = !(current.moveStrength > 0.0) && !(stillMoveStrength > 0.0);
-        if (resting || (current.moveStrength == stillMoveStrength &&
-                        current.moveAngle == stillMoveAngle)) {
+        if (resting ||
+            (current.moveStrength == stillMoveStrength && current.moveAngle == stillMoveAngle)) {
             stillMillis += dtMillis;
             return;
         }
@@ -772,8 +716,7 @@ struct PlayerVisuals {
     /// is of its kind and foolsTier. A mob of the petal's own tier or above,
     /// or above ultra, sees through it (user's rule, 2026-12-10).
     bool fools(std::uint16_t mobIndex, Rarity mobRarity) const {
-        return disguised() && disguiseMob == mobIndex &&
-               foolsTier(mobRarity, disguisePetalRarity);
+        return disguised() && disguiseMob == mobIndex && foolsTier(mobRarity, disguisePetalRarity);
     }
 };
 
@@ -803,8 +746,8 @@ struct PlayerModifiers {
     /// level-up path can rebuild the same figure the petal pass wrote.
     double bodyDamageBonus = 0.0;
     double sizeScale = 1.0;
-    double luck = 1.0;          ///< TypeScript's neutral luck value
-    double magnetism = 0.0;     ///< adds to pickup radius
+    double luck = 1.0;      ///< TypeScript's neutral luck value
+    double magnetism = 0.0; ///< adds to pickup radius
     double aggroRadiusBonus = 0.0;
     /// What a mob's aggro range is multiplied by against this flower: the
     /// strongest worn poo times the strongest worn bulb; 1.0 is noticed as
@@ -828,7 +771,7 @@ struct PlayerModifiers {
     double maxMana = 0.0;
     double passiveManaPerSecond = 0.0;
     double manaRestoreBonus = 0.0; ///< Magic Basil's harmonic bonus to mana recovery
-    bool infiniteMana = false; // Server-resolved Admin Orb equipped.
+    bool infiniteMana = false;     // Server-resolved Admin Orb equipped.
     /// Flat poison DPS absorbed. Multiple lotus petals use the strongest one,
     /// rather than stacking.
     double poisonArmor = 0.0;
@@ -930,7 +873,6 @@ struct AuraCooldowns {
     HitCooldowns hits;
 };
 
-
 // ---------------------------------------------------------------------------
 // Mobs
 // ---------------------------------------------------------------------------
@@ -991,11 +933,11 @@ struct MobType {
 };
 
 enum class AiKind : std::uint8_t {
-    Passive = 0,    ///< never attacks; flees when hurt
-    Neutral,        ///< retaliates, but does not seek
-    Hostile,        ///< seeks players within its range
-    Sandstorm,      ///< drifts on its own heading, ignoring players
-    Stationary,     ///< a nest or hole: never moves, spawns escorts
+    Passive = 0, ///< never attacks; flees when hurt
+    Neutral,     ///< retaliates, but does not seek
+    Hostile,     ///< seeks players within its range
+    Sandstorm,   ///< drifts on its own heading, ignoring players
+    Stationary,  ///< a nest or hole: never moves, spawns escorts
 };
 
 /// Where a crab (MobConfig::crabStrafe) stands in its fight: not fighting,
@@ -1267,7 +1209,7 @@ struct Pet {
 /// escorts; a pet's brood is hatched by PetalSystem as more of its owner's
 /// pets instead, so a summoned queen's soldiers fight for the same flower.
 struct PetBrood {
-    double nextSpawnMillis = 0;   ///< 0: due on the first tick, as a wild queen is
+    double nextSpawnMillis = 0; ///< 0: due on the first tick, as a wild queen is
     std::vector<Entity> children;
 };
 
@@ -1728,9 +1670,8 @@ struct LootClaim {
     LootClaim() = default;
     // Implicit on purpose: every caller that reserved a drop for a list of
     // bodies still reads as one.
-    LootClaim(Entity claimant) : body(claimant) {}   // NOLINT(google-explicit-constructor)
-    LootClaim(Entity claimant, net::ConnectionId connection)
-        : body(claimant), owner(connection) {}
+    LootClaim(Entity claimant) : body(claimant) {} // NOLINT(google-explicit-constructor)
+    LootClaim(Entity claimant, net::ConnectionId connection) : body(claimant), owner(connection) {}
 
     bool matches(Entity claimant, net::ConnectionId connection) const {
         if (owner != 0 && connection != 0) return owner == connection;
@@ -1738,8 +1679,7 @@ struct LootClaim {
     }
 };
 
-inline bool claimed(const std::vector<LootClaim>& claims, Entity body,
-                    net::ConnectionId owner) {
+inline bool claimed(const std::vector<LootClaim>& claims, Entity body, net::ConnectionId owner) {
     for (const LootClaim& claim : claims) {
         if (claim.matches(body, owner)) return true;
     }

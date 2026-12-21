@@ -42,9 +42,9 @@ namespace {
 /// than a place in a stack. Text rows are given by the middle of their glyphs,
 /// which is where ui::text centres a line.
 struct DeathCard {
-    Vec2 destroyedBy;   ///< centre of "You were destroyed by:"
-    Vec2 killer;        ///< centre of the killer's name
-    Vec2 flower;        ///< centre of the dead flower
+    Vec2 destroyedBy; ///< centre of "You were destroyed by:"
+    Vec2 killer;      ///< centre of the killer's name
+    Vec2 flower;      ///< centre of the dead flower
     Rect continueBox;
     Rect closeBox;
 };
@@ -57,15 +57,10 @@ constexpr double kDeathKillerY = -89.0;
 /// The dead flower, at this times its 25-unit art: its yellow is 35 across
 /// the radius in the screenshot, and the art's is 23.5.
 constexpr double kDeathFlowerScale = 1.49;
-/// Turned a little anticlockwise, as the reference's DeadFlowerIcon turns it.
 constexpr double kDeathFlowerTilt = -0.2;
 /// A frown: the face's curve control, where the living flower's 15 smiles.
 constexpr double kDeathFlowerMouth = 5.0;
-/// The loadout round it, in the flower's art units. The reference's ellipse
-/// shape -- wider than tall, the top half behind the body and the bottom half
-/// in front -- at the size and phase the screenshot measures: 44 by 29 rather
-/// than gardn's 40 by 25, with the first petal 0.96 radians round, low on the
-/// right.
+// Draw the top half of the ring behind the flower and the bottom half in front.
 constexpr double kDeathRingX = 44.0;
 constexpr double kDeathRingY = 29.0;
 constexpr double kDeathRingPhase = 0.96;
@@ -100,15 +95,9 @@ constexpr double kDeathParkClearance = 16.0;
 /// which every size in the wave HUD below is written against.
 constexpr double kWaveUi = 1080.0 / 650.0;
 
-/// `slide` is the container's animation: 1 is home and 0 parks the whole card
-/// above the screen, which is the reference's animate hook --
-/// `translate(0, (animation - 1) * height * 0.6)` -- with one change: 60% of a
-/// screen is only a floor. At 1080 units tall it leaves Close hanging off the
-/// top edge for the last frames of the slide out, so the card is lifted as far
-/// as it takes to clear the edge whenever that is more.
+// At zero the card sits above the screen. At one it rests in its final position.
 DeathCard deathCardLayout(double width, double height, double slide) {
-    const double park =
-        std::max(height * 0.6, height * 0.5 + kDeathCardBelow + kDeathParkClearance);
+    const double park = std::max(height * 0.6, height * 0.5 + kDeathCardBelow + kDeathParkClearance);
     const Vec2 flower{width * 0.5, height * 0.5 + (slide - 1.0) * park};
 
     DeathCard card;
@@ -116,29 +105,25 @@ DeathCard deathCardLayout(double width, double height, double slide) {
     card.destroyedBy = {flower.x, flower.y + kDeathDestroyedByY};
     card.killer = {flower.x, flower.y + kDeathKillerY};
     card.continueBox = {flower.x - kDeathContinueWidth * 0.5,
-                        flower.y + kDeathContinueY - kDeathContinueHeight * 0.5,
-                        kDeathContinueWidth, kDeathContinueHeight};
+                        flower.y + kDeathContinueY - kDeathContinueHeight * 0.5, kDeathContinueWidth,
+                        kDeathContinueHeight};
     card.closeBox = {flower.x - kDeathCloseWidth * 0.5,
                      flower.y + kDeathCloseY - kDeathCloseHeight * 0.5, kDeathCloseWidth,
                      kDeathCloseHeight};
     return card;
 }
 
-/// The reference's DeadFlowerIcon: the corpse's face with the active row of
-/// the loadout laid round it. One icon per slot, whatever the petal's count,
-/// at the size a tile draws it. Equipment -- a zero-count petal, the antennae
-/// or a third eye -- is not a seat in the ring: it is worn, as on the corpse.
+// Show one icon per equipped slot, even for petals made of several pieces.
 void drawDeathFlower(Canvas& canvas, const WorldRenderer& renderer, const SpriteCache& sprites,
-                     const std::vector<Profile::Slot>& loadout, const std::string& skinId,
-                     Vec2 centre, double time) {
+                     const std::vector<Profile::Slot>& loadout, const std::string& skinId, Vec2 centre,
+                     double time) {
     struct Seat {
         std::uint16_t petal;
         Rarity rarity;
     };
     std::vector<Seat> ring;
     std::uint16_t equipFlags = EquipNone;
-    const std::size_t active =
-        std::min(loadout.size(), static_cast<std::size_t>(kLoadoutActiveSlots));
+    const std::size_t active = std::min(loadout.size(), static_cast<std::size_t>(kLoadoutActiveSlots));
     for (std::size_t i = 0; i < active; ++i) {
         const Profile::Slot& slot = loadout[i];
         if (slot.empty() || slot.petalIndex >= content().petalCount()) continue;
@@ -153,8 +138,7 @@ void drawDeathFlower(Canvas& canvas, const WorldRenderer& renderer, const Sprite
     const auto paintSeats = [&](bool front) {
         for (std::size_t i = 0; i < ring.size(); ++i) {
             const double angle =
-                kTau * static_cast<double>(i) / static_cast<double>(ring.size()) +
-                kDeathRingPhase;
+                kTau * static_cast<double>(i) / static_cast<double>(ring.size()) + kDeathRingPhase;
             const double y = std::sin(angle) * kDeathRingY;
             if ((y > 0.0) != front) continue;
             const PetalStats stats = content().petalStats(ring[i].petal, ring[i].rarity);
@@ -178,7 +162,8 @@ bool App::adminCursorEquipped() const {
     for (int i = 0; i < kLoadoutActiveSlots; ++i) {
         const EquippedPetal slot = net_.profile().equipped(content(), i);
         if (!slot.empty() && slot.rarity == Rarity::Admin &&
-            content().petal(slot.configIndex).id == "cursor") return true;
+            content().petal(slot.configIndex).id == "cursor")
+            return true;
     }
     return false;
 }
@@ -193,10 +178,10 @@ void App::sendInputFrame(double dt) {
     // rides every frame, including the menu-open one below, so a resize or a
     // wheel zoom takes effect on the next tick rather than at the next join.
     const double zoom = camera_.zoom() > 1e-6 ? camera_.zoom() : 1.0;
-    input.viewportWidth = static_cast<std::uint16_t>(
-        std::min(65535.0, std::round(window_.width() / zoom)));
-    input.viewportHeight = static_cast<std::uint16_t>(
-        std::min(65535.0, std::round(window_.height() / zoom)));
+    input.viewportWidth =
+        static_cast<std::uint16_t>(std::min(65535.0, std::round(window_.width() / zoom)));
+    input.viewportHeight =
+        static_cast<std::uint16_t>(std::min(65535.0, std::round(window_.height() / zoom)));
 
     // An open menu owns the POINTER, and only the pointer. Steering toward a
     // cursor that is over a panel to drag an item around would send the flower
@@ -209,20 +194,11 @@ void App::sendInputFrame(double dt) {
     // The Infinite's fullscreen map owns the pointer the same way.
     const bool menuOpen = menus_.anyOpen() || worldMapOpen_ || worldMapHoldsPointer_;
 
-    // Movement follows the cursor, which is the control scheme this game is
-    // built around: the flower runs toward the pointer, at a speed set by how
-    // far away it is. The movement keys are offered as an alternative rather
-    // than a supplement, and win when held so the two cannot fight -- and
-    // "Use Mouse Controls", which the K binding toggles in game, is what says
-    // whether the cursor half is there at all. The arrows are not a binding:
-    // the reference reads them beside whatever the four keys are bound to.
+    // Held keys take priority over steering with the mouse. Arrow keys always work alongside
+    // the custom movement keys.
     const ClientSettings& settings = menus_.settings();
     Vec2 keyboard{0, 0};
-    // A typed key is a character, not a direction. The reference's key handler
-    // returns before it records anything once an <input> has focus, so while
-    // the chat line -- or a panel's own field -- is taking keystrokes, none of
-    // them reach the movement set. The cursor half keeps working: only the
-    // keyboard half goes quiet.
+    // Typing in chat or a panel leaves mouse steering available.
     if (!keyboardCaptured()) {
         if (boundKeyDown(window_, settings.controlKey(ControlAction::MoveUp)) ||
             window_.keyDown(Key::Up)) {
@@ -319,9 +295,8 @@ void App::sendInputFrame(double dt) {
     // anything has been painted, and only on the press itself -- a hover that
     // blocked the attack would make the whole lower-left corner unshootable.
     ui::TextSelect& selectable = ui::TextSelect::instance();
-    const bool textDrag = selectable.dragging() ||
-                          (window_.mousePressed(MouseButton::Left) &&
-                           selectable.overTextLastFrame(pointer));
+    const bool textDrag = selectable.dragging() || (window_.mousePressed(MouseButton::Left) &&
+                                                    selectable.overTextLastFrame(pointer));
     // What the player is HOLDING, before the invert settings flip it.
     bool attackHeld = false;
     bool defendHeld = false;
@@ -330,8 +305,7 @@ void App::sendInputFrame(double dt) {
     // Nor is the Checkpoints dropdown under the minimap.
     const bool overCheckpointsUi = overCheckpoints(pointer);
     if (!chatOpen_ && !menuOpen && !textDrag && !overInvite && !overCheckpointsUi &&
-        !menus_.capturesMouse(pointer) &&
-        !tutorial_.capturesMouse(pointer)) {
+        !menus_.capturesMouse(pointer) && !tutorial_.capturesMouse(pointer)) {
         // Pointer actions and explicit admin chords are rechecked against
         // server-held authority and the worn petal.
         if (window_.mouseDown(MouseButton::Left)) input.flags |= net::InputAdminDrag;
@@ -357,7 +331,8 @@ void App::sendInputFrame(double dt) {
         if (adminCursor) {
             if (adminTouch_.held()) input.flags |= net::InputAdminDrag;
             if (adminTouch_.hasPointer() && mobile_.attackPressed()) input.flags |= net::InputAdminKill;
-            if (adminTouch_.hasPointer() && mobile_.retractPressed()) input.flags |= net::InputAdminTeleport;
+            if (adminTouch_.hasPointer() && mobile_.retractPressed())
+                input.flags |= net::InputAdminTeleport;
         } else {
             if (mobile_.attackPressed()) attackHeld = true;
             if (mobile_.retractPressed()) defendHeld = true;
@@ -403,12 +378,11 @@ void App::updatePlaying(double dt) {
     }
 
     const NetClient::TrialView& trial = net_.trial();
-    if (isTrialRealm(net_.view().realm()) && trial.known &&
-        trial.phase == TrialPhase::Preparing && window_.mouseReleased(MouseButton::Left)) {
+    if (isTrialRealm(net_.view().realm()) && trial.known && trial.phase == TrialPhase::Preparing &&
+        window_.mouseReleased(MouseButton::Left)) {
         const Vec2 mouse{window_.mouseX(), window_.mouseY()};
         if (trialStartButton_.w > 0.0 && hit(trialStartButton_, mouse) &&
-            !menus_.capturesMouse(mouse) &&
-            !tutorial_.capturesMouse(mouse)) {
+            !menus_.capturesMouse(mouse) && !tutorial_.capturesMouse(mouse)) {
             net_.startTrialChamber();
         }
     }
@@ -426,8 +400,7 @@ void App::updatePlaying(double dt) {
         if (!consumed) {
             if (chatSlashPressed()) {
                 openChatWithSlash();
-            } else if (boundKeyPressed(window_,
-                                       menus_.settings().controlKey(ControlAction::Chat)) ||
+            } else if (boundKeyPressed(window_, menus_.settings().controlKey(ControlAction::Chat)) ||
                        pressedChatBox()) {
                 chatOpen_ = true;
             }
@@ -479,11 +452,9 @@ void App::updateDead(double dt) {
         chatOpen_ = true;
     }
     if (!deathCardVisible_) return;
-    const bool inWaves = net_.view().realm() == kWavesRealm ||
-                         isTrialRealm(net_.view().realm());
+    const bool inWaves = net_.view().realm() == kWavesRealm || isTrialRealm(net_.view().realm());
 
-    // The reference acts on the press, not the release, so the card is gone by
-    // the time the button comes back up and a pressed state is never seen.
+    // The card closes on press, so it never draws a pressed button.
     if (!window_.mousePressed(MouseButton::Left)) return;
 
     const Vec2 mouse{window_.mouseX(), window_.mouseY()};
@@ -495,8 +466,10 @@ void App::updateDead(double dt) {
     if (hit(card.continueBox, mouse)) {
         // In the waves there is nothing to continue to yet: the flower gets up
         // next wave, and until then the card is only in the way of watching.
-        if (inWaves) deathCardVisible_ = false;
-        else leaveToTitle();
+        if (inWaves)
+            deathCardVisible_ = false;
+        else
+            leaveToTitle();
         return;
     }
     // Close takes the card away -- it slides back up the way it came -- and
@@ -519,8 +492,8 @@ static double drawWaveGauge(Canvas& canvas, double middle, double y, double fill
     const double lineY = y + gaugeHeight * 0.5;
     const auto bar = [&](double fraction, double thickness, std::uint32_t colour) {
         const double value = std::clamp(fraction, 0.0, 1.0);
-        canvas.setLineWidth(static_cast<float>(
-            std::min(gaugeHeight * thickness, value * gaugeHeight * 50.0)));
+        canvas.setLineWidth(
+            static_cast<float>(std::min(gaugeHeight * thickness, value * gaugeHeight * 50.0)));
         setStroke(canvas, colour);
         canvas.beginPath();
         canvas.moveTo(static_cast<float>(left), static_cast<float>(lineY));
@@ -570,10 +543,9 @@ void App::drawWaveHud(Canvas& canvas, double time) {
     waveGaugeRed_ += (wave.redTimer - waveGaugeRed_) * ease;
 
     const double length = waveLength(wave.wave);
-    const double gaugeHeight = drawWaveGauge(canvas, middle, y, waveGaugeTimer_ / length,
-                                             waveBiomeInfo(wave.biome).gaugeColor,
-                                             waveGaugeRed_ / length,
-                                             "Wave " + std::to_string(wave.wave));
+    const double gaugeHeight =
+        drawWaveGauge(canvas, middle, y, waveGaugeTimer_ / length, waveBiomeInfo(wave.biome).gaugeColor,
+                      waveGaugeRed_ / length, "Wave " + std::to_string(wave.wave));
     y += gaugeHeight + 8.0 * kWaveUi;
 
     // The mobs still up, one column per kind: UIGameWaveMobIcons, counted by
@@ -582,7 +554,8 @@ void App::drawWaveHud(Canvas& canvas, double time) {
     // behind it a tenth of a tile further down, so an edge of each shows.
     // By kind, then by rarity: what the stacks below are built in the order of.
     std::vector<const NetClient::WaveView::Group*> sorted;
-    for (const NetClient::WaveView::Group& group : wave.groups) sorted.push_back(&group);
+    for (const NetClient::WaveView::Group& group : wave.groups)
+        sorted.push_back(&group);
     std::sort(sorted.begin(), sorted.end(), [](const auto* a, const auto* b) {
         return a->mobIndex != b->mobIndex ? a->mobIndex < b->mobIndex
                                           : rarityIndex(a->rarity) < rarityIndex(b->rarity);
@@ -606,9 +579,8 @@ void App::drawWaveHud(Canvas& canvas, double time) {
             const double top = y + static_cast<double>(column.size() - 1 - i) * stackStep;
             setFill(canvas, rarityColor(group->rarity));
             canvas.beginPath();
-            canvas.roundRect(static_cast<float>(x), static_cast<float>(top),
-                             static_cast<float>(icon), static_cast<float>(icon),
-                             static_cast<float>(2.5 * kWaveUi));
+            canvas.roundRect(static_cast<float>(x), static_cast<float>(top), static_cast<float>(icon),
+                             static_cast<float>(icon), static_cast<float>(2.5 * kWaveUi));
             canvas.fill();
             setStroke(canvas, shade(rarityColor(group->rarity), kItemTilePlateShade));
             canvas.setLineWidth(static_cast<float>(2.0 * kWaveUi));
@@ -650,8 +622,8 @@ void App::drawWaveHud(Canvas& canvas, double time) {
     text(canvas, line, middle, pillY, waiting);
 }
 
-void drawFlowerFace(Canvas& canvas, std::uint32_t colour, double radius, double eyeX,
-                    double eyeY, double mouth); // app_hud.cpp
+void drawFlowerFace(Canvas& canvas, std::uint32_t colour, double radius, double eyeX, double eyeY,
+                    double mouth); // app_hud.cpp
 
 void App::drawTrialHud(Canvas& canvas, double time) {
     trialStartButton_ = Rect{};
@@ -668,11 +640,10 @@ void App::drawTrialHud(Canvas& canvas, double time) {
     // Between rooms the server has already moved on to the next room's
     // count, so a cleared room just shows full.
     double fill = trial.phase != TrialPhase::Active ? 1.0
-                  : trial.total > 0 ? static_cast<double>(trial.killed) / trial.total
-                                    : 0.0;
+                  : trial.total > 0                 ? static_cast<double>(trial.killed) / trial.total
+                                                    : 0.0;
     double red = 0.0;
-    if (trial.challenge == TrialChallenge::Timed && trial.threeStar > 0.0 &&
-        trial.failure > 0.0) {
+    if (trial.challenge == TrialChallenge::Timed && trial.threeStar > 0.0 && trial.failure > 0.0) {
         fill = trial.elapsed / trial.threeStar;
         red = trial.elapsed / trial.failure;
     }
@@ -722,8 +693,8 @@ void App::drawTrialHud(Canvas& canvas, double time) {
         const double gap = 4.0 * kWaveUi;
         const double total = die + gap + textWidth(canvas, rate, line.size);
         const double left = middle - total * 0.5;
-        sprites_.drawPetal(canvas, content().petalIndex("dice"), Rarity::Common,
-                           left + die * 0.5, buffY, die, 0.0, time);
+        sprites_.drawPetal(canvas, content().petalIndex("dice"), Rarity::Common, left + die * 0.5,
+                           buffY, die, 0.0, time);
         line.align = Align::Left;
         text(canvas, rate, left + die + gap, buffY, line);
     } else {
@@ -735,8 +706,8 @@ void App::drawTrialHud(Canvas& canvas, double time) {
     line.size = 10.0 * kWaveUi;
     if (trial.reviveRemaining > 0.0) {
         text(canvas,
-             "Reviving in " +
-                 std::to_string(static_cast<int>(std::ceil(trial.reviveRemaining))) + "...",
+             "Reviving in " + std::to_string(static_cast<int>(std::ceil(trial.reviveRemaining))) +
+                 "...",
              middle, y + line.size * 0.5, line);
     } else if (trial.phase == TrialPhase::Intermission) {
         text(canvas, "Room cleared - next room incoming", middle, y + line.size * 0.5, line);
@@ -750,8 +721,8 @@ void App::drawTrialHud(Canvas& canvas, double time) {
         style.textSize = 12.0 * kWaveUi;
         const Vec2 mouse{window_.mouseX(), window_.mouseY()};
         button(canvas, trialStartButton_, "Start Room " + std::to_string(trial.chamber),
-               hit(trialStartButton_, mouse), window_.mouseDown(MouseButton::Left) &&
-                   hit(trialStartButton_, mouse), style);
+               hit(trialStartButton_, mouse),
+               window_.mouseDown(MouseButton::Left) && hit(trialStartButton_, mouse), style);
     }
 }
 
@@ -770,9 +741,7 @@ void App::drawDeathCard(Canvas& canvas, double time) {
     text(canvas, "You were destroyed by:", card.destroyedBy.x, card.destroyedBy.y, line);
 
     line.size = kDeathKillerSize;
-    const std::string killer = net_.killerName().empty()
-        ? "A mysterious entity"
-        : net_.killerName();
+    const std::string killer = net_.killerName().empty() ? "A mysterious entity" : net_.killerName();
     text(canvas, killer, card.killer.x, card.killer.y, line);
 
     // In the skin the body died in: the corpse's own, which is the one this
@@ -780,8 +749,7 @@ void App::drawDeathCard(Canvas& canvas, double time) {
     std::string skinId = net_.equippedSkinId();
     const auto body = net_.view().entities().find(net_.view().self().netId);
     if (body != net_.view().entities().end()) skinId = body->second.equippedSkinId;
-    drawDeathFlower(canvas, renderer_, sprites_, net_.profile().loadout, skinId, card.flower,
-                    time);
+    drawDeathFlower(canvas, renderer_, sprites_, net_.profile().loadout, skinId, card.flower, time);
 
     const bool pressing = window_.mouseDown(MouseButton::Left);
     const bool overContinue = hit(card.continueBox, mouse);
@@ -790,8 +758,7 @@ void App::drawDeathCard(Canvas& canvas, double time) {
     continueStyle.outlineWidth = kDeathContinueRim;
     continueStyle.radius = kDeathContinueRadius;
     continueStyle.textSize = kDeathContinueTextSize;
-    button(canvas, card.continueBox, "Continue", overContinue, overContinue && pressing,
-           continueStyle);
+    button(canvas, card.continueBox, "Continue", overContinue, overContinue && pressing, continueStyle);
 
     const bool overClose = hit(card.closeBox, mouse);
     ButtonStyle closeStyle;
@@ -800,6 +767,39 @@ void App::drawDeathCard(Canvas& canvas, double time) {
     closeStyle.radius = kDeathCloseRadius;
     closeStyle.textSize = kDeathCloseTextSize;
     button(canvas, card.closeBox, "Close", overClose, overClose && pressing, closeStyle);
+}
+
+bool App::LootOrder::operator()(const BoostView::Stack& a, const BoostView::Stack& b) const {
+    if (a.second != b.second) return rarityIndex(a.second) > rarityIndex(b.second);
+    const auto& left = content().petal(a.first).name;
+    const auto& right = content().petal(b.first).name;
+    return left != right ? left < right : a.first < b.first;
+}
+
+void App::applyLootAdjustments() {
+    auto& pending = net_.boost().pendingLoot;
+    for (auto it = pending.begin(); it != pending.end();) {
+        auto& [key, delta] = *it;
+        if (delta > 0 && key.first < content().petalCount()) {
+            auto& count = runLoot_[key];
+            count += static_cast<std::uint32_t>(std::min<std::int64_t>(delta, UINT32_MAX - count));
+        } else if (delta < 0) {
+            const auto stack = key.first < content().petalCount() ? runLoot_.find(key) : runLoot_.end();
+            if (stack != runLoot_.end()) {
+                auto& count = stack->second;
+                const auto taken = -std::max<std::int64_t>(delta, -static_cast<std::int64_t>(count));
+                count -= static_cast<std::uint32_t>(taken);
+                delta += taken;
+                if (!count) runLoot_.erase(stack);
+            }
+            // A pickup can arrive a frame after its adjustment.
+            if (delta < 0) {
+                ++it;
+                continue;
+            }
+        }
+        it = pending.erase(it);
+    }
 }
 
 void App::tallyRunLoot() {
@@ -816,14 +816,8 @@ void App::tallyRunLoot() {
         const auto petal = static_cast<std::uint16_t>(event.amount);
         if (petal >= content().petalCount()) continue;
         const Rarity rarity = clampRarity(static_cast<int>(event.flag));
-        const auto found = std::find_if(runLoot_.begin(), runLoot_.end(), [&](const RunLoot& l) {
-            return l.petalIndex == petal && l.rarity == rarity;
-        });
-        if (found == runLoot_.end()) {
-            runLoot_.push_back({petal, rarity, 1});
-        } else if (found->count < UINT32_MAX) {
-            ++found->count;
-        }
+        auto& count = runLoot_[{petal, rarity}];
+        if (count < UINT32_MAX) ++count;
     }
 }
 
@@ -838,9 +832,9 @@ constexpr double kRunLootTile = 50.0;
 constexpr double kRunLootPitch = 60.0;
 constexpr double kRunLootSide = 30.0;
 constexpr double kRunLootMargin = 10.0;
-constexpr double kRunLootTitleY = 33.0;   ///< middle of the title, from the panel top
+constexpr double kRunLootTitleY = 33.0; ///< middle of the title, from the panel top
 constexpr double kRunLootTitleSize = 24.0;
-constexpr double kRunLootGridY = 65.0;    ///< top of the first row, from the panel top
+constexpr double kRunLootGridY = 65.0; ///< top of the first row, from the panel top
 constexpr double kRunLootBottom = 20.0;
 constexpr double kRunLootRadius = 6.0;
 constexpr double kRunLootShade = 0.55;
@@ -853,36 +847,25 @@ constexpr double kRunLootFloor = 260.0;
 void App::drawRunLoot(Canvas& canvas, double time) {
     if (runLoot_.empty()) return;
 
-    // Rarest first, then by name -- the screenshot's order.
-    std::vector<RunLoot> shown = runLoot_;
-    std::sort(shown.begin(), shown.end(), [](const RunLoot& a, const RunLoot& b) {
-        if (a.rarity != b.rarity) return rarityIndex(a.rarity) > rarityIndex(b.rarity);
-        const std::string& an = content().petal(a.petalIndex).name;
-        const std::string& bn = content().petal(b.petalIndex).name;
-        if (an != bn) return an < bn;
-        return a.petalIndex < b.petalIndex;
-    });
-
     const double width = kRunLootSide * 2.0 + kRunLootTile * kRunLootColumns +
                          (kRunLootPitch - kRunLootTile) * (kRunLootColumns - 1);
     const double left = canvas.width() - kRunLootMargin - width;
     const double top = kRunLootMargin;
-    const int fitRows = std::max(
-        1, static_cast<int>((canvas.height() - kRunLootFloor - top - kRunLootGridY +
-                             (kRunLootPitch - kRunLootTile)) / kRunLootPitch));
-    const int wantRows = (static_cast<int>(shown.size()) + kRunLootColumns - 1) / kRunLootColumns;
+    const int fitRows = std::max(1, static_cast<int>((canvas.height() - kRunLootFloor - top -
+                                                      kRunLootGridY + (kRunLootPitch - kRunLootTile)) /
+                                                     kRunLootPitch));
+    const int wantRows = (static_cast<int>(runLoot_.size()) + kRunLootColumns - 1) / kRunLootColumns;
     const int rows = std::min(wantRows, fitRows);
-    shown.resize(std::min(shown.size(), static_cast<std::size_t>(rows * kRunLootColumns)));
-    const double height = kRunLootGridY + rows * kRunLootPitch -
-                          (kRunLootPitch - kRunLootTile) + kRunLootBottom;
+    auto next = runLoot_.begin();
+    const double height =
+        kRunLootGridY + rows * kRunLootPitch - (kRunLootPitch - kRunLootTile) + kRunLootBottom;
 
     // Fades with the card's slide, so it leaves with it on Close.
     canvas.setGlobalAlpha(static_cast<float>(std::clamp(deathCardSlide_, 0.0, 1.0)));
     setFill(canvas, 0x000000u, kRunLootShade);
     canvas.beginPath();
-    canvas.roundRect(static_cast<float>(left), static_cast<float>(top),
-                     static_cast<float>(width), static_cast<float>(height),
-                     static_cast<float>(kRunLootRadius));
+    canvas.roundRect(static_cast<float>(left), static_cast<float>(top), static_cast<float>(width),
+                     static_cast<float>(height), static_cast<float>(kRunLootRadius));
     canvas.fill();
 
     TextStyle title;
@@ -892,20 +875,19 @@ void App::drawRunLoot(Canvas& canvas, double time) {
 
     for (int row = 0; row < rows; ++row) {
         const int first = row * kRunLootColumns;
-        const int inRow = std::min(kRunLootColumns, static_cast<int>(shown.size()) - first);
+        const int inRow = std::min(kRunLootColumns, static_cast<int>(runLoot_.size()) - first);
         const double rowWidth = kRunLootTile * inRow + (kRunLootPitch - kRunLootTile) * (inRow - 1);
         const double rowLeft = left + (width - rowWidth) * 0.5;
         const double rowTop = top + kRunLootGridY + row * kRunLootPitch;
         for (int i = 0; i < inRow; ++i) {
-            const RunLoot& loot = shown[static_cast<std::size_t>(first + i)];
+            const auto& [stack, count] = *next++;
             ItemTile tile;
-            tile.petalIndex = loot.petalIndex;
-            tile.rarity = loot.rarity;
-            if (loot.count > 1) tile.badge = "x" + stackCountText(loot.count);
+            tile.petalIndex = stack.first;
+            tile.rarity = stack.second;
+            if (count > 1) tile.badge = "x" + stackCountText(count);
             tile.timeSeconds = time;
             drawItemTile(canvas, sprites_,
-                         Rect{rowLeft + i * kRunLootPitch, rowTop, kRunLootTile, kRunLootTile},
-                         tile);
+                         Rect{rowLeft + i * kRunLootPitch, rowTop, kRunLootTile, kRunLootTile}, tile);
         }
     }
     canvas.setGlobalAlpha(1.0f);

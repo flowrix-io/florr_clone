@@ -49,7 +49,7 @@ class ContentRegistry;
 inline constexpr double kMobPictureTilt = -3.0 * kPi / 4.0;
 
 class SpriteCache {
-public:
+  public:
     /// Compiles every mob and petal image in `content`, and remembers
     /// `dataDir` as where tile artwork is staged. Returns false only if
     /// content itself is unusable; an individual sprite that fails to parse is
@@ -109,10 +109,9 @@ public:
     ///
     /// `rarity` is the mob's tier. Only a mob drawn as a petal (`$petal:<id>`)
     /// reads it, to wear that petal's repaint for the tier as the petal does.
-    void drawMob(Canvas&, std::uint16_t index, Rarity rarity, double x, double y,
-                 double diameter, double rotation, double timeSeconds, bool mirrored = false,
-                 double worldRadius = 0.0, Vec2 gaze = {1.0, 0.0},
-                 const MobMotion* motion = nullptr) const;
+    void drawMob(Canvas&, std::uint16_t index, Rarity rarity, double x, double y, double diameter,
+                 double rotation, double timeSeconds, bool mirrored = false, double worldRadius = 0.0,
+                 Vec2 gaze = {1.0, 0.0}, const MobMotion* motion = nullptr) const;
 
     /// Draws mob `index` as a picture inside the square of side `box` centred
     /// on (x, y) -- a bestiary tile's job. Turned by mobPictureTilt and
@@ -129,9 +128,8 @@ public:
     /// `worldRadius` is as for drawMob. The measurement is in multiples of
     /// the drawn radius, which a painter's detail does not move, so it is
     /// taken once whatever radius later calls pass.
-    void drawMobPicture(Canvas&, std::uint16_t index, Rarity rarity, double x, double y,
-                        double box, double diameter, double timeSeconds,
-                        double worldRadius = 0.0) const;
+    void drawMobPicture(Canvas&, std::uint16_t index, Rarity rarity, double x, double y, double box,
+                        double diameter, double timeSeconds, double worldRadius = 0.0) const;
 
     /// How far drawMobPicture's picture of mob `index` reaches along its
     /// longer side, in multiples of the drawn radius -- the same measurement
@@ -158,9 +156,8 @@ public:
     /// `motion` is a petal IN THE WORLD (its clock and its id as the seed);
     /// only a painted petal reads it -- the dice rolls its face from it.
     /// Null is a picture: an icon, a drop, a card.
-    void drawPetal(Canvas&, std::uint16_t index, Rarity rarity, double x, double y,
-                   double diameter, double rotation, double timeSeconds,
-                   const MobMotion* motion = nullptr) const;
+    void drawPetal(Canvas&, std::uint16_t index, Rarity rarity, double x, double y, double diameter,
+                   double rotation, double timeSeconds, const MobMotion* motion = nullptr) const;
 
     /// True when the sprite compiled; false when the fallback disc is used.
     bool mobDrawable(std::uint16_t index) const;
@@ -218,7 +215,7 @@ public:
         petalCoverage_.assign(petalCoverage_.size(), 0.0);
     }
 
-private:
+  private:
     struct Sprite {
         std::shared_ptr<SvgDocument> document;
         /// The same document in a summon's colours (kPetBodyColor), drawn in
@@ -246,9 +243,9 @@ private:
         struct LoadedVolley {
             std::uint16_t ammo = 0;
             int count = 1;
-            double spacing = 0.0;  ///< radians between neighbouring stings
-            double length = 0.0;   ///< each sting's drawn length
-            double muzzle = 0.0;   ///< body centre to each sting's centre
+            double spacing = 0.0; ///< radians between neighbouring stings
+            double length = 0.0;  ///< each sting's drawn length
+            double muzzle = 0.0;  ///< body centre to each sting's centre
         };
         std::optional<LoadedVolley> volley;
         /// The mob's or petal's own `color`, which is both what a painter
@@ -264,9 +261,9 @@ private:
         bool blank = false;
     };
 
-    void draw(Canvas&, const Sprite&, double x, double y, double diameter,
-              double rotation, double timeSeconds, bool mirrored, double worldRadius,
-              Vec2 gaze = {1.0, 0.0}, const MobMotion* motion = nullptr) const;
+    void draw(Canvas&, const Sprite&, double x, double y, double diameter, double rotation,
+              double timeSeconds, bool mirrored, double worldRadius, Vec2 gaze = {1.0, 0.0},
+              const MobMotion* motion = nullptr) const;
 
     /// Parses one optional document, recording a warning instead of failing.
     std::shared_ptr<SvgDocument> compileArt(const std::string& source, const std::string& label);
@@ -304,17 +301,16 @@ private:
 
     /// build()'s steps: one artwork into `out`, one petal's sprites (its
     /// repaints too), and one mob's sprite.
-    void compileSprite(const std::string& source, std::uint32_t colorRgba,
-                       const std::string& label, Sprite& out);
+    void compileSprite(const std::string& source, std::uint32_t colorRgba, const std::string& label,
+                       Sprite& out);
     void compilePetal(const ContentRegistry& content, std::size_t index);
     void compileMob(const ContentRegistry& content, std::size_t index);
 
     /// draw() for mob `index` at `rarity`, except that a mob the world
     /// renderer paints (rendererDrawn) goes to the installed RendererPainter.
-    void drawMobSprite(Canvas&, std::uint16_t index, Rarity rarity, double x, double y,
-                       double diameter, double rotation, double timeSeconds, bool mirrored,
-                       double worldRadius, Vec2 gaze = {1.0, 0.0},
-                       const MobMotion* motion = nullptr) const;
+    void drawMobSprite(Canvas&, std::uint16_t index, Rarity rarity, double x, double y, double diameter,
+                       double rotation, double timeSeconds, bool mirrored, double worldRadius,
+                       Vec2 gaze = {1.0, 0.0}, const MobMotion* motion = nullptr) const;
 
     /// Set by the world renderer, which owns the flower drawing; mutable
     /// because installing it changes no picture this cache holds.
@@ -327,9 +323,9 @@ private:
     mutable std::vector<PictureBounds> mobPictureBounds_;
     mutable double mobBakeBelow_ = 0.0;
     /// drawMobSprite's baked path; false when it drew nothing.
-    bool drawMobBaked(Canvas&, std::uint16_t index, Rarity rarity, double x, double y,
-                      double diameter, double rotation, bool mirrored, double worldRadius,
-                      Vec2 gaze, const MobMotion& motion) const;
+    bool drawMobBaked(Canvas&, std::uint16_t index, Rarity rarity, double x, double y, double diameter,
+                      double rotation, bool mirrored, double worldRadius, Vec2 gaze,
+                      const MobMotion& motion) const;
     std::vector<Sprite> petals_;
     /// Per petal, filled on first use by petalCoverage(); 0 is "not yet".
     mutable std::vector<double> petalCoverage_;

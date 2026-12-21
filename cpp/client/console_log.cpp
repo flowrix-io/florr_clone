@@ -32,7 +32,8 @@ void clientLog(LogLevel level, const char* format, ...) {
     std::lock_guard<std::mutex> lock(consoleMutex());
     std::deque<ConsoleLine>& lines = consoleStore();
     lines.push_back(ConsoleLine{buffer, level, std::chrono::steady_clock::now()});
-    while (lines.size() > kMaxConsoleLines) lines.pop_front();
+    while (lines.size() > kMaxConsoleLines)
+        lines.pop_front();
 }
 
 std::vector<ConsoleLine> consoleLines() {

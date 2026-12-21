@@ -157,8 +157,7 @@ void layoutRun(Grid& grid, const std::vector<Cell>& entries, double left, double
                double& y) {
     if (entries.empty()) return;
     const int rows = static_cast<int>((entries.size() + kColumns - 1) / kColumns);
-    const int lastRowCount =
-        static_cast<int>(entries.size()) - (rows - 1) * kColumns;
+    const int lastRowCount = static_cast<int>(entries.size()) - (rows - 1) * kColumns;
     const double fullWidth = kColumns * kCellSize + (kColumns - 1) * kCellGap;
     const double fullStart = left + (innerWidth - fullWidth) * 0.5;
     const double lastWidth = lastRowCount * kCellSize + (lastRowCount - 1) * kCellGap;
@@ -184,8 +183,8 @@ void layoutRun(Grid& grid, const std::vector<Cell>& entries, double left, double
 /// carries a petal index alone. Mobs drop no consumables, and the TypeScript
 /// build's speed boosts, health potions and shields became powder, roses and
 /// shells where an account loads (server/db.cpp).
-Grid buildGrid(const Profile& profile, const ClientSettings& settings, double innerWidth,
-               bool stacked, const std::string& needle) {
+Grid buildGrid(const Profile& profile, const ClientSettings& settings, double innerWidth, bool stacked,
+               const std::string& needle) {
     Grid grid;
     double y = kGridTopPad;
 
@@ -242,8 +241,8 @@ Grid buildGrid(const Profile& profile, const ClientSettings& settings, double in
 ///
 /// Local rather than ui::scrollbar(), whose rounded, tracked, opaque bar is
 /// what the other panels are drawn with. This one has no track at all.
-void scrollThumb(Canvas& canvas, Rect panel, double contentTop, double visibleH,
-                 double contentHeight, double scroll) {
+void scrollThumb(Canvas& canvas, Rect panel, double contentTop, double visibleH, double contentHeight,
+                 double scroll) {
     if (contentHeight <= visibleH || visibleH <= 0) return;
     const double travel = contentHeight - visibleH;
     const double thumbHeight = std::max(kThumbMinHeight, visibleH * (visibleH / contentHeight));
@@ -373,13 +372,13 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         // before the pet comes out (PetalSystem's actionIntervalMillis: the
         // petal's own unscaled reload times petSummonIntervalScale), so an
         // egg reads "5s + 0.5s". A shooter's is its arm delay: "2s + 0.5s".
-        const double charge =
-            config.id == "dark_mark"                 ? darkMarkActivationMillis(rarity)
-            : stats.mana > 0.0                       ? stats.manaChargeMillis
-            : (stats.heal > 0.0 || stats.shield > 0.0) ? stats.healChargeMillis
-            : config.hatchesPets() ? stats.reloadMillis * config.petSummonIntervalScale
-            : config.projectile.present ? config.projectile.armMillis
-                                   : 0.0;
+        const double charge = config.id == "dark_mark" ? darkMarkActivationMillis(rarity)
+                              : stats.mana > 0.0       ? stats.manaChargeMillis
+                              : (stats.heal > 0.0 || stats.shield > 0.0) ? stats.healChargeMillis
+                              : config.hatchesPets()
+                                  ? stats.reloadMillis * config.petSummonIntervalScale
+                              : config.projectile.present ? config.projectile.armMillis
+                                                          : 0.0;
         if (charge > 0.0) reload += " + " + reloadSeconds(charge);
         title.badges.push_back({reload, kPaper, TooltipIcon::Reload});
     }
@@ -392,13 +391,22 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         // the crown is.
         std::string description = config.description;
         if (rarity == Rarity::Admin) {
-            if (config.id == "glitch") description = "Fully heals touched mobs. Healing lockouts still apply.";
-            else if (config.id == "powder") description = "Grants extreme movement speed.";
-            else if (config.id == "magic_orb") description = "Grants unlimited mana while equipped. Mana stays full and abilities cost no mana.";
-            else if (config.id == "cursor") description = "Admins: hold left-click to drag mobs or non-admin players. Release to let go. Players are protected while held and briefly after release. Requires spawn privileges.";
-            else if (config.id == "faster") description = "Rapidly spins petals in a stable orbit.";
-            else if (config.id == "pincer") description = "Slows mobs to 5% movement speed for an extended duration.";
-            else if (config.id == "web") description = "Creates a huge, long-lasting web that slows mobs to 5% movement speed.";
+            if (config.id == "glitch")
+                description = "Fully heals touched mobs. Healing lockouts still apply.";
+            else if (config.id == "powder")
+                description = "Grants extreme movement speed.";
+            else if (config.id == "magic_orb")
+                description =
+                    "Grants unlimited mana while equipped. Mana stays full and abilities cost no mana.";
+            else if (config.id == "cursor")
+                description =
+                    "Admins: hold left-click to drag mobs or non-admin players. Release to let go. Players are protected while held and briefly after release. Requires spawn privileges.";
+            else if (config.id == "faster")
+                description = "Rapidly spins petals in a stable orbit.";
+            else if (config.id == "pincer")
+                description = "Slows mobs to 5% movement speed for an extended duration.";
+            else if (config.id == "web")
+                description = "Creates a huge, long-lasting web that slows mobs to 5% movement speed.";
         }
         // The triangle's description is its numbers: what each other one
         // worn adds to it at this tier (triangleStackScale).
@@ -410,7 +418,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         }
         if (config.id == "icosahedron") {
             description += "\nRicochets through up to " + std::to_string(icosahedronMaxHits(rarity)) +
-                " mobs. The second target can be anywhere in the same realm.";
+                           " mobs. The second target can be anywhere in the same realm.";
         }
         static const std::string kRaritySlot = "{rarity}";
         // The crown's is the tier of the Basic it lends, which for the
@@ -469,8 +477,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     if (petalHitsHarderAlone(config)) {
         const double alone = damage * kBeanAloneDamageScale;
         hit.text = damageLabel + abbreviate(damage) + " (" + abbreviate(alone) + " when alone)";
-        hit.altText =
-            damageLabel + exactNumber(damage) + " (" + exactNumber(alone) + " when alone)";
+        hit.altText = damageLabel + exactNumber(damage) + " (" + exactNumber(alone) + " when alone)";
     }
     // Blueberries land every hit as lightning: florr's
     // Petal/Attribute/Damage/Lightning, "Damage: X (lightning)" with the
@@ -504,8 +511,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         hit.labelColor = kStatHealth;
     }
     if (config.damageFromMobBody) {
-        const double share = config.projectileReflection.present
-                                 ? stats.reflectionBodyMultiplier : 1.0;
+        const double share = config.projectileReflection.present ? stats.reflectionBodyMultiplier : 1.0;
         hit.text = damageLabel + percentNumber(share) + "% of target mob's body damage";
         hit.altText = hit.text;
         hit.labelColor = kStatDamage;
@@ -552,11 +558,10 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         }
         // Every other strike -- the glitch lightning's, a battery's, a
         // capacitor's, a lightning cutter's -- lands on everything in reach.
-        if (config.id == "glitch_lightning" || config.id == "battery" ||
-            config.id == "capacitor" || config.id == "lightning_cutter") {
-            TooltipLine reach{"Targets: All within " +
-                                  abbreviate(kLightningRadius * adminReachScale(rarity)),
-                              12.0};
+        if (config.id == "glitch_lightning" || config.id == "battery" || config.id == "capacitor" ||
+            config.id == "lightning_cutter") {
+            TooltipLine reach{
+                "Targets: All within " + abbreviate(kLightningRadius * adminReachScale(rarity)), 12.0};
             reach.alpha = 0.56;
             reach.labelColor = kStatGeneric;
             lines.push_back(reach);
@@ -579,11 +584,11 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     if (hasPoison) {
         // Summed over the slot's pieces, like the damage row: a bunch of
         // grapes poisons with all four.
-        const double perSecond = stats.poisonPerSecond * skills.poisonScale() *
-                                 elementalHit.forPoison().scale * pieces;
+        const double perSecond =
+            stats.poisonPerSecond * skills.poisonScale() * elementalHit.forPoison().scale * pieces;
         const double total = perSecond * stats.poisonDurationMillis / 1000.0;
-        const std::string label = typed ? std::string(element.name) + " elemental damage over time: "
-                                        : "Poison: ";
+        const std::string label =
+            typed ? std::string(element.name) + " elemental damage over time: " : "Poison: ";
         const auto format = [&](bool exact) {
             const auto number = [&](double value) {
                 if (typed) return elementalNumber(value, exact);
@@ -638,9 +643,8 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
 
     // Relic. The whole petal is this one number.
     if (petalSharesFlowerDamage(config)) {
-        TooltipLine bonus{"Flower Health: +" +
-                              exactNumber((stats.modifiers.maxHealth - 1.0) * 100.0) + "%",
-                          12.0};
+        TooltipLine bonus{
+            "Flower Health: +" + exactNumber((stats.modifiers.maxHealth - 1.0) * 100.0) + "%", 12.0};
         bonus.alpha = 0.56;
         bonus.labelColor = kStatHealth;
         lines.push_back(bonus);
@@ -657,8 +661,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
 
     // Amulet. florr's own line, and the whole of what the petal does.
     if (stats.overhealShield > 0.0) {
-        TooltipLine convert{"Overheal Conversion: +" + exactNumber(stats.overhealShield * 100.0) +
-                                "%",
+        TooltipLine convert{"Overheal Conversion: +" + exactNumber(stats.overhealShield * 100.0) + "%",
                             12.0};
         convert.alpha = 0.56;
         convert.labelColor = kStatGeneric;
@@ -685,11 +688,9 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // Both carry the Healing talent, as the server applies it to both.
     {
         const double talent = skills.effectScale(SkillId::Healing);
-        const auto healLine = [&](const std::string& label, double amount,
-                                  const std::string& unit) {
+        const auto healLine = [&](const std::string& label, double amount, const std::string& unit) {
             const bool small = amount < 1000.0;
-            TooltipLine line{label + (small ? oneDecimal(amount) : abbreviate(amount)) + unit,
-                             12.0};
+            TooltipLine line{label + (small ? oneDecimal(amount) : abbreviate(amount)) + unit, 12.0};
             line.alpha = 0.56;
             line.labelColor = kStatHeal;
             line.altText = label + (small ? oneDecimal(amount) : exactNumber(amount)) + unit;
@@ -731,9 +732,8 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
 
     // Disc, florr's line, and the whole of what the petal does.
     if (stats.collisionResist > 0.0) {
-        TooltipLine resist{"Collision Damage Resistance: +" +
-                               percentNumber(stats.collisionResist) + "%",
-                           12.0};
+        TooltipLine resist{
+            "Collision Damage Resistance: +" + percentNumber(stats.collisionResist) + "%", 12.0};
         resist.alpha = 0.56;
         resist.labelColor = kStatGeneric;
         lines.push_back(resist);
@@ -824,8 +824,8 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         reflect.alpha = 0.56;
         reflect.labelColor = kStatReflection;
         lines.push_back(reflect);
-        TooltipLine damage{"Reflected Damage: " +
-                               exactNumber(stats.reflectionDamageMultiplier * 100.0) + "%", 12.0};
+        TooltipLine damage{
+            "Reflected Damage: " + exactNumber(stats.reflectionDamageMultiplier * 100.0) + "%", 12.0};
         damage.alpha = 0.56;
         damage.labelColor = kStatReflection;
         lines.push_back(damage);
@@ -842,8 +842,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // fixed point -- an attacker of this card's own tier -- and the
     // description says how the rest of the ladder runs from there.
     if (stats.modifiers.damageReflection > 0.0) {
-        TooltipLine reflect{"Reflection: " +
-                                exactNumber(stats.modifiers.damageReflection * 100.0) +
+        TooltipLine reflect{"Reflection: " + exactNumber(stats.modifiers.damageReflection * 100.0) +
                                 "% vs " + rarityLabel(rarity),
                             12.0};
         reflect.alpha = 0.56;
@@ -875,12 +874,12 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
     // stick) also gets it spelled out beside its lifetime.
     if (config.hatchesPets() && config.petSummonIntervalScale != 1.0 &&
         config.petLifetimeMillis > 0.0) {
-        TooltipLine every{"Spawn Time: " +
-                              exactNumber(std::round(stats.reloadMillis *
-                                                     config.petSummonIntervalScale / 100.0) /
-                                          10.0) +
-                              "s",
-                          12.0};
+        TooltipLine every{
+            "Spawn Time: " +
+                exactNumber(std::round(stats.reloadMillis * config.petSummonIntervalScale / 100.0) /
+                            10.0) +
+                "s",
+            12.0};
         every.alpha = 0.56;
         every.labelColor = kStatDuration;
         lines.push_back(every);
@@ -922,10 +921,12 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         power.altText = "Damage / mana: " + exactNumber(coefficient);
         lines.push_back(power);
         TooltipLine cost{"Mana cost: 50% of current mana", 12.0};
-        cost.alpha = 0.56; cost.labelColor = kStatMana;
+        cost.alpha = 0.56;
+        cost.labelColor = kStatMana;
         lines.push_back(cost);
         TooltipLine targets{"Lightning targets: 7", 12.0};
-        targets.alpha = 0.56; targets.labelColor = kStatLightning;
+        targets.alpha = 0.56;
+        targets.labelColor = kStatLightning;
         lines.push_back(targets);
     }
 
@@ -983,8 +984,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             statLine("Pickup Range: +" + abbreviate(mods.magnetism), kStatGeneric);
         }
         if (mods.petalAttractionRadius > 0.0) {
-            statLine("Attraction Range: +" + abbreviate(mods.petalAttractionRadius),
-                     kStatGeneric);
+            statLine("Attraction Range: +" + abbreviate(mods.petalAttractionRadius), kStatGeneric);
         }
         // Vision: how many times as much world the bar shows with it on, the
         // same figure the camera applies (petalCameraZoom).
@@ -1011,13 +1011,11 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             statLine("Heal Block: " + seconds(stats.noHealDurationMillis), kStatDanger);
         }
         if (stats.slowFactor < 1.0 && stats.slowDurationMillis > 0.0) {
-            statLine("Slow: " + change(stats.slowFactor) + " for " +
-                         seconds(stats.slowDurationMillis),
+            statLine("Slow: " + change(stats.slowFactor) + " for " + seconds(stats.slowDurationMillis),
                      kStatDuration);
         }
         if (stats.spongeDamageDurationMillis > 0.0) {
-            statLine("Damage Spread: " + seconds(stats.spongeDamageDurationMillis),
-                     kStatDuration);
+            statLine("Damage Spread: " + seconds(stats.spongeDamageDurationMillis), kStatDuration);
         }
         if (stats.webRadius > 0.0) {
             statLine("Web Radius: " + abbreviate(stats.webRadius), kStatGeneric);
@@ -1063,8 +1061,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
                        kStatGeneric);
         }
         if (config.id == "battery") {
-            const double base = stats.damage > 0.0 ? stats.damage
-                                                   : kLightningFallbackDamage * strength;
+            const double base = stats.damage > 0.0 ? stats.damage : kLightningFallbackDamage * strength;
             const double strike = config.elementalDamage ? stats.damage : base * kBatteryStrikeScale;
             if (typed) {
                 addElementalDamage(strike, " per discharge");
@@ -1085,28 +1082,28 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             }
         }
         if (config.id == "raindrop") {
-            const double radius = (kRaindropAuraBaseRadius +
-                                   ladderIndex(rarity) * kRaindropAuraRadiusPerRarity) * reach;
+            const double radius =
+                (kRaindropAuraBaseRadius + ladderIndex(rarity) * kRaindropAuraRadiusPerRarity) * reach;
             effectLine("Aura: every " + secs(kRaindropAuraDamageIntervalMillis) + ", radius " +
                            abbreviate(radius),
                        kStatGeneric);
         }
         if (config.radiation.present) {
-            const double interval = config.radiation.intervalMillis *
-                                    (rarity == Rarity::Admin ? 0.5 : 1.0);
+            const double interval =
+                config.radiation.intervalMillis * (rarity == Rarity::Admin ? 0.5 : 1.0);
             effectLine("Pulse: every " + secs(interval) + ", radius " +
                            abbreviate(config.radiation.radius * reach),
                        kStatGeneric);
             const double bite = pieceDamage * config.radiation.selfPoisonScale;
-            if (rarity != Rarity::Admin && bite > 0.0 &&
-                config.radiation.poisonDurationMillis > 0.0) {
+            if (rarity != Rarity::Admin && bite > 0.0 && config.radiation.poisonDurationMillis > 0.0) {
                 effectLine("Self Poison: " + fineNumber(bite) + "/s for " +
                                secs(config.radiation.poisonDurationMillis),
                            kStatDanger);
             }
         }
         if (config.id == "blood_leaf") {
-            const double base = config.elementalDamage ? stats.damage : kBloodLeafBlastDamage * strength;
+            const double base =
+                config.elementalDamage ? stats.damage : kBloodLeafBlastDamage * strength;
             if (typed) {
                 addElementalDamage(base, " per blast");
                 effectLine("Blast Radius: " + abbreviate(stats.size * reach * kExplosionRadiusPerSize),
@@ -1124,12 +1121,10 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             }
         }
         if (config.id == "blood_stinger" && rarity != Rarity::Admin) {
-            effectLine("Self Damage: " + abbreviate(kBloodStingerSelfDamage * strength),
-                       kStatDanger);
+            effectLine("Self Damage: " + abbreviate(kBloodStingerSelfDamage * strength), kStatDanger);
         }
         if (stats.webRadius > 0.0) {
-            const double slow =
-                rarity == Rarity::Admin ? kAdminWebSlowFactor : kWebSlowFactor;
+            const double slow = rarity == Rarity::Admin ? kAdminWebSlowFactor : kWebSlowFactor;
             effectLine("Web Slow: -" + exactNumber((1.0 - slow) * 100.0) + "% for " +
                            secs(kWebLifetimeSeconds * 1000.0 * reach),
                        kStatDuration);
@@ -1151,8 +1146,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
                                   : std::max(1, config.projectile.count);
             if (shots > 1) effectLine("Shots: " + std::to_string(shots), kStatGeneric);
             if (config.projectile.summonMax > 0) {
-                effectLine("Max Summons: " + std::to_string(config.projectile.summonMax),
-                           kStatGeneric);
+                effectLine("Max Summons: " + std::to_string(config.projectile.summonMax), kStatGeneric);
             }
         }
 
@@ -1167,14 +1161,15 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             // A squad hatches three at apex (an egg five, a universal egg ten)
             // and three times over at Admin; the flower's crack is always its
             // fixed three.
-            const int multiple =
-                scaled ? (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1) : 1;
-            effectLine("Pets: " + std::to_string(count * multiple + (scaled ? stats.extraPets : 0)) + "x " +
-                           rarityLabel(petTier) + " " + mob.name,
+            const int multiple = scaled ? (apex ? apexPetCountFor(config.id, rarity) : 1) *
+                                              (rarity == Rarity::Admin ? 3 : 1)
+                                        : 1;
+            effectLine("Pets: " + std::to_string(count * multiple + (scaled ? stats.extraPets : 0)) +
+                           "x " + rarityLabel(petTier) + " " + mob.name,
                        kStatGeneric);
             const double ladder = petalStatScale(petTier) * strengthBoost(rarity);
-            const double hp = mob.health * ladder * mob.petHealthScale *
-                              skills.healthScale(SkillId::PetHealth);
+            const double hp =
+                mob.health * ladder * mob.petHealthScale * skills.healthScale(SkillId::PetHealth);
             // The summoning petal's own scale on top (PetalConfig::petDamageScale).
             const double bite = mob.damage * ladder * mob.petDamageScale * config.petDamageScale;
             effectLine("Pet HP: " + abbreviate(hp), kStatHealth, "Pet HP: " + exactNumber(hp));
@@ -1183,13 +1178,14 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         };
         if (config.petMobRandom) {
             const bool apex = ladderRarity(rarity) == Rarity::Apex;
-            const int multiple = (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1);
+            const int multiple =
+                (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1);
             const int least = std::max(0, config.petCount);
-            effectLine("Pets: " + std::to_string(least * multiple + stats.extraPets) + "-" +
-                           std::to_string(std::max(least, config.petCountMax) * multiple +
-                                          stats.extraPets) +
-                           " random",
-                       kStatGeneric);
+            effectLine(
+                "Pets: " + std::to_string(least * multiple + stats.extraPets) + "-" +
+                    std::to_string(std::max(least, config.petCountMax) * multiple + stats.extraPets) +
+                    " random",
+                kStatGeneric);
         } else if (config.petMobIndex != kInvalidIndex) {
             petLines(config.petMobIndex, std::max(0, config.petCount), true);
         }
@@ -1255,8 +1251,7 @@ bool InventoryPanel::render(MenuContext& ctx) {
                          kControlsHeight};
     const double searchX = panel.x + kControlsPad + kToggleHitWidth;
     const Rect searchRect{searchX, panel.y + kControlsY,
-                          std::max(60.0, panel.right() - kControlsRightPad - searchX),
-                          kControlsHeight};
+                          std::max(60.0, panel.right() - kControlsRightPad - searchX), kControlsHeight};
 
     // Eased rather than snapped: the toggle is the only animated control on
     // the panel and a hard flip reads as a redraw glitch. The rate matches the
@@ -1269,27 +1264,26 @@ bool InventoryPanel::render(MenuContext& ctx) {
     TextStyle toggleLabel;
     toggleLabel.size = kToggleLabelSize;
     toggleLabel.roundJoin = true;
-    text(canvas, "Stack", toggleBoxRect.right() + 5.0,
-         toggleBoxRect.y + kToggleBoxSize * 0.5 + 1.0, toggleLabel);
+    text(canvas, "Stack", toggleBoxRect.right() + 5.0, toggleBoxRect.y + kToggleBoxSize * 0.5 + 1.0,
+         toggleLabel);
 
     // No placeholder: the browser's field is a bare white box until it is typed
     // into, and a grey "Search" there reads as a value the filter is applying.
-    inputField(canvas, searchRect, search_, "", searchField_.focused, ctx.timeSeconds,
-               &searchField_);
+    inputField(canvas, searchRect, search_, "", searchField_.focused, ctx.timeSeconds, &searchField_);
     panelClose(canvas, closeRect, closeRect.contains(mouse));
 
     // --- content -----------------------------------------------------------
     const Rect view{panel.x + kMenuBorder, panel.y + kHeaderHeight, panel.w - kMenuBorder * 2,
                     std::max(0.0, panel.bottom() - (panel.y + kHeaderHeight) - kMenuBorder)};
-    const double visibleH =
-        std::max(0.0, panel.bottom() - (panel.y + kHeaderHeight) - kViewBottomPad);
+    const double visibleH = std::max(0.0, panel.bottom() - (panel.y + kHeaderHeight) - kViewBottomPad);
     const double innerWidth = panel.w - kGridPadding - kGridGutter;
     // Leading and trailing whitespace is dropped before matching: the browser
     // trims the field's value, so a stray space must not filter the grid
     // empty. The shared trim takes spaces, tabs, CRs and LFs, which is every
     // blank this field can hold -- editText lets no other control byte into a
     // single-line field.
-    const Grid grid = buildGrid(profile, ctx.settings, innerWidth, stacked_, trimmed(lowerCase(search_)));
+    const Grid grid =
+        buildGrid(profile, ctx.settings, innerWidth, stacked_, trimmed(lowerCase(search_)));
 
     scroll_.contentHeight = grid.contentHeight;
     scroll_.viewHeight = visibleH;
@@ -1313,16 +1307,14 @@ bool InventoryPanel::render(MenuContext& ctx) {
     if (panel.contains(mouse) && mouse.y >= view.y) {
         for (std::size_t i = 0; i < grid.cells.size(); ++i) {
             const Cell& cell = grid.cells[i];
-            const Rect rect{originX + cell.rect.x, originY + cell.rect.y, cell.rect.w,
-                            cell.rect.h};
+            const Rect rect{originX + cell.rect.x, originY + cell.rect.y, cell.rect.w, cell.rect.h};
             if (!rect.contains(mouse)) continue;
             hovered = static_cast<int>(i);
             hoveredRect = rect;
             break;
         }
     }
-    hoveredPetal_ = hovered >= 0 ? grid.cells[static_cast<std::size_t>(hovered)].petalIndex
-                                 : kNoPetal;
+    hoveredPetal_ = hovered >= 0 ? grid.cells[static_cast<std::size_t>(hovered)].petalIndex : kNoPetal;
 
     canvas.save();
     canvas.beginPath();
@@ -1422,8 +1414,7 @@ bool InventoryPanel::render(MenuContext& ctx) {
     const Rect closeHit = closeButtonHit(panel, ctx.window);
     if (!(ctx.pressed() && (closeHit.contains(mouse) || toggleHit.contains(mouse)))) {
         trackTextMouse(ctx.window, searchField_, searchRect,
-                       inputFieldRun(searchRect, search_, searchField_), search_,
-                       ctx.timeSeconds);
+                       inputFieldRun(searchRect, search_, searchField_), search_, ctx.timeSeconds);
     }
     if (searchField_.focused) {
         ctx.wantsText = true;
@@ -1480,9 +1471,8 @@ bool InventoryPanel::render(MenuContext& ctx) {
 
 namespace ui {
 
-std::vector<TooltipLine> petalTooltip(std::uint16_t petalIndex, Rarity rarity,
-                                      const SkillSet& skills, const ReloadScale& reloadScale,
-                                      double flowerHealth) {
+std::vector<TooltipLine> petalTooltip(std::uint16_t petalIndex, Rarity rarity, const SkillSet& skills,
+                                      const ReloadScale& reloadScale, double flowerHealth) {
     return petalTooltipLines(petalIndex, rarity, skills, reloadScale, flowerHealth);
 }
 

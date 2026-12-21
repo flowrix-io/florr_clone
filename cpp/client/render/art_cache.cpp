@@ -45,8 +45,8 @@ struct Key {
     int width = 0, height = 0;
     int phaseX = 0, phaseY = 0;
     bool operator==(const Key& o) const {
-        return owner == o.owner && variant == o.variant && width == o.width &&
-               height == o.height && phaseX == o.phaseX && phaseY == o.phaseY;
+        return owner == o.owner && variant == o.variant && width == o.width && height == o.height &&
+               phaseX == o.phaseX && phaseY == o.phaseY;
     }
 };
 
@@ -56,8 +56,8 @@ struct KeyHash {
         h ^= std::hash<std::uint64_t>{}(k.variant) + 0x9e3779b9u + (h << 6) + (h >> 2);
         h ^= static_cast<std::size_t>(k.width) * 0x9e3779b9u + (h << 6) + (h >> 2);
         h ^= static_cast<std::size_t>(k.height) * 0x85ebca6bu + (h << 6) + (h >> 2);
-        h ^= static_cast<std::size_t>(k.phaseX * kPhaseBuckets + k.phaseY) * 0xc2b2ae35u +
-             (h << 6) + (h >> 2);
+        h ^= static_cast<std::size_t>(k.phaseX * kPhaseBuckets + k.phaseY) * 0xc2b2ae35u + (h << 6) +
+             (h >> 2);
         return h;
     }
 };
@@ -123,9 +123,9 @@ namespace {
 /// its top-left w x h is blitted: a crop, for a cell of a grid whose cells are
 /// a pixel apart in size (drawCachedArtCell). Never together with
 /// `snapToDevice`, whose blit is the whole padded bitmap.
-bool drawCached(Canvas& canvas, const void* owner, std::uint64_t variant, double x, double y,
-                double w, double h, double bakeBoxW, double bakeBoxH, bool snapToDevice,
-                bool quarterTurns, const std::function<void(Canvas&, int, int)>& paint) {
+bool drawCached(Canvas& canvas, const void* owner, std::uint64_t variant, double x, double y, double w,
+                double h, double bakeBoxW, double bakeBoxH, bool snapToDevice, bool quarterTurns,
+                const std::function<void(Canvas&, int, int)>& paint) {
     if (!(w > 0.0) || !(h > 0.0)) return false;
     // A colour tint (a hit flash) is applied as the styles are set, and a blit
     // sets none: the picture is drawn the long way while one is on.
@@ -215,8 +215,7 @@ bool drawCached(Canvas& canvas, const void* owner, std::uint64_t variant, double
                              static_cast<float>(static_cast<double>(phaseY) / kPhaseBuckets));
         }
         paint(bitmap, bakeW, bakeH);
-        Entry entry{std::move(bitmap),
-                    static_cast<std::size_t>(bakeW + pad) * (bakeH + pad) * 4, 0};
+        Entry entry{std::move(bitmap), static_cast<std::size_t>(bakeW + pad) * (bakeH + pad) * 4, 0};
         c.bytes += entry.bytes;
         ++bakeCount;
         found = c.entries.emplace(key, std::move(entry)).first;
@@ -261,50 +260,47 @@ bool drawCached(Canvas& canvas, const void* owner, std::uint64_t variant, double
 
 } // namespace
 
-bool drawCachedArt(Canvas& canvas, const SvgDocument& art, double x, double y, double w,
-                   double h) {
+bool drawCachedArt(Canvas& canvas, const SvgDocument& art, double x, double y, double w, double h) {
     // Time-dependent ink cannot be baked.
     if (art.animated()) return false;
     bool rendered = true;
     const bool drawn = drawCached(canvas, &art, 0, x, y, w, h, w, h, /*snapToDevice=*/false,
                                   /*quarterTurns=*/true, [&](Canvas& bitmap, int bw, int bh) {
-                                      rendered = art.renderFitted(bitmap, 0.0f, 0.0f,
-                                                                  static_cast<float>(bw),
-                                                                  static_cast<float>(bh), 0.0f);
+                                      rendered =
+                                          art.renderFitted(bitmap, 0.0f, 0.0f, static_cast<float>(bw),
+                                                           static_cast<float>(bh), 0.0f);
                                   });
     return drawn && rendered;
 }
 
-bool drawCachedArtCell(Canvas& canvas, const SvgDocument& art, double x, double y, double w,
-                       double h, double side) {
+bool drawCachedArtCell(Canvas& canvas, const SvgDocument& art, double x, double y, double w, double h,
+                       double side) {
     if (art.animated()) return false;
     bool rendered = true;
-    const bool drawn = drawCached(canvas, &art, 0, x, y, w, h, side, side,
-                                  /*snapToDevice=*/false, /*quarterTurns=*/true,
-                                  [&](Canvas& bitmap, int bw, int bh) {
-                                      rendered = art.renderFitted(bitmap, 0.0f, 0.0f,
-                                                                  static_cast<float>(bw),
-                                                                  static_cast<float>(bh), 0.0f);
-                                  });
+    const bool drawn =
+        drawCached(canvas, &art, 0, x, y, w, h, side, side,
+                   /*snapToDevice=*/false, /*quarterTurns=*/true, [&](Canvas& bitmap, int bw, int bh) {
+                       rendered = art.renderFitted(bitmap, 0.0f, 0.0f, static_cast<float>(bw),
+                                                   static_cast<float>(bh), 0.0f);
+                   });
     return drawn && rendered;
 }
 
-bool drawCachedPicture(Canvas& canvas, const void* owner, std::uint64_t variant, double x,
-                       double y, double w, double h,
-                       const std::function<void(Canvas&)>& paint) {
+bool drawCachedPicture(Canvas& canvas, const void* owner, std::uint64_t variant, double x, double y,
+                       double w, double h, const std::function<void(Canvas&)>& paint) {
     return drawCached(canvas, owner, variant, x, y, w, h, w, h, /*snapToDevice=*/true,
                       /*quarterTurns=*/false, [&](Canvas& bitmap, int bw, int bh) {
-        // The callback draws in the BOX's user space, so the device scale the
-        // bake was sized at goes on first.
-        bitmap.save();
-        bitmap.scale(static_cast<float>(bw / w), static_cast<float>(bh / h));
-        paint(bitmap);
-        bitmap.restore();
-    });
+                          // The callback draws in the BOX's user space, so the device scale the
+                          // bake was sized at goes on first.
+                          bitmap.save();
+                          bitmap.scale(static_cast<float>(bw / w), static_cast<float>(bh / h));
+                          paint(bitmap);
+                          bitmap.restore();
+                      });
 }
 
-bool drawCachedSprite(Canvas& canvas, const void* owner, std::uint64_t variant, double x,
-                      double y, double w, double h, const std::function<void(Canvas&)>& paint) {
+bool drawCachedSprite(Canvas& canvas, const void* owner, std::uint64_t variant, double x, double y,
+                      double w, double h, const std::function<void(Canvas&)>& paint) {
     if (!(w > 0.0) || !(h > 0.0)) return false;
     if (canvas.colorTint().a != 0) return false;
     const std::array<float, 6> m = canvas.currentTransform();
@@ -350,13 +346,19 @@ void resetArtCache() {
     cache().bytes = 0;
 }
 
-void setArtCacheZoomEasing(bool easing) { zoomEasing = easing; }
+void setArtCacheZoomEasing(bool easing) {
+    zoomEasing = easing;
+}
 
-std::size_t artCacheBakeCount() { return bakeCount; }
+std::size_t artCacheBakeCount() {
+    return bakeCount;
+}
 
 #else
 
-bool drawCachedArt(Canvas&, const SvgDocument&, double, double, double, double) { return false; }
+bool drawCachedArt(Canvas&, const SvgDocument&, double, double, double, double) {
+    return false;
+}
 
 bool drawCachedArtCell(Canvas&, const SvgDocument&, double, double, double, double, double) {
     return false;
@@ -372,14 +374,21 @@ bool drawCachedSprite(Canvas&, const void*, std::uint64_t, double, double, doubl
     return false;
 }
 
-void artCacheStats(std::size_t& entries, std::size_t& bytes) { entries = 0; bytes = 0; }
+void artCacheStats(std::size_t& entries, std::size_t& bytes) {
+    entries = 0;
+    bytes = 0;
+}
 
-void resetArtCache() {}
+void resetArtCache() {
+}
 
-void setArtCacheZoomEasing(bool) {}
+void setArtCacheZoomEasing(bool) {
+}
 
-std::size_t artCacheBakeCount() { return 0; }
+std::size_t artCacheBakeCount() {
+    return 0;
+}
 
-#endif   // __EMSCRIPTEN__
+#endif // __EMSCRIPTEN__
 
 } // namespace flix

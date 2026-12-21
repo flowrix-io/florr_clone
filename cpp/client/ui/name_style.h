@@ -21,8 +21,8 @@ void styledName(Canvas&, const std::string& s, double x, double y, const TextSty
                 const NameStyle* style, double timeSeconds);
 
 /// The same, for the byte a body wears (RemoteEntity::nameStyle).
-inline void styledName(Canvas& canvas, const std::string& s, double x, double y,
-                       const TextStyle& base, std::uint8_t worn, double timeSeconds) {
+inline void styledName(Canvas& canvas, const std::string& s, double x, double y, const TextStyle& base,
+                       std::uint8_t worn, double timeSeconds) {
     styledName(canvas, s, x, y, base, nameStyleOf(worn), timeSeconds);
 }
 

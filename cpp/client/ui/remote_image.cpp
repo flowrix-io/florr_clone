@@ -60,17 +60,19 @@ RemoteImage remoteImage(const std::string& url) {
     return out;
 }
 
-void drawRemoteImage(Canvas& canvas, const std::string& url, double x, double y, double w,
-                     double h) {
+void drawRemoteImage(Canvas& canvas, const std::string& url, double x, double y, double w, double h) {
     canvas.drawRemoteImage(entryFor(url).handle, static_cast<float>(x), static_cast<float>(y),
                            static_cast<float>(w), static_cast<float>(h));
 }
 
 #else
 
-RemoteImage remoteImage(const std::string&) { return {}; }
+RemoteImage remoteImage(const std::string&) {
+    return {};
+}
 
-void drawRemoteImage(Canvas&, const std::string&, double, double, double, double) {}
+void drawRemoteImage(Canvas&, const std::string&, double, double, double, double) {
+}
 
 #endif
 

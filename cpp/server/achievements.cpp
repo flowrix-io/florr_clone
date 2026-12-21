@@ -150,29 +150,55 @@ double achievementProgress(const AchievementDef& def, const AchievementStats& st
 
     double value = 0;
     switch (def.goal) {
-        case AchievementGoal::Level:          value = stats.level; break;
-        case AchievementGoal::TotalKills:     value = stats.totalKills; break;
-        case AchievementGoal::KillsAtRarity:  value = fromTier(stats.killsByRarity, def.param); break;
+        case AchievementGoal::Level:
+            value = stats.level;
+            break;
+        case AchievementGoal::TotalKills:
+            value = stats.totalKills;
+            break;
+        case AchievementGoal::KillsAtRarity:
+            value = fromTier(stats.killsByRarity, def.param);
+            break;
         case AchievementGoal::MobKills: {
             const auto it = stats.killsByMob.find(def.mob);
             value = it == stats.killsByMob.end() ? 0 : it->second;
             break;
         }
-        case AchievementGoal::SpeciesKilled:  value = stats.speciesKilled; break;
-        case AchievementGoal::PetalAtRarity:  value = fromTier(stats.petalsByRarity, def.param); break;
-        case AchievementGoal::PetalSpecies:   value = stats.petalSpecies; break;
-        case AchievementGoal::StarsHeld:      value = stats.stars; break;
-        case AchievementGoal::DailyStreak:    value = stats.dailyStreak; break;
-        case AchievementGoal::TalentPoints:   value = stats.talentPointsSpent; break;
-        case AchievementGoal::TrialFloors:    value = stats.trialFloorsCleared; break;
-        case AchievementGoal::MazeLevel:      value = stats.mazeLevel; break;
-        case AchievementGoal::SkinEquipped:   value = stats.skinEquipped ? 1 : 0; break;
-        case AchievementGoal::AchievementsClaimed: value = stats.claimed; break;
+        case AchievementGoal::SpeciesKilled:
+            value = stats.speciesKilled;
+            break;
+        case AchievementGoal::PetalAtRarity:
+            value = fromTier(stats.petalsByRarity, def.param);
+            break;
+        case AchievementGoal::PetalSpecies:
+            value = stats.petalSpecies;
+            break;
+        case AchievementGoal::StarsHeld:
+            value = stats.stars;
+            break;
+        case AchievementGoal::DailyStreak:
+            value = stats.dailyStreak;
+            break;
+        case AchievementGoal::TalentPoints:
+            value = stats.talentPointsSpent;
+            break;
+        case AchievementGoal::TrialFloors:
+            value = stats.trialFloorsCleared;
+            break;
+        case AchievementGoal::MazeLevel:
+            value = stats.mazeLevel;
+            break;
+        case AchievementGoal::SkinEquipped:
+            value = stats.skinEquipped ? 1 : 0;
+            break;
+        case AchievementGoal::AchievementsClaimed:
+            value = stats.claimed;
+            break;
         case AchievementGoal::CraftedAtRarity:
             value = stats.bestCrafted >= rarityIndex(def.param) ? 1 : 0;
             break;
     }
-    if (!(value > 0)) return 0;  // NaN included
+    if (!(value > 0)) return 0; // NaN included
     return std::min(value, def.target);
 }
 
@@ -262,8 +288,7 @@ void GameServer::handleClaimAchievement(Session& session, net::Connection& conne
     sendAchievements(session, connection);
 }
 
-void GameServer::handleSetNameStyle(Session& session, net::Connection& connection,
-                                    ByteReader& reader) {
+void GameServer::handleSetNameStyle(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::uint16_t index = reader.u16();
     if (!reader.ok() || !session.authenticated()) return;
     constexpr std::uint16_t kTakeOff = 0xFFFF;

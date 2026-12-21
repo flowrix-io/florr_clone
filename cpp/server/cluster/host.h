@@ -17,7 +17,7 @@
 namespace flix {
 
 class ServerHost {
-public:
+  public:
     /// Starts what `config` and the membership file beside its database make
     /// this server. `pinned` is a role given on the command line: the file is
     /// not read, and no command changes it.
@@ -48,7 +48,7 @@ public:
     /// again, while a port it needs is still held.
     bool restart(std::string& errorOut);
 
-private:
+  private:
     bool boot(std::string& errorOut);
     /// The gateway's own simulation, from gatewayConfig_: at boot for
     /// --simulate, or later, when a server the gateway would use cannot be

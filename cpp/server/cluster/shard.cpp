@@ -96,7 +96,9 @@ bool GameServer::startShard(std::string& errorOut) {
     return true;
 }
 
-bool GameServer::linked() const { return shard_ && shard_->welcomed; }
+bool GameServer::linked() const {
+    return shard_ && shard_->welcomed;
+}
 
 void GameServer::shSend(const ByteWriter& message) {
     if (shard_->welcomed) shard_->dialer.send(shard_->cipher.seal(message));
@@ -173,13 +175,15 @@ void GameServer::shLinkLost(const std::string& reason) {
     // in the lease journal, which goes back the moment the link is up again;
     // the biomes are about to be dealt out again.
     std::vector<net::ConnectionId> all;
-    for (const auto& entry : sessions_) all.push_back(entry.first);
+    for (const auto& entry : sessions_)
+        all.push_back(entry.first);
     for (const net::ConnectionId id : all) {
         if (Session* session = sessionFor(id)) session->lease = 0;
         endSession(id);
         listener_.abandon(id);
     }
-    for (const auto& [userId, client] : s.leased) database_.forgetProgress(userId);
+    for (const auto& [userId, client] : s.leased)
+        database_.forgetProgress(userId);
     s.leased.clear();
     while (!s.hosted.empty()) {
         const Shard::Hosted hosted = s.hosted.back();
@@ -202,8 +206,10 @@ bool GameServer::shDraining() {
         s.drainUntilMillis = monotonicMillis() + kShardDrainMillis;
         std::printf("[cluster] handing everything back\n");
         std::vector<std::string> names;
-        for (const Shard::Hosted& hosted : s.hosted) names.push_back(hosted.biome);
-        for (const std::string& name : names) shRelease(name);
+        for (const Shard::Hosted& hosted : s.hosted)
+            names.push_back(hosted.biome);
+        for (const std::string& name : names)
+            shRelease(name);
         // And whoever was in a realm every server has its own of.
         for (auto& entry : sessions_) {
             if (entry.second.lease == 0) continue;
@@ -234,9 +240,9 @@ void GameServer::shLinkMessage(ByteReader& frame) {
                 if (s.cipher.started()) return;
                 const std::string nonce = reader.str();
                 const std::string proof = reader.str();
-                if (!reader.ok() ||
-                    !crypto::constantTimeEquals(
-                        proof, cluster::linkProof(config_.clusterSecret, "gateway", s.greeting.digest(), nonce))) {
+                if (!reader.ok() || !crypto::constantTimeEquals(
+                                        proof, cluster::linkProof(config_.clusterSecret, "gateway",
+                                                                  s.greeting.digest(), nonce))) {
                     std::fprintf(stderr, "[cluster] the gateway does not hold our cluster key\n");
                     s.dialer.disconnect();
                     return;
@@ -265,7 +271,8 @@ void GameServer::shLinkMessage(ByteReader& frame) {
                 // Straight, it is wherever this server dials it -- unless that
                 // is this machine, which the client knows by its own name.
                 const std::string& dialled = config_.gatewayHost;
-                const bool loopback = dialled.rfind("127.", 0) == 0 || dialled == "localhost" || dialled == "::1";
+                const bool loopback =
+                    dialled.rfind("127.", 0) == 0 || dialled == "localhost" || dialled == "::1";
                 s.gatewayDirectHost = loopback ? std::string() : dialled;
                 s.welcomed = true;
                 s.dialDelayMillis = 250;
@@ -306,7 +313,8 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             case ToServer::Leave:
                 if (s.cipher.started()) shLeave();
                 return;
-            default: return;
+            default:
+                return;
         }
     }
 
@@ -321,7 +329,8 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             // has queued for it.
             const net::ConnectionId id = reader.u32();
             net::Connection* client = reader.ok() ? listener_.find(id) : nullptr;
-            if (client != nullptr && reader.remaining() > 0) client->send(reader.rest(), reader.remaining());
+            if (client != nullptr && reader.remaining() > 0)
+                client->send(reader.rest(), reader.remaining());
             break;
         }
         case ToServer::Expect: {
@@ -343,7 +352,8 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             // What it sent behind the request, in order, until another such.
             while (true) {
                 session = sessionFor(id);
-                if (session == nullptr || session->awaitingGateway || session->heldForGateway.empty()) break;
+                if (session == nullptr || session->awaitingGateway || session->heldForGateway.empty())
+                    break;
                 const std::vector<std::byte> frame = std::move(session->heldForGateway.front());
                 session->heldForGateway.pop_front();
                 ByteReader held(frame);
@@ -356,7 +366,9 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             if (reader.ok()) s.journal.taken(seq);
             break;
         }
-        case ToServer::Leave: shLeave(); break;
+        case ToServer::Leave:
+            shLeave();
+            break;
         case ToServer::Update: {
             const double delay = reader.f64();
             // Its own box's build: a server started by hand on the gateway's
@@ -364,7 +376,8 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             if (!reader.ok() || config_.membership.role != cluster::Membership::Role::Shard) break;
             updateRestartDelayMillis_ = delay;
             if (!autoupdate::start(autoupdate::defaultUrl())) {
-                std::fprintf(stderr, "[cluster] could not update: %s\n", autoupdate::lastStatus().c_str());
+                std::fprintf(stderr, "[cluster] could not update: %s\n",
+                             autoupdate::lastStatus().c_str());
             }
             break;
         }
@@ -398,8 +411,7 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             // Without a row on loan there is no account here to act on: only
             // what a squad or an admin console asks of a server it is not on.
             if (session->lease == 0 && kind != net::ClientMessage::Chat &&
-                kind != net::ClientMessage::AdminTools &&
-                kind != net::ClientMessage::GuildSquadAll &&
+                kind != net::ClientMessage::AdminTools && kind != net::ClientMessage::GuildSquadAll &&
                 kind != net::ClientMessage::GuildInviteToSquad) {
                 break;
             }
@@ -407,8 +419,12 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             onMessage(*connection, frame);
             break;
         }
-        case ToServer::Grant: shGrant(reader); break;
-        case ToServer::RowPatch: shPatch(reader); break;
+        case ToServer::Grant:
+            shGrant(reader);
+            break;
+        case ToServer::RowPatch:
+            shPatch(reader);
+            break;
         case ToServer::Fence: {
             const net::ConnectionId id = reader.u32();
             const std::uint32_t fence = reader.u32();
@@ -443,20 +459,25 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             if (reader.ok()) database_.putTable(key, Json::parseOrNull(text), false);
             break;
         }
-        case ToServer::Host: shHost(reader); break;
+        case ToServer::Host:
+            shHost(reader);
+            break;
         case ToServer::Release: {
             const std::string biome = reader.str();
             if (reader.ok()) shRelease(biome);
             break;
         }
         case ToServer::Reachable:
-            for (bool& open : s.reachable) open = reader.boolean();
+            for (bool& open : s.reachable)
+                open = reader.boolean();
             break;
         case ToServer::Restart:
             exitCode_ = kRestartExit;
             stop();
             break;
-        case ToServer::BotRaid: triggerBotRaid(clockMillis_); break;
+        case ToServer::BotRaid:
+            triggerBotRaid(clockMillis_);
+            break;
         case ToServer::SquadLeaving: {
             const net::ConnectionId id = reader.u32();
             const std::string to = reader.str();
@@ -468,7 +489,8 @@ void GameServer::shLinkMessage(ByteReader& frame) {
             if (reader.ok()) shSquadArrived(squad);
             break;
         }
-        default: break;
+        default:
+            break;
     }
 }
 
@@ -601,8 +623,7 @@ void GameServer::shEnter(Session& session, net::Connection& connection, const Fl
 
     // A returning lease cannot bypass a Dark Mark by carrying an old walk
     // destination. The account row is authoritative across every shard.
-    if (state.how == FlowerState::How::Walk && confinedToHel &&
-        state.realm != spawnRealmFor(session)) {
+    if (state.how == FlowerState::How::Walk && confinedToHel && state.realm != spawnRealmFor(session)) {
         FlowerState redirected = state;
         redirected.how = FlowerState::How::Fresh;
         redirected.realm = spawnRealmFor(session);
@@ -639,8 +660,8 @@ void GameServer::shEnter(Session& session, net::Connection& connection, const Fl
             return;
         }
         if (state.viewWidth > 0) {
-            world_.get<PlayerLocation>(session.entity).viewport = claimableViewport(
-                world_, session.entity, content(), state.viewWidth, state.viewHeight);
+            world_.get<PlayerLocation>(session.entity).viewport =
+                claimableViewport(world_, session.entity, content(), state.viewWidth, state.viewHeight);
         }
         views_[session.connection].reset();
         if (state.how == FlowerState::How::Join) {
@@ -666,10 +687,10 @@ void GameServer::shEnter(Session& session, net::Connection& connection, const Fl
     if (state.realm == kAdminArenaRealm) applyHostedKit(session);
     // The hosted arena's walls are only known here: whoever sent the flower in
     // had a copy of the last one saved.
-    const Vec2 at = state.realm == kAdminArenaRealm
-                        ? terrain_->findOpenSpawn(rng_, terrain_->spawnPoint(state.realm), kTileSize,
-                                                  state.realm)
-                        : terrain_->resolveCircle(state.position, kPlayerBaseRadius, state.realm);
+    const Vec2 at =
+        state.realm == kAdminArenaRealm
+            ? terrain_->findOpenSpawn(rng_, terrain_->spawnPoint(state.realm), kTileSize, state.realm)
+            : terrain_->resolveCircle(state.position, kPlayerBaseRadius, state.realm);
     const Entity body = createPlayerBody(session, state.realm, at);
     restoreHelCorruption(session, body);
     session.entity = body;
@@ -701,9 +722,9 @@ void GameServer::shEnter(Session& session, net::Connection& connection, const Fl
     }
     Health& health = world_.get<Health>(body);
     health.current = health.max * clamp(state.health, 0.0, 1.0);
-    health.invulnerableUntilMillis =
-        state.god ? std::numeric_limits<double>::infinity()
-                  : monotonicMillis() + std::max(0.0, state.invulnerableLeft);
+    health.invulnerableUntilMillis = state.god
+                                         ? std::numeric_limits<double>::infinity()
+                                         : monotonicMillis() + std::max(0.0, state.invulnerableLeft);
     world_.ensure<ShieldState>(body).amount = std::max(0.0, state.shield);
     if (state.mana > 0.0) world_.ensure<ManaPool>(body).current = state.mana;
     world_.get<Transform>(body).angle = state.angle;
@@ -774,7 +795,8 @@ void GameServer::shSendChat(net::ChatChannel channel, const std::string& author,
     w.str(author);
     w.str(text);
     w.u32(speakerNetId);
-    for (net::ConnectionId id : recipients) w.u32(id);
+    for (net::ConnectionId id : recipients)
+        w.u32(id);
     shSend(w);
 }
 
@@ -869,7 +891,8 @@ void GameServer::shBankAbsentLoot(const Session* only, double nowMillis) {
         // The ring's loot is the run's, and a run ends at the ring's edge:
         // left lying there, it is not the account's to bank whole.
         if (at.realm == Realm::Arena || at.realm == kAdminArenaRealm || at.realm == kCustomRealm ||
-            !content().petalAllowedIn(item.configIndex, at.realm)) return;
+            !content().petalAllowedIn(item.configIndex, at.realm))
+            return;
         if (item.singleCopy) {
             // One copy, raced for: it waits while anybody it is reserved for
             // is still here to take it.
@@ -897,13 +920,14 @@ void GameServer::shBankAbsentLoot(const Session* only, double nowMillis) {
             took = true;
         }
         if (!took) return;
-        const bool done = std::all_of(item.eligible.begin(), item.eligible.end(),
-                                      [&](const LootClaim& claim) {
-                                          return claimed(item.pickedUpBy, claim.body, claim.owner);
-                                      });
+        const bool done =
+            std::all_of(item.eligible.begin(), item.eligible.end(), [&](const LootClaim& claim) {
+                return claimed(item.pickedUpBy, claim.body, claim.owner);
+            });
         if (done) finished.push_back(e);
     });
-    for (const Entity e : finished) commands_.destroy(e);
+    for (const Entity e : finished)
+        commands_.destroy(e);
     if (owed.empty()) return;
     // Behind every row this server changed, as any word about a bag is.
     shSendRows();
@@ -1000,8 +1024,7 @@ FlowerState GameServer::shCapture(Session& session, FlowerState::How how) {
         state.health = health->fraction();
         state.god = std::isinf(health->invulnerableUntilMillis);
         if (!state.god) {
-            state.invulnerableLeft =
-                std::max(0.0, health->invulnerableUntilMillis - monotonicMillis());
+            state.invulnerableLeft = std::max(0.0, health->invulnerableUntilMillis - monotonicMillis());
         }
     }
     if (const ShieldState* shield = world_.tryGet<ShieldState>(body)) state.shield = shield->amount;
@@ -1016,7 +1039,8 @@ FlowerState GameServer::shCapture(Session& session, FlowerState::How how) {
         state.corrupted = visuals->corrupted;
         state.equippedCorruption = static_cast<std::uint8_t>(rarityIndex(visuals->equippedCorruption));
         if (visuals->corruptionHarmless) {
-            state.corruptionHarmlessLeft = std::max(0.0, visuals->corruptionHarmlessUntilMillis - clockMillis_);
+            state.corruptionHarmlessLeft =
+                std::max(0.0, visuals->corruptionHarmlessUntilMillis - clockMillis_);
         }
     }
     return state;
@@ -1081,7 +1105,8 @@ void GameServer::shHost(ByteReader& reader) {
     }
     const std::string drops = reader.blob();
     if (!reader.ok()) return;
-    for (const Realm realm : hosted.realms) hosted_.realm[realmIndex(realm)] = true;
+    for (const Realm realm : hosted.realms)
+        hosted_.realm[realmIndex(realm)] = true;
     shHostedChanged();
     restoreBossClock(hosted.biome, clockMillis_);
     // The Infinite's discovered areas as the gateway has them (sent ahead of
@@ -1141,7 +1166,8 @@ void GameServer::shRelease(const std::string& biome) {
             going.push_back(entry.first);
         }
     }
-    for (const Realm realm : hosted.realms) hosted_.realm[realmIndex(realm)] = false;
+    for (const Realm realm : hosted.realms)
+        hosted_.realm[realmIndex(realm)] = false;
     for (const net::ConnectionId id : going) {
         Session* session = sessionFor(id);
         if (session == nullptr || !session->playing()) continue;
@@ -1159,10 +1185,11 @@ void GameServer::shRelease(const std::string& biome) {
     for (Bot& bot : bots_) {
         if (leaving(bot.realm)) destroyBot(bot);
     }
-    bots_.erase(std::remove_if(bots_.begin(), bots_.end(),
-                               [&](const Bot& bot) { return leaving(bot.realm); }),
-                bots_.end());
-    for (const Realm realm : hosted.realms) shClearRealm(realm);
+    bots_.erase(
+        std::remove_if(bots_.begin(), bots_.end(), [&](const Bot& bot) { return leaving(bot.realm); }),
+        bots_.end());
+    for (const Realm realm : hosted.realms)
+        shClearRealm(realm);
     shHostedChanged();
     commands_.flush();
     savedBossClocks_.erase(std::remove_if(savedBossClocks_.begin(), savedBossClocks_.end(),
@@ -1185,7 +1212,8 @@ void GameServer::shClearRealm(Realm realm) {
         // gone through despawnPlayer or destroyBot.
         gone.push_back(e);
     });
-    for (const Entity e : gone) commands_.destroy(e);
+    for (const Entity e : gone)
+        commands_.destroy(e);
     spawning_->forgetRealm(realm);
 }
 
@@ -1238,9 +1266,8 @@ void GameServer::shPlaceDrops(const std::string& text) {
         // Reserved for nobody who can come for it: not a free-for-all.
         if (row["reserved"].asBool() && eligible.empty()) continue;
         const Realm realm = realmFromByte(static_cast<std::uint8_t>(row["realm"].asInt()));
-        const Entity drop = loot_->spawnDrop(
-            world_, petal, static_cast<Rarity>(row["rarity"].asInt()),
-            Vec2{row["x"].asDouble(), row["y"].asDouble()}, realm, {});
+        const Entity drop = loot_->spawnDrop(world_, petal, static_cast<Rarity>(row["rarity"].asInt()),
+                                             Vec2{row["x"].asDouble(), row["y"].asDouble()}, realm, {});
         if (drop == NULL_ENTITY) continue;
         DropItem& item = world_.get<DropItem>(drop);
         item.eligible = std::move(eligible);
@@ -1258,8 +1285,8 @@ void GameServer::restoreBossClock(const std::string& biome, double nowMillis) {
         return;
     }
     const double offset = nowMillis - static_cast<double>(database_.nowMillis());
-    const double eternal = std::min(entry["uniqueReadyAt"].asDouble() + offset,
-                                   nowMillis + kEternalSpawnCooldownMillis);
+    const double eternal =
+        std::min(entry["uniqueReadyAt"].asDouble() + offset, nowMillis + kEternalSpawnCooldownMillis);
     const double apex =
         std::min(entry["apexReadyAt"].asDouble() + offset, nowMillis + kApexSpawnCooldownMaxMillis);
     const double due = entry["apexDueAt"].isNumber()
@@ -1348,8 +1375,9 @@ void GameServer::shDoorFrame(net::Connection& socket, ByteReader& reader) {
             // only from straight here.
             const bool viaProxy = cameThroughProxy(socket.peer(), socket.forwarded());
             if (s.gatewayPublicHost.empty() && viaProxy) {
-                sendNotice(socket, net::NoticeSeverity::Bad,
-                           "This server is part of a larger game, and the game's address is not set up yet.");
+                sendNotice(
+                    socket, net::NoticeSeverity::Bad,
+                    "This server is part of a larger game, and the game's address is not set up yet.");
             } else {
                 ByteWriter there;
                 there.u8(static_cast<std::uint8_t>(net::ServerMessage::Redirect));
@@ -1374,7 +1402,9 @@ void GameServer::shDoorFrame(net::Connection& socket, ByteReader& reader) {
     shAttach(socket, ticket);
 }
 
-int GameServer::shardSlot() const { return shard_ && shard_->welcomed ? shard_->slot : 0; }
+int GameServer::shardSlot() const {
+    return shard_ && shard_->welcomed ? shard_->slot : 0;
+}
 
 void GameServer::takeClient(std::unique_ptr<net::Connection> socket, const std::string& ticket,
                             const std::vector<std::vector<std::byte>>& after) {
@@ -1398,7 +1428,8 @@ void GameServer::shAttach(net::Connection& socket, const std::string& ticket) {
     const auto found = s.expected.find(ticket);
     Session* session = nullptr;
     if (found != s.expected.end()) {
-        if (found->second.expiresMillis >= monotonicMillis()) session = sessionFor(found->second.client);
+        if (found->second.expiresMillis >= monotonicMillis())
+            session = sessionFor(found->second.client);
         s.expected.erase(found);
     }
     ByteWriter w;
@@ -1421,7 +1452,8 @@ void GameServer::shAttach(net::Connection& socket, const std::string& ticket) {
     for (const std::vector<std::byte>& frame : session->transit) {
         socket.send(frame.data(), frame.size());
         // Sent on again before it got here: nothing after that is this socket's.
-        if (!frame.empty() && static_cast<net::ServerMessage>(frame[0]) == net::ServerMessage::Redirect) {
+        if (!frame.empty() &&
+            static_cast<net::ServerMessage>(frame[0]) == net::ServerMessage::Redirect) {
             sentOn = true;
             break;
         }
@@ -1477,9 +1509,8 @@ void GameServer::shClientFrame(net::ConnectionId id, ByteReader& reader) {
         session->heldForGateway.emplace_back(reader.rest(), reader.rest() + reader.remaining());
     };
     // What the flower does is this server's; so is leaving the world with it.
-    const bool here = session->lease != 0 &&
-                      (cluster::whereHandled(kind) == cluster::Where::There ||
-                       kind == net::ClientMessage::LeaveGame);
+    const bool here = session->lease != 0 && (cluster::whereHandled(kind) == cluster::Where::There ||
+                                              kind == net::ClientMessage::LeaveGame);
     if (here) {
         // Behind a purchase whose answer it may need -- but a flower still
         // steers while it shops.
@@ -1563,7 +1594,8 @@ void GameServer::shDeliver(net::ConnectionId id, const std::byte* data, std::siz
 bool GameServer::shAtMarket(Session& session) {
     // Banked first: what the body earned is in the row the gateway spends.
     if (session.playing()) persistPlayer(session);
-    const bool standing = session.playing() && world_.isAlive(session.entity) && !world_.has<Dead>(session.entity);
+    const bool standing =
+        session.playing() && world_.isAlive(session.entity) && !world_.has<Dead>(session.entity);
     const Transform* at = standing ? world_.tryGet<Transform>(session.entity) : nullptr;
     if (at == nullptr) return false;
     if (npcs_->findService(world_, NpcService::Market, at->position, at->realm,
@@ -1578,8 +1610,8 @@ std::uint8_t GameServer::shNpcAccess(Session& session) {
     std::uint8_t access = shAtMarket(session) ? cluster::kAtMarket : 0;
     // The roll is not remembered as the market is: standing there now is the
     // whole of it, as at the trader.
-    const bool standing = session.playing() && world_.isAlive(session.entity) &&
-                          !world_.has<Dead>(session.entity);
+    const bool standing =
+        session.playing() && world_.isAlive(session.entity) && !world_.has<Dead>(session.entity);
     const Transform* at = standing ? world_.tryGet<Transform>(session.entity) : nullptr;
     if (at != nullptr && npcs_->findService(world_, NpcService::KillCoins, at->position, at->realm,
                                             kNpcServiceReach + kNpcServiceSlack) != NULL_ENTITY) {
@@ -1619,7 +1651,8 @@ void GameServer::shLeave() {
     cluster::Membership m = config_.membership;
     m.role = cluster::Membership::Role::Alone;
     std::string error;
-    if (!relink(std::move(m), error)) std::fprintf(stderr, "[cluster] could not leave: %s\n", error.c_str());
+    if (!relink(std::move(m), error))
+        std::fprintf(stderr, "[cluster] could not leave: %s\n", error.c_str());
 }
 
 // ---------------------------------------------------------------------------
@@ -1778,7 +1811,8 @@ void GameServer::announceByPlace(const std::string& here, const std::string& els
             if (entry.second.lease != 0 && isHere(entry.second)) present.push_back(entry.first);
         }
         w.u16(static_cast<std::uint16_t>(present.size()));
-        for (const net::ConnectionId id : present) w.u32(id);
+        for (const net::ConnectionId id : present)
+            w.u32(id);
         shSend(w);
         return;
     }
@@ -1786,8 +1820,7 @@ void GameServer::announceByPlace(const std::string& here, const std::string& els
         if (!entry.second.authenticated()) continue;
         net::Connection* connection = listener_.find(entry.first);
         if (connection == nullptr) continue;
-        sendChatTo(*connection, net::ChatChannel::System, "",
-                   isHere(entry.second) ? here : elsewhere);
+        sendChatTo(*connection, net::ChatChannel::System, "", isHere(entry.second) ? here : elsewhere);
     }
 }
 

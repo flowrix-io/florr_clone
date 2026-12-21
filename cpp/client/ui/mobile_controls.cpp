@@ -85,8 +85,8 @@ bool within(Vec2 centre, double x, double y, double radius) {
 
 void circle(Canvas& canvas, Vec2 centre, double radius) {
     canvas.beginPath();
-    canvas.arc(static_cast<float>(centre.x), static_cast<float>(centre.y),
-               static_cast<float>(radius), 0.0f, static_cast<float>(kTau));
+    canvas.arc(static_cast<float>(centre.x), static_cast<float>(centre.y), static_cast<float>(radius),
+               0.0f, static_cast<float>(kTau));
 }
 
 } // namespace
@@ -119,9 +119,9 @@ void MobileControls::layout(int viewWidth, int viewHeight, double loadoutBarHeig
     // column and the air stay their size at any scale, so they come off the
     // width before the rest is divided into what is left.
     constexpr double kFixed = kIconColumnRight + 2 * kControlGap;
-    constexpr double kScaled = 2 * kStickHitRadius + kAttackMargin + 2 * kAttackRadius +
-                               kRetractGap + 2 * kRetractRadius + kRowSwapGap +
-                               kRowSwapRadius + kRowSwapRadius * kButtonHitSlack;
+    constexpr double kScaled = 2 * kStickHitRadius + kAttackMargin + 2 * kAttackRadius + kRetractGap +
+                               2 * kRetractRadius + kRowSwapGap + kRowSwapRadius +
+                               kRowSwapRadius * kButtonHitSlack;
     const double narrow = std::clamp((viewWidth - kFixed) / (kScaled * touch), 0.0, 1.0);
     scale_ = touch * narrow;
 
@@ -131,8 +131,7 @@ void MobileControls::layout(int viewWidth, int viewHeight, double loadoutBarHeig
     // `touch` as well, a tablet's smaller stick would have dropped its
     // answering ring onto the transcript.
     const double bottom = viewHeight - loadoutBarHeight - kBottomGap * scale_;
-    stickCentre_ = {kStickCentreX * scale_,
-                    bottom - kStickRadius * scale_ - kStickLift * narrow};
+    stickCentre_ = {kStickCentreX * scale_, bottom - kStickRadius * scale_ - kStickLift * narrow};
     attackCentre_ = {viewWidth - (kAttackMargin + kAttackRadius) * scale_,
                      bottom - kAttackRadius * scale_};
     retractCentre_ = {attackCentre_.x - (kAttackRadius + kRetractGap + kRetractRadius) * scale_,
@@ -143,9 +142,8 @@ void MobileControls::layout(int viewWidth, int viewHeight, double loadoutBarHeig
     // The stick's own x is a fraction of the design width rather than of this
     // window's, so a narrow one has to place it against the room that is
     // actually left instead. Down to a floor that keeps it off the icons.
-    const double roomFor = rowSwapCentre_.x -
-                           (kRowSwapRadius * kButtonHitSlack + kStickHitRadius) * scale_ -
-                           kControlGap;
+    const double roomFor =
+        rowSwapCentre_.x - (kRowSwapRadius * kButtonHitSlack + kStickHitRadius) * scale_ - kControlGap;
     const double floorX = kIconColumnRight + kControlGap + kStickHitRadius * scale_;
     stickCentre_.x = std::min(stickCentre_.x, std::max(floorX, roomFor));
 }
@@ -182,8 +180,7 @@ void MobileControls::update(const std::vector<TouchEvent>& events) {
                 // own order. A finger that lands on a control already held
                 // belongs to nothing: the second thumb on one button is not a
                 // second press of it.
-                if (!stick_.held &&
-                    within(stickCentre_, point.x, point.y, kStickHitRadius * scale_)) {
+                if (!stick_.held && within(stickCentre_, point.x, point.y, kStickHitRadius * scale_)) {
                     stick_ = {point.id, true};
                     moveKnob(point.x, point.y);
                 } else if (!attack_.held && within(attackCentre_, point.x, point.y,
@@ -295,8 +292,8 @@ void MobileControls::draw(Canvas& canvas) const {
     canvas.fill();
 
     // --- the buttons -------------------------------------------------------
-    const auto button = [&](Vec2 centre, double radius, std::uint32_t fill,
-                            std::uint32_t ring, bool pressed) {
+    const auto button = [&](Vec2 centre, double radius, std::uint32_t fill, std::uint32_t ring,
+                            bool pressed) {
         circle(canvas, centre, radius);
         setFill(canvas, fill, 0.55);
         canvas.fill();
@@ -312,10 +309,8 @@ void MobileControls::draw(Canvas& canvas) const {
     };
 
     button(attackCentre_, kAttackRadius * scale_, kAttackFill, kAttackRing, attackPressed());
-    button(retractCentre_, kRetractRadius * scale_, kRetractFill, kRetractRing,
-           retractPressed());
-    button(rowSwapCentre_, kRowSwapRadius * scale_, kRowSwapFill, kRowSwapRing,
-           rowSwapPressed());
+    button(retractCentre_, kRetractRadius * scale_, kRetractFill, kRetractRing, retractPressed());
+    button(rowSwapCentre_, kRowSwapRadius * scale_, kRowSwapFill, kRowSwapRing, rowSwapPressed());
 
     canvas.setLineWidth(static_cast<float>(kGlyphWidth * scale_));
     setStroke(canvas, kPaper, 0.9);
@@ -327,31 +322,30 @@ void MobileControls::draw(Canvas& canvas) const {
         text(canvas, "KILL", attackCentre_.x, attackCentre_.y, style);
         text(canvas, "TP", retractCentre_.x, retractCentre_.y, style);
     } else {
-    // Attack: eight spokes flying outward, which is petals extending.
-    const double burst = kAttackRadius * scale_ * 0.5;
-    canvas.beginPath();
-    for (int i = 0; i < 8; ++i) {
-        const double angle = (i / 8.0) * kTau;
-        canvas.moveTo(static_cast<float>(attackCentre_.x + std::cos(angle) * burst * 0.35),
-                      static_cast<float>(attackCentre_.y + std::sin(angle) * burst * 0.35));
-        canvas.lineTo(static_cast<float>(attackCentre_.x + std::cos(angle) * burst),
-                      static_cast<float>(attackCentre_.y + std::sin(angle) * burst));
-    }
-    canvas.stroke();
+        // Attack: eight spokes flying outward, which is petals extending.
+        const double burst = kAttackRadius * scale_ * 0.5;
+        canvas.beginPath();
+        for (int i = 0; i < 8; ++i) {
+            const double angle = (i / 8.0) * kTau;
+            canvas.moveTo(static_cast<float>(attackCentre_.x + std::cos(angle) * burst * 0.35),
+                          static_cast<float>(attackCentre_.y + std::sin(angle) * burst * 0.35));
+            canvas.lineTo(static_cast<float>(attackCentre_.x + std::cos(angle) * burst),
+                          static_cast<float>(attackCentre_.y + std::sin(angle) * burst));
+        }
+        canvas.stroke();
 
-    // Retract: two chevrons pointing at each other.
-    const double chevron = kRetractRadius * scale_ * 0.5;
-    canvas.beginPath();
-    for (const double side : {-1.0, 1.0}) {
-        canvas.moveTo(static_cast<float>(retractCentre_.x + side * chevron),
-                      static_cast<float>(retractCentre_.y - chevron * 0.6));
-        canvas.lineTo(static_cast<float>(retractCentre_.x + side * chevron * 0.3),
-                      static_cast<float>(retractCentre_.y));
-        canvas.lineTo(static_cast<float>(retractCentre_.x + side * chevron),
-                      static_cast<float>(retractCentre_.y + chevron * 0.6));
-    }
-    canvas.stroke();
-
+        // Retract: two chevrons pointing at each other.
+        const double chevron = kRetractRadius * scale_ * 0.5;
+        canvas.beginPath();
+        for (const double side : {-1.0, 1.0}) {
+            canvas.moveTo(static_cast<float>(retractCentre_.x + side * chevron),
+                          static_cast<float>(retractCentre_.y - chevron * 0.6));
+            canvas.lineTo(static_cast<float>(retractCentre_.x + side * chevron * 0.3),
+                          static_cast<float>(retractCentre_.y));
+            canvas.lineTo(static_cast<float>(retractCentre_.x + side * chevron),
+                          static_cast<float>(retractCentre_.y + chevron * 0.6));
+        }
+        canvas.stroke();
     }
 
     // Row swap: an arrow up beside an arrow down, the two rows trading places.

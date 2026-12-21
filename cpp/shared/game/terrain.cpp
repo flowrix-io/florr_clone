@@ -41,8 +41,7 @@ constexpr double kWallResolveEpsilon = 0.01;
 
 /// The four corners of a whole cell, wound positive, for the fallback.
 std::array<Vec2, 4> wholeCellRing() {
-    return {Vec2{0.0, 0.0}, Vec2{kTileSize, 0.0}, Vec2{kTileSize, kTileSize},
-            Vec2{0.0, kTileSize}};
+    return {Vec2{0.0, 0.0}, Vec2{kTileSize, 0.0}, Vec2{kTileSize, kTileSize}, Vec2{0.0, kTileSize}};
 }
 
 /// A ring, as every routine here takes one: a pointer and a count, so a stored
@@ -165,8 +164,8 @@ bool segmentsIntersect(Vec2 a, Vec2 b, Vec2 c, Vec2 d) {
         return (u.x - o.x) * (v.y - o.y) - (u.y - o.y) * (v.x - o.x);
     };
     const auto onSegment = [](Vec2 u, Vec2 v, Vec2 q) {
-        return std::min(u.x, v.x) <= q.x && q.x <= std::max(u.x, v.x) &&
-               std::min(u.y, v.y) <= q.y && q.y <= std::max(u.y, v.y);
+        return std::min(u.x, v.x) <= q.x && q.x <= std::max(u.x, v.x) && std::min(u.y, v.y) <= q.y &&
+               q.y <= std::max(u.y, v.y);
     };
     const double d1 = cross(a, b, c);
     const double d2 = cross(a, b, d);
@@ -259,8 +258,7 @@ bool ringIsItsBox(const std::vector<Vec2>& points, const Rect& bounds) {
 Rect unionRect(const Rect& a, const Rect& b) {
     const double left = std::min(a.left(), b.left());
     const double top = std::min(a.top(), b.top());
-    return {left, top, std::max(a.right(), b.right()) - left,
-            std::max(a.bottom(), b.bottom()) - top};
+    return {left, top, std::max(a.right(), b.right()) - left, std::max(a.bottom(), b.bottom()) - top};
 }
 
 bool rectOverlaps(const Rect& r, double left, double top, double right, double bottom) {
@@ -292,7 +290,9 @@ Terrain::Terrain() {
     world.spawnTile = index(world, kAxis / 2, kAxis / 2);
 }
 
-bool Terrain::hasMap(Realm realm) const { return !grid(realm).tiles.empty() || isEndless(realm); }
+bool Terrain::hasMap(Realm realm) const {
+    return !grid(realm).tiles.empty() || isEndless(realm);
+}
 
 bool Terrain::install(Realm realm, std::vector<std::uint8_t> tiles, int cols, int rows) {
     if (cols <= 0 || rows <= 0 || cols > kMaxTilesPerAxis || rows > kMaxTilesPerAxis) return false;
@@ -336,7 +336,7 @@ void Terrain::setTile(int tx, int ty, Tile t, Realm realm) {
 void Terrain::fill(Tile t, Realm realm) {
     Grid& g = grid(realm);
     std::fill(g.tiles.begin(), g.tiles.end(), static_cast<std::uint8_t>(t));
-    clearCollisionShapes(realm);   // see setTile
+    clearCollisionShapes(realm); // see setTile
 }
 
 std::vector<std::uint8_t> encodeTileRle(const std::vector<std::uint8_t>& tiles) {
@@ -345,7 +345,8 @@ std::vector<std::uint8_t> encodeTileRle(const std::vector<std::uint8_t>& tiles) 
     while (at < tiles.size()) {
         const std::uint8_t tile = tiles[at];
         std::size_t run = 1;
-        while (at + run < tiles.size() && tiles[at + run] == tile) ++run;
+        while (at + run < tiles.size() && tiles[at + run] == tile)
+            ++run;
         at += run;
         // Long runs are split at the widest a single header can carry, which
         // is 127 + 65535. A grid of one tile encodes in five bytes per chunk.
@@ -479,7 +480,8 @@ bool readMapGrid(ByteReader& in, Terrain& terrain, Realm& realmOut, std::string&
     }
     std::vector<std::uint8_t> packed;
     packed.reserve(byteCount);
-    for (std::uint32_t i = 0; i < byteCount; ++i) packed.push_back(in.u8());
+    for (std::uint32_t i = 0; i < byteCount; ++i)
+        packed.push_back(in.u8());
     if (!in.ok()) {
         errorOut = "the map grid's tile stream is truncated";
         return false;
@@ -505,7 +507,8 @@ bool readMapGrid(ByteReader& in, Terrain& terrain, Realm& realmOut, std::string&
         }
         std::vector<std::uint8_t> edits;
         edits.reserve(editBytes);
-        for (std::uint32_t i = 0; i < editBytes; ++i) edits.push_back(in.u8());
+        for (std::uint32_t i = 0; i < editBytes; ++i)
+            edits.push_back(in.u8());
         if (!in.ok() || !decodeTileRle(edits.data(), edits.size(), expected, arena.edits, errorOut,
                                        kAdminArenaEditMax)) {
             if (errorOut.empty()) errorOut = "the hosted arena's edit grid is truncated";
@@ -533,8 +536,8 @@ bool Terrain::loadTiledMap(const TiledMap& map, const std::string& path, std::st
     // than the engine will hold -- see kMaxTilesPerAxis -- because past that
     // the grid stops fitting on the wire and the DDA's step bound stops being
     // long enough to cross it.
-    if (map.width() <= 0 || map.height() <= 0 ||
-        map.width() > kMaxTilesPerAxis || map.height() > kMaxTilesPerAxis) {
+    if (map.width() <= 0 || map.height() <= 0 || map.width() > kMaxTilesPerAxis ||
+        map.height() > kMaxTilesPerAxis) {
         errorOut = path + " is " + std::to_string(map.width()) + "x" + std::to_string(map.height()) +
                    " tiles; a map must be between 1 and " + std::to_string(kMaxTilesPerAxis) +
                    " tiles on each axis";
@@ -592,9 +595,9 @@ bool Terrain::loadTiledMap(const TiledMap& map, const std::string& path, std::st
                 "cells; %d shape sets over %d shaped cells, %d cells decked over\n",
                 path.c_str(), collides.empty() ? "no layer" : collides.c_str(),
                 negates.empty() ? "no layer" : negates.c_str(),
-                scenery.empty() ? "(none)" : scenery.c_str(), map.solidCells(),
-                map.openCells(), collisionShapeSetCount(realm),
-                collisionShapeCellCount(realm), collisionDeckedCellCount(realm));
+                scenery.empty() ? "(none)" : scenery.c_str(), map.solidCells(), map.openCells(),
+                collisionShapeSetCount(realm), collisionShapeCellCount(realm),
+                collisionDeckedCellCount(realm));
     for (const TiledLayer& layer : map.layers()) {
         // The two properties are opposites, so a layer with both says nothing
         // coherent. Negation wins -- said out loud, because the alternative is
@@ -614,8 +617,7 @@ bool Terrain::loadTiledMap(const TiledMap& map, const std::string& path, std::st
             contentWarning("[map] WARNING %s: layer \"%s\" has \"%s\" set but cancels no "
                            "collision in any of its %d painted cells; negation only reaches the "
                            "layers BELOW it, so check it is not under what it means to cancel\n",
-                           path.c_str(), layer.name.c_str(), kLayerNegateProperty,
-                           layer.paintedCells);
+                           path.c_str(), layer.name.c_str(), kLayerNegateProperty, layer.paintedCells);
         }
         // A DECK TILE THAT COVERS PART OF ITS CELL is the half-supported case,
         // and the one place this rule is not resolved at load: cancelling half
@@ -664,8 +666,8 @@ bool Terrain::loadTiledMap(const TiledMap& map, const std::string& path, std::st
     // A map nobody ticked a box on is walkable everywhere, boundary wall
     // included. Legal, and almost certainly not meant.
     if (collides.empty()) {
-        contentWarning("[map] %s: no layer has \"%s\" set, so nothing on it blocks\n",
-                       path.c_str(), kLayerCollisionProperty);
+        contentWarning("[map] %s: no layer has \"%s\" set, so nothing on it blocks\n", path.c_str(),
+                       kLayerCollisionProperty);
     }
     // Water art painted only where it cannot block: the editor shows a river
     // and the game gives you grass. Reported, not corrected -- the layer rule
@@ -682,7 +684,9 @@ bool Terrain::loadTiledMap(const TiledMap& map, const std::string& path, std::st
 // The authored collision shapes
 // ---------------------------------------------------------------------------
 
-bool Terrain::hasCollisionShapes(Realm realm) const { return !shapeGrid(realm).empty(); }
+bool Terrain::hasCollisionShapes(Realm realm) const {
+    return !shapeGrid(realm).empty();
+}
 
 int Terrain::collisionShapeSetCount(Realm realm) const {
     return static_cast<int>(shapeGrid(realm).sets.size());
@@ -700,8 +704,7 @@ double Terrain::collisionOverhangUnits(Realm realm) const {
     return shapeGrid(realm).overhangUnits;
 }
 
-void Terrain::collisionRingsAt(int tx, int ty, Realm realm,
-                               std::vector<CellCollisionRing>& out) const {
+void Terrain::collisionRingsAt(int tx, int ty, Realm realm, std::vector<CellCollisionRing>& out) const {
     out.clear();
     const Grid& g = grid(realm);
     if (!g.contains(tx, ty)) return;
@@ -909,8 +912,8 @@ void Terrain::buildShapeGrid(const TiledMap& map, ShapeGrid& store) {
             }
         }
     };
-    eachContributingCell([&](std::size_t i, std::uint32_t, const TiledTileType&, std::uint8_t, int,
-                             int, bool) { ++counts[i]; });
+    eachContributingCell([&](std::size_t i, std::uint32_t, const TiledTileType&, std::uint8_t, int, int,
+                             bool) { ++counts[i]; });
     store.firstRef.assign(cellCount + 1, 0);
     std::uint32_t total = 0;
     for (std::size_t i = 0; i < cellCount; ++i) {
@@ -957,9 +960,8 @@ bool Terrain::loadCollisionShapes(const std::string& path, std::string& errorOut
     TiledMap map;
     if (!map.load(path, errorOut)) return false;
     if (!setCollisionShapes(map, realm)) {
-        errorOut = path + " is " + std::to_string(map.width()) + "x" +
-                   std::to_string(map.height()) + " cells, but realm " +
-                   std::to_string(realmIndex(realm)) + " holds a " +
+        errorOut = path + " is " + std::to_string(map.width()) + "x" + std::to_string(map.height()) +
+                   " cells, but realm " + std::to_string(realmIndex(realm)) + " holds a " +
                    std::to_string(tileCols(realm)) + "x" + std::to_string(tileRows(realm)) +
                    " grid; its collision stays whole-cell";
         return false;
@@ -992,7 +994,8 @@ bool Terrain::setTiles(const std::vector<std::uint8_t>& tiles, int cols, int row
     // mostly walkable. So the map loads, with the middle as the last-resort
     // spawn; the doors on its object layers are what actually place a player.
     contentWarning("[map] every cell of this %dx%d grid holds a blocking shape; spawnPoint() "
-                   "falls back to the middle of it\n", cols, rows);
+                   "falls back to the middle of it\n",
+                   cols, rows);
     return true;
 }
 
@@ -1002,12 +1005,12 @@ bool Terrain::setTiles(const std::vector<std::uint8_t>& tiles, int cols, int row
 
 namespace {
 std::uint64_t endlessKey(int cx, int cy) {
-    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cx)) << 32) | static_cast<std::uint32_t>(cy);
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cx)) << 32) |
+           static_cast<std::uint32_t>(cy);
 }
 } // namespace
 
-void Terrain::setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world,
-                              int reachTiles) {
+void Terrain::setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world, int reachTiles) {
     Endless& e = endless_[realmIndex(realm)];
     e = Endless();
     e.world = std::move(world);
@@ -1018,8 +1021,8 @@ void Terrain::setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world
         // The dimensions every bounded scan clamps to, with no tiles behind
         // them: atTile() and the shape lookups ask the chunks instead. A
         // bounded realm's are its square; past them is outside, and solid.
-        const int reach = reachTiles > 0 ? std::min(reachTiles, kEndlessReachTiles)
-                                         : kEndlessReachTiles;
+        const int reach =
+            reachTiles > 0 ? std::min(reachTiles, kEndlessReachTiles) : kEndlessReachTiles;
         g.cols = 2 * reach;
         g.rows = 2 * reach;
         g.x0 = -reach;
@@ -1027,7 +1030,9 @@ void Terrain::setEndlessWorld(Realm realm, std::shared_ptr<GeneratedWorld> world
     }
 }
 
-bool Terrain::isEndless(Realm realm) const { return endless_[realmIndex(realm)].world != nullptr; }
+bool Terrain::isEndless(Realm realm) const {
+    return endless_[realmIndex(realm)].world != nullptr;
+}
 
 const std::shared_ptr<GeneratedWorld>& Terrain::endlessWorld(Realm realm) const {
     return endless_[realmIndex(realm)].world;
@@ -1106,8 +1111,8 @@ Terrain::CellShapes Terrain::cellShapes(int tx, int ty, Realm realm) const {
     return out;
 }
 
-int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radiusChunks, int keepChunks,
-                          int budget) {
+int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radiusChunks,
+                          int keepChunks, int budget) {
     Endless& e = endless_[realmIndex(realm)];
     if (!e.world) return 0;
     const auto chunkOf = [](double world) {
@@ -1129,7 +1134,8 @@ int Terrain::streamChunks(Realm realm, const std::vector<Vec2>& around, int radi
             const int cy = static_cast<int>(static_cast<std::uint32_t>(it->first));
             bool near = false;
             for (const Vec2& p : around) {
-                if (std::abs(chunkOf(p.x) - cx) <= keepChunks && std::abs(chunkOf(p.y) - cy) <= keepChunks) {
+                if (std::abs(chunkOf(p.x) - cx) <= keepChunks &&
+                    std::abs(chunkOf(p.y) - cy) <= keepChunks) {
                     near = true;
                     break;
                 }
@@ -1176,7 +1182,9 @@ int Terrain::residentChunkCount(Realm realm) const {
     return static_cast<int>(endless_[realmIndex(realm)].chunks.size());
 }
 
-std::uint64_t Terrain::endlessBakeCount(Realm realm) const { return endless_[realmIndex(realm)].bakes; }
+std::uint64_t Terrain::endlessBakeCount(Realm realm) const {
+    return endless_[realmIndex(realm)].bakes;
+}
 
 // ---------------------------------------------------------------------------
 // Statistics
@@ -1373,8 +1381,8 @@ bool Terrain::cellPushCircle(int tx, int ty, Vec2 p, double radius, Realm realm,
             // answer; see ShapeGrid::Ref.
             const Vec2 shift{ref.dx * kTileSize, ref.dy * kTileSize};
             const Vec2 refLocal{local.x - shift.x, local.y - shift.y};
-            if (!rectOverlaps(set.bounds, refLocal.x - reach, refLocal.y - reach,
-                              refLocal.x + reach, refLocal.y + reach)) {
+            if (!rectOverlaps(set.bounds, refLocal.x - reach, refLocal.y - reach, refLocal.x + reach,
+                              refLocal.y + reach)) {
                 continue;
             }
             for (const CollisionShape& shape : set.shapes) {
@@ -1484,10 +1492,10 @@ Terrain::WallResolution Terrain::resolveWall(Vec2 position, double radius, Realm
     // Garbage in must not become an unbounded loop or a NaN out. A teleport
     // bug upstream costs the body a shove, never the tick.
     if (!std::isfinite(position.x) || !std::isfinite(position.y)) {
-        position = realm == Realm::Arena ? kArenaSpawn
-                 : realm == kWavesRealm  ? kWavesCentre
-                 : realm == Realm::Maze  ? activeMaze().spawn()
-                                         : spawnPoint(realm);
+        position = realm == Realm::Arena  ? kArenaSpawn
+                   : realm == kWavesRealm ? kWavesCentre
+                   : realm == Realm::Maze ? activeMaze().spawn()
+                                          : spawnPoint(realm);
     }
     if (!std::isfinite(radius) || radius < 0.0) radius = 0.0;
     radius = std::min(radius, kMaxResolveRadius);
@@ -1567,7 +1575,8 @@ Vec2 Terrain::resolveCircle(Vec2 position, double radius, Realm realm) const {
     if (wall.unresolved) {
         int tx = 0;
         int ty = 0;
-        if (!nearestOpenTile(position, tx, ty, realm)) position = spawnPoint(realm);
+        if (!nearestOpenTile(position, tx, ty, realm))
+            position = spawnPoint(realm);
         else {
             const Rect open = tileRect(tx, ty);
             const double inset = std::min(radius + kWallResolveEpsilon, kTileSize * 0.49);
@@ -1658,7 +1667,8 @@ Vec2 Terrain::clampInside(Vec2 p, double radius, Realm realm) const {
 bool Terrain::outside(Vec2 p, Realm realm) const {
     if (isDiscRealm(realm)) return blocked(p, realm);
     const Rect bounds = realmBounds(realm);
-    return !(p.x >= bounds.left() && p.x < bounds.right() && p.y >= bounds.top() && p.y < bounds.bottom());
+    return !(p.x >= bounds.left() && p.x < bounds.right() && p.y >= bounds.top() &&
+             p.y < bounds.bottom());
 }
 
 bool Terrain::segmentBlocked(Vec2 a, Vec2 b, Realm realm) const {
@@ -1666,7 +1676,7 @@ bool Terrain::segmentBlocked(Vec2 a, Vec2 b, Realm realm) const {
         return true;
     }
     if (realm == Realm::Maze) return activeMaze().blocksLine(a, b);
-    if (isDiscRealm(realm)) return false;   // open floor, edge to edge
+    if (isDiscRealm(realm)) return false; // open floor, edge to edge
 
     // The DDA visits every cell the segment passes through and asks each for
     // the shapes filed in it. A cell it does not visit cannot hold geometry the
@@ -1708,7 +1718,7 @@ bool Terrain::segmentBlocked(Vec2 a, Vec2 b, Realm realm) const {
 
     for (int step = 0; step < kMaxSegmentSteps; ++step) {
         if (tMaxX < tMaxY) {
-            if (tMaxX > 1.0) return false;      // the segment ended first
+            if (tMaxX > 1.0) return false; // the segment ended first
             tx += stepX;
             tMaxX += tDeltaX;
         } else {
@@ -1841,77 +1851,35 @@ constexpr int kMazeTemplateDim = 22;
 constexpr const char* kMazeTemplates[3][kMazeTemplateDim] = {
     // garden
     {
-        "######################",
-        "#mmm#mmmm#lll##llllee#",
-        "#m#m#m##m#m#l##l##l#e#",
-        "#m#m#m##m#m#l##l##l#e#",
-        "#m#m#mB#m#m#llll##l#e#",
-        "#m#m####m######l##l#e#",
-        "#m#mmmmmm######l##l#e#",
-        "#m#############m####e#",
-        "#m#####cccuuuu#mmB##e#",
-        "#l#####c##u##u######e#",
-        "#ll##Scc##u##u######e#",
-        "##ll######u##rrrrrree#",
-        "###l######u##r###e##e#",
-        "###ll#rrrrr##r###e##e#",
-        "#l##l#r###r##r###e#ee#",
-        "#l##l#r###rrrr###e####",
-        "#ll#e#r#rrr##r#eeeeee#",
-        "#l##e#r######r#e####e#",
-        "#l##e#r######r#e##l#e#",
-        "#eeeeeeeeeeeer#e##e#e#",
-        "###############eeeeee#",
+        "######################", "#mmm#mmmm#lll##llllee#", "#m#m#m##m#m#l##l##l#e#",
+        "#m#m#m##m#m#l##l##l#e#", "#m#m#mB#m#m#llll##l#e#", "#m#m####m######l##l#e#",
+        "#m#mmmmmm######l##l#e#", "#m#############m####e#", "#m#####cccuuuu#mmB##e#",
+        "#l#####c##u##u######e#", "#ll##Scc##u##u######e#", "##ll######u##rrrrrree#",
+        "###l######u##r###e##e#", "###ll#rrrrr##r###e##e#", "#l##l#r###r##r###e#ee#",
+        "#l##l#r###rrrr###e####", "#ll#e#r#rrr##r#eeeeee#", "#l##e#r######r#e####e#",
+        "#l##e#r######r#e##l#e#", "#eeeeeeeeeeeer#e##e#e#", "###############eeeeee#",
         "######################",
     },
     // desert
     {
-        "######################",
-        "#Bmmmm#mmmmmBmmm#mll##",
-        "#mmmm##m#######mmm#ll#",
-        "#mmmm##m############l#",
-        "#mmmm##l##S##l######l#",
-        "#mmmmmll##c##lll####l#",
-        "#mmm###l##c####l#elll#",
-        "#mm####l##c####l#e####",
-        "#m#####l##c####eeee###",
-        "#######l##cc###eeeee##",
-        "#######l##c###eeeeeee#",
-        "#eeeelll#cc##eeeeeeee#",
-        "#e#e###l##c##eeeeeeee#",
-        "#e#####ll#c##eeeeeeee#",
-        "#e###e##l#u##e#eeee#e#",
-        "#eerrre#e#uu#e##ere#e#",
-        "#e##r#e#e#u##e###r##e#",
-        "#e##r#e#e#u##l##rr##e#",
-        "#e##r#eee#u####rr###l#",
-        "#e##r#####u###rr###ll#",
-        "#e##rrrruuuuurr###lll#",
+        "######################", "#Bmmmm#mmmmmBmmm#mll##", "#mmmm##m#######mmm#ll#",
+        "#mmmm##m############l#", "#mmmm##l##S##l######l#", "#mmmmmll##c##lll####l#",
+        "#mmm###l##c####l#elll#", "#mm####l##c####l#e####", "#m#####l##c####eeee###",
+        "#######l##cc###eeeee##", "#######l##c###eeeeeee#", "#eeeelll#cc##eeeeeeee#",
+        "#e#e###l##c##eeeeeeee#", "#e#####ll#c##eeeeeeee#", "#e###e##l#u##e#eeee#e#",
+        "#eerrre#e#uu#e##ere#e#", "#e##r#e#e#u##e###r##e#", "#e##r#e#e#u##l##rr##e#",
+        "#e##r#eee#u####rr###l#", "#e##r#####u###rr###ll#", "#e##rrrruuuuurr###lll#",
         "######################",
     },
     // ocean
     {
-        "######################",
-        "#####mmmmmm######Bmm##",
-        "#####m####mmm######m##",
-        "###llm######m######m##",
-        "###l#m######m#mlllmm##",
-        "#lll#m##mmm#m#m#l##m##",
-        "#l###mmmm#B#mmm#l##m##",
-        "#ll#########m###l##m##",
-        "##l#############l##mm#",
-        "##le############l#####",
-        "###e##cccScccc##l#####",
-        "###e##c######c##llll##",
-        "###e##c######c###l####",
-        "###e##c##u###c###eeee#",
-        "#eee##ccccu##cc#####e#",
-        "#e#######u####c#u##ee#",
-        "#e###r###u####uuuu#e##",
-        "#e#rrrr##u######u##ee#",
-        "#r#r#r###u#uuu######e#",
-        "#r#r#u#uuuuu#u#rrr#rr#",
-        "#rrr#uuu#####rrr#rrr##",
+        "######################", "#####mmmmmm######Bmm##", "#####m####mmm######m##",
+        "###llm######m######m##", "###l#m######m#mlllmm##", "#lll#m##mmm#m#m#l##m##",
+        "#l###mmmm#B#mmm#l##m##", "#ll#########m###l##m##", "##l#############l##mm#",
+        "##le############l#####", "###e##cccScccc##l#####", "###e##c######c##llll##",
+        "###e##c######c###l####", "###e##c##u###c###eeee#", "#eee##ccccu##cc#####e#",
+        "#e#######u####c#u##ee#", "#e###r###u####uuuu#e##", "#e#rrrr##u######u##ee#",
+        "#r#r#r###u#uuu######e#", "#r#r#u#uuuuu#u#rrr#rr#", "#rrr#uuu#####rrr#rrr##",
         "######################",
     },
 };
@@ -1922,21 +1890,29 @@ constexpr const char* kMazeTemplates[3][kMazeTemplateDim] = {
 /// rotation reaches that biome.
 int mazeZoneOfChar(char c) {
     switch (c) {
-        case 'c': return 0;
-        case 'u': return 1;
-        case 'r': return 2;
-        case 'e': return 3;
-        case 'l': return 4;
-        case 'm': return 5;
-        case 'S': return 0;   // the entrance room is common
-        case 'B': return 5;   // boss rooms are the deepest band
-        default: return -1;
+        case 'c':
+            return 0;
+        case 'u':
+            return 1;
+        case 'r':
+            return 2;
+        case 'e':
+            return 3;
+        case 'l':
+            return 4;
+        case 'm':
+            return 5;
+        case 'S':
+            return 0; // the entrance room is common
+        case 'B':
+            return 5; // boss rooms are the deepest band
+        default:
+            return -1;
     }
 }
 
 Vec2 mazeCellCenter(int tx, int ty) {
-    return {kMazeOriginX + (tx * 2 + 1) * kMazeCellSize,
-            kMazeOriginY + (ty * 2 + 1) * kMazeCellSize};
+    return {kMazeOriginX + (tx * 2 + 1) * kMazeCellSize, kMazeOriginY + (ty * 2 + 1) * kMazeCellSize};
 }
 
 } // namespace
@@ -1963,7 +1939,10 @@ void Maze::setDay(std::int64_t dayNumber) {
             if (zone < 0) continue;
             walkable[static_cast<std::size_t>(y) * d + x] = 1;
             bands[static_cast<std::size_t>(y) * d + x] = static_cast<std::uint8_t>(zone);
-            if (c == 'S' && spawnX < 0) { spawnX = x; spawnY = y; }
+            if (c == 'S' && spawnX < 0) {
+                spawnX = x;
+                spawnY = y;
+            }
             if (c == 'B') bossCells.push_back(y * d + x);
         }
     }
@@ -1971,7 +1950,10 @@ void Maze::setDay(std::int64_t dayNumber) {
         // No entrance authored: the first walkable cell, which client and
         // server agree on just as readily as an authored one would.
         for (int i = 0; i < d * d && spawnX < 0; ++i) {
-            if (walkable[static_cast<std::size_t>(i)]) { spawnX = i % d; spawnY = i / d; }
+            if (walkable[static_cast<std::size_t>(i)]) {
+                spawnX = i % d;
+                spawnY = i / d;
+            }
         }
     }
 
@@ -2042,7 +2024,8 @@ void Maze::setDay(std::int64_t dayNumber) {
     spawn_ = spawnX < 0 ? Vec2{kMazeOriginX, kMazeOriginY} : mazeCellCenter(spawnX, spawnY);
     bossSpots_.clear();
     bossSpots_.reserve(bossCells.size());
-    for (int idx : bossCells) bossSpots_.push_back(mazeCellCenter(idx % d, idx / d));
+    for (int idx : bossCells)
+        bossSpots_.push_back(mazeCellCenter(idx % d, idx / d));
 }
 
 std::uint8_t Maze::cellValue(int gx, int gy) const {
@@ -2135,13 +2118,20 @@ bool Maze::resolveOnce(Vec2 position, double radius, Vec2& out) const {
         const double target = inverse == 0 ? g - radius : g + radius;
         const bool overlapping = inverse == 0 ? d > target : d < target;
         if (!overlapping) return false;
-        if (d == 0.0) { dx = 1.0; dy = 0.0; d = 1.0; }
+        if (d == 0.0) {
+            dx = 1.0;
+            dy = 0.0;
+            d = 1.0;
+        }
         const double s = target / d;
         hit = {kMazeOriginX + ox + dx * s, kMazeOriginY + oy + dy * s};
         return true;
     };
 
-    struct Corner { double ox, oy; int inverse; };
+    struct Corner {
+        double ox, oy;
+        int inverse;
+    };
     const auto cornerOf = [&](int tile, int baseX, int baseY) {
         const int left = (tile >> 1) & 1;
         const int top = tile & 1;
@@ -2167,7 +2157,11 @@ bool Maze::resolveOnce(Vec2 position, double radius, Vec2& out) const {
             double bestDepth = 0.0;
             Vec2 best;
             const auto consider = [&](double depth, Vec2 q) {
-                if (!found || depth < bestDepth) { found = true; bestDepth = depth; best = q; }
+                if (!found || depth < bestDepth) {
+                    found = true;
+                    bestDepth = depth;
+                    best = q;
+                }
             };
             if (isFloorCell(-1, 0)) consider(lx, {kMazeOriginX + cx * g - radius, position.y});
             if (isFloorCell(1, 0)) consider(g - lx, {kMazeOriginX + (cx + 1) * g + radius, position.y});
@@ -2183,25 +2177,37 @@ bool Maze::resolveOnce(Vec2 position, double radius, Vec2& out) const {
     }
     if (val(-1, 0) != 1 && u - cx * g < radius) {
         const int tile = val(-1, 0);
-        if (tile == 0) { out = {kMazeOriginX + cx * g + radius, position.y}; return true; }
+        if (tile == 0) {
+            out = {kMazeOriginX + cx * g + radius, position.y};
+            return true;
+        }
         const Corner c = cornerOf(tile, cx - 1, cy);
         if (curveCheck(c.ox, c.oy, c.inverse, out)) return true;
     }
     if (val(0, -1) != 1 && v - cy * g < radius) {
         const int tile = val(0, -1);
-        if (tile == 0) { out = {position.x, kMazeOriginY + cy * g + radius}; return true; }
+        if (tile == 0) {
+            out = {position.x, kMazeOriginY + cy * g + radius};
+            return true;
+        }
         const Corner c = cornerOf(tile, cx, cy - 1);
         if (curveCheck(c.ox, c.oy, c.inverse, out)) return true;
     }
     if (val(1, 0) != 1 && (cx + 1) * g - u < radius) {
         const int tile = val(1, 0);
-        if (tile == 0) { out = {kMazeOriginX + (cx + 1) * g - radius, position.y}; return true; }
+        if (tile == 0) {
+            out = {kMazeOriginX + (cx + 1) * g - radius, position.y};
+            return true;
+        }
         const Corner c = cornerOf(tile, cx + 1, cy);
         if (curveCheck(c.ox, c.oy, c.inverse, out)) return true;
     }
     if (val(0, 1) != 1 && (cy + 1) * g - v < radius) {
         const int tile = val(0, 1);
-        if (tile == 0) { out = {position.x, kMazeOriginY + (cy + 1) * g - radius}; return true; }
+        if (tile == 0) {
+            out = {position.x, kMazeOriginY + (cy + 1) * g - radius};
+            return true;
+        }
         const Corner c = cornerOf(tile, cx, cy + 1);
         if (curveCheck(c.ox, c.oy, c.inverse, out)) return true;
     }
@@ -2210,10 +2216,10 @@ bool Maze::resolveOnce(Vec2 position, double radius, Vec2& out) const {
 
 Vec2 Maze::nearestFloor(Vec2 p) const {
     if (gridDim_ <= 0) return spawn_;
-    const int cx = clamp(static_cast<int>(std::floor((p.x - kMazeOriginX) / kMazeCellSize)), 0,
-                         gridDim_ - 1);
-    const int cy = clamp(static_cast<int>(std::floor((p.y - kMazeOriginY) / kMazeCellSize)), 0,
-                         gridDim_ - 1);
+    const int cx =
+        clamp(static_cast<int>(std::floor((p.x - kMazeOriginX) / kMazeCellSize)), 0, gridDim_ - 1);
+    const int cy =
+        clamp(static_cast<int>(std::floor((p.y - kMazeOriginY) / kMazeCellSize)), 0, gridDim_ - 1);
     for (int ring = 0; ring < gridDim_; ++ring) {
         Vec2 best;
         double bestDistSq = -1.0;
@@ -2265,7 +2271,9 @@ std::int64_t currentMazeDay() {
     return static_cast<std::int64_t>(epochMillis / 86400000);
 }
 
-const Maze& activeMaze() { return mutableActiveMaze(); }
+const Maze& activeMaze() {
+    return mutableActiveMaze();
+}
 
 void setActiveMazeDay(std::int64_t dayNumber) {
     if (mutableActiveMaze().day() != dayNumber) mutableActiveMaze().setDay(dayNumber);

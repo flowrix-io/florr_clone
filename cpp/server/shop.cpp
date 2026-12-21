@@ -192,14 +192,18 @@ void GameServer::runShopLock(Session& session, net::Connection& connection, cons
     // not keep every account that ever pressed the button.
     if (locked != lockedBefore || (staleLock && locked < 0)) {
         Json& locks = database_.rawTable(kShopLockTable);
-        if (locked >= 0) locks[userId] = Json(static_cast<double>(locked));
-        else locks.erase(userId);
+        if (locked >= 0)
+            locks[userId] = Json(static_cast<double>(locked));
+        else
+            locks.erase(userId);
         database_.markDirty();
     }
     if (watchesChanged) {
         Json& stored = database_.rawTable(kShopWatchTable);
-        if (watches.empty()) stored.erase(userId);
-        else stored[userId] = watchesJson(watches);
+        if (watches.empty())
+            stored.erase(userId);
+        else
+            stored[userId] = watchesJson(watches);
         database_.markDirty();
     }
 
@@ -208,8 +212,7 @@ void GameServer::runShopLock(Session& session, net::Connection& connection, cons
     data["rotation"] = Json(static_cast<double>(locked >= 0 ? locked : current));
     data["watches"] = watchesJson(watches);
     if (locked >= 0) {
-        data["until"] =
-            Json(static_cast<double>(shopRotationEnd(locked + kShopLockRotations - 1)));
+        data["until"] = Json(static_cast<double>(shopRotationEnd(locked + kShopLockRotations - 1)));
     }
     sendAdminTools(session, connection, "shop", true, {}, data);
 }
@@ -238,8 +241,7 @@ void GameServer::handleBuyPetal(Session& session, net::Connection& connection, B
     if ((session.playing() && (session.realm == Realm::Arena || session.eventKit)) ||
         (there.playing && (there.arena || there.eventKit))) {
         sendShopResult(connection, net::ShopResultKind::Purchase, false,
-                       database_.progress(session.userId).stars,
-                       "The shop is closed in the arena.");
+                       database_.progress(session.userId).stars, "The shop is closed in the arena.");
         return;
     }
 
@@ -319,8 +321,8 @@ void GameServer::handleRollKillCoins(Session& session, net::Connection& connecti
             refuse("You are too far from the " + std::string(kKillCoinNpcName) + ".");
             return;
         }
-    } else if (serviceAtHand(session, NpcService::KillCoins,
-                             "the " + std::string(kKillCoinNpcName), refuse) == NULL_ENTITY) {
+    } else if (serviceAtHand(session, NpcService::KillCoins, "the " + std::string(kKillCoinNpcName),
+                             refuse) == NULL_ENTITY) {
         return;
     }
     // Read first, so a refusal does not mark the row for the journal.
@@ -350,8 +352,7 @@ void GameServer::handleRollKillCoins(Session& session, net::Connection& connecti
 /// `/admin generate_code` writes, in the shape the browser build's admin
 /// commands wrote it -- so a code minted in either era redeems here without a
 /// second registry to keep in step.
-void GameServer::handleRedeemCode(Session& session, net::Connection& connection,
-                                  ByteReader& reader) {
+void GameServer::handleRedeemCode(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string typed = reader.str();
     if (!reader.ok() || !session.authenticated()) return;
 
@@ -359,13 +360,11 @@ void GameServer::handleRedeemCode(Session& session, net::Connection& connection,
     // normalises it: codes are printed in capitals and pasted with whitespace.
     std::string code = typed;
     code.erase(code.begin(),
-               std::find_if(code.begin(), code.end(),
-                            [](unsigned char c) { return c > ' '; }));
-    code.erase(std::find_if(code.rbegin(), code.rend(),
-                            [](unsigned char c) { return c > ' '; })
-                   .base(),
+               std::find_if(code.begin(), code.end(), [](unsigned char c) { return c > ' '; }));
+    code.erase(std::find_if(code.rbegin(), code.rend(), [](unsigned char c) { return c > ' '; }).base(),
                code.end());
-    for (char& c : code) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    for (char& c : code)
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
 
     Json& codes = database_.rawTable("codes");
     if (code.empty() || !codes.contains(code)) {
@@ -385,8 +384,7 @@ void GameServer::handleRedeemCode(Session& session, net::Connection& connection,
     if (!owners.isArray()) owners = Json::array();
     for (const Json& owner : owners.items()) {
         if (owner.asString() == session.userId) {
-            sendShopResult(connection, net::ShopResultKind::Redeem, false, 0,
-                           "Code already redeemed");
+            sendShopResult(connection, net::ShopResultKind::Redeem, false, 0, "Code already redeemed");
             return;
         }
     }
@@ -423,8 +421,7 @@ void GameServer::handleRedeemCode(Session& session, net::Connection& connection,
     // than one use was published to all of them by its first redemption.
     const std::string& playerName = session.nameplate();
     addNotification("star_code", "A star code was redeemed by @" + session.username + " [" +
-                                    playerName + "]! +" + numberText(stars) +
-                                    " \xE2\xAD\x90 Stars");
+                                     playerName + "]! +" + numberText(stars) + " \xE2\xAD\x90 Stars");
 }
 
 } // namespace flix

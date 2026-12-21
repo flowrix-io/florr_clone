@@ -6,6 +6,7 @@
 
 #include "server/systems/combat.h"
 #include "server/systems/petals.h"
+#include "shared/core/integer_sort.h"
 #include "shared/game/constants.h"
 
 namespace flix {
@@ -15,19 +16,11 @@ namespace {
 /// A position as the client decodes it from ByteWriter::position: the double
 /// itself. What Tracked holds, so that a FieldPositionDelta is measured from
 /// the very value the client will add it to.
-Vec2 wirePosition(Vec2 p) { return p; }
+Vec2 wirePosition(Vec2 p) {
+    return p;
+}
 
-/// FNV-1a over a skin id or a guild tag, for Tracked's change detection only.
-///
-/// A collision would cost one player one missed skin change until anything
-/// else about their visuals moved, which for server-minted ids (a millisecond
-/// clock plus a random tail) is not a case that occurs. The alternative --
-/// keeping the id itself beside every tracked entity in every view -- costs
-/// memory on every mob on the map, for all of them.
-/// wrapAngle, without the fmod for an angle already in its range: fmod hands
-/// such an angle back unchanged, so the answer is the same bit for bit. The
-/// update pass compares every entity's facing against what the client holds,
-/// per viewer per snapshot, and the difference is almost always in range.
+// Most changes in facing already fall inside this range.
 inline double wrapAngleFast(double a) {
     if (a > -kPi && a <= kPi) return a;
     return wrapAngle(a);
@@ -40,6 +33,21 @@ std::uint32_t stringHash(const std::string& id) {
         h *= 16777619u;
     }
     return h;
+}
+
+void writePlayerVisuals(ByteWriter& out, const PlayerVisualState& visuals) {
+    out.u8(visuals.faceFlags);
+    out.u16(visuals.equipFlags);
+    out.u32(visuals.renderFlags);
+    out.u16(visuals.level);
+    out.u8(static_cast<std::uint8_t>(visuals.bestRarity));
+    out.u32(visuals.arenaScore);
+    out.u8(visuals.shield);
+    out.u16(visuals.disguiseMob);
+    out.u8(static_cast<std::uint8_t>(visuals.disguiseRarity));
+    out.str(skinIdOf(visuals));
+    out.str(guildTagOf(visuals));
+    out.u8(visuals.nameStyle);
 }
 
 /// The radius an entity is described at: its body's, or 10 for one without.
@@ -160,8 +168,10 @@ PlayerVisualState computePlayerVisuals(World& world, Entity e, double nowMillis)
     if (const PlayerInput* input = world.tryGet<PlayerInput>(e)) {
         // The ring itself gives defend precedence when both keys are held, so
         // the face must make the same choice rather than advertising a lunge.
-        if (input->current.defending()) out.faceFlags |= FaceDefending;
-        else if (input->current.attacking()) out.faceFlags |= FaceAttacking;
+        if (input->current.defending())
+            out.faceFlags |= FaceDefending;
+        else if (input->current.attacking())
+            out.faceFlags |= FaceAttacking;
     }
     if (world.has<Dead>(e)) out.faceFlags |= FaceDeadEyes;
     // A bandage's Undead, which everyone sees: the flower is wrapped in it.
@@ -180,8 +190,8 @@ PlayerVisualState computePlayerVisuals(World& world, Entity e, double nowMillis)
         }
     }
     if (const ArenaScore* arena = world.tryGet<ArenaScore>(e)) {
-        out.arenaScore = static_cast<std::uint32_t>(
-            clamp(arena->score, 0.0, static_cast<double>(0xFFFFFFFFu)));
+        out.arenaScore =
+            static_cast<std::uint32_t>(clamp(arena->score, 0.0, static_cast<double>(0xFFFFFFFFu)));
     }
     if (const Loadout* loadout = world.tryGet<Loadout>(e)) {
         // The best rarity ANYWHERE in the loadout, empty slots ignored: the
@@ -201,21 +211,18 @@ void Replicator::indexWorld(World& world, double nowMillis) {
     index_.clear();
     Query<NetId, Replicated, Transform> replicated{world};
     replicated.each([&](Entity e, NetId& id, Replicated& record, Transform& transform) {
-        Indexed entry{e, transform.position, id.value, transform.realm, world.has<DropItem>(e),
-                      false};
+        Indexed entry{e, transform.position, id.value, transform.realm, world.has<DropItem>(e), false};
         if (record.kind == net::EntityKind::Mob) {
             const MobType* mob = world.tryGet<MobType>(e);
             if (mob && mob->spawnOptions.sizeScale > 1.0 && mob->configIndex < content().mobCount()) {
                 entry.customMobReach = replicatedRadius(world, e) *
-                    std::max(1.0, content().mob(mob->configIndex).visualScale);
+                                       std::max(1.0, content().mob(mob->configIndex).visualScale);
             }
         }
         index_.push_back(entry);
     });
-    // By (realm, netId), sorted as one packed integer per entity -- realm,
-    // net id, then where the entry sits -- and gathered after: the sort was a
-    // large share of the pass when it moved whole entries through a two-field
-    // comparison. Net ids are unique, so the order is the same total order.
+    // A realm's snapshot encodes gaps between consecutive net IDs. The low
+    // three bytes hold the original row, already in order when we pack it.
     static_assert(kMaxRealms <= 256, "the realm takes the top byte of the key");
     if (index_.size() < (std::size_t{1} << 24)) {
         sortKeys_.resize(index_.size());
@@ -223,7 +230,7 @@ void Replicator::indexWorld(World& world, double nowMillis) {
             sortKeys_[i] = (static_cast<std::uint64_t>(index_[i].realm) << 56) |
                            (static_cast<std::uint64_t>(index_[i].netId) << 24) | i;
         }
-        std::sort(sortKeys_.begin(), sortKeys_.end());
+        sortUnsigned<3>(sortKeys_, keyScratch_);
         sorted_.resize(index_.size());
         for (std::size_t i = 0; i < sortKeys_.size(); ++i) {
             sorted_[i] = index_[sortKeys_[i] & 0xFFFFFFu];
@@ -236,6 +243,7 @@ void Replicator::indexWorld(World& world, double nowMillis) {
         });
     }
     facts_.assign(index_.size(), Facts{});
+    playerVisuals_.clear();
     spawnFacts_.assign(index_.size(), SpawnFacts{});
     indexedAtMillis_ = nowMillis;
     fileIndex();
@@ -260,7 +268,7 @@ bool fileable(Vec2 p) {
            std::fabs(p.y) <= kMaxFiledCoord;
 }
 
-}  // namespace
+} // namespace
 
 void Replicator::fileIndex() {
     realmCells_.assign(kMaxRealms, RealmCells{});
@@ -311,8 +319,10 @@ void Replicator::fileIndex() {
                 looseItems_.push_back(static_cast<std::uint32_t>(at));
                 continue;
             }
-            const int cx = std::clamp(static_cast<int>((p.x - grid.originX) / grid.size), 0, grid.cols - 1);
-            const int cy = std::clamp(static_cast<int>((p.y - grid.originY) / grid.size), 0, grid.rows - 1);
+            const int cx =
+                std::clamp(static_cast<int>((p.x - grid.originX) / grid.size), 0, grid.cols - 1);
+            const int cy =
+                std::clamp(static_cast<int>((p.y - grid.originY) / grid.size), 0, grid.rows - 1);
             itemCell_[at] = grid.firstCell +
                             static_cast<std::uint32_t>(cy) * static_cast<std::uint32_t>(grid.cols) +
                             static_cast<std::uint32_t>(cx);
@@ -325,9 +335,10 @@ void Replicator::fileIndex() {
     for (const std::uint32_t cell : itemCell_) {
         if (cell != kLooseCell) ++cellStart_[cell + 1];
     }
-    for (std::size_t c = 1; c < cellStart_.size(); ++c) cellStart_[c] += cellStart_[c - 1];
+    for (std::size_t c = 1; c < cellStart_.size(); ++c)
+        cellStart_[c] += cellStart_[c - 1];
     cellItems_.resize(cellStart_.back());
-    gathered_.assign(cellStart_.begin(), cellStart_.end() - 1);   // a write cursor per cell
+    gathered_.assign(cellStart_.begin(), cellStart_.end() - 1); // a write cursor per cell
     for (std::size_t at = 0; at < itemCell_.size(); ++at) {
         const std::uint32_t cell = itemCell_[at];
         if (cell != kLooseCell) cellItems_[gathered_[cell]++] = static_cast<std::uint32_t>(at);
@@ -360,9 +371,12 @@ const Replicator::Facts& Replicator::factsOf(World& world, std::uint32_t at) {
         facts.healthSent = net::quantizeHealthFraction(facts.healthFraction, facts.healthWide);
     }
     facts.state = computeEntityState(world, e, nowMillis);
-    facts.visuals = computePlayerVisuals(world, e, nowMillis);
-    facts.skinHash = stringHash(skinIdOf(facts.visuals));
-    facts.guildTagHash = stringHash(guildTagOf(facts.visuals));
+    if (facts.kind == net::EntityKind::Player) {
+        facts.playerSlot = static_cast<std::uint32_t>(playerVisuals_.size());
+        auto& visuals = playerVisuals_.emplace_back(computePlayerVisuals(world, e, nowMillis));
+        visuals.skinHash = stringHash(skinIdOf(visuals));
+        visuals.guildTagHash = stringHash(guildTagOf(visuals));
+    }
     return facts;
 }
 
@@ -430,8 +444,8 @@ const Replicator::SpawnFacts& Replicator::spawnFactsOf(World& world, std::uint32
     return facts;
 }
 
-void Replicator::build(World& world, Entity viewer, ClientView& view,
-                       const Frame& frame, ByteWriter& out) {
+void Replicator::build(World& world, Entity viewer, ClientView& view, const Frame& frame,
+                       ByteWriter& out) {
     const Transform* viewerTransform = world.tryGet<Transform>(viewer);
     if (!viewerTransform) return;
 
@@ -510,8 +524,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
     // reservation is keyed by -- a body dies, a claim does not. Read once
     // rather than per candidate entity.
     const PlayerAccount* viewerAccount = world.tryGet<PlayerAccount>(viewer);
-    const net::ConnectionId viewerOwner =
-        viewerAccount != nullptr ? viewerAccount->connection : 0;
+    const net::ConnectionId viewerOwner = viewerAccount != nullptr ? viewerAccount->connection : 0;
     // Outside a pass the listing is this build's own, and so are its facts.
     if (!passIndexed_) indexWorld(world, frame.nowMillis);
     const auto runBegin = std::partition_point(index_.begin(), index_.end(), [&](const Indexed& x) {
@@ -576,8 +589,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             if (entry.entity != viewer && outsideView(entry.position, entry.customMobReach) &&
                 !entry.market &&
                 !(frame.alwaysVisible != nullptr &&
-                  std::find(frame.alwaysVisible->begin(), frame.alwaysVisible->end(),
-                            entry.entity) != frame.alwaysVisible->end())) {
+                  std::find(frame.alwaysVisible->begin(), frame.alwaysVisible->end(), entry.entity) !=
+                      frame.alwaysVisible->end())) {
                 continue;
             }
             admit(static_cast<std::uint32_t>(it - index_.begin()));
@@ -585,10 +598,11 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
     } else {
         if (grid.filed) {
             for (int cy = cy0; cy <= cy1; ++cy) {
-                const std::uint32_t row =
-                    grid.firstCell + static_cast<std::uint32_t>(cy) * static_cast<std::uint32_t>(grid.cols);
+                const std::uint32_t row = grid.firstCell + static_cast<std::uint32_t>(cy) *
+                                                               static_cast<std::uint32_t>(grid.cols);
                 const std::uint32_t last = cellStart_[row + static_cast<std::uint32_t>(cx1) + 1];
-                for (std::uint32_t k = cellStart_[row + static_cast<std::uint32_t>(cx0)]; k < last; ++k) {
+                for (std::uint32_t k = cellStart_[row + static_cast<std::uint32_t>(cx0)]; k < last;
+                     ++k) {
                     const std::uint32_t at = cellItems_[k];
                     if (!outsideView(index_[at].position)) gathered_.push_back(at);
                 }
@@ -612,32 +626,32 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
         const auto exemptBody = [&](Entity e) {
             const NetId* id = world.tryGet<NetId>(e);
             if (id == nullptr) return;
-            const auto it = std::lower_bound(runBegin, runEnd, id->value,
-                                             [](const Indexed& x, std::uint32_t netId) {
-                                                 return x.netId < netId;
-                                             });
+            const auto it =
+                std::lower_bound(runBegin, runEnd, id->value,
+                                 [](const Indexed& x, std::uint32_t netId) { return x.netId < netId; });
             if (it != runEnd && it->netId == id->value && it->entity == e) {
                 gathered_.push_back(static_cast<std::uint32_t>(it - index_.begin()));
             }
         };
         exemptBody(viewer);
         if (frame.alwaysVisible != nullptr) {
-            for (const Entity e : *frame.alwaysVisible) exemptBody(e);
+            for (const Entity e : *frame.alwaysVisible)
+                exemptBody(e);
         }
-        std::sort(gathered_.begin(), gathered_.end());
+        // The grid no longer needs its per-item cell numbers after fileIndex.
+        sortUnsigned(gathered_, itemCell_);
         gathered_.erase(std::unique(gathered_.begin(), gathered_.end()), gathered_.end());
-        for (const std::uint32_t at : gathered_) admit(at);
+        for (const std::uint32_t at : gathered_)
+            admit(at);
     }
 
     if (candidates_.size() > maxEntities) {
         // Nearest wins. That is both the cheapest useful rule and the one that
         // matches what the player is actually looking at.
-        std::nth_element(candidates_.begin(),
-                         candidates_.begin() + static_cast<std::ptrdiff_t>(maxEntities),
-                         candidates_.end(),
-                         [](const Candidate& a, const Candidate& b) {
-                             return a.distanceSq < b.distanceSq;
-                         });
+        std::nth_element(
+            candidates_.begin(), candidates_.begin() + static_cast<std::ptrdiff_t>(maxEntities),
+            candidates_.end(),
+            [](const Candidate& a, const Candidate& b) { return a.distanceSq < b.distanceSq; });
         candidates_.resize(maxEntities);
         // In net id order, so each record can name its entity by the gap from
         // the one before (see the Snapshots layout in protocol.h). The realm's
@@ -758,16 +772,14 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
         out.held = viewerBurrowed && out.reloadRemaining > 0.0;
         if (live != nullptr) out.health = live->healthFraction;
         if (live != nullptr && live->counter >= 0.0) {
-            out.counter = static_cast<std::uint32_t>(
-                std::clamp(std::ceil(live->counter), 0.0,
-                           static_cast<double>(net::kNoSlotCounter - 1)));
+            out.counter = static_cast<std::uint32_t>(std::clamp(
+                std::ceil(live->counter), 0.0, static_cast<double>(net::kNoSlotCounter - 1)));
         }
 
         // A slot with a counter is reported every snapshot, even sitting at
         // zero with a whole petal: the number is a gauge, and a gauge that
         // vanishes while it reads empty is one the player learns to distrust.
-        return out.reloadRemaining > 0.0 || out.health < 1.0 ||
-               out.counter != net::kNoSlotCounter;
+        return out.reloadRemaining > 0.0 || out.health < 1.0 || out.counter != net::kNoSlotCounter;
     };
     // Counted before it is written: the count leads the list, and ten slots is
     // cheaper to walk twice than a patch-back is to add to the writer.
@@ -805,6 +817,11 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
     // entry per candidate, in the same order, for the update pass to walk.
     removals_.clear();
     nextTracked_.clear();
+    nextPlayers_.clear();
+    const auto rememberPlayer = [&](const PlayerAppearance& appearance) {
+        nextPlayers_.push_back(appearance);
+        return static_cast<std::uint32_t>(nextPlayers_.size() - 1);
+    };
     nextTracked_.reserve(candidates_.size());
     auto held = view.tracked.begin();
     const auto heldEnd = view.tracked.end();
@@ -815,7 +832,12 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             ++held;
         }
         if (held != heldEnd && held->netId == candidate.netId) {
-            nextTracked_.push_back(*held);
+            auto& tracked = nextTracked_.emplace_back(*held).value;
+            // Carry the last sent appearance forward even if this player
+            // skips the update pass because they are far from the camera.
+            if (tracked.playerSlot != UINT32_MAX) {
+                tracked.playerSlot = rememberPlayer(view.players[tracked.playerSlot]);
+            }
             ++held;
             continue;
         }
@@ -862,20 +884,11 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
         const double spawnFraction = facts.hasHealth ? facts.healthFraction : 1.0;
         const double spawnSent = net::writeHealthFraction(out, spawnFraction, spawnWide);
         out.u8(facts.state);
-        const PlayerVisualState& visuals = facts.visuals;
+        ClientView::Tracked tracked;
         if (info.kind == net::EntityKind::Player) {
-            out.u8(visuals.faceFlags);
-            out.u16(visuals.equipFlags);
-            out.u32(visuals.renderFlags);
-            out.u16(visuals.level);
-            out.u8(static_cast<std::uint8_t>(visuals.bestRarity));
-            out.u32(visuals.arenaScore);
-            out.u8(visuals.shield);
-            out.u16(visuals.disguiseMob);
-            out.u8(static_cast<std::uint8_t>(visuals.disguiseRarity));
-            out.str(skinIdOf(visuals));
-            out.str(guildTagOf(visuals));
-            out.u8(visuals.nameStyle);
+            const auto& visuals = playerVisuals_[facts.playerSlot];
+            writePlayerVisuals(out, visuals);
+            tracked.playerSlot = rememberPlayer(visuals);
             out.str(info.handle != nullptr ? *info.handle : std::string());
         }
         if (info.kind == net::EntityKind::Petal) {
@@ -897,27 +910,15 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
 
         // Seed the tracked values from what the spawn record just carried, so
         // this tick's update pass has nothing left to say about it.
-        ClientView::Tracked tracked;
         tracked.position = wirePosition(position);
         tracked.angle = angle;
         tracked.radius = radius;
         tracked.healthFraction = spawnSent;
         tracked.state = facts.state;
-        tracked.faceFlags = visuals.faceFlags;
-        tracked.equipFlags = visuals.equipFlags;
-        tracked.renderFlags = visuals.renderFlags;
-        tracked.level = visuals.level;
-        tracked.bestRarity = static_cast<std::uint8_t>(visuals.bestRarity);
-        tracked.arenaScore = visuals.arenaScore;
-        tracked.shield = visuals.shield;
-        tracked.disguiseMob = visuals.disguiseMob;
-        tracked.disguiseRarity = static_cast<std::uint8_t>(visuals.disguiseRarity);
-        tracked.skinIdHash = facts.skinHash;
-        tracked.guildTagHash = facts.guildTagHash;
-        tracked.nameStyle = visuals.nameStyle;
         nextTracked_.push_back({candidate.netId, tracked});
     }
-    for (; held != heldEnd; ++held) removals_.push_back(held->netId);
+    for (; held != heldEnd; ++held)
+        removals_.push_back(held->netId);
     out.patchU16(spawnCountAt, spawnCount);
 
     const int farStride = std::max(1, farSnapshotStride);
@@ -944,19 +945,17 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
         // The market flag is the index's reading of exempt()'s own NPC test.
         if (candidate.entity != viewer && !index_[candidate.at].market &&
             !(frame.alwaysVisible != nullptr &&
-              std::find(frame.alwaysVisible->begin(), frame.alwaysVisible->end(),
-                        candidate.entity) != frame.alwaysVisible->end()) &&
+              std::find(frame.alwaysVisible->begin(), frame.alwaysVisible->end(), candidate.entity) !=
+                  frame.alwaysVisible->end()) &&
             outsideNearBox(position, tracked.radius) &&
             (frame.snapshotIndex + candidate.netId) % static_cast<std::uint32_t>(farStride) != 0) {
             continue;
         }
         const Facts& facts = factsOf(world, candidate.at);
         const std::uint8_t state = facts.state;
-        const PlayerVisualState& visuals = facts.visuals;
 
         std::uint8_t mask = 0;
-        if (distanceSq(position, tracked.position) >
-            tolerances.position * tolerances.position) {
+        if (distanceSq(position, tracked.position) > tolerances.position * tolerances.position) {
             mask |= net::FieldPosition;
         }
         const double angle = facts.angle;
@@ -981,26 +980,15 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             mask |= net::FieldSize;
         }
         if (facts.kind == net::EntityKind::Player &&
-            (visuals.faceFlags != tracked.faceFlags ||
-             visuals.equipFlags != tracked.equipFlags ||
-             visuals.renderFlags != tracked.renderFlags ||
-             visuals.level != tracked.level ||
-             static_cast<std::uint8_t>(visuals.bestRarity) != tracked.bestRarity ||
-             visuals.arenaScore != tracked.arenaScore || visuals.shield != tracked.shield ||
-             visuals.disguiseMob != tracked.disguiseMob ||
-             static_cast<std::uint8_t>(visuals.disguiseRarity) != tracked.disguiseRarity ||
-             facts.skinHash != tracked.skinIdHash ||
-             facts.guildTagHash != tracked.guildTagHash ||
-             visuals.nameStyle != tracked.nameStyle)) {
+            (tracked.playerSlot == UINT32_MAX ||
+             nextPlayers_[tracked.playerSlot] != playerVisuals_[facts.playerSlot])) {
             mask |= net::FieldPlayerVisuals;
         }
         // The move as FieldPositionDelta would carry it, rounded to its step.
         // `tracked` advances by exactly what the client will add, so the two
         // stay in step however many deltas are chained.
-        const double deltaX =
-            std::round((position.x - tracked.position.x) * net::kPositionDeltaScale);
-        const double deltaY =
-            std::round((position.y - tracked.position.y) * net::kPositionDeltaScale);
+        const double deltaX = std::round((position.x - tracked.position.x) * net::kPositionDeltaScale);
+        const double deltaY = std::round((position.y - tracked.position.y) * net::kPositionDeltaScale);
         if ((mask & net::FieldPosition) && std::fabs(deltaX) <= 32767.0 &&
             std::fabs(deltaY) <= 32767.0) {
             mask |= net::FieldPositionDelta;
@@ -1036,30 +1024,12 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             tracked.radius = facts.bodyRadius;
         }
         if (mask & net::FieldPlayerVisuals) {
-            out.u8(visuals.faceFlags);
-            out.u16(visuals.equipFlags);
-            out.u32(visuals.renderFlags);
-            out.u16(visuals.level);
-            out.u8(static_cast<std::uint8_t>(visuals.bestRarity));
-            out.u32(visuals.arenaScore);
-            out.u8(visuals.shield);
-            out.u16(visuals.disguiseMob);
-            out.u8(static_cast<std::uint8_t>(visuals.disguiseRarity));
-            out.str(skinIdOf(visuals));
-            out.str(guildTagOf(visuals));
-            out.u8(visuals.nameStyle);
-            tracked.faceFlags = visuals.faceFlags;
-            tracked.equipFlags = visuals.equipFlags;
-            tracked.renderFlags = visuals.renderFlags;
-            tracked.level = visuals.level;
-            tracked.bestRarity = static_cast<std::uint8_t>(visuals.bestRarity);
-            tracked.arenaScore = visuals.arenaScore;
-            tracked.shield = visuals.shield;
-            tracked.disguiseMob = visuals.disguiseMob;
-            tracked.disguiseRarity = static_cast<std::uint8_t>(visuals.disguiseRarity);
-            tracked.skinIdHash = facts.skinHash;
-            tracked.guildTagHash = facts.guildTagHash;
-            tracked.nameStyle = visuals.nameStyle;
+            const auto& visuals = playerVisuals_[facts.playerSlot];
+            writePlayerVisuals(out, visuals);
+            if (tracked.playerSlot == UINT32_MAX)
+                tracked.playerSlot = rememberPlayer(visuals);
+            else
+                nextPlayers_[tracked.playerSlot] = visuals;
         }
         ++updateCount;
     }
@@ -1080,6 +1050,7 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
     }
     // The old list's storage becomes next build's scratch.
     view.tracked.swap(nextTracked_);
+    view.players.swap(nextPlayers_);
 
     // --- events -----------------------------------------------------------
     const std::size_t eventCountAt = out.reserveU16();
@@ -1149,10 +1120,10 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
             // reader that has already taken the kind byte knows whether to
             // expect it; nothing else on this wire is variable-length.
             if (event.kind == net::EventKind::Lightning) {
-                const std::size_t count =
-                    std::min(event.points.size(), net::kMaxLightningTargets);
+                const std::size_t count = std::min(event.points.size(), net::kMaxLightningTargets);
                 out.u8(static_cast<std::uint8_t>(count));
-                for (std::size_t i = 0; i < count; ++i) out.position(event.points[i]);
+                for (std::size_t i = 0; i < count; ++i)
+                    out.position(event.points[i]);
             }
             ++eventCount;
         };
@@ -1186,8 +1157,9 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
         if (universalCount >= net::kMaxUniversalVisualRoots) break;
         const auto* boss = world.tryGet<UniversalBoss>(candidate.entity);
         const auto* rep = world.tryGet<Replicated>(candidate.entity);
-        if (!boss || !rep || rep->kind != net::EntityKind::Mob ||
-            rep->rarity != Rarity::Universal || boss->phase < 1 || boss->phase > 4) continue;
+        if (!boss || !rep || rep->kind != net::EntityKind::Mob || rep->rarity != Rarity::Universal ||
+            boss->phase < 1 || boss->phase > 4)
+            continue;
         out.u32(candidate.netId);
         out.u8(boss->phase);
         out.f64(boss->spawnedAtMillis);

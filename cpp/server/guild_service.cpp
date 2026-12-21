@@ -152,7 +152,8 @@ void GameServer::serviceGuildPresence(double nowMillis) {
         }
     }
     const Json& guilds = database_.storedTable("guilds");
-    for (const std::string& guild : guildNames) broadcastGuildRoster(guilds[guild]);
+    for (const std::string& guild : guildNames)
+        broadcastGuildRoster(guilds[guild]);
 }
 
 void GameServer::sendNoGuild(net::Connection& connection) {
@@ -197,16 +198,15 @@ void GameServer::sendGuildSystem(const Json& guild, const std::string& text) {
     }
 }
 
-void GameServer::handleGuildCreate(Session& session, net::Connection& connection,
-                                   ByteReader& reader) {
+void GameServer::handleGuildCreate(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string tag = reader.str();
     const std::string displayName = reader.str();
     if (!reader.ok() || !session.authenticated()) return;
     guildCreate(session, connection, tag, displayName);
 }
 
-void GameServer::guildCreate(Session& session, net::Connection& connection,
-                             const std::string& raw, const std::string& rawDisplayName) {
+void GameServer::guildCreate(Session& session, net::Connection& connection, const std::string& raw,
+                             const std::string& rawDisplayName) {
     if (!session.authenticated()) return;
 
     const std::string name = normalizeGuildName(raw);
@@ -220,8 +220,7 @@ void GameServer::guildCreate(Session& session, net::Connection& connection,
         return;
     }
     // No display name is the tag: the card always has something to say.
-    const std::string displayName =
-        trimmed(rawDisplayName).empty() ? name : trimmed(rawDisplayName);
+    const std::string displayName = trimmed(rawDisplayName).empty() ? name : trimmed(rawDisplayName);
     if (!validGuildDisplayName(displayName)) {
         sendNotice(connection, net::NoticeSeverity::Warning, guildDisplayNameRule());
         return;
@@ -255,8 +254,7 @@ void GameServer::guildCreate(Session& session, net::Connection& connection,
     broadcastGuildRoster(guilds[name]);
 }
 
-void GameServer::handleGuildEdit(Session& session, net::Connection& connection,
-                                 ByteReader& reader) {
+void GameServer::handleGuildEdit(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string displayName = reader.str();
     const std::string description = reader.str();
     if (!reader.ok() || !session.authenticated()) return;
@@ -294,8 +292,7 @@ void GameServer::guildEdit(Session& session, net::Connection& connection,
         description = trimmed(*rawDescription);
         if (!validGuildDescription(description)) {
             sendNotice(connection, net::NoticeSeverity::Warning,
-                       "Guild description must be at most " +
-                           std::to_string(kMaxGuildDescription) +
+                       "Guild description must be at most " + std::to_string(kMaxGuildDescription) +
                            " letters, digits, spaces or punctuation.");
             return;
         }
@@ -313,15 +310,13 @@ void GameServer::guildEdit(Session& session, net::Connection& connection,
     broadcastGuildRoster(guild);
 }
 
-void GameServer::handleGuildInvite(Session& session, net::Connection& connection,
-                                   ByteReader& reader) {
+void GameServer::handleGuildInvite(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string raw = reader.str();
     if (!reader.ok() || !session.authenticated()) return;
     guildInvite(session, connection, raw);
 }
 
-void GameServer::guildInvite(Session& session, net::Connection& connection,
-                             const std::string& raw) {
+void GameServer::guildInvite(Session& session, net::Connection& connection, const std::string& raw) {
     if (!session.authenticated()) return;
 
     const std::string guildName = guildManagedBy(session, connection, "invite players");
@@ -335,8 +330,7 @@ void GameServer::guildInvite(Session& session, net::Connection& connection,
 
     const std::string target = trimmed(raw);
     if (target.empty()) {
-        sendNotice(connection, net::NoticeSeverity::Warning,
-                   "Please provide a username to invite.");
+        sendNotice(connection, net::NoticeSeverity::Warning, "Please provide a username to invite.");
         return;
     }
     if (database_.findUser(target) == nullptr) {
@@ -475,15 +469,13 @@ void GameServer::removeFromGuild(const std::string& guildName, const std::string
     broadcastGuildRoster(guild);
 }
 
-void GameServer::handleGuildKick(Session& session, net::Connection& connection,
-                                 ByteReader& reader) {
+void GameServer::handleGuildKick(Session& session, net::Connection& connection, ByteReader& reader) {
     const std::string raw = reader.str();
     if (!reader.ok() || !session.authenticated()) return;
     guildKick(session, connection, raw);
 }
 
-void GameServer::guildKick(Session& session, net::Connection& connection,
-                           const std::string& raw) {
+void GameServer::guildKick(Session& session, net::Connection& connection, const std::string& raw) {
     if (!session.authenticated()) return;
 
     const std::string guildName = guildLedBy(session, connection, "kick players");
@@ -525,8 +517,8 @@ void GameServer::handleGuildSetOfficer(Session& session, net::Connection& connec
     guildSetOfficer(session, connection, raw, officer);
 }
 
-void GameServer::guildSetOfficer(Session& session, net::Connection& connection,
-                                 const std::string& raw, bool officer) {
+void GameServer::guildSetOfficer(Session& session, net::Connection& connection, const std::string& raw,
+                                 bool officer) {
     if (!session.authenticated()) return;
 
     const std::string guildName =
@@ -556,8 +548,7 @@ void GameServer::guildSetOfficer(Session& session, net::Connection& connection,
     if (officer) {
         if (guild["officerUsernames"].size() >= kMaxGuildOfficers) {
             sendNotice(connection, net::NoticeSeverity::Warning,
-                       "A guild can have at most " + std::to_string(kMaxGuildOfficers) +
-                           " officers.");
+                       "A guild can have at most " + std::to_string(kMaxGuildOfficers) + " officers.");
             return;
         }
         guild["officerUsernames"].push(member);
@@ -635,8 +626,7 @@ void GameServer::guildInviteToSquad(Session& session, net::Connection& connectio
 
     const std::string target = trimmed(raw);
     const std::string guildName = guildNameForUser(session.username);
-    if (guildName.empty() ||
-        guildMemberIndex(database_.storedTable("guilds")[guildName], target) < 0) {
+    if (guildName.empty() || guildMemberIndex(database_.storedTable("guilds")[guildName], target) < 0) {
         sendNotice(connection, net::NoticeSeverity::Warning, target + " is not in your guild.");
         return;
     }
@@ -645,9 +635,8 @@ void GameServer::guildInviteToSquad(Session& session, net::Connection& connectio
         sendNotice(connection, net::NoticeSeverity::Warning, target + " is offline.");
         return;
     }
-    const std::string whileSplit =
-        splitSquadRefusal(squadIdOf(session), "You are") +
-        splitSquadRefusal(squadIdOf(*peerSession), target + " is");
+    const std::string whileSplit = splitSquadRefusal(squadIdOf(session), "You are") +
+                                   splitSquadRefusal(squadIdOf(*peerSession), target + " is");
     if (!whileSplit.empty()) {
         sendNotice(connection, net::NoticeSeverity::Warning, whileSplit);
         return;
@@ -657,15 +646,13 @@ void GameServer::guildInviteToSquad(Session& session, net::Connection& connectio
         sendNotice(connection, net::NoticeSeverity::Warning, "Failed to create a squad.");
         return;
     }
-    const std::string wrongBiome =
-        squadBiomeRefusal(*squad, squadIdOf(*peerSession), target + " is");
+    const std::string wrongBiome = squadBiomeRefusal(*squad, squadIdOf(*peerSession), target + " is");
     if (!wrongBiome.empty()) {
         sendNotice(connection, net::NoticeSeverity::Warning, wrongBiome);
         return;
     }
-    const std::string error =
-        squads_.invite(squadIdOf(session), squadIdOf(*peerSession),
-                       static_cast<std::int64_t>(clockMillis_));
+    const std::string error = squads_.invite(squadIdOf(session), squadIdOf(*peerSession),
+                                             static_cast<std::int64_t>(clockMillis_));
     if (!error.empty()) {
         sendNotice(connection, net::NoticeSeverity::Warning, error);
         return;
@@ -745,7 +732,8 @@ void GameServer::syncGuildMap(Session& session, net::Connection& connection,
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::GuildMapUpdate));
     w.u16(static_cast<std::uint16_t>(ids.size()));
-    for (const std::uint32_t id : ids) w.u32(id);
+    for (const std::uint32_t id : ids)
+        w.u32(id);
     connection.send(w);
 }
 

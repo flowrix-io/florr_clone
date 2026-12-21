@@ -112,9 +112,9 @@ bool forgesNone(const Profile& profile, std::uint16_t petalIndex) {
 Vec2 TitanPanel::size(const Profile& profile) {
     const std::size_t rows =
         std::max<std::size_t>(1, SlotTierGrid::rows(profile, Rarity::Apex, kColumns));
-    return {slotCardColumnsWidth(kColumns),
-            std::min(kMaxHeight,
-                     kGridTop + kGridPadding * 2.0 + static_cast<double>(rows) * kGridPitch)};
+    return {
+        slotCardColumnsWidth(kColumns),
+        std::min(kMaxHeight, kGridTop + kGridPadding * 2.0 + static_cast<double>(rows) * kGridPitch)};
 }
 
 void TitanPanel::reset() {
@@ -202,14 +202,13 @@ bool TitanPanel::render(MenuContext& ctx) {
     shownTile.badge = "x" + std::to_string(kTitanForgeCost);
     shownTile.timeSeconds = now;
     // Lit under the cursor only while the slot is at rest.
-    shownTile.hovered =
-        motion_.spin() < 0.05 && phase_ == Phase::Idle && card.slotRect.contains(mouse);
+    shownTile.hovered = motion_.spin() < 0.05 && phase_ == Phase::Idle && card.slotRect.contains(mouse);
     ItemTile forgedTile;
     forgedTile.petalIndex = resultPetal_;
     forgedTile.rarity = Rarity::Universal;
     forgedTile.timeSeconds = now;
-    motion_.drawSlotScene(canvas, ctx.sprites, card, kTitanSkin, (now - phaseStarted_) * 1000.0,
-                          dtMs, !forged && knownPetal(shown) ? &shownTile : nullptr, shown,
+    motion_.drawSlotScene(canvas, ctx.sprites, card, kTitanSkin, (now - phaseStarted_) * 1000.0, dtMs,
+                          !forged && knownPetal(shown) ? &shownTile : nullptr, shown,
                           forged ? &forgedTile : nullptr,
                           static_cast<std::uint32_t>(resultPetal_) | 0x80000000u, kBurst);
 
@@ -218,11 +217,10 @@ bool TitanPanel::render(MenuContext& ctx) {
     // florr's forge wears its top tier's grey.
     const Rect button = card.button;
     const bool canForge = phase_ == Phase::Idle && knownPetal(stagedPetal_);
-    drawSlotButton(canvas, button, "Forge",
-                   canForge ? std::optional<std::uint32_t>(rarityColor(Rarity::Universal))
-                            : std::nullopt,
-                   button.contains(mouse),
-                   button.contains(mouse) && ctx.window.mouseDown(MouseButton::Left));
+    drawSlotButton(
+        canvas, button, "Forge",
+        canForge ? std::optional<std::uint32_t>(rarityColor(Rarity::Universal)) : std::nullopt,
+        button.contains(mouse), button.contains(mouse) && ctx.window.mouseDown(MouseButton::Left));
     // A refusal stands in place of the card's lines, on the middle one, until
     // it expires.
     if (refusal_.empty() || now >= refusalUntil_) {
@@ -260,21 +258,21 @@ bool TitanPanel::render(MenuContext& ctx) {
     // Every apex stack, on grey until it holds five -- the staged five are in
     // the ring, not in their stack -- and on grey for good while the account
     // holds that petal at universal.
-    const std::optional<SlotTierGrid::Pick> hovered = grid_.render(
-        ctx, card, kTitanSkin, Rarity::Apex, kColumns, kGridTop,
-        [&](std::uint16_t petalIndex, std::uint32_t owned) {
-            SlotCell cell;
-            cell.count = owned;
-            if (petalIndex == stagedPetal_) {
-                const std::uint32_t staged = static_cast<std::uint32_t>(kTitanForgeCost);
-                cell.count = owned > staged ? owned - staged : 0;
-            }
-            cell.greyed = cell.count < static_cast<std::uint32_t>(kTitanForgeCost) ||
-                          forgesNone(profile, petalIndex);
-            // A lone petal carries no badge, as in the inventory.
-            if (cell.count > 1) cell.badge = "x" + stackCountText(cell.count);
-            return cell;
-        });
+    const std::optional<SlotTierGrid::Pick> hovered =
+        grid_.render(ctx, card, kTitanSkin, Rarity::Apex, kColumns, kGridTop,
+                     [&](std::uint16_t petalIndex, std::uint32_t owned) {
+                         SlotCell cell;
+                         cell.count = owned;
+                         if (petalIndex == stagedPetal_) {
+                             const std::uint32_t staged = static_cast<std::uint32_t>(kTitanForgeCost);
+                             cell.count = owned > staged ? owned - staged : 0;
+                         }
+                         cell.greyed = cell.count < static_cast<std::uint32_t>(kTitanForgeCost) ||
+                                       forgesNone(profile, petalIndex);
+                         // A lone petal carries no badge, as in the inventory.
+                         if (cell.count > 1) cell.badge = "x" + stackCountText(cell.count);
+                         return cell;
+                     });
 
     // Tiles on their way out go over everything but the words.
     motion_.drawVanishing(canvas, ctx.sprites, dtMs);

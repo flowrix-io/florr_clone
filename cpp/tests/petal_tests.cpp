@@ -7768,8 +7768,8 @@ TEST(the_only_shipped_tier_buffs_are_the_glitch_and_egg_abilities) {
     const auto& cpp = content.petal(content.petalIndex("c++"));
     CHECK_NEAR(stats("c++", Rarity::Eternal).damage,
                cpp.damage * petalStatScale(Rarity::Eternal), 1e-6);
-    // (Fang's health is florr's flat 1 at every tier: flatHealth, not a buff.)
+    const auto& fang = content.petal(content.petalIndex("fang"));
     const auto& wing = content.petal(content.petalIndex("wing"));
     CHECK_NEAR(stats("wing", Rarity::Apex).health, wing.health * petalStatScale(Rarity::Apex), 1e-6);
-    CHECK_NEAR(stats("fang", Rarity::Apex).health, 1.0, 1e-12);
+    CHECK_NEAR(stats("fang", Rarity::Apex).health, fang.health * petalStatScale(Rarity::Apex), 1e-12);
 }
