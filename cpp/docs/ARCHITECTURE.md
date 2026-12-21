@@ -1611,6 +1611,14 @@ Latin letters — U+202B, U+202E, U+2067 or U+2068, typed or as a character
 reference — is refused outright, because the word check reads stored order and
 `\u202Ekcuf` draws a word it never sees.
 
+**Chat deletion** uses one message ID across recipients, speech bubbles and
+the sign-in backlog. The gateway assigns IDs in a cluster, so the shard sends
+it the list of Local or Squad recipients. Each session remembers the last
+`net::kChatLines` IDs it received. The server checks the requester's current
+moderation rights and that list before removing a message from the backlog
+and sending `ChatDeleted` to its original recipients. A fresh connection
+reloads the public backlog so deletions missed while offline take effect.
+
 **Names** go through the same word list. A new username (`Database::validUsername`,
 so registering and a guest's rename), a nameplate (`handleJoin`, which also refuses
 those reversing controls) and a skin's name, on publish and on edit, are each

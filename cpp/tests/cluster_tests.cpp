@@ -611,6 +611,35 @@ TEST(global_chat_reaches_every_server_and_local_chat_stays_put) {
     CHECK(c.stepUntil({&alice, &bobby}, [&] { return heard(bobby, "psst"); }));
 }
 
+TEST(chat_deletion_on_a_shard_reaches_the_original_audience) {
+    Cluster c("cluster-delete-chat", 2, seedTwo);
+    CHECK(apart(c));
+    NetClient alice, bobby, admin;
+    CHECK(c.signIn(alice, "alice"));
+    CHECK(c.signIn(bobby, "bobby"));
+    CHECK(c.signIn(admin, "admin1"));
+    CHECK(c.join(alice, {&admin, &bobby}));
+    CHECK(c.join(admin, {&alice, &bobby}));
+    CHECK(c.join(bobby, {&alice, &admin}, "desert"));
+    const std::vector<NetClient*> all{&alice, &admin, &bobby};
+    alice.sendChat("/l garden only");
+    CHECK(c.stepUntil(all, [&] { return heard(admin, "garden only") && heard(alice, "garden only"); }));
+    CHECK(!heard(bobby, "garden only"));
+    const auto remove = [&](const std::string& text) {
+        for (const auto& line : admin.chat()) {
+            if (line.text == text) admin.deleteChat(line.messageId);
+        }
+        return c.stepUntil(all, [&] {
+            return !heard(admin, text) && !heard(alice, text) && !heard(bobby, text);
+        });
+    };
+    CHECK(remove("garden only"));
+    CHECK(admin.chatBubbles().all().empty());
+    bobby.sendChat("both shores");
+    CHECK(c.stepUntil(all, [&] { return heard(admin, "both shores") && heard(bobby, "both shores"); }));
+    CHECK(remove("both shores"));
+}
+
 TEST(universal_spawns_use_one_gateway_clock_across_admins_on_different_shards) {
     Cluster c("cluster-universal", 2, [](const std::string& path) {
         seedTwo(path);

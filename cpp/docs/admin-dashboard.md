@@ -142,6 +142,13 @@ next command on. It is not an admin power: an admin ban leaves it alone.
 A moderator gets one command, `/mod`, and nothing else of the console. Admins
 can use it too.
 
+Admins and chat moderators can open chat, select **Delete** beside a player
+message, then select **Confirm** within four seconds. This removes the message
+and its speech bubble for everyone who received it, including the sender. It
+also removes Global messages from the sign-in backlog. Local, Squad, Guild and
+whisper messages can only be moderated by someone who received the line.
+System notices and admin announcements have no Delete button.
+
 | command | |
 |---|---|
 | `/mod mute <username>` | bar an account from chat until unmuted, online or offline |

@@ -46,6 +46,7 @@
 #include "server/bot_identity.h"
 #include "server/chat_moderation.h"
 #include "server/crypto.h"
+#include "server/game_server_internal.h"
 #include "server/guilds.h"
 #include "server/systems/npcs.h"
 #include "server/systems/spawning.h"
@@ -326,7 +327,8 @@ constexpr const char* kUnknownCommand =
 /// matches, and to a bare `/mod terms`.
 constexpr const char* kModCommands =
     "Moderator commands: /mod mute <username>, /mod unmute <username>, /mod muted (who is "
-    "muted), /mod terms (the chat filter's terms)";
+    "muted), /mod terms (the chat filter's terms). Open chat and select Delete beside a "
+    "player message, then Confirm to remove it for everyone who received it.";
 constexpr const char* kTermCommands =
     "/mod terms list (every term), /mod terms block <word> [word|start|anywhere], /mod terms "
     "unblock <word>, /mod terms allow <word> (let a word through that holds a blocked one), "
@@ -772,14 +774,13 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
         if (!screenChatLine(session, connection, net::ChatChannel::Guild, "", said)) return true;
         const Json& guild = database_.storedTable("guilds")[guildName];
         const Json& members = guild["memberUsernames"];
+        std::vector<net::ConnectionId> recipients;
         for (std::size_t i = 0; i < members.size(); ++i) {
             if (net::Connection* peer = connectionForUser(members[i].asString())) {
-                // Signed with the speaker alone: the channel is what tags the
-                // line "[Guild]" in the transcript, and a member can only ever
-                // be in the one guild.
-                sendChatTo(*peer, net::ChatChannel::Guild, session.username, said);
+                recipients.push_back(peer->id());
             }
         }
+        sendGroupChat(net::ChatChannel::Guild, session.username, said, 0, recipients);
         return true;
     }
 
@@ -799,13 +800,13 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
         }
         std::string said = argument;
         if (!screenChatLine(session, connection, net::ChatChannel::Squad, "", said)) return true;
-        // Signed with the speaker alone, as a guild line is: the channel is
-        // what tags it "[Squad]".
+        std::vector<net::ConnectionId> recipients;
         for (const SquadMemberId& member : squad->members) {
             if (net::Connection* peer = squadConnection(member)) {
-                sendChatTo(*peer, net::ChatChannel::Squad, session.username, said);
+                recipients.push_back(peer->id());
             }
         }
+        sendGroupChat(net::ChatChannel::Squad, session.username, said, 0, recipients);
         return true;
     }
 
@@ -850,8 +851,10 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
         if (!screenChatLine(session, connection, net::ChatChannel::Whisper, target->username, said)) {
             return true;
         }
-        sendChatTo(*peer, net::ChatChannel::Whisper, session.username, said);
-        sendChatTo(connection, net::ChatChannel::WhisperSent, target->username, said);
+        const std::uint64_t id = nextChatId_++;
+        deliverChat(*peer, chatMessage(net::ChatChannel::Whisper, session.username, said, 0, id), id);
+        deliverChat(connection,
+                    chatMessage(net::ChatChannel::WhisperSent, target->username, said, 0, id), id);
         return true;
     }
 
@@ -1202,6 +1205,7 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
             help += "<br/><br/><b>Moderator commands" +
                     std::string(effectiveAdmin(session) ? " (admins have them too)" : "") +
                     ":</b><br/>";
+            help += "Open chat and select Delete beside a player message, then Confirm.<br/>";
             help += "/mod mute &lt;username&gt; - Bar a player from chat until unmuted (not admins"
                     + std::string(effectiveAdmin(session) ? "" : " or other moderators") +
                     ")<br/>";
@@ -1310,8 +1314,8 @@ bool GameServer::handleChatCommand(Session& session, net::Connection& connection
             command("unmute_all - Lift every mute");
             command("mute_history [username] - Who muted and unmuted an account, and when; "
                     "without a name, the newest on every account (tier 1 only)");
-            command("grant_mod &lt;accounts&gt; - Make chat moderators: /mod mute, unmute and "
-                    "the filter's terms (full admins only)");
+            command("grant_mod &lt;accounts&gt; - Let moderators delete messages, mute and unmute "
+                    "players and edit the chat filter (full admins only)");
             command("revoke_mod &lt;accounts&gt;");
             command("list_mods");
             command("notification &lt;type&gt; &lt;message&gt;");
@@ -4371,8 +4375,8 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
                 sendSkinCatalog(other, *peer);
                 sendSystem(*peer, granting
                                       ? "<span style=\"color: #6eff6e;\">You are now a chat "
-                                        "moderator: you can mute and unmute players and edit the "
-                                        "chat filter's terms. Type /mod to see how.</span>"
+                                        "moderator. You can delete messages, mute and unmute "
+                                        "players and edit the chat filter. Type /mod to see how.</span>"
                                       : "<span style=\"color: #ff8866;\">You are no longer a chat "
                                         "moderator.</span>");
             }

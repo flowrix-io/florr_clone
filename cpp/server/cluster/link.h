@@ -33,7 +33,7 @@ namespace flix::cluster {
 /// Bump whenever anything below changes shape. Checked with the client
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
-inline constexpr std::uint32_t kLinkVersion = 12; // Notification carries the petal/mob id it is about. Was 11: FenceAck/FromClient carry NPC access flags.
+inline constexpr std::uint32_t kLinkVersion = 13; // Chat carries Local and Squad recipients.
 
 /// Which NPCs a fence or a carried request found the body standing at: the
 /// gateway answers the requests those NPCs gate (the market, the kill-coin
@@ -78,6 +78,7 @@ enum class ToGateway : std::uint8_t {
     Released,        ///< str biome, blob drops
     Stats,           ///< ServerStats
     Chat,            ///< u8 channel, str author, str text, u32 speakerNetId
+                     ///< followed by { u32 client }* for Local and Squad only
     Announce,        ///< str here, str elsewhere, u16 n, { u32 client }*
     Notification,    ///< str type, str message, str subject (version 12)
     TitanForged,     ///< str user, str username, u16 petal

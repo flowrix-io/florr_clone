@@ -1054,6 +1054,11 @@ void App::frame(double dt) {
     // stops painting it -- the settings switch off, a panel covering it, the
     // title screen's own layout -- has to leave nothing behind to press.
     chatBox_ = {};
+    chatDeleteButtons_.clear();
+    if (!chatOpen_ || chatSuggestion_ >= 0 || timeSeconds_ >= chatDeleteUntil_ ||
+        !net_.haveSession() || (!net_.isSkinAdmin() && !net_.isChatModerator())) {
+        chatDeletePending_ = 0;
+    }
     // The right-click menu is painted after the panels but answers this
     // frame's click: a press on one of its rows must not also reach the panel
     // under it (an inventory cell would pick its petal up).

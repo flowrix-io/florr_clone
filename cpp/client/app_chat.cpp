@@ -71,6 +71,9 @@ constexpr double kChatTextSize = 14.0;
 /// Every row, wrapped or not, is this far from the next: there is no extra
 /// gap between messages.
 constexpr double kChatLineHeight = 19.6;
+constexpr double kChatDeleteWidth = 56.0;
+constexpr double kChatDeleteHeight = 16.0;
+constexpr double kChatDeleteConfirmSeconds = 4.0;
 /// The newest row's baseline, up from the panel's bottom.
 constexpr double kChatLastBaselineUp = 8.0;
 /// The oldest row's baseline when scrolled all the way back, down from the
@@ -1092,6 +1095,24 @@ void App::editChatLine() {
     // closes the line nor one that moves the caret -- the selection it is
     // about to wrap must survive.
     if (editChatFormat(typing.maxBytes)) return;
+    if (window_.mousePressed(MouseButton::Left) && (net_.isSkinAdmin() || net_.isChatModerator())) {
+        const Vec2 pointer{window_.mouseX(), window_.mouseY()};
+        const std::uint64_t pending = chatDeletePending_;
+        chatDeletePending_ = 0;
+        if (!menus_.capturesMouse(pointer) && !contextMenu_.contains(pointer) &&
+            !tutorial_.capturesMouse(pointer)) {
+            for (const ChatDeleteButton& action : chatDeleteButtons_) {
+                if (!action.bounds.contains(pointer)) continue;
+                if (pending == action.messageId && timeSeconds_ < chatDeleteUntil_) {
+                    net_.deleteChat(action.messageId);
+                } else {
+                    chatDeletePending_ = action.messageId;
+                    chatDeleteUntil_ = timeSeconds_ + kChatDeleteConfirmSeconds;
+                }
+                return;
+            }
+        }
+    }
     // A press anywhere outside the chat -- a panel, the world, the strip --
     // closes the line, which is what clicking away from a focused input does
     // everywhere else. The draft is KEPT: reopening with Enter picks it back
@@ -1506,7 +1527,13 @@ void App::drawChat(Canvas& canvas, double time) {
         //
         // Walked in two goes, the second only when a new line moves the
         // offset, so the walk back is resumed rather than started again.
-        std::vector<std::vector<ChatRow>> newestFirst;
+        const bool moderating = chatOpen_ && (net_.isSkinAdmin() || net_.isChatModerator());
+        struct LaidOutMessage {
+            std::vector<ChatRow> rows;
+            std::uint64_t deleteId;
+            Rect textColumn;
+        };
+        std::vector<LaidOutMessage> newestFirst;
         double content = 0;                 // every laid-out row, in pixels
         double arrivedContent = 0;          // the part of it that just landed
         std::uint64_t walked = 0;           // lines walked past, shown or not
@@ -1517,8 +1544,12 @@ void App::drawChat(Canvas& canvas, double time) {
                 const bool landed = walked < arrived;
                 ++walked;
                 if (!passes(*it)) continue;
-                newestFirst.push_back(layoutChatMessage(chatLineTokens(*it), column.w));
-                const double height = messageHeight(newestFirst.back());
+                const std::uint64_t deleteId = moderating ? it->messageId : 0;
+                Rect textColumn = column;
+                if (deleteId != 0) textColumn.w -= kChatDeleteWidth + kChatTextInset * 2;
+                newestFirst.push_back({layoutChatMessage(chatLineTokens(*it), textColumn.w),
+                                       deleteId, textColumn});
+                const double height = messageHeight(newestFirst.back().rows);
                 content += height;
                 if (landed) arrivedContent += height;
             }
@@ -1559,8 +1590,32 @@ void App::drawChat(Canvas& canvas, double time) {
             canvas.clip();
             // The baseline of the message's LAST row; its others stack above.
             double baseline = newestBaseline + chatScroll_;
-            for (const std::vector<ChatRow>& rows : newestFirst) {
+            const Vec2 pointer{window_.mouseX(), window_.mouseY()};
+            for (const LaidOutMessage& message : newestFirst) {
+                const auto& rows = message.rows;
                 const double firstRow = baseline - (messageHeight(rows) - rows.front().height);
+                // One button beside the author, including for wrapped text and images.
+                if (message.deleteId != 0) {
+                    const double top = firstRow + below - rows.front().height;
+                    const Rect action{column.right() - kChatDeleteWidth,
+                                      top + (kChatLineHeight - kChatDeleteHeight) * 0.5,
+                                      kChatDeleteWidth, kChatDeleteHeight};
+                    if (action.y >= panel.y && action.bottom() <= panel.bottom()) {
+                        const bool hover = action.contains(pointer);
+                        const bool confirm = message.deleteId == chatDeletePending_;
+                        if (hover || confirm) {
+                            setFill(canvas, kDanger, 0.22);
+                            canvas.fillRect(static_cast<float>(panel.x), static_cast<float>(top),
+                                            static_cast<float>(panel.w),
+                                            static_cast<float>(baseline + below - top));
+                        }
+                        ui::button(canvas, action, confirm ? "Confirm" : "Delete", hover,
+                                   hover && window_.mouseDown(MouseButton::Left),
+                                   ButtonStyle{kDanger, 2.0, 3.0, 11.0});
+                        if (hover) window_.setCursorShape(CursorShape::Hand);
+                        chatDeleteButtons_.push_back({action, message.deleteId});
+                    }
+                }
                 double rowBaseline = firstRow;
                 for (std::size_t index = 0; index < rows.size(); ++index) {
                     const ChatRow& row = rows[index];
@@ -1570,7 +1625,7 @@ void App::drawChat(Canvas& canvas, double time) {
                     const double cellBottom = rowBaseline + below;
                     const double cellTop = cellBottom - std::max(row.height, above + below);
                     if (cellBottom < panel.y || cellTop > panel.bottom()) continue;
-                    drawChatRow(canvas, row, column, rowBaseline, time);
+                    drawChatRow(canvas, row, message.textColumn, rowBaseline, time);
                 }
                 baseline = firstRow - rows.front().height;
                 if (baseline + below < panel.y) break;

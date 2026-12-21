@@ -4,7 +4,7 @@
 
 namespace flix {
 
-void ChatBubbles::add(std::uint32_t speakerNetId, std::string text) {
+void ChatBubbles::add(std::uint32_t speakerNetId, std::string text, std::uint64_t messageId) {
     if (speakerNetId == 0 || text.empty()) return;
 
     // Everything this speaker already had goes up a row, and anything pushed
@@ -19,8 +19,21 @@ void ChatBubbles::add(std::uint32_t speakerNetId, std::string text) {
 
     ChatBubble fresh;
     fresh.speakerNetId = speakerNetId;
+    fresh.messageId = messageId;
     fresh.text = std::move(text);
     bubbles_.push_back(std::move(fresh));
+}
+
+void ChatBubbles::remove(std::uint64_t messageId) {
+    if (messageId == 0) return;
+    const auto found = std::find_if(bubbles_.begin(), bubbles_.end(), [messageId](const ChatBubble& b) {
+        return b.messageId == messageId;
+    });
+    if (found == bubbles_.end()) return;
+    for (ChatBubble& b : bubbles_) {
+        if (b.speakerNetId == found->speakerNetId && b.row > found->row) --b.row;
+    }
+    bubbles_.erase(found);
 }
 
 void ChatBubbles::update(double dtSeconds) {

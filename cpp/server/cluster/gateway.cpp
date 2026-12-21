@@ -583,7 +583,18 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             const std::string author = reader.str();
             const std::string text = reader.str();
             const std::uint32_t speaker = reader.u32();
-            if (reader.ok()) broadcastChat(channel, author, text, speaker);
+            if (channel == net::ChatChannel::Local || channel == net::ChatChannel::Squad) {
+                std::vector<net::ConnectionId> recipients;
+                while (reader.ok() && reader.remaining() > 0) {
+                    const net::ConnectionId id = reader.u32();
+                    if (clientOf(id) != nullptr) recipients.push_back(id);
+                }
+                if (reader.ok()) sendGroupChat(channel, author, text, speaker, recipients);
+            } else if (reader.ok() && reader.remaining() == 0 &&
+                       (channel == net::ChatChannel::Global || channel == net::ChatChannel::System ||
+                        channel == net::ChatChannel::Admin)) {
+                broadcastChat(channel, author, text, speaker);
+            }
             break;
         }
         case ToGateway::Announce: {

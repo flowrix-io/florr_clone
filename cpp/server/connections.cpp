@@ -255,6 +255,7 @@ void GameServer::adoptParkedSession(Session& session, net::Connection& connectio
     taken.deathReported = false;
     taken.loginAttemptsAllowed = fresh.loginAttemptsAllowed;
     taken.chatAllowance = fresh.chatAllowance;
+    taken.receivedChat = std::move(fresh.receivedChat);
     taken.nextChatMillis = fresh.nextChatMillis;
     taken.commandAllowance = fresh.commandAllowance;
     taken.inputAllowance = fresh.inputAllowance;
@@ -403,6 +404,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::Respawn:
         case net::ClientMessage::EquipSkin:
         case net::ClientMessage::DeleteSkin:
+        case net::ClientMessage::DeleteChat:
         case net::ClientMessage::VoteSkin:
         case net::ClientMessage::FavoriteSkin:
         case net::ClientMessage::RequestLeaderboard:
@@ -479,6 +481,7 @@ void GameServer::onMessage(net::Connection& connection, ByteReader& reader) {
         case net::ClientMessage::LeaveGame:     handleLeave(*session, connection); break;
         case net::ClientMessage::Input:         handleInput(*session, reader); break;
         case net::ClientMessage::Chat:          handleChat(*session, connection, reader); break;
+        case net::ClientMessage::DeleteChat:    handleDeleteChat(*session, connection, reader); break;
         case net::ClientMessage::SetLoadout:    handleSetLoadout(*session, connection, reader); break;
         case net::ClientMessage::ProfileCheck:  handleProfileCheck(*session, connection, reader); break;
         case net::ClientMessage::SwapLoadout:   handleSwapLoadout(*session, connection, reader); break;

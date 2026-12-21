@@ -28,6 +28,7 @@ struct ChatBubble {
     /// How many lines the same speaker has said since this one. Zero is the
     /// newest, and each step is one row higher above the flower.
     int row = 0;
+    std::uint64_t messageId = 0;
 };
 
 class ChatBubbles {
@@ -44,7 +45,8 @@ public:
 
     /// Records a line. Ignored when `speakerNetId` is zero: that is the server
     /// talking in its own voice, and it has no body to talk over.
-    void add(std::uint32_t speakerNetId, std::string text);
+    void add(std::uint32_t speakerNetId, std::string text, std::uint64_t messageId = 0);
+    void remove(std::uint64_t messageId);
 
     /// Ages every bubble and retires the expired ones. Call once per frame.
     void update(double dtSeconds);

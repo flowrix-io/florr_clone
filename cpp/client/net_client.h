@@ -607,6 +607,8 @@ struct ChatLine {
     /// server's, from before this client connected. The transcript no longer
     /// prints it.
     std::int64_t wallClockMillis = 0;
+    /// Same for every recipient and on replay. Zero means no delete action.
+    std::uint64_t messageId = 0;
 };
 
 /// Whether a line is the server's "A Super X has spawned" or "A Super X has
@@ -798,6 +800,7 @@ public:
     int claimableAchievements() const;
     void sendInput(const net::InputFrame&);
     void sendChat(const std::string& text);
+    void deleteChat(std::uint64_t messageId);
     void setLoadoutSlot(int slot, std::uint16_t petalIndex, Rarity rarity);
     void swapLoadoutSlots(int a, int b);
     /// Every slot of the top row trades places with the one below it.
@@ -1460,6 +1463,7 @@ private:
     void handleTrialRewardClaimed(ByteReader&);
     void handleMazeInfo(ByteReader&);
     void handleChat(ByteReader&);
+    void handleChatDeleted(ByteReader&);
     /// The conversation already in progress when this account signed in, put
     /// ABOVE whatever the transcript holds: it is older than all of it.
     void handleChatHistory(ByteReader&);
@@ -1467,7 +1471,7 @@ private:
     /// Appends one line and trims the transcript to its cap. A non-zero
     /// `speakerNetId` also raises a bubble over that flower.
     void pushChat(net::ChatChannel, std::string author, std::string text,
-                  std::uint32_t speakerNetId = 0);
+                  std::uint32_t speakerNetId = 0, std::uint64_t messageId = 0);
     void handleDied(ByteReader&);
     void handleRevived(ByteReader&);
     void handleCraftResult(ByteReader&);
@@ -1592,10 +1596,8 @@ private:
     std::string sessionToken_;
     std::vector<ChatLine> chat_;
     std::uint64_t chatSeq_ = 0;
-    /// Set once this account's backlog is in the transcript. Every
-    /// authentication sends it, reconnects included, and a client that stayed
-    /// up through the drop already holds every line of it; only forgetting the
-    /// account -- which empties the transcript -- makes room for another.
+    /// Set once this account's backlog is in the transcript on this socket.
+    /// An actual reconnect refreshes it to pick up missed deletions.
     bool chatBackfilled_ = false;
     std::string whisperPartner_;
     ChatBubbles chatBubbles_;
@@ -1710,7 +1712,7 @@ private:
     /// them: a busy server says them faster than anybody talks, and a player
     /// who hides them would otherwise be left with a handful of the lines
     /// they CAN see, the rest pushed out by ones they cannot.
-    static constexpr std::size_t kMaxChatLines = 100;
+    static constexpr std::size_t kMaxChatLines = net::kChatLines;
     /// Drops the oldest lines past each cap, keeping the rest in order.
     void trimChat();
 };

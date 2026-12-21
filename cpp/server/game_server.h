@@ -623,8 +623,8 @@ private:
     std::string shTakeDrops(const std::vector<Realm>&);
     void shPlaceDrops(const std::string&);
     void shHostedChanged();
-    void shBroadcastChat(net::ChatChannel, const std::string& author, const std::string& text,
-                         std::uint32_t speakerNetId);
+    void shSendChat(net::ChatChannel, const std::string& author, const std::string& text,
+                    std::uint32_t speakerNetId, const std::vector<net::ConnectionId>& recipients);
     void shNotify(const std::string& type, const std::string& message,
                   const std::string& subject);
     void shTitanForged(const Session&, std::uint16_t petalIndex);
@@ -832,6 +832,7 @@ private:
     void leaveWorld(Session&);
     void handleInput(Session&, ByteReader&);
     void handleChat(Session&, net::Connection&, ByteReader&);
+    void handleDeleteChat(Session&, net::Connection&, ByteReader&);
     void handleSetLoadout(Session&, net::Connection&, ByteReader&);
     /// A client's digest of the bag and bar it holds, against the server's
     /// own copy: the Profile goes again when they disagree and none has gone
@@ -1734,6 +1735,10 @@ private:
     /// bubble over anybody.
     void broadcastChat(net::ChatChannel, const std::string& author, const std::string& text,
                        std::uint32_t speakerNetId = 0);
+    /// One message id for all recipients of a Local, Squad or Guild line.
+    void sendGroupChat(net::ChatChannel, const std::string& author, const std::string& text,
+                       std::uint32_t speakerNetId, const std::vector<net::ConnectionId>& recipients);
+    void deliverChat(net::Connection&, const ByteWriter&, std::uint64_t messageId);
     /// One chat line to one connection, under a chosen author -- a channel's
     /// own notice, unsigned, or a line said to a group -- which a Notice,
     /// whose author is always System, cannot express.
@@ -1763,7 +1768,7 @@ private:
     /// The backlog broadcastChat keeps, as one ChatHistory message. Sent once
     /// per authentication, which is the moment broadcastChat starts including
     /// this connection -- so the backlog and the live stream meet exactly.
-    void sendChatHistory(net::Connection&);
+    void sendChatHistory(Session&, net::Connection&);
 
     /// The guild `username` belongs to, or an empty string. Searched rather
     /// than indexed: membership lives on the guild, not on the account, and a
@@ -2923,15 +2928,15 @@ private:
         std::string author;
         std::string text;
         std::int64_t sentAtMillis = 0;   ///< Unix time, Database::nowMillis
+        std::uint64_t messageId = 0;
     };
     /// The last lines said to everyone, oldest first. Only broadcastChat
     /// feeds it: a squad or guild line, or a reply to one player's command,
     /// was never everybody's to replay. Memory only -- a restart starts the
     /// room over, as it does for the players in it.
     std::deque<ChatHistoryLine> chatHistory_;
-    /// The client's own transcript cap (NetClient::kMaxChatLines): a longer
-    /// backlog would be sent only to be trimmed off on arrival.
-    static constexpr std::size_t kChatHistoryLines = 100;
+    /// Issued by the standalone server or the gateway, across all channels.
+    std::uint64_t nextChatId_ = 1;
 };
 
 } // namespace flix

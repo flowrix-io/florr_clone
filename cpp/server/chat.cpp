@@ -4,6 +4,7 @@
 
 #include "server/game_server.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <deque>
@@ -25,6 +26,12 @@ namespace {
 /// while, short enough that "gg" after one fight and "gg" after the next
 /// both go out.
 constexpr double kChatRepeatWindowMillis = 30000.0;
+
+void rememberChat(Session& session, std::uint64_t messageId) {
+    if (messageId == 0) return;
+    session.receivedChat.push_back(messageId);
+    if (session.receivedChat.size() > net::kChatLines) session.receivedChat.pop_front();
+}
 
 constexpr const char* kBlockedWordNotice =
     "<span style=\"color: #ff8866;\">Your message was not sent: it contains a word that is not "
@@ -63,33 +70,60 @@ bool mentionsRaidTier(const std::string& text) {
 } // namespace
 
 ByteWriter chatMessage(net::ChatChannel channel, const std::string& author, const std::string& text,
-                       std::uint32_t speakerNetId) {
+                       std::uint32_t speakerNetId, std::uint64_t messageId) {
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::Chat));
     w.u8(static_cast<std::uint8_t>(channel));
     w.str(author);
     w.str(text);
     w.u32(speakerNetId);
+    w.u64(messageId);
     return w;
+}
+
+void GameServer::deliverChat(net::Connection& connection, const ByteWriter& message,
+                             std::uint64_t messageId) {
+    Session* recipient = sessionFor(connection.id());
+    if (recipient == nullptr || !hearsHere(*recipient)) return;
+    rememberChat(*recipient, messageId);
+    connection.send(message);
 }
 
 void GameServer::broadcastChat(net::ChatChannel channel, const std::string& author,
                                const std::string& text, std::uint32_t speakerNetId) {
     if (shard_) {
-        shBroadcastChat(channel, author, text, speakerNetId);
+        shSendChat(channel, author, text, speakerNetId, {});
         return;
     }
-    broadcastToAuthenticated(chatMessage(channel, author, text, speakerNetId));
+    // The server's notices and the admin banner are never moderation targets.
+    const std::uint64_t id = channel == net::ChatChannel::Global ? nextChatId_++ : 0;
+    const ByteWriter message = chatMessage(channel, author, text, speakerNetId, id);
+    listener_.each([&](net::Connection& peer) { deliverChat(peer, message, id); });
 
-    chatHistory_.push_back({channel, author, text, database_.nowMillis()});
-    while (chatHistory_.size() > kChatHistoryLines) chatHistory_.pop_front();
+    chatHistory_.push_back({channel, author, text, database_.nowMillis(), id});
+    while (chatHistory_.size() > net::kChatLines) chatHistory_.pop_front();
 }
 
-void GameServer::sendChatHistory(net::Connection& connection) {
-    // Nothing said yet is nothing to send: the client's transcript is already
-    // empty.
-    if (chatHistory_.empty()) return;
-    static_assert(kChatHistoryLines <= 0xFF, "the line count is a u8");
+void GameServer::sendGroupChat(net::ChatChannel channel, const std::string& author,
+                               const std::string& text, std::uint32_t speakerNetId,
+                               const std::vector<net::ConnectionId>& recipients) {
+    // The shard knows who heard the line, but the gateway owns their sessions
+    // even after they travel to another shard. Issue and track ids there.
+    if (shard_) {
+        shSendChat(channel, author, text, speakerNetId, recipients);
+        return;
+    }
+    const std::uint64_t id = nextChatId_++;
+    const ByteWriter message = chatMessage(channel, author, text, speakerNetId, id);
+    for (net::ConnectionId recipient : recipients) {
+        if (net::Connection* peer = listener_.find(recipient)) deliverChat(*peer, message, id);
+    }
+}
+
+void GameServer::sendChatHistory(Session& session, net::Connection& connection) {
+    // Reauthenticating the same account on the same socket keeps its transcript.
+    if (!session.receivedChat.empty()) return;
+    static_assert(net::kChatLines <= 0xFF, "the line count is a u8");
     ByteWriter w;
     w.u8(static_cast<std::uint8_t>(net::ServerMessage::ChatHistory));
     w.u8(static_cast<std::uint8_t>(chatHistory_.size()));
@@ -98,15 +132,46 @@ void GameServer::sendChatHistory(net::Connection& connection) {
         w.str(line.author);
         w.str(line.text);
         w.f64(static_cast<double>(line.sentAtMillis));
+        w.u64(line.messageId);
+        rememberChat(session, line.messageId);
     }
     connection.send(w);
 }
 
 void GameServer::sendChatTo(net::Connection& connection, net::ChatChannel channel,
                             const std::string& author, const std::string& text) {
-    // Nobody in the world said this: a directed line is the server answering
-    // one player, so it prints in the transcript and floats over no flower.
+    // Server notices have neither a bubble nor a delete action.
     connection.send(chatMessage(channel, author, text, 0));
+}
+
+void GameServer::handleDeleteChat(Session& session, net::Connection& connection, ByteReader& reader) {
+    const std::uint64_t id = reader.u64();
+    if (!reader.ok() || reader.remaining() != 0 || id == 0 ||
+        !session.authenticated() || !chatModerates(session)) return;
+
+    // Check delivery as well as standing: guessing a whisper's id or joining
+    // a squad later must not confer access to its earlier messages.
+    const auto& received = session.receivedChat;
+    if (std::find(received.begin(), received.end(), id) == received.end()) {
+        sendSystem(connection, "That message is no longer available.");
+        return;
+    }
+    const auto entry = std::find_if(chatHistory_.begin(), chatHistory_.end(),
+                                    [id](const ChatHistoryLine& line) { return line.messageId == id; });
+    if (entry != chatHistory_.end()) chatHistory_.erase(entry);
+
+    ByteWriter w;
+    w.u8(static_cast<std::uint8_t>(net::ServerMessage::ChatDeleted));
+    w.u64(id);
+    for (auto& [client, recipient] : sessions_) {
+        auto& ids = recipient.receivedChat;
+        const auto found = std::find(ids.begin(), ids.end(), id);
+        if (found == ids.end()) continue;
+        ids.erase(found);
+        if (net::Connection* peer = listener_.find(client)) peer->send(w);
+    }
+    std::printf("[chat] %s deleted message %llu\n", session.username.c_str(),
+                static_cast<unsigned long long>(id));
 }
 
 void GameServer::handleChat(Session& session, net::Connection& connection, ByteReader& reader) {
@@ -273,7 +338,7 @@ void GameServer::sendLocalChat(const Session& speaker, const std::string& text,
     const Body* body = world_.tryGet<Body>(speaker.entity);
     const double margin = body != nullptr ? body->radius : 0.0;
 
-    const ByteWriter w = chatMessage(net::ChatChannel::Local, speaker.username, text, speakerNetId);
+    std::vector<net::ConnectionId> recipients;
     for (const auto& [id, listener] : sessions_) {
         if (!listener.authenticated() || !listener.playing()) continue;
         // The speaker hears themselves whatever their own box says.
@@ -294,8 +359,9 @@ void GameServer::sendLocalChat(const Session& speaker, const std::string& text,
             const double dy = std::abs(from->position.y - at->position.y);
             if (dx > viewport.x * 0.5 + margin || dy > viewport.y * 0.5 + margin) continue;
         }
-        if (net::Connection* peer = listener_.find(listener.connection)) peer->send(w);
+        recipients.push_back(id);
     }
+    sendGroupChat(net::ChatChannel::Local, speaker.username, text, speakerNetId, recipients);
 }
 
 } // namespace flix

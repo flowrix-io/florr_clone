@@ -897,6 +897,15 @@ private:
     /// box back at the bottom -- which is what the reference's
     /// `scrollTop = scrollHeight` on every message does.
     std::uint64_t chatSeenSeq_ = 0;
+    /// Hit-test the buttons the last frame actually drew, even if new chat
+    /// has arrived since. Confirmation follows the message when it moves.
+    struct ChatDeleteButton {
+        Rect bounds;
+        std::uint64_t messageId;
+    };
+    std::vector<ChatDeleteButton> chatDeleteButtons_;
+    std::uint64_t chatDeletePending_ = 0;
+    double chatDeleteUntil_ = 0;
     /// The channel strip as last painted -- each whole tab, and the checkbox
     /// inside it -- for the input pass, which runs before the draw. Empty
     /// while the strip is not up.

@@ -337,6 +337,9 @@ struct Session {
         double atMillis = 0;
     };
     std::deque<SaidLine> recentLines;
+    /// Only ids delivered to this session may be moderated by it. No private
+    /// message text or group membership needs to be kept for deletion.
+    std::deque<std::uint64_t> receivedChat;
 
     /// The guildmate wire ids last sent to this client (GuildMapUpdate),
     /// sorted, so an unchanged set is not sent again.

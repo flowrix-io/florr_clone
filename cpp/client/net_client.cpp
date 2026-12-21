@@ -53,6 +53,7 @@ const char* clientMessageName(std::uint8_t id) {
         case net::ClientMessage::UsePetal:            return "useItem";
         case net::ClientMessage::Craft:               return "craft";
         case net::ClientMessage::Chat:                return "chat";
+        case net::ClientMessage::DeleteChat:          return "deleteChat";
         case net::ClientMessage::Respawn:             return "respawn";
         case net::ClientMessage::Ping:                return "ping";
         case net::ClientMessage::UpgradeSkill:        return "upgradeSkill";
@@ -119,6 +120,7 @@ const char* serverMessageName(std::uint8_t id) {
         case net::ServerMessage::JoinAccepted:        return "joinAccepted";
         case net::ServerMessage::Snapshot:            return "gameStateUpdate";
         case net::ServerMessage::Chat:                return "chat";
+        case net::ServerMessage::ChatDeleted:         return "chatDeleted";
         case net::ServerMessage::Notice:              return "notice";
         case net::ServerMessage::Died:                return "died";
         case net::ServerMessage::Revived:             return "revived";
@@ -560,6 +562,14 @@ void NetClient::sendChat(const std::string& text) {
     ByteWriter w;
     beginMessage(w, net::ClientMessage::Chat);
     w.str(text);
+    send(w);
+}
+
+void NetClient::deleteChat(std::uint64_t messageId) {
+    if (messageId == 0) return;
+    ByteWriter w;
+    beginMessage(w, net::ClientMessage::DeleteChat);
+    w.u64(messageId);
     send(w);
 }
 
@@ -1403,6 +1413,7 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
             requestMissingSkins();
             break;
         case net::ServerMessage::Chat:         handleChat(reader); break;
+        case net::ServerMessage::ChatDeleted:  handleChatDeleted(reader); break;
         case net::ServerMessage::Notice:       handleNotice(reader); break;
         case net::ServerMessage::Died:         handleDied(reader); break;
         case net::ServerMessage::Revived:      handleRevived(reader); break;
@@ -1806,6 +1817,13 @@ void NetClient::handleAuthResult(ByteReader& reader) {
     authMessage = reason;
 
     if (result == net::AuthStatus::Ok) {
+        // A fresh socket can have missed deletions or reached a restarted
+        // server. Rebuild from its backlog, even if that backlog is empty.
+        if (!haveSession() && chatBackfilled_) {
+            chat_.clear();
+            chatBackfilled_ = false;
+            whisperPartner_.clear();
+        }
         // A pick the dashboard still held from before a sign-in on a socket
         // with no session (forgetAccount already ran for one with).
         if (username != profile_.username) resetAdminDashboard();
@@ -2749,12 +2767,13 @@ void NetClient::handleMazeInfo(ByteReader& reader) {
 }
 
 void NetClient::pushChat(net::ChatChannel channel, std::string author, std::string text,
-                         std::uint32_t speakerNetId) {
+                         std::uint32_t speakerNetId, std::uint64_t messageId) {
     ChatLine line;
     line.channel = channel;
     line.author = std::move(author);
     line.text = std::move(text);
     line.speakerNetId = speakerNetId;
+    line.messageId = messageId;
     line.wallClockMillis = wallClockMillis();
 
     // Only what somebody in the world said floats over the world: a System
@@ -2769,7 +2788,7 @@ void NetClient::pushChat(net::ChatChannel channel, std::string author, std::stri
         // A bubble is one pill on one row; a hard break inside it would
         // otherwise draw as a missing glyph in the middle of the line.
         std::replace(spoken.begin(), spoken.end(), '\n', ' ');
-        chatBubbles_.add(speakerNetId, std::move(spoken));
+        chatBubbles_.add(speakerNetId, std::move(spoken), messageId);
     }
 
     // Both copies of a whisper name the other party, so whichever way the
@@ -3143,8 +3162,9 @@ void NetClient::handleChat(ByteReader& reader) {
     std::string author = reader.str();
     std::string text = reader.str();
     const std::uint32_t speakerNetId = reader.u32();
+    const std::uint64_t messageId = reader.u64();
     if (!reader.ok()) return;
-    pushChat(channel, std::move(author), std::move(text), speakerNetId);
+    pushChat(channel, std::move(author), std::move(text), speakerNetId, messageId);
     // Live lines only: a backlog replays what was said before this client
     // was here (handleChatHistory), and a banner for it would be news a
     // minute old.
@@ -3153,6 +3173,15 @@ void NetClient::handleChat(ByteReader& reader) {
         adminAnnouncement_.text = markupPlainText(chat_.back().text);
         ++adminAnnouncement_.sequence;
     }
+}
+
+void NetClient::handleChatDeleted(ByteReader& reader) {
+    const std::uint64_t id = reader.u64();
+    if (!reader.ok() || id == 0) return;
+    chatBubbles_.remove(id);
+    chat_.erase(std::remove_if(chat_.begin(), chat_.end(),
+                               [id](const ChatLine& line) { return line.messageId == id; }),
+                chat_.end());
 }
 
 void NetClient::handleChatHistory(ByteReader& reader) {
@@ -3168,6 +3197,7 @@ void NetClient::handleChatHistory(ByteReader& reader) {
         // said it may have left, and a net id from then may be somebody else
         // now.
         line.wallClockMillis = static_cast<std::int64_t>(reader.f64());
+        line.messageId = reader.u64();
         backlog.push_back(std::move(line));
     }
     if (!reader.ok()) return;

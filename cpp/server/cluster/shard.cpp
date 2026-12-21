@@ -764,8 +764,9 @@ void GameServer::shReturnLease(Session& session, const FlowerState* onward) {
     clearProfileDue(session);
 }
 
-void GameServer::shBroadcastChat(net::ChatChannel channel, const std::string& author,
-                                 const std::string& text, std::uint32_t speakerNetId) {
+void GameServer::shSendChat(net::ChatChannel channel, const std::string& author,
+                            const std::string& text, std::uint32_t speakerNetId,
+                            const std::vector<net::ConnectionId>& recipients) {
     // Behind the rows: what it says somebody found or made is theirs by then.
     shSendRows();
     ByteWriter w = begin(ToGateway::Chat);
@@ -773,6 +774,7 @@ void GameServer::shBroadcastChat(net::ChatChannel channel, const std::string& au
     w.str(author);
     w.str(text);
     w.u32(speakerNetId);
+    for (net::ConnectionId id : recipients) w.u32(id);
     shSend(w);
 }
 

@@ -129,7 +129,10 @@ TEST(admin_dashboard_shows_a_bag_and_a_full_admin_announces) {
     CHECK_EQ(visitor.adminAnnouncement().author, std::string("boss"));
     const auto* line = lineReading(visitor, "Hello &amp; welcome");
     CHECK(line != nullptr);
-    if (line) CHECK_EQ(line->channel, net::ChatChannel::Admin);
+    if (line) {
+        CHECK_EQ(line->channel, net::ChatChannel::Admin);
+        CHECK_EQ(line->messageId, 0u);
+    }
     if (line) CHECK_EQ(line->author, std::string("boss"));
 }
 
@@ -2017,6 +2020,108 @@ TEST(an_admin_makes_a_chat_moderator_who_mutes_and_unmutes_players) {
     CHECK(!h.server.database().findUser("loud")->muted);
 }
 
+TEST(chat_deletion_checks_current_standing_and_removes_exactly_one_line_and_its_bubble) {
+    Harness h("chat-delete", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "keeper", "password7");
+        seedUser(path, "talker", "password7");
+        seedUser(path, "later", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient boss, keeper, talker, later;
+    CHECK(loginAs(h, talker, "talker", "password7"));
+    talker.joinGame(1280, 720, {}, "Talker");
+    CHECK(h.stepUntil({&talker}, [&] { return talker.status() == NetClient::Status::Playing; }));
+    CHECK(say(h, talker, "same words"));
+    const auto* first = lineReading(talker, "same words");
+    CHECK(first && first->messageId != 0);
+    if (!first) return;
+    const std::uint64_t id = first->messageId;
+    CHECK_EQ(talker.chatBubbles().all().size(), std::size_t{1});
+
+    // A backfilled copy is a valid target after a live promotion.
+    CHECK(loginAs(h, keeper, "keeper", "password7"));
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    const std::vector<NetClient*> all{&boss, &keeper, &talker};
+    const auto has = [](const NetClient& client, std::uint64_t target) {
+        return std::any_of(client.chat().begin(), client.chat().end(),
+                           [target](const ChatLine& line) { return line.messageId == target; });
+    };
+    CHECK(h.stepUntil(all, [&] { return has(keeper, id) && has(boss, id); }));
+    boss.sendChat("same words");
+    CHECK(h.stepUntil(all, [&] {
+        const auto* line = lineReading(talker, "same words");
+        return line && line->author == "boss";
+    }));
+    const auto* second = lineReading(talker, "same words");
+    if (!second) return;
+    const auto otherId = second->messageId;
+    CHECK(otherId != 0 && otherId != id);
+
+    keeper.deleteChat(id);
+    h.step(8, all);
+    CHECK(has(talker, id));
+    CHECK(say(h, boss, "/admin grant_mod keeper"));
+    CHECK(h.stepUntil(all, [&] { return keeper.isChatModerator(); }));
+    const auto mark = talker.chatSequence();
+    keeper.deleteChat(id);
+    CHECK(h.stepUntil(all, [&] { return !has(talker, id) && !has(keeper, id) && !has(boss, id); }));
+    CHECK(talker.chatBubbles().all().empty());
+    CHECK_EQ(talker.chatSequence(), mark);
+    CHECK(has(talker, otherId) && has(keeper, otherId) && has(boss, otherId));
+    CHECK(loginAs(h, later, "later", "password7"));
+    CHECK(h.stepUntil({&later}, [&] { return has(later, otherId); }));
+    CHECK(!has(later, id));
+
+    // A stale click, then an attempted deletion after revocation.
+    keeper.deleteChat(id);
+    CHECK(h.stepUntil(all, [&] { return sawText(keeper, "no longer available"); }));
+    CHECK(say(h, boss, "/admin revoke_mod keeper"));
+    CHECK(h.stepUntil(all, [&] { return !keeper.isChatModerator(); }));
+    keeper.deleteChat(otherId);
+    h.step(8, all);
+    CHECK(has(talker, otherId));
+    later.disconnect();
+    boss.deleteChat(otherId);
+    CHECK(h.stepUntil(all, [&] { return !has(talker, otherId) && !has(boss, otherId); }));
+    // The same client reconnecting after missing the removal gets an empty backlog.
+    CHECK(loginAs(h, later, "later", "password7"));
+    h.step(5, {&later});
+    CHECK(!has(later, otherId));
+}
+
+TEST(chat_deletion_of_a_whisper_is_limited_to_its_recipients) {
+    Harness h("whisper-delete", [](const std::string& path) {
+        seedUser(path, "boss", "password7", true);
+        seedUser(path, "keeper", "password7");
+        seedUser(path, "talker", "password7");
+    }, dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient boss, keeper, talker;
+    CHECK(loginAs(h, boss, "boss", "password7"));
+    CHECK(loginAs(h, keeper, "keeper", "password7"));
+    CHECK(loginAs(h, talker, "talker", "password7"));
+    const std::vector<NetClient*> all{&boss, &keeper, &talker};
+    CHECK(say(h, boss, "/admin grant_mod keeper"));
+    talker.sendChat("/w keeper private line");
+    CHECK(h.stepUntil(all, [&] {
+        return lineReading(talker, "private line") && lineReading(keeper, "private line");
+    }));
+    const auto* sent = lineReading(talker, "private line");
+    const auto* received = lineReading(keeper, "private line");
+    if (!sent || !received) return;
+    const auto id = sent->messageId;
+    CHECK(id != 0 && id == received->messageId);
+    CHECK(!sawText(boss, "private line"));
+    boss.deleteChat(id);
+    CHECK(h.stepUntil(all, [&] { return sawText(boss, "no longer available"); }));
+    CHECK(sawText(talker, "private line") && sawText(keeper, "private line"));
+    keeper.deleteChat(id);
+    CHECK(h.stepUntil(all, [&] {
+        return !sawText(talker, "private line") && !sawText(keeper, "private line");
+    }));
+}
+
 TEST(a_moderator_edits_the_chat_filters_terms_and_chat_obeys_at_once) {
     Harness h("cmd-chat-terms", [](const std::string& path) {
         seedUser(path, "boss", "password7", true);
@@ -3154,7 +3259,7 @@ TEST(a_squad_forms_talks_and_disbands) {
     // box files it under Squad and colours it as the squad's.
     const ChatLine* joined = lineReading(lead, "mate has joined the squad.");
     CHECK(joined != nullptr && joined->channel == net::ChatChannel::Squad &&
-          joined->author.empty());
+          joined->author.empty() && joined->messageId == 0);
     CHECK(lead.squad().members.size() == 2);
     CHECK(mate.squad().members.size() == 2);
     CHECK(mate.squad().id == lead.squad().id);
@@ -3171,6 +3276,7 @@ TEST(a_squad_forms_talks_and_disbands) {
     // Signed with the speaker alone; the channel is what tags it "[Squad]".
     const ChatLine* said = lineReading(mate, "regroup");
     CHECK(said != nullptr && said->channel == net::ChatChannel::Squad && said->author == "lead");
+    if (said) CHECK(said->messageId != 0);
 
     // The leader leaving promotes the next member and tells them both things.
     CHECK(say(h, lead, "/squad-leave"));
@@ -3902,11 +4008,11 @@ TEST(guild_commands_reach_the_same_logic_as_the_guild_panel) {
     CHECK(sawText(member, "meeting at the lake"));
     const ChatLine* said = lineReading(member, "meeting at the lake");
     CHECK(said != nullptr && said->channel == net::ChatChannel::Guild &&
-          said->author == "leader");
+          said->author == "leader" && said->messageId != 0);
     // The guild's own notice, like the squad's, is on its channel unsigned.
     const ChatLine* joined = lineReading(leader, "member has joined the guild.");
     CHECK(joined != nullptr && joined->channel == net::ChatChannel::Guild &&
-          joined->author.empty());
+          joined->author.empty() && joined->messageId == 0);
 }
 
 TEST(admin_guild_rename_allows_tier_one_and_the_owner_and_keeps_the_roster) {

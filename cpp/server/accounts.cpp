@@ -89,6 +89,7 @@ void GameServer::signInAs(Session& session, const std::string& userId, const std
     }
     releaseOnAccountChange(session, userId);
     replaceOtherSessions(session, userId);
+    if (session.userId != userId) session.receivedChat.clear();
     session.userId = userId;
     session.username = username;
     // Assigned whether or not the lookup lands, and never left as it was: a
@@ -107,7 +108,7 @@ void GameServer::welcomeSignedIn(Session& session, net::Connection& connection) 
     sendFullProfile(session, connection);
     sendSkinCatalog(session, connection);
     sendGuildState(session, connection);
-    sendChatHistory(connection);
+    sendChatHistory(session, connection);
     sendTrialProgress(session, &connection);
     sendAchievements(session, connection);
     // The maze the server is playing, which the title screen's picker colours
@@ -637,6 +638,7 @@ void GameServer::signOut(Session& session) {
     }
     revokeTempAdmin(session.connection);
     session.token.clear();
+    session.receivedChat.clear();
     session.userId.clear();
     // Both of these gate later messages -- `admin` unlocks the console
     // commands, `username` is who the chat and the guild take this connection

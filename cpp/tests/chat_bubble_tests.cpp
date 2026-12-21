@@ -99,6 +99,24 @@ TEST(a_bubble_retires_on_its_own_timer) {
     CHECK_EQ(bubbles.all().size(), std::size_t{0});
 }
 
+TEST(chat_deletion_closes_only_the_gap_in_the_speakers_bubbles) {
+    ChatBubbles bubbles;
+    bubbles.add(7, "same", 1);
+    bubbles.add(9, "same", 2);
+    bubbles.add(7, "same", 3);
+    bubbles.add(7, "newest", 4);
+    bubbles.remove(3);
+    bubbles.remove(3);
+    bubbles.remove(0);
+    CHECK_EQ(bubbles.all().size(), std::size_t{3});
+    for (const auto& bubble : bubbles.all()) {
+        CHECK(bubble.messageId != 3);
+        CHECK_EQ(bubble.row, bubble.messageId == 1 ? 1 : 0);
+    }
+    bubbles.remove(4);
+    CHECK_EQ(newestFor(bubbles, 7), std::string("same"));
+}
+
 TEST(a_bubble_fades_out_over_the_tail_of_its_life) {
     ChatBubbles bubbles;
     bubbles.add(7, "hello");

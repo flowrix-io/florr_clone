@@ -114,7 +114,7 @@ Vec2 claimableViewport(World& world, Entity body, const ContentRegistry& content
 /// A Chat message: `speakerNetId` is the flower the line floats over, 0 for
 /// none (the server's own lines, or a speaker with no body).
 ByteWriter chatMessage(net::ChatChannel channel, const std::string& author, const std::string& text,
-                       std::uint32_t speakerNetId);
+                       std::uint32_t speakerNetId, std::uint64_t messageId = 0);
 
 // --- markup -----------------------------------------------------------------
 

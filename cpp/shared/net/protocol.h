@@ -22,7 +22,11 @@ namespace flix::net {
 using ConnectionId = std::uint32_t;
 
 /// Bumped whenever any message layout in this file changes.
-inline constexpr std::uint16_t kProtocolVersion = 129; // TrialProgress ends with the run a restart parked, u8 floor and u8 chamber (128: Design stats carry full mob_drops.json drop rows and the JSON editor's entry keys (127: Custom mode: CreationDesigns, SetTitlePick, design drop rows and kCustomRealm; 126: universal phase events/snapshots plus dev's notification subjects (125))).
+inline constexpr std::uint16_t kProtocolVersion = 130; // Chat and ChatHistory carry message ids for deletion.
+
+/// The client transcript, sign-in backlog and server's per-recipient list of
+/// deletable messages share a limit. Super spawn/kill lines have their own cap.
+inline constexpr std::size_t kChatLines = 100;
 
 /// The longest SetTitlePick a server keeps: a spawn choice id.
 inline constexpr std::size_t kMaxTitlePickLength = 64;
@@ -353,6 +357,8 @@ enum class ClientMessage : std::uint8_t {
                         ///< Custom mode's news reads it: an apex there is
                         ///< told to the flowers in it and to whoever has it
                         ///< picked. Unanswered. (Version 127.)
+    DeleteChat,         ///< u64 messageId -- remove a received player message
+                        ///< as an admin or chat moderator. (Version 130.)
 };
 
 enum class ServerMessage : std::uint8_t {
@@ -373,7 +379,8 @@ enum class ServerMessage : std::uint8_t {
                         ///< server is playing, so the client builds the same
                         ///< walls without any of them going over the wire.
     Snapshot,           ///< see below
-    Chat,               ///< u8 channel, str author, str text, u32 speakerNetId.
+    Chat,               ///< u8 channel, str author, str text, u32 speakerNetId,
+                        ///< u64 messageId (0 for lines that cannot be deleted).
                         ///< `speakerNetId` is the flower that said it, so the
                         ///< line can also be drawn as a bubble over that body;
                         ///< 0 for anything the server said in its own voice.
@@ -514,7 +521,7 @@ enum class ServerMessage : std::uint8_t {
                         ///< two tabs would take the account back from each
                         ///< other forever. (Version 36.)
     ChatHistory,        ///< u8 count, { u8 channel, str author, str text,
-                        ///< f64 sentAtMillis }*, oldest first. The last lines
+                        ///< f64 sentAtMillis, u64 messageId }*, oldest first. The last lines
                         ///< the server broadcast, sent once per authentication
                         ///< in the same breath that starts the live Chat
                         ///< stream to this session -- so a client that has
@@ -726,6 +733,7 @@ enum class ServerMessage : std::uint8_t {
                         ///< first, each kind ascending; then one entry
                         ///< whenever a design is published, edited or
                         ///< deleted (no skin: only retired). (Version 127.)
+    ChatDeleted,        ///< u64 messageId -- remove the line and its bubble.
 };
 
 /// Achievements' per-entry flags.
