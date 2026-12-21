@@ -559,6 +559,16 @@ void WorldRenderer::draw(Canvas& canvas, const EntityMap& entities, const Camera
     timing_ = SectionTiming{};
     double layerStarted = sectionClock();
 
+    // The bigger the crowd last frame, the bigger a mob may be and still be
+    // drawn from a still bake (SpriteCache::setMobBakeBelow): a few mobs keep
+    // every stride, a swarm trades the stride of all but the large ones for
+    // the frame rate.
+    if (sprites_) {
+        const int crowd = mobsDrawn_;
+        sprites_->setMobBakeBelow(crowd <= 12 ? 24.0 : crowd <= 30 ? 48.0 : crowd <= 70 ? 96.0 : 200.0);
+    }
+    mobsDrawn_ = 0;
+
     // A hole in the ground goes down before every other mob, so the ants it
     // lets out stand on it rather than under it. gardn draws its holes in a
     // pass of their own ahead of the mob pass for exactly this; within each

@@ -18,6 +18,7 @@
 // scene change, the text selection over whatever painted last, and the stats
 // readout, which is measured off this loop and nowhere else.
 
+#include "client/boost_view.h"
 #include "client/render/art_cache.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten/heap.h>
@@ -1068,6 +1069,35 @@ void App::frame(double dt) {
 #endif
     if (inWorld) {
         tallyRunLoot();
+        // The farming boost's extra petals (boost_view::kLootTag). A removal
+        // waits for the pickup cue it takes back, which can come after.
+        for (auto it = boost_view::pendingLoot().begin(); it != boost_view::pendingLoot().end();) {
+            const std::uint16_t petal = it->first.first;
+            const Rarity rarity = clampRarity(it->first.second);
+            auto found = std::find_if(runLoot_.begin(), runLoot_.end(), [&](const RunLoot& l) {
+                return l.petalIndex == petal && l.rarity == rarity;
+            });
+            if (it->second > 0) {
+                if (petal < content().petalCount()) {
+                    if (found == runLoot_.end()) {
+                        runLoot_.push_back({petal, rarity, 0});
+                        found = std::prev(runLoot_.end());
+                    }
+                    const long long next = static_cast<long long>(found->count) + it->second;
+                    found->count = static_cast<std::uint32_t>(std::min<long long>(next, UINT32_MAX));
+                }
+                it = boost_view::pendingLoot().erase(it);
+                continue;
+            }
+            if (found != runLoot_.end() && found->count > 0) {
+                const long long take = std::min<long long>(found->count, -it->second);
+                found->count -= static_cast<std::uint32_t>(take);
+                it->second += take;
+                if (found->count == 0) runLoot_.erase(found);
+            }
+            if (it->second == 0) it = boost_view::pendingLoot().erase(it);
+            else ++it;
+        }
         renderer_.ingestEvents(net_.view());
         renderer_.update(dt);
         // Bubbles expire on the frame clock, like every other timed visual

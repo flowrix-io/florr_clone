@@ -153,9 +153,28 @@ void GameServer::bankPickups() {
         } else {
             // The farming boost: the pickup counts as `boost` petals, the part
             // that is not whole going in as the rarities below at 30 for 1.
+            // The client counts each pickup as one item on the death card's
+            // "Collected this run", so it is told what the pickup really came
+            // to: the difference from that one, rarity by rarity.
+            std::string loot;
+            bool tookOwn = false;
             for (const auto& [r, n] : farm_boost::boostedDrop(farm_boost::state(session->userId), pickup.rarity)) {
                 database_.addItem(session->userId, r, inventoryKey(pickup.petalIndex), n);
                 if (r != pickup.rarity) noteDue(session->stacksDue, pickup.petalIndex, r);
+                const int extra = r == pickup.rarity ? n - 1 : n;
+                if (r == pickup.rarity) tookOwn = true;
+                if (extra != 0) {
+                    loot += std::to_string(pickup.petalIndex) + "," +
+                            std::to_string(static_cast<int>(r)) + "," + std::to_string(extra) + ";";
+                }
+            }
+            if (!tookOwn) {
+                loot += std::to_string(pickup.petalIndex) + "," +
+                        std::to_string(static_cast<int>(pickup.rarity)) + ",-1;";
+            }
+            if (!loot.empty()) {
+                if (net::Connection* peer = listener_.find(session->connection))
+                    sendNotice(*peer, net::NoticeSeverity::Info, std::string("\x01" "farm-loot:") + loot);
             }
         }
         if (session->eventKit) enforceHostedRules(*session);

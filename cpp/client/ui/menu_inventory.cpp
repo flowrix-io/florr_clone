@@ -1164,10 +1164,11 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
             const MobConfig& mob = content().mob(mobIndex);
             const bool apex = ladderRarity(rarity) == Rarity::Apex;
             const Rarity petTier = apex ? Rarity::Eternal : rarity;
-            // A squad hatches three at apex and three times over at Admin;
-            // the flower's crack is always its fixed three.
+            // A squad hatches three at apex (an egg five, a universal egg ten)
+            // and three times over at Admin; the flower's crack is always its
+            // fixed three.
             const int multiple =
-                scaled ? (apex ? kApexPetCount : 1) * (rarity == Rarity::Admin ? 3 : 1) : 1;
+                scaled ? (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1) : 1;
             effectLine("Pets: " + std::to_string(count * multiple + (scaled ? stats.extraPets : 0)) + "x " +
                            rarityLabel(petTier) + " " + mob.name,
                        kStatGeneric);
@@ -1182,7 +1183,7 @@ std::vector<TooltipLine> petalTooltipLines(std::uint16_t petalIndex, Rarity rari
         };
         if (config.petMobRandom) {
             const bool apex = ladderRarity(rarity) == Rarity::Apex;
-            const int multiple = (apex ? kApexPetCount : 1) * (rarity == Rarity::Admin ? 3 : 1);
+            const int multiple = (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1);
             const int least = std::max(0, config.petCount);
             effectLine("Pets: " + std::to_string(least * multiple + stats.extraPets) + "-" +
                            std::to_string(std::max(least, config.petCountMax) * multiple +
