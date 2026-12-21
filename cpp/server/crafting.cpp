@@ -105,7 +105,7 @@ void GameServer::handleCraft(Session& session, net::Connection& connection, Byte
     // short rather than narrowed into a number that might not be.
     const bool valid = count >= kCraftBatch &&
                        count <= static_cast<std::uint32_t>(kMaxStackCount) &&
-                       craftsOutOf(rarity) && petalIndex < content().petalCount();
+                       craftsOutOf(rarity) && content().petalAllowedIn(petalIndex, session.accountRealm());
     if (!valid || !takeFromInventory(record, petalIndex, rarity, static_cast<int>(count))) {
         w.boolean(false);
         w.u16(petalIndex);
@@ -219,7 +219,7 @@ void GameServer::handleOracleCraft(Session& session, net::Connection& connection
     // transaction. Apex and universal cost zero because nothing crafts out of
     // either, which is what refuses them here.
     const int cost = oracleCraftCost(rarity);
-    if (cost <= 0 || petalIndex >= content().petalCount()) {
+    if (cost <= 0 || !content().petalAllowedIn(petalIndex, session.accountRealm())) {
         refuse("The oracle cannot craft that.");
         return;
     }
@@ -309,8 +309,9 @@ void GameServer::handleTrade(Session& session, net::Connection& connection, Byte
     // petal is taken, apex included, and the coin itself is marked untradable.
     // Never universal: a universal coin would be a universal nobody gave.
     const std::uint16_t coin = content().petalIndex(kTraderCoinPetal);
-    if (petalIndex >= content().petalCount() || !content().petal(petalIndex).tradable ||
-        rarityIndex(rarity) >= kLadderRarityCount || coin == kInvalidIndex) {
+    if (!content().petalAllowedIn(petalIndex, session.accountRealm()) ||
+        !content().petal(petalIndex).tradable || rarityIndex(rarity) >= kLadderRarityCount ||
+        coin == kInvalidIndex) {
         refuse("The trader will not take that.");
         return;
     }
@@ -472,7 +473,8 @@ void GameServer::handleAbsorb(Session& session, net::Connection& connection,
         const std::uint8_t rarity = reader.u8();
         stack.count = reader.u32();
         if (!reader.ok()) break;
-        if (rarity >= kRarityCount || stack.petalIndex >= content().petalCount()) {
+        if (rarity >= kRarityCount ||
+            !content().petalAllowedIn(stack.petalIndex, session.accountRealm())) {
             malformed = true;
             break;
         }
@@ -579,7 +581,7 @@ void GameServer::handleTitanForge(Session& session, net::Connection& connection,
                       [&](const std::string& reason) { reply(false, reason); }) == NULL_ENTITY) {
         return;
     }
-    if (petalIndex >= content().petalCount()) {
+    if (!content().petalAllowedIn(petalIndex, session.accountRealm())) {
         reply(false, "The titan cannot forge that.");
         return;
     }
@@ -645,7 +647,7 @@ void GameServer::handleTitanHolder(Session& session, net::Connection& connection
                                    ByteReader& reader) {
     const std::uint16_t petalIndex = reader.u16();
     if (!reader.ok() || !session.authenticated()) return;
-    if (petalIndex >= content().petalCount()) return;
+    if (!content().petalAllowedIn(petalIndex, session.accountRealm())) return;
     // Each answer can be a sweep of every account, so one session gets one
     // every kTitanHolderQueryMillis; the client asks again for one dropped.
     if (clockMillis_ < session.nextTitanQueryMillis) return;

@@ -23,7 +23,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <string>
 #include <vector>
 
@@ -68,8 +67,7 @@ Json clamped(const std::string& path, const Json& value, double lo, double hi, N
 
 /// A mob id a design may name: another design's, never the file's.
 bool designMob(const Json& value) {
-    return value.isString() && isCustomMobId(value.asString()) &&
-           value.asString().size() > std::strlen(kCustomMobPrefix);
+    return value.isString() && isCustomMobId(value.asString());
 }
 
 std::string mobRefRefusal(const std::string& path, const Json& value) {

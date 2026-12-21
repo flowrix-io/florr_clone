@@ -48,14 +48,22 @@ inline constexpr std::uint16_t kInvalidIndex = kNoPetal;
 /// files' ids (and from the `petal_` bag keys those make): a Mob design is
 /// `custom_mob:<skin id>` and a Petal design `custom_petal:<skin id>`, which is
 /// also its whole bag key. mobIndex()/petalIndex() resolve them through the
-/// designs' own tables, never the files', and no file may use either prefix.
+/// designs' own tables. The entire custom_ namespace is reserved.
 inline constexpr const char* kCustomMobPrefix = "custom_mob:";
 inline constexpr const char* kCustomPetalPrefix = "custom_petal:";
-inline bool isCustomMobId(const std::string& id) {
-    return id.rfind(kCustomMobPrefix, 0) == 0;
+inline bool isCustomId(std::string_view id) {
+    return id.rfind("custom_", 0) == 0;
 }
-inline bool isCustomPetalId(const std::string& id) {
-    return id.rfind(kCustomPetalPrefix, 0) == 0;
+inline bool isDesignSkinId(std::string_view id) {
+    return !id.empty() && id.find(':') == std::string_view::npos;
+}
+inline bool isCustomMobId(std::string_view id) {
+    constexpr std::string_view prefix = kCustomMobPrefix;
+    return id.rfind(prefix, 0) == 0 && isDesignSkinId(id.substr(prefix.size()));
+}
+inline bool isCustomPetalId(std::string_view id) {
+    constexpr std::string_view prefix = kCustomPetalPrefix;
+    return id.rfind(prefix, 0) == 0 && isDesignSkinId(id.substr(prefix.size()));
 }
 
 // ---------------------------------------------------------------------------
@@ -2156,6 +2164,11 @@ public:
     /// How many petals came from the files (eggs included); designs are at
     /// this index and up.
     std::size_t filePetalCount() const { return filePetalCount_; }
+    /// File content works in every realm. Only Custom may use a studio design,
+    /// and only under its own kind's namespace. Retired copies already held in
+    /// Custom remain usable, while blank slots never are.
+    bool mobAllowedIn(std::uint16_t index, Realm realm) const;
+    bool petalAllowedIn(std::uint16_t index, Realm realm) const;
     /// The petal id a design is filed under, what a drop row names it by, and
     /// its bag key.
     static std::string creationPetalId(const std::string& skinId) {

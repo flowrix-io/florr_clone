@@ -130,6 +130,11 @@ public:
 
     bool linkedTo(const ContentRegistry& content) const;
 
+    /// Spawn and pickup checks use the registry the table's indices came from.
+    bool allowsDrop(std::uint16_t petal, Realm realm) const {
+        return (content_ ? *content_ : content()).petalAllowedIn(petal, realm);
+    }
+
     /// The authored rows for a mob, one per line of JSON. Empty for a mob
     /// that drops nothing, and for an index the content does not define.
     /// This is the common-mob table: each row is an independent chance.
@@ -269,6 +274,7 @@ public:
         Entity player = NULL_ENTITY;
         std::uint16_t petalIndex = kNoPetal;
         Rarity rarity = Rarity::Common;
+        Realm sourceRealm = Realm::Overworld;  ///< The ground drop's or the corpse's realm.
     };
 
     /// Wire ids for the drops this system creates. Null in a unit test; the
@@ -418,7 +424,7 @@ private:
     /// pickup cue its client counts and animates: the share of a flower that
     /// could not see the corpse when it fell (see awardDeaths).
     void creditDirectly(World& world, Entity player, std::uint16_t petal, Rarity rarity,
-                        EventQueue& events);
+                        Realm sourceRealm, EventQueue& events);
     /// One full pass of a mob's table into `selected_`. The caller picks
     /// which table: the authored rows for a common mob, the merged one for
     /// every mob above it, since those drop one of everything they have.

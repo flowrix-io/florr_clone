@@ -116,7 +116,8 @@ TEST(a_mob_designs_json_names_only_designs_and_caps_its_broods) {
         "death_spawn": {"mobType": "custom_mob:sk_child", "count": 500},
         "periodic_spawn": {"mobType": "custom_mob:sk_child", "maxAlive": 1000, "intervalMs": 10},
         "ambush": {"mobType": "ant_baby", "count": 4},
-        "initial_spawns": ["custom_mob:a", "bee", "custom_mob:b"],
+        "initial_spawns": ["custom_mob:a", "bee", "custom_petal:zap", "custom_mob:",
+                           "custom_mob:custom_petal:zap", "custom_mob:b"],
         "queen": "queen_ant",
         "projectile": {"petalType": "stinger", "count": 3},
         "min_rarity": "apex",
@@ -132,6 +133,7 @@ TEST(a_mob_designs_json_names_only_designs_and_caps_its_broods) {
     CHECK(!entry.contains("ambush"));
     CHECK(!entry.contains("queen"));
     CHECK_EQ(entry["initial_spawns"].size(), std::size_t(2));
+    CHECK_EQ(entry["initial_spawns"][std::size_t(1)].asString(), std::string("custom_mob:b"));
     // Any petal may be shot.
     CHECK_EQ(entry["projectile"]["petalType"].asString(), std::string("stinger"));
     // Its crowd is common to ultra: no floor above that.
@@ -422,16 +424,20 @@ TEST(nothing_fills_the_custom_realm_past_its_ceiling_and_a_deleted_design_never_
     CHECK(spawner.spawnMob(world, terrain, registry, ladybug, Rarity::Common, {0.0, 0.0},
                            Realm::Overworld, now, rng, false) != NULL_ENTITY);
 
-    // A deleted design is gone for every path that names it.
+    // A live design can only spawn in Custom. Use a fresh world so its
+    // population cap above does not mask the retirement check.
+    World empty;
     std::string error;
     const std::uint16_t design = registry.putCreationMob(
         kInvalidIndex, "sk_gone",
         creationEntry(SkinKind::Mob, "Gone", blob(), defaultCreationStats(SkinKind::Mob)), false,
         {}, error);
     CHECK(design != kInvalidIndex);
-    CHECK(spawner.spawnMob(world, terrain, registry, design, Rarity::Common, {0.0, 0.0},
-                           Realm::Overworld, now + 50, rng, false) != NULL_ENTITY);
-    registry.retireCreationMob(design, true);
-    CHECK(spawner.spawnMob(world, terrain, registry, design, Rarity::Common, {0.0, 0.0},
+    CHECK(spawner.spawnMob(empty, terrain, registry, design, Rarity::Common, {0.0, 0.0},
                            Realm::Overworld, now + 50, rng, false) == NULL_ENTITY);
+    CHECK(spawner.spawnMob(empty, terrain, registry, design, Rarity::Common, {0.0, 0.0},
+                           kCustomRealm, now + 50, rng, false) != NULL_ENTITY);
+    registry.retireCreationMob(design, true);
+    CHECK(spawner.spawnMob(empty, terrain, registry, design, Rarity::Common, {0.0, 0.0},
+                           kCustomRealm, now + 50, rng, false) == NULL_ENTITY);
 }

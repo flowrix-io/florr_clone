@@ -39,7 +39,7 @@ std::uint16_t petalIndexFromInventoryKey(const std::string& key) {
     if (key.rfind("petal_", 0) == 0) {
         const std::string id = key.substr(6);
         // `petal_custom_petal:...` is no key: the two namespaces never mix.
-        return isCustomPetalId(id) ? kInvalidIndex : content().petalIndex(id);
+        return isCustomId(id) ? kInvalidIndex : content().petalIndex(id);
     }
     return content().petalIndex(key);
 }
@@ -90,7 +90,7 @@ WornSlot wornSlot(const PlayerRecord& record, std::size_t slot, Realm realm) {
     worn.petalIndex = content().petalIndex(item.petalType);
     // A stored petal this build no longer has leaves the slot empty rather
     // than resolving to whatever index 0 happens to be.
-    if (worn.petalIndex == kInvalidIndex) worn.petalIndex = kNoPetal;
+    if (!content().petalAllowedIn(worn.petalIndex, realm)) return {};
     worn.rarity = item.rarity;
 
     if (realm == Realm::Maze && worn.petalIndex != kNoPetal) {

@@ -38,7 +38,7 @@ PresetLoad equipPreset(PlayerRecord& record, const std::vector<std::optional<Sto
     for (const std::optional<StoredItem>& worn : previous) {
         // Under its raw key, not via the index: a petal this build no longer
         // knows still belongs to the account, and the bag keeps unknown keys.
-        if (worn && !worn->petalType.empty()) {
+        if (worn && !worn->petalType.empty() && !isCustomId(worn->petalType)) {
             record.addItem(worn->rarity, inventoryKeyForPetalId(worn->petalType), 1);
         }
     }
@@ -50,7 +50,7 @@ PresetLoad equipPreset(PlayerRecord& record, const std::vector<std::optional<Sto
     for (std::size_t i = 0; i < slots; ++i) {
         if (!preset[i]) continue;
         const std::uint16_t index = content().petalIndex(preset[i]->petalType);
-        if (index == kInvalidIndex) {
+        if (index >= content().filePetalCount()) {
             ++result.missing;
         } else if (takeFromInventory(record, index, preset[i]->rarity, 1)) {
             next[i] = petalItem(preset[i]->petalType, preset[i]->rarity);
@@ -126,7 +126,7 @@ void GameServer::handleSetLoadout(Session& session, net::Connection& connection,
     const Rarity rarity = clampRarity(reader.u8());
     if (!reader.ok() || !session.authenticated()) return;
     if (slot >= kLoadoutSlots) return;
-    if (petalIndex != kNoPetal && petalIndex >= content().petalCount()) return;
+    if (petalIndex != kNoPetal && !content().petalAllowedIn(petalIndex, session.accountRealm())) return;
     if (loadoutLockedInMaze(session, connection)) return;
 
     PlayerRecord& record = editableLoadout(session);
@@ -146,7 +146,7 @@ void GameServer::handleSetLoadout(Session& session, net::Connection& connection,
     if (record.loadout[slot].has_value()) {
         const StoredItem& previous = *record.loadout[slot];
         const std::uint16_t previousIndex = content().petalIndex(previous.petalType);
-        if (previousIndex != kInvalidIndex) {
+        if (content().petalAllowedIn(previousIndex, session.accountRealm())) {
             giveToInventory(record, previousIndex, previous.rarity, 1);
         }
     }
@@ -247,7 +247,9 @@ void GameServer::storeLoadoutPreset(Session& session, int preset) {
     std::vector<std::optional<StoredItem>> saved(kLoadoutSlots);
     for (std::size_t i = 0; i < saved.size() && i < source.loadout.size(); ++i) {
         const std::optional<StoredItem>& worn = source.loadout[i];
-        if (worn && !worn->petalType.empty()) saved[i] = petalItem(worn->petalType, worn->rarity);
+        if (worn && !worn->petalType.empty() && !isCustomId(worn->petalType)) {
+            saved[i] = petalItem(worn->petalType, worn->rarity);
+        }
     }
     record.loadoutPresets[loadoutPresetName(preset)] = std::move(saved);
     // The account's own talent tree goes with it (never the maze's): the

@@ -145,6 +145,18 @@ bool loadPetals(ContentRegistry& out, const char* petals) {
 // Loading the shipped content
 // ---------------------------------------------------------------------------
 
+TEST(the_whole_custom_namespace_is_reserved_for_designs) {
+    for (const std::string id : {"custom_mob:bug", "custom_petal:zap", "custom_other", "custom_"}) {
+        ContentRegistry registry;
+        std::string error;
+        const std::string named = "{\"" + id + "\":{}}";
+        CHECK(!loadSyntheticRaw(registry, {named, R"({"rose":{}})"}, error));
+        CHECK(error.find("design prefix") != std::string::npos);
+        CHECK(!loadSyntheticRaw(registry, {R"({"bee":{}})", named}, error));
+        CHECK(error.find("design prefix") != std::string::npos);
+    }
+}
+
 TEST(shipped_content_loads) {
     const Shipped& s = shipped();
     if (!s.ok) std::printf("    (load error: %s)\n", s.error.c_str());
