@@ -1565,8 +1565,14 @@ void GameServer::stepFarmingBoost(double nowMillis) {
         const Transform* transform = world_.tryGet<Transform>(session.entity);
         if (transform == nullptr) continue;
         const auto hit = bossDamage.find(session.entity);
-        const std::string note = farm_boost::tick(farm_boost::state(session.userId), transform->position, nowMillis,
-                                             hit == bossDamage.end() ? 0.0 : hit->second);
+        const PlayerInput* input = world_.tryGet<PlayerInput>(session.entity);
+        const double bossHit = hit == bossDamage.end() ? 0.0 : hit->second;
+        const std::string note =
+            input != nullptr
+                ? farm_boost::tick(farm_boost::state(session.userId), transform->position, nowMillis,
+                                   bossHit, input->current.moveAngle, input->current.moveStrength)
+                : farm_boost::tick(farm_boost::state(session.userId), transform->position, nowMillis,
+                                   bossHit);
         if (!note.empty())
             if (net::Connection* peer = listener_.find(session.connection))
                 sendNotice(*peer, net::NoticeSeverity::Info, note);

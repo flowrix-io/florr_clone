@@ -150,6 +150,10 @@ void GameServer::bankPickups() {
             continue;
         } else if (universal) {
             database_.addItem(session->userId, pickup.rarity, inventoryKey(pickup.petalIndex), 1);
+        } else if (pickup.fromBoss || petalIsSacrifice(content().petal(pickup.petalIndex))) {
+            // An Eternal's or Apex's loot is never boosted, and nor is Hel's
+            // sacrifice.
+            database_.addItem(session->userId, pickup.rarity, inventoryKey(pickup.petalIndex), 1);
         } else {
             // The farming boost: the pickup counts as `boost` petals, the part
             // that is not whole going in as the rarities below at 30 for 1.
