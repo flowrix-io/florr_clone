@@ -2842,8 +2842,8 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r, StatScaling scaling) 
         const auto t = static_cast<std::size_t>(rarityIndex(tier));
         s.count = lightCount ? kLightCount[t] : c.id == "pollen" ? kPollenCount[t] : kStingerCount[t];
     }
-    // An apex egg (and a universal one, which reads apex here) is five eggs.
-    if (tier == Rarity::Apex && isEggPetalId(c.id)) s.count = kApexEggCount;
+    // An apex egg is five eggs; a universal one (apex here) is ten.
+    if (tier == Rarity::Apex && isEggPetalId(c.id)) s.count = apexEggCountFor(graded);
     // A petal's own per-tier counts: the highest entry at or below the tier.
     // `graded`, not the ladder rung, so an entry may name universal.
     for (const PetalConfig::RarityCount& entry : c.rarityCounts) {

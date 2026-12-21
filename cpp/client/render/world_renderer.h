@@ -419,6 +419,8 @@ public:
     /// Mutable because draw() is const -- it reports what it cost, it does not
     /// change what it draws. `itemCount` is how many drops survived culling,
     /// which is the number beside the items figure in the readout.
+    /// Mob bodies drawn last frame; sizes the crowd's bake threshold.
+    mutable int mobsDrawn_ = 0;
     struct SectionTiming {
         double mobsMillis = 0;
         double itemsMillis = 0;

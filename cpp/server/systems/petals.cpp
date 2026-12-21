@@ -4213,7 +4213,7 @@ void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
     // an egg above common was worth nothing.
     const bool apex = ladderRarity(rarity) == Rarity::Apex;
     const Rarity petRarity = apex ? Rarity::Eternal : rarity;
-    const int multiple = (apex ? apexPetCountFor(config.id) : 1) * (rarity == Rarity::Admin ? 3 : 1);
+    const int multiple = (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1);
 
     if (config.petMobRandom) {
         // Held until the last of it is gone. A squad of one mob can be topped
@@ -4268,7 +4268,7 @@ void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
     // pets of the type are cleared before summoning, so a squad rebuilt after
     // one of its members died comes back whole rather than as a mixture. Only
     // this slot's -- another egg's squad is its own.
-    // An apex egg is five separate eggs: only the ones whose pet is gone
+    // An apex egg is five separate eggs (a universal one ten): only the ones whose pet is gone
     // hatch again, and the survivors stay where they are.
     if (apex && isEggPetalId(config.id)) {
         const int missing = std::min(wanted, room) - current;
@@ -4355,7 +4355,7 @@ void PetalSystem::summonTimedPets(World& world, const ContentRegistry& registry,
     const bool apex = ladderRarity(rarity) == Rarity::Apex;
     const Rarity petRarity = apex ? Rarity::Eternal : rarity;
     const int rolled = config.petMobRandom ? config.rollPetCount(rng_) : std::max(0, config.petCount);
-    const int count = rolled * (apex ? apexPetCountFor(config.id) : 1) * (rarity == Rarity::Admin ? 3 : 1) +
+    const int count = rolled * (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1) +
                       stats.extraPets;
     // At the cap the summon would land nothing, so it is not paid for either.
     if (count <= 0 || countOwnedPets(world, state) >= kMaxPetEntitiesPerPlayer) return;

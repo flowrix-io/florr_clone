@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "client/render/art_cache.h"
 #include "client/ui/draw.h"
 #include "client/ui/item_tile.h"
 #include "shared/game/config.h"
@@ -192,6 +193,37 @@ void WorldRenderer::drawDrop(Canvas& canvas, const Camera& camera, Vec2 at,
     canvas.save();
     canvas.translate(static_cast<float>(screen.x), static_cast<float>(screen.y));
     if (rotation != 0) canvas.rotate(static_cast<float>(rotation));
+
+    // The tile on the ground never changes -- the petal does not animate and
+    // the name is fixed -- so it is baked once per petal, tier and size and
+    // blitted through the tilt, the pulse and the fade. Drawn straight, every
+    // drop on screen rebuilt its plate, its petal artwork and its outlined
+    // name every frame, which is what a field of loot was spending the frame
+    // on. Off the web, or for an animated petal, it is drawn the long way.
+    if (!sprites_->petalAnimated(typeIndex)) {
+        static const char kDropOwner = 0;
+        // The shadow reaches past the plate (68 of its 60 units).
+        const double box = cell * 1.16;
+        const std::uint64_t variant = static_cast<std::uint64_t>(typeIndex) * 1000003u +
+                                      static_cast<std::uint64_t>(rarity);
+        if (alpha < 1.0) canvas.setGlobalAlpha(static_cast<float>(alpha));
+        const bool baked = drawCachedSprite(
+            canvas, &kDropOwner, variant, -box * 0.5, -box * 0.5, box, box, [&](Canvas& bitmap) {
+                ui::ItemTile still;
+                still.petalIndex = typeIndex;
+                still.rarity = rarity;
+                still.shadow = true;
+                still.timeSeconds = 0.0;
+                still.tooltip = false;
+                ui::drawItemTile(bitmap, *sprites_,
+                                 {(box - cell) * 0.5, (box - cell) * 0.5, cell, cell}, still);
+            });
+        if (baked) {
+            canvas.restore();
+            return;
+        }
+        if (alpha < 1.0) canvas.setGlobalAlpha(1.0f);
+    }
 
     ui::ItemTile tile;
     tile.petalIndex = typeIndex;

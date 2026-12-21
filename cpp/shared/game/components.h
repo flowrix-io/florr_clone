@@ -1765,6 +1765,9 @@ struct DropItem {
     /// the ground before a magnet takes it. Until then only a flower's own
     /// reach -- walking over it -- picks it up.
     double magnetReadyAtMillis = 0.0;
+    /// Rolled off an Eternal or Apex (or a Universal event): the farming
+    /// boost does not multiply it.
+    bool fromBoss = false;
     /// Where the wall push last left it (LootSystem::maintainDrops), so a
     /// drop that has not moved since -- nearly all of them, nearly always --
     /// is not resolved against the terrain again every tick.

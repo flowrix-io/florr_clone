@@ -554,6 +554,7 @@ void WorldRenderer::drawMobBody(Canvas& canvas, const Camera& camera, const MobD
     // Every mob is drawn with its own painter at any zoom -- never reduced to
     // a plain disc -- unless it is too small to cover a pixel.
     if (diameter < kInvisibleMobDiameter) return;
+    ++mobsDrawn_;
     const double visualScale = (config && config->visualScale > 0) ? config->visualScale : 1.0;
     // The real clock, not the pose's: a florr painter keeps its own tempo and
     // blends in its own hurry from `aggro`.

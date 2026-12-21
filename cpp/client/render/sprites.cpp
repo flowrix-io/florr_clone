@@ -1,11 +1,14 @@
 #include "client/render/sprites.h"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <string_view>
 
+#include "client/render/art_cache.h"
 #include "client/ui/draw.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
@@ -840,6 +843,11 @@ void SpriteCache::drawMobSprite(Canvas& canvas, std::uint16_t index, Rarity rari
         drawLoadedVolley(canvas, *mobs_[index].volley, rarity, x, y, diameter * 0.5, rotation,
                          mirrored, timeSeconds);
     }
+    if (motion != nullptr && !rendererDrawn(mobs_[index].art) &&
+        drawMobBaked(canvas, index, rarity, x, y, diameter, rotation, mirrored, worldRadius, gaze,
+                     *motion)) {
+        return;
+    }
     if (rendererDrawn(mobs_[index].art) && rendererPainter_) {
         if (diameter <= 0.5) return;
         canvas.save();
@@ -852,6 +860,83 @@ void SpriteCache::drawMobSprite(Canvas& canvas, std::uint16_t index, Rarity rari
     }
     draw(canvas, mobSprite(index, rarity), x, y, diameter, rotation, timeSeconds, mirrored,
          worldRadius, gaze, motion);
+}
+
+bool SpriteCache::drawMobBaked(Canvas& canvas, std::uint16_t index, Rarity rarity, double x,
+                               double y, double diameter, double rotation, bool mirrored,
+                               double worldRadius, Vec2 gaze, const MobMotion& motion) const {
+#ifndef __EMSCRIPTEN__
+    (void)canvas; (void)index; (void)rarity; (void)x; (void)y; (void)diameter; (void)rotation;
+    (void)mirrored; (void)worldRadius; (void)gaze; (void)motion;
+    return false;
+#else
+    if (diameter <= 0.5 || canvas.colorTint().a != 0) return false;
+    const Sprite& sprite = mobSprite(index, rarity);
+    const SvgDocument* document = nullptr;
+    if (sprite.art == MobArt::None) {
+        if (!sprite.usable) return false;
+        document = sprite.document.get();
+        if (motion.pet && sprite.petDocument) {
+            document = sprite.petDocument.get();
+        } else if (!sprite.palettes.empty()) {
+            document = sprite.palettes[motion.seed % sprite.palettes.size()].get();
+        }
+        if (document == nullptr) return false;
+    }
+    // A still document is the same picture whatever size the crowd is, so it
+    // is always baked. Anything that moves is baked only when it is small.
+    const bool still = document != nullptr && !document->animated();
+    if (!still) {
+        const std::array<float, 6> m = canvas.currentTransform();
+        const double device = diameter * std::max(std::hypot(m[0], m[1]), std::hypot(m[2], m[3]));
+        if (!(mobBakeBelow_ > 0.0) || device > mobBakeBelow_) return false;
+    }
+
+    // How far past its body the picture reaches -- legs, wings, a sting --
+    // from the measured bounds, any way round, so the bake can turn.
+    const PictureBounds& bounds = pictureBounds(index, worldRadius);
+    double reach = 1.0;
+    for (const double bx : {bounds.minX, bounds.maxX}) {
+        for (const double by : {bounds.minY, bounds.maxY}) reach = std::max(reach, std::hypot(bx, by));
+    }
+    reach = std::min(reach * 1.08, 4.0);
+    const double half = diameter * 0.5 * reach;
+
+    // The still pose: clocks at rest, the stride stopped, the eye looking one
+    // of eight ways, a few looks per seed, health in quarters.
+    MobMotion pose;
+    // A palette is picked by seed, so the still one keeps the live one's.
+    pose.seed = !sprite.palettes.empty()
+                    ? static_cast<std::uint32_t>(motion.seed % sprite.palettes.size())
+                    : (motion.seed & 7u);
+    pose.health = std::round(std::clamp(motion.health, 0.0, 1.0) * 4.0) / 4.0;
+    pose.pet = motion.pet;
+    const int gazeBucket =
+        static_cast<int>(std::lround(std::atan2(gaze.y, gaze.x) / (kPi / 4.0))) & 7;
+    const Vec2 gazeShown = Vec2::fromAngle(gazeBucket * (kPi / 4.0), std::hypot(gaze.x, gaze.y));
+    const double radiusUsed = worldRadius > 0.0 ? worldRadius : diameter * 0.5;
+
+    std::uint64_t variant = static_cast<std::uint64_t>(index);
+    variant = variant * 1000003u + static_cast<std::uint64_t>(rarity);
+    variant = variant * 1000003u + static_cast<std::uint64_t>(std::llround(radiusUsed * 4.0));
+    variant = variant * 1000003u + (still ? 0u : pose.seed);
+    variant = variant * 1000003u + static_cast<std::uint64_t>(std::lround(pose.health * 4.0));
+    variant = variant * 1000003u + static_cast<std::uint64_t>(gazeBucket);
+    variant = variant * 2u + (pose.pet ? 1u : 0u);
+    variant = variant * 1000003u + reinterpret_cast<std::uintptr_t>(document);
+
+    canvas.save();
+    canvas.translate(static_cast<float>(x), static_cast<float>(y));
+    if (rotation != 0.0) canvas.rotate(static_cast<float>(rotation));
+    if (mirrored) canvas.scale(-1.0f, 1.0f);
+    const bool drawn = drawCachedSprite(canvas, &mobs_, variant, -half, -half, half * 2.0,
+                                        half * 2.0, [&](Canvas& bitmap) {
+        draw(bitmap, sprite, half, half, diameter, 0.0, 0.0, false, worldRadius, gazeShown,
+             &pose);
+    });
+    canvas.restore();
+    return drawn;
+#endif
 }
 
 const SpriteCache::PictureBounds& SpriteCache::pictureBounds(std::uint16_t index,

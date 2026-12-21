@@ -765,7 +765,7 @@ void LootSystem::tryCollect(World& world, Entity player, Vec2 playerPosition, Re
     if (drop->humansOnly && owner == 0) return;
     if (!mayPickUp(*drop, player, owner)) return;
 
-    const Pickup pickup{player, drop->configIndex, drop->rarity};
+    const Pickup pickup{player, drop->configIndex, drop->rarity, drop->fromBoss};
     pickups_.push_back(pickup);
     if (onPickup) onPickup(pickup);
 
@@ -788,7 +788,7 @@ void LootSystem::tryCollect(World& world, Entity player, Vec2 playerPosition, Re
 
 void LootSystem::creditDirectly(World& world, Entity player, std::uint16_t petal, Rarity rarity,
                                 EventQueue& events) {
-    const Pickup pickup{player, petal, rarity};
+    const Pickup pickup{player, petal, rarity, placingBossLoot_};
     pickups_.push_back(pickup);
     if (onPickup) onPickup(pickup);
     // Played at the flower itself, not at the corpse: the item pops out at
@@ -895,7 +895,9 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
                        mobRarity == Rarity::Apex ? kApexDropCopies : 1,
                        dropShare, universalCrownChance, rng);
 
+        placingBossLoot_ = mobRarity == Rarity::Eternal || mobRarity == Rarity::Apex;
         placeOutcomes(world, at, realm, rng, events);
+        placingBossLoot_ = false;
     }
 }
 
@@ -909,7 +911,9 @@ void LootSystem::awardUniversal(World& world, const ContentRegistry& content, En
     // Same-tier bonuses stop at Eternal; the Crown keeps its separate roll.
     rollMobRewards(world, content, mobIndex, Rarity::Apex, kUniversalDropCopies,
                    1.0, universalEventCrownChance, rng, true);
+    placingBossLoot_ = true;
     placeOutcomes(world, at, realm, rng, events);
+    placingBossLoot_ = false;
 }
 
 void LootSystem::rollMobRewards(World& world, const ContentRegistry& content,
@@ -1125,6 +1129,7 @@ void LootSystem::placeOutcomes(World& world, Vec2 at, Realm realm, Rng& rng, Eve
                 if (dropped != NULL_ENTITY && outcomes_[begin].rarity == Rarity::Universal) {
                     world.get<DropItem>(dropped).singleCopy = true;
                 }
+                if (dropped != NULL_ENTITY) world.get<DropItem>(dropped).fromBoss = placingBossLoot_;
                 if (dropped != NULL_ENTITY) fresh_.push_back(dropped);
             }
             begin = end;

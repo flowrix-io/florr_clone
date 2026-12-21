@@ -269,6 +269,8 @@ public:
         Entity player = NULL_ENTITY;
         std::uint16_t petalIndex = kNoPetal;
         Rarity rarity = Rarity::Common;
+        /// Off an Eternal or Apex: see DropItem::fromBoss.
+        bool fromBoss = false;
     };
 
     /// Wire ids for the drops this system creates. Null in a unit test; the
@@ -413,6 +415,8 @@ private:
     void rollMobRewards(World&, const ContentRegistry&, std::uint16_t mobIndex, Rarity mobRarity,
                         int copies, double dropShare, double crownChance, Rng&,
                         bool universalEvent = false);
+    /// Set around placeOutcomes while the loot is an Eternal's or Apex's.
+    bool placingBossLoot_ = false;
     void placeOutcomes(World& world, Vec2 at, Realm realm, Rng& rng, EventQueue& events);
     /// One copy of `petal` at `rarity` straight into `player`'s bag, with the
     /// pickup cue its client counts and animates: the share of a flower that

@@ -82,6 +82,19 @@ bool drawCachedPicture(Canvas& canvas, const void* owner, std::uint64_t variant,
                        double y, double w, double h,
                        const std::function<void(Canvas&)>& paint);
 
+/// Draws whatever `paint` draws through a cached bitmap, like
+/// drawCachedPicture, but for a sprite that moves: the ambient transform may
+/// rotate, mirror or scale it, and the bake is blitted through that as it is
+/// (resampled). The bake is sized at the box's device scale rounded UP to the
+/// next quarter octave, so a picture breathing a few percent, or eased in and
+/// out, reuses one bitmap instead of baking a new one every frame.
+///
+/// For drops and for mobs drawn in a crowd, where hundreds of path-heavy
+/// pictures a frame were being rebuilt from scratch. Refused (false, nothing
+/// drawn) while a colour tint is on, and always off the web.
+bool drawCachedSprite(Canvas& canvas, const void* owner, std::uint64_t variant, double x,
+                      double y, double w, double h, const std::function<void(Canvas&)>& paint);
+
 /// Bitmaps held and the bytes they occupy, for the stats readout and the tests.
 ///
 /// A display-scale change does not need the cache emptied: entries are keyed by
