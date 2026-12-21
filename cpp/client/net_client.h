@@ -888,6 +888,13 @@ public:
     bool takeMarketRequest(){bool r=marketRequested_;marketRequested_=false;return r;}
     bool marketOrdersRequested()const{return marketOrders_;}
     bool takePollCreatorRequest() { const bool result=pollCreatorRequested_;pollCreatorRequested_=false;return result; }
+    /// Whether `/admin history` was answered since the last call: what opens
+    /// the admin log menu. Its pages are adminTools("admin_history").
+    bool takeAdminHistoryRequest() {
+        const bool result = adminHistoryRequested_;
+        adminHistoryRequested_ = false;
+        return result;
+    }
     /// The card `/profile` last answered. Kept until the next answer replaces
     /// it, so a panel that is closed and reopened shows the same one.
     const PlayerProfileView& playerProfileView() const { return playerProfileView_; }
@@ -1596,6 +1603,7 @@ private:
 
     bool marketRequested_=false,marketOrders_=false;
     bool pollCreatorRequested_ = false;
+    bool adminHistoryRequested_ = false;
     double pollDeadlineMillis_ = 0;
     Json adminTools_ = Json::object();
     std::vector<CustomSkin> skinCatalog_;

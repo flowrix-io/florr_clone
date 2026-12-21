@@ -355,8 +355,36 @@ sent to it. Announcing is done from the dashboard or with `/admin announce`.
 | `/admin grant_mod <accounts>` | make accounts chat moderators (full admins only; see [Chat moderators](#chat-moderators)) |
 | `/admin revoke_mod <accounts>` | take it back (full admins only) |
 | `/admin list_mods` | the chat moderators and who made each |
+| `/admin history [filter]` | open the admin log: every admin command run, newest first (full admins only; see [The admin log](#the-admin-log)) |
 
 A `<username>` is an account name, or a bot's name; there is no lookup by id.
+
+### The admin log
+
+Every `/admin` (or `/cmd`) line an admin sends is written to the admin log:
+when it ran (UTC), the account that ran it, its tier (or "owner"), who lent
+the console for a `grant_admin` grant, and the command. The database
+editor's key and a cluster key are replaced with `****` before the line is
+stored, as they are in the chat echo. A line from somebody who is not an
+admin is not a command and is not logged, and `/admin history` itself is
+not logged either.
+
+`/admin history` opens a menu over the game with the newest 50 entries and
+Newer / Older buttons for the rest. Its filter matches the admin, the lender
+or any part of the command, case ignored; `/admin history <filter>` opens it
+already filtered. Only full admins (the database flag) can read it. A grant
+lent for one life cannot.
+
+The log is a binary file, `admin_log.bin`, beside the database (so
+`dist/admin_log.bin` in production; it is gitignored). Each record is
+written whole with one append, and its length and checksum are checked on
+load. If a crash tears the last record, it is cut off at startup. A file
+that is not an admin log is renamed to `admin_log.bin.unreadable` and a new
+one is started. The format is in `cpp/server/admin_log.h`. The file keeps
+every record, and the server keeps the newest 20,000 in memory for the menu.
+
+In a cluster the gateway writes the log. A command it forwards to another
+server is logged once, at the gateway, and shards keep no log.
 
 ### Account commands take a search
 

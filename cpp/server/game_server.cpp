@@ -255,6 +255,18 @@ bool GameServer::start(const ServerConfig& config, std::string& errorOut) {
         }
     }
 
+    // The admin log, beside the database for the key file's reason. A shard
+    // runs only what its gateway forwards, and the gateway has logged it.
+    if (!shard) {
+        std::string note;
+        const bool opened = adminLog_.open(AdminLog::fileFor(config.databasePath), note);
+        if (!note.empty()) std::fprintf(stderr, "[admin] log: %s\n", note.c_str());
+        if (opened) {
+            std::printf("[admin] log: %zu command(s) in %s\n", adminLog_.entries().size(),
+                        adminLog_.path().c_str());
+        }
+    }
+
     rng_.reseed(config.worldSeed);
     // Derived from the same seed, so a world is still reproducible end to end,
     // but a stream of its own -- see botRng_.

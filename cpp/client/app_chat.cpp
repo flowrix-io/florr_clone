@@ -321,6 +321,7 @@ constexpr ChatCommand kChatCommands[] = {
     {"/players-online", "Show how many players are online", kForAll},
     {"/profile", "Show a player's level, stats, loadout and inventory: /profile [username]", kForAll},
     {"/admin createpoll", "Open the standalone poll creator", kForAdmins},
+    {"/admin history", "Open the admin log: every admin command run: /admin history [filter]", kForAdmins},
     {"/admin save", "Save player progress", kForAdmins},
     {"/admin list-players", "List online players", kForAdmins},
     {"/admin list-sockets", "List connected sockets", kForAdmins},

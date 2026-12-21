@@ -21,6 +21,12 @@ void GameServer::handleAdminTools(Session& s,net::Connection& peer,ByteReader& r
     if(kind=="shop"){runShopLock(s,peer,q);return;}
     if(kind=="poll"){runPollRequest(s,peer,q);return;}
     if(kind=="event"||kind=="arena"){runEventSetup(s,peer,q);return;}
+    if(kind=="admin_history"){
+        // The `/admin history` menu's pages: the database flag, as the command.
+        if(!s.admin){sendAdminTools(s,peer,kind,false,"Full admin access required.");return;}
+        int offset=0;integer(q["offset"],0,1000000,offset);
+        sendAdminHistory(s,peer,offset,q["filter"].asString(),false);return;
+    }
     if(kind=="codes") {
         if(!s.admin || !adminMay(s,AdminPower::GivePetals)) {sendAdminTools(s,peer,kind,false,"Full tier 1-2 admin access required.");return;}
         if(action!="create"&&action!="delete"&&action!="list"){sendAdminTools(s,peer,kind,false,"Unknown code action.");return;}

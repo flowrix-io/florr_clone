@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "server/account_limits.h"
+#include "server/admin_log.h"
 #include "server/admin_tiers.h"
 #include "server/bot_ai.h"
 #include "server/cluster/membership.h"
@@ -346,6 +347,8 @@ public:
     std::string adminDbKey() const;
     /// That key file, or empty where the key is fixed.
     const std::string& adminDbKeyPath() const { return adminDbKeyPath_; }
+    /// The admin log, for the tests.
+    const AdminLog& adminLog() const { return adminLog_; }
     /// Whether this server simulates `realm`.
     bool hostsRealm(Realm realm) const { return hosted_.hosts(realm); }
     /// The gateway: the name of the server simulating `biome`, or empty.
@@ -943,6 +946,15 @@ private:
     double nextMarketGiftCheckMillis_=0,nextMarketExpiryCheckMillis_=0;
     void handleAdminTools(Session&, net::Connection&, ByteReader&);
     void sendAdminTools(Session&, net::Connection&, const std::string&, bool, const std::string&, const Json& = Json::object());
+    /// Writes one `/admin` line to the admin log (server/admin_log.h): who,
+    /// at what standing, and the command with its secrets blanked. A no-op
+    /// on a shard, whose gateway writes it.
+    void recordAdminCommand(const Session&, const std::string& command);
+    /// One page of the admin log, newest first, for the `/admin history`
+    /// menu: `offset` records in, those matching `filter` (a username or any
+    /// part of a command, case ignored). `open` tells the client to show it.
+    void sendAdminHistory(Session&, net::Connection&, int offset, const std::string& filter,
+                          bool open);
     void handlePublishSkin(Session&, net::Connection&, ByteReader&);
     void handleEditSkin(Session&, net::Connection&, ByteReader&);
     void handleEquipSkin(Session&, net::Connection&, ByteReader&);
@@ -2561,6 +2573,9 @@ private:
     /// Where the `/admin db` key is kept, read again on every attempt so an
     /// edit to it needs no restart. Empty where the key is fixed.
     std::string adminDbKeyPath_;
+    /// Every `/admin` command run here, kept in `admin_log.bin` beside the
+    /// database. Not opened on a shard.
+    AdminLog adminLog_;
 
     /// `/admin set_bot_count`'s override, or -1 for the default formula.
     /// Negative rather than optional because -1 is already what "no override"

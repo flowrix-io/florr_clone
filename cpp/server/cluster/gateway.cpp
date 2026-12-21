@@ -1080,7 +1080,12 @@ bool GameServer::gwRouteChat(Session& session, net::Connection& connection, Byte
         words.erase(words.begin());
         const int slot = gwServerForCommand(session, words);
         if (slot == 0) return false;
+        // The admin log is the gateway's (server/admin_log.h): a command it
+        // hands on is written here, once, and one it also runs itself is
+        // written by its own console instead.
+        const std::string line = trimmed(text.substr(text.find_first_of(" \t")));
         if (slot > 0) {
+            recordAdminCommand(session, line);
             gwForward(session, slot, frame);
             return true;
         }
@@ -1092,7 +1097,10 @@ bool GameServer::gwRouteChat(Session& session, net::Connection& connection, Byte
         const std::string command = lowerCase(words[0]);
         const bool bulkPlayerAction = (command == "kill" || command == "revive") &&
                                       words.size() == 2 && lowerCase(words[1]) == "all";
-        return !bulkPlayerAction && command != "change-maze" && command != "change_maze";
+        const bool runsHere = bulkPlayerAction || command == "change-maze" ||
+                              command == "change_maze";
+        if (!runsHere) recordAdminCommand(session, line);
+        return !runsHere;
     }
     (void)connection;
     return false;

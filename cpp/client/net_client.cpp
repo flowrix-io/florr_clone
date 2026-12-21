@@ -433,6 +433,7 @@ void NetClient::forgetAccount() {
     adminTools_ = Json::object();
     marketRequested_=false;marketOrders_=false;
     pollCreatorRequested_ = false;pollDeadlineMillis_ = 0;
+    adminHistoryRequested_ = false;
     equippedSkinId_.clear();
     skinAdmin_ = false;
     chatModerator_ = false;
@@ -1431,6 +1432,8 @@ void NetClient::onMessage(net::Connection& connection, ByteReader& reader) {
                 if(kind=="poll")pollDeadlineMillis_=renderClockMillis()+std::max(0.0,result["remainingMillis"].asDouble());
                 if(kind=="market_open"){marketRequested_=true;marketOrders_=result["orders"].asBool();}
                 if(kind=="poll_creator" && result["open"].asBool())pollCreatorRequested_=true;
+                // `/admin history` was answered: the menu opens on its first page.
+                if(kind=="admin_history" && result["open"].asBool())adminHistoryRequested_=true;
             }
             break;
         }

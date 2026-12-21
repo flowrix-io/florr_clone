@@ -99,6 +99,10 @@ enum class MenuId : std::uint8_t {
     /// difficulty (shared/game/achievements.h). On the top strip once there
     /// is an account; its key is unbound by default.
     Achievements,
+    /// The admin log: every `/admin` command run, who ran it and when.
+    /// Opened by the server's answer to `/admin history` and by nothing else:
+    /// it is on no strip button, and its key is unbound and not rebindable.
+    AdminHistory,
     Count,
 };
 
@@ -1580,6 +1584,29 @@ public:
     static Rect bounds(int w,int h);
 };
 
+/// The admin log, opened only by `/admin history`: every `/admin` command the
+/// server has a record of, newest first, a page at a time, with a filter on
+/// who ran it or what it said. Full admins only, as the server checks.
+class AdminHistoryPanel {
+public:
+    bool render(MenuContext&);
+    void reset();
+    static Rect bounds(int viewWidth, int viewHeight);
+
+private:
+    ui::Scroller scroll_;
+    std::string filter_;
+    ui::TextFieldState filterState_;
+    /// The page asked for, and whether an answer to it is still awaited.
+    int offset_ = 0;
+    bool pending_ = false;
+    double pendingAt_ = 0;
+    /// The last reply read, by its revision: a new one starts at the top.
+    double seenRevision_ = -1;
+    /// Whether the filter has been taken from the reply that opened the menu.
+    bool seeded_ = false;
+};
+
 /// One account's public card, over the game: its level bar, the bar it wears,
 /// the counters the server keeps for it and its bag. Read from what
 /// NetClient::playerProfileView() holds, so closing and reopening it does not
@@ -2259,6 +2286,7 @@ private:
     NotificationsPanel notifications_;
     GuildPanel guild_;
     PollCreatorPanel pollCreator_;
+    AdminHistoryPanel adminHistory_;
     PlayerProfilePanel playerProfile_;
     AchievementsPanel achievements_;
     Rect pollRect_;

@@ -202,6 +202,8 @@ add_library(flix_server STATIC
   server/admin_dashboard.cpp
   server/admin_db.cpp
   server/admin_db_key.cpp
+  server/admin_log.cpp
+  server/admin_history.cpp
   server/bot_ai.cpp
   server/auto_update.cpp
   server/admin_arena.cpp
@@ -295,6 +297,7 @@ add_library(flix_client STATIC
   client/ui/menu_admin_dashboard.cpp
   client/ui/menu_admin_tools.cpp
   client/ui/menu_poll.cpp
+  client/ui/menu_admin_history.cpp
     client/ui/menu_market.cpp
   client/ui/menu_admin_db.cpp
   client/ui/menu_assets.cpp

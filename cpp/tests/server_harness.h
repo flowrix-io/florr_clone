@@ -83,6 +83,7 @@ struct HarnessFiles {
         std::remove(dbPath.c_str());
         std::remove((dbPath + ".journal").c_str());
         std::remove(admin_db::keyFileFor(dbPath).c_str());
+        std::remove(AdminLog::fileFor(dbPath).c_str());
     }
     ~HarnessFiles() {
         std::remove(dbPath.c_str());
@@ -90,6 +91,8 @@ struct HarnessFiles {
         std::remove((dbPath + ".journal").c_str());
         std::remove((dbPath + ".journal.tmp").c_str());
         std::remove(admin_db::keyFileFor(dbPath).c_str());
+        std::remove(AdminLog::fileFor(dbPath).c_str());
+        std::remove((AdminLog::fileFor(dbPath) + ".unreadable").c_str());
         std::remove((dbPath + ".cluster").c_str());
         std::remove((dbPath + ".replica").c_str());
         std::remove((dbPath + ".replica.journal").c_str());

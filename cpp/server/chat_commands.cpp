@@ -1812,19 +1812,12 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
     const std::string rest = argumentOf(trimmed(command));
 
     // The database editor's key is blanked out of the echo, and a cluster's:
-    // the line sits in the chat log for anyone looking over the admin's shoulder.
-    const bool databaseEditor = verb == "db" || verb == "database" || verb == "db_editor";
-    const bool clusterKey = verb == "cluster" && words.size() >= 3 && lowerCase(words[1]) == "key" &&
-                            lowerCase(words[2]) != "new" && lowerCase(words[2]) != "off";
-    if (clusterKey) {
-        out("[ADMIN] " + session.username + " executed: " + words[0] + " " + words[1] + " ****");
-    } else if (databaseEditor && words.size() >= 2) {
-        std::string echoed = words[0] + " ****";
-        for (std::size_t i = 2; i < words.size(); ++i) echoed += " " + words[i];
-        out("[ADMIN] " + session.username + " executed: " + echoed);
-    } else {
-        out("[ADMIN] " + session.username + " executed: " + command);
-    }
+    // the line sits in the chat log for anyone looking over the admin's
+    // shoulder. The admin log stores the same blanked line.
+    const std::string shown = adminCommandForLog(command);
+    out("[ADMIN] " + session.username + " executed: " + shown);
+    // Browsing the log is not written to it: every page of it would be.
+    if (verb != "history") recordAdminCommand(session, command);
 
     // The tier's powers (server/admin_tiers.h), asked before a verb reads its
     // arguments: a usage line for a command this tier cannot run would only
@@ -1950,6 +1943,17 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
         return;
     }
 
+    if (verb == "history") {
+        // The database flag, as the poll results are: a console lent for one
+        // life is not shown what every other admin has done with theirs.
+        if (!session.admin) {
+            out("Only a full admin can read the admin log.");
+            return;
+        }
+        // Anything after the verb is the menu's starting filter.
+        sendAdminHistory(session, connection, 0, rest, true);
+        return;
+    }
     if (verb == "createpoll") {
         if (!session.admin) { out("Only full admins can create polls."); return; }
         Json data=Json::object();data["open"]=true;
@@ -4192,7 +4196,7 @@ void GameServer::runAdminCommand(Session& session, net::Connection& connection,
         return;
     }
 
-    if (databaseEditor) {
+    if (verb == "db" || verb == "database" || verb == "db_editor") {
         // The database flag, as grant_admin checks it: the editor resets
         // passwords and rewrites any record, which a console lent for one life
         // must not reach.

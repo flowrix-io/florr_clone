@@ -39,6 +39,10 @@ dist/inventory.json.simulation.leases*
 # The database editor's key, which the server keeps beside the database.
 dist/admin_db_key.txt
 /admin_db_key.txt
+# The admin log (cpp/server/admin_log.h), also beside the database, and a file
+# found in its place that was not one.
+dist/admin_log.bin*
+/admin_log.bin*
 # The single-file offline build (npm run build:offline). A build product no
 # deployment reads, and five megabytes a commit if it were tracked.
 dist/offline.html
