@@ -2133,6 +2133,8 @@ private:
     /// rights on the corpse: the gallery ledger, and the stars a mythic-or-
     /// better kill is worth.
     void bankKills();
+    /// The farming boost (server/farming_boost.h): movement, boss fights, decay.
+    void stepFarmingBoost(double nowMillis);
     /// Broadcasts the "has been defeated by" line a super, eternal or apex kill
     /// earns, credited to the top damage dealer on the corpse. `ranked` is the
     /// same damage-sorted ledger bankKills() paid the bounty out of; with no

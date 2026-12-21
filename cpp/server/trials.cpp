@@ -278,25 +278,24 @@ void GameServer::stepTrialSecretDiscovery() {
     const Realm room = worldMaps_.realmOfId("trial_secret", roomFound);
     if (!gardenFound || !roomFound) return;
 
-    // The passage is garden.tmj's row 3, a fake wall (the `secret_passage`
-    // layer: drawn, never colliding) running from the ladybug pocket's border
-    // to the map's west edge. Only the far end opens the room: the flower
-    // has to TOUCH the edge of the map (out of bounds is wall, so it stops
-    // with its rim at x = 0), not merely walk into the passage.
-    constexpr double kPassageRowTop = 3.0 * kTileSize;
-    constexpr double kPassageRowBottom = 4.0 * kTileSize;
-    constexpr double kEdgeTouchSlack = 4.0;
+    // The passage is garden.tmj's row 43, columns 70-88: a fake wall (the
+    // `secret_passage` layer: drawn, never colliding) through the wall that
+    // separates the north-west ultra ground from the mythic ground east of it.
+    // Only the middle of the line opens the room: the flower has to walk
+    // about eight tiles into the wall, not just poke into its end.
+    constexpr double kPassageLeft = 78.0 * kTileSize;
+    constexpr double kPassageRight = 81.0 * kTileSize;
+    constexpr double kPassageTop = 43.0 * kTileSize;
+    constexpr double kPassageBottom = 44.0 * kTileSize;
     const Vec2 kRoomCentre{1.5 * kTileSize, 1.5 * kTileSize};
     for (auto& entry : sessions_) {
         Session& session = entry.second;
         if (!session.playing() || !session.authenticated()) continue;
         Transform* transform = world_.tryGet<Transform>(session.entity);
         if (transform == nullptr || transform->realm != garden) continue;
-        const Body* body = world_.tryGet<Body>(session.entity);
-        const double rim = transform->position.x - (body != nullptr ? body->radius : 0.0);
-        if (rim > kEdgeTouchSlack ||
-            transform->position.y < kPassageRowTop ||
-            transform->position.y >= kPassageRowBottom) {
+        const Vec2 at = transform->position;
+        if (at.x < kPassageLeft || at.x >= kPassageRight ||
+            at.y < kPassageTop || at.y >= kPassageBottom) {
             continue;
         }
 

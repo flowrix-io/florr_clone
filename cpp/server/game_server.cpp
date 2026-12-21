@@ -37,6 +37,7 @@
 //   inventory.cpp        the bag and the worn ring as the database keeps them
 // and game_server_internal.h holds the helpers more than one of them uses.
 
+#include "server/farming_boost.h"
 #include "server/game_server.h"
 #include "shared/game/universal_phase.h"
 #include "shared/game/universal_laser.h"
@@ -1287,6 +1288,7 @@ void GameServer::runSystems(double nowMillis, double dt) {
     // Same reasoning for kills: combat marks the corpse, the account keeps the
     // tally. Runs before the reaper, while MobType is still readable.
     bankKills();
+    stepFarmingBoost(nowMillis);
     // After every death of the tick is in, the dungeons' and the Undead's
     // included: each mob a flower or its pet killed is a totem stack.
     petals_->creditKills(world_, *combat_, nowMillis);
@@ -1545,6 +1547,45 @@ void GameServer::broadcastDebugStats() {
         const Session* session = sessionFor(connection.id());
         if (session && hearsHere(*session) && !playingElsewhere(*session)) connection.send(w);
     });
+}
+
+void GameServer::stepFarmingBoost(double nowMillis) {
+    farm_boost::clock() = nowMillis;
+    // How much each flower has put into the Eternals and Apexes still alive:
+    // when that goes up, the flower is fighting a boss, which counts as farming.
+    std::unordered_map<Entity, double> bossDamage;
+    Query<MobType, Bounty> bosses{world_};
+    bosses.each([&](Entity, MobType& type, Bounty& bounty) {
+        if (type.rarity != Rarity::Eternal && type.rarity != Rarity::Apex) return;
+        for (const Bounty::Share& share : bounty.contributors) bossDamage[share.player] += share.damage;
+    });
+    for (auto& entry : sessions_) {
+        Session& session = entry.second;
+        if (session.userId.empty() || session.entity == NULL_ENTITY || !world_.isAlive(session.entity)) continue;
+        const Transform* transform = world_.tryGet<Transform>(session.entity);
+        if (transform == nullptr) continue;
+        const auto hit = bossDamage.find(session.entity);
+        const std::string note = farm_boost::tick(farm_boost::state(session.userId), transform->position, nowMillis,
+                                             hit == bossDamage.end() ? 0.0 : hit->second);
+        if (!note.empty())
+            if (net::Connection* peer = listener_.find(session.connection))
+                sendNotice(*peer, net::NoticeSeverity::Info, note);
+        // The exact figure for the HUD readout (client/boost_view.h),
+        // a few times a second and only when it changed.
+        farm_boost::State& st = farm_boost::state(session.userId);
+        if (st.conn != static_cast<std::uint64_t>(session.connection)) {   // a new login sees it at once
+            st.conn = static_cast<std::uint64_t>(session.connection);
+            st.sent = -1;
+        }
+        if (nowMillis >= st.nextSend && st.boost != st.sent) {
+            st.nextSend = nowMillis + 200.0;
+            st.sent = st.boost;
+            char buf[64];
+            std::snprintf(buf, sizeof buf, "\x01" "farm-boost:%.6f", st.boost);
+            if (net::Connection* peer = listener_.find(session.connection))
+                sendNotice(*peer, net::NoticeSeverity::Info, buf);
+        }
+    }
 }
 
 } // namespace flix

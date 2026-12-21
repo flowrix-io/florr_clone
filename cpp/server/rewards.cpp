@@ -1,6 +1,7 @@
 // What the world hands out, banked into accounts once a tick -- pickups, kills
 // and their star bounties -- and the chat lines bosses and rare finds get.
 
+#include "server/farming_boost.h"
 #include "server/game_server.h"
 
 #include <algorithm>
@@ -147,8 +148,15 @@ void GameServer::bankPickups() {
         } else if (content().petal(pickup.petalIndex).creation) {
             // A petal design is the Custom mode's alone, never an account's.
             continue;
-        } else {
+        } else if (universal) {
             database_.addItem(session->userId, pickup.rarity, inventoryKey(pickup.petalIndex), 1);
+        } else {
+            // The farming boost: the pickup counts as `boost` petals, the part
+            // that is not whole going in as the rarities below at 30 for 1.
+            for (const auto& [r, n] : farm_boost::boostedDrop(farm_boost::state(session->userId), pickup.rarity)) {
+                database_.addItem(session->userId, r, inventoryKey(pickup.petalIndex), n);
+                if (r != pickup.rarity) noteDue(session->stacksDue, pickup.petalIndex, r);
+            }
         }
         if (session->eventKit) enforceHostedRules(*session);
         database_.markDirty();
@@ -329,6 +337,12 @@ void GameServer::bankKills() {
             }
             payKillCoins(*session, type->rarity);
             database_.markDirty();
+            {
+                const std::string note = farm_boost::onKill(farm_boost::state(session->userId), type->rarity, farm_boost::clock());
+                if (!note.empty())
+                    if (net::Connection* peer = listener_.find(session->connection))
+                        sendNotice(*peer, net::NoticeSeverity::Info, note);
+            }
 
             // Owed, not sent: see sendDueProfiles. The stars ride in every
             // delta's header.

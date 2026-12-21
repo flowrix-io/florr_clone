@@ -6,6 +6,7 @@
 // card that kept its own copy of these would drift the first time one moved.
 
 #include <cstdint>
+#include <string>
 
 namespace flix {
 
@@ -80,6 +81,17 @@ inline constexpr double kBloodStingerSelfDamage = 5.0;
 /// eternal ones, which is the top of the ladder a pet can actually reach. A
 /// universal egg hatches the same three, stronger (see summonPets).
 inline constexpr int kApexPetCount = 3;
+
+/// An apex EGG is five eggs on the ring, each hatching its own eternal pet
+/// and hatching it again on its own when that pet dies -- not one egg holding
+/// a squad of three. Other summons keep kApexPetCount.
+inline constexpr int kApexEggCount = 5;
+inline bool isEggPetalId(const std::string& id) {
+    return id.size() > 4 && id.compare(id.size() - 4, 4, "_egg") == 0;
+}
+inline int apexPetCountFor(const std::string& petalId) {
+    return isEggPetalId(petalId) ? kApexEggCount : kApexPetCount;
+}
 
 /// The flower petal cracks on the mob it touches: nineteen breaks in twenty
 /// open onto a squad of glitch flowers, and the twentieth takes the flower

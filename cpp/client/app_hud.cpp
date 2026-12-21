@@ -17,6 +17,7 @@
 // plates they always had, the one bar every health readout in the game shares
 // (ui::healthBar), which keeps to the same rule under this layer's alpha.
 
+#include "client/boost_view.h"
 #include "client/app.h"
 
 #include <algorithm>
@@ -382,6 +383,19 @@ void App::drawHud(Canvas& canvas, double time) {
     drawUniversalAnnouncement(canvas, bossBarsBottom);
     drawTrialHud(canvas, time);
     drawWaveHud(canvas, time);
+
+    // The farming boost, to five decimals, under the level bar.
+    if (boost_view::known()) {
+        char buf[48];
+        std::snprintf(buf, sizeof buf, "Boost %.5fx", boost_view::value());
+        TextStyle boostStyle;
+        boostStyle.size = 14;
+        boostStyle.align = Align::Centre;
+        boostStyle.baseline = Baseline::Middle;
+        const double v = boost_view::value();
+        boostStyle.fill = v > 1.000001 ? 0x8CF57Au : v < 0.999999 ? 0xFF7A7Au : 0xFFFFFFu;
+        text(canvas, buf, kHudXpX + kHudXpWidth * 0.5, kHudXpY + kHudXpHeight + 14.0, boostStyle);
+    }
 
     // Over the HUD and under everything the menu system paints. A panel is the
     // one thing that takes the controls away, and it takes them away entirely
