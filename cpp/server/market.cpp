@@ -82,14 +82,15 @@ void GameServer::runMarket(Session& s,net::Connection& peer,const Json& q) {
         int rarity=0,quantity=0;
         const auto name=lowerCase(trimmed(q["item"].asString()));
         auto index=content().petalIndex(name);
-        if(index==kInvalidIndex)for(std::size_t i=0;i<content().petalCount();++i)
+        if(index==kInvalidIndex)for(std::size_t i=0;i<content().filePetalCount();++i)
             if(lowerCase(content().petal(i).name)==name){
                 if(index!=kInvalidIndex){fail("Ambiguous petal name; select a suggestion with its ID.");return;}
                 index=static_cast<std::uint16_t>(i);
             }
-        const auto item=index==kInvalidIndex?std::string():content().petal(index).id;
+        if(index>=content().filePetalCount()){fail("Choose a regular petal.");return;}
+        const auto item=content().petal(index).id;
         const double price=q["price"].asDouble(-1);
-        if(index==kInvalidIndex||content().petal(index).isAdminPetal||!integer(q["rarity"],0,kLadderRarityCount-1,rarity)||!integer(q["quantity"],1,1000000,quantity)||!validMoney(price)||price<marketMinimum(Rarity(rarity))||price*quantity>kEconomyMax) {fail("Invalid item, amount or price. Minimum is 1 star for Common, x3 each rarity. Admin and Universal petals cannot be traded.");return;}
+        if(content().petal(index).isAdminPetal||!integer(q["rarity"],0,kLadderRarityCount-1,rarity)||!integer(q["quantity"],1,1000000,quantity)||!validMoney(price)||price<marketMinimum(Rarity(rarity))||price*quantity>kEconomyMax) {fail("Invalid item, amount or price. Minimum is 1 star for Common, x3 each rarity. Admin and Universal petals cannot be traded.");return;}
         const auto& rows=database_.storedTable(tableName);
         int mine=0;for(const auto& key:rows.keys())if(rows[key]["owner"].asString()==s.userId)++mine;
         if(rows.size()>=2000||mine>=25){fail("Market limit reached (25 entries per account).");return;}
@@ -109,6 +110,7 @@ void GameServer::runMarket(Session& s,net::Connection& peer,const Json& q) {
         if(!row["orders"].asBool()&&row["expiresAt"].asDouble()<=double(database_.nowMillis())){fail("Listing expired. Unsold petals are returning to their owner when inventory has space.");return;}
         int rarity=0,remaining=0,quantity=0;
         const auto ownerId=row["owner"].asString(),item=row["item"].asString(),key=marketKey(item);
+        if(action=="take"&&isCustomId(item)){fail("Custom petals cannot be traded.");return;}
         const double price=row["price"].asDouble(-1);const bool isOrder=row["orders"].asBool();
         if(!integer(row["rarity"],0,kLadderRarityCount-1,rarity)||!integer(row["quantity"],1,1000000,remaining)||!validMoney(price)||price<marketMinimum(Rarity(rarity))||price*remaining>kEconomyMax||!database_.findUserById(ownerId)){fail("Invalid market entry.");return;}
         for(auto& [cid,live]:sessions_)if(live.userId==ownerId&&!live.arena&&!live.eventKit)persistPlayer(live);
@@ -142,7 +144,7 @@ void GameServer::runMarket(Session& s,net::Connection& peer,const Json& q) {
         const auto& row=entries[id];if(row["orders"].asBool()!=orders)continue;
         if(!orders&&row["expiresAt"].asDouble()<=double(database_.nowMillis()))continue;
         const auto index=content().petalIndex(row["item"].asString());
-        if(index==kInvalidIndex)continue;
+        if(index>=content().filePetalCount())continue;
         if(!filter.empty()&&row["item"].asString().find(filter)==std::string::npos&&
            lowerCase(content().petal(index).name).find(filter)==std::string::npos)continue;
         const int rarity=row["rarity"].asInt(-1);if(rarity<minimum||rarity>maximum||!validMoney(row["price"].asDouble(-1))||row["price"].asDouble()<1)continue;

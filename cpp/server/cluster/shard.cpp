@@ -684,7 +684,7 @@ void GameServer::shEnter(Session& session, net::Connection& connection, const Fl
     // and updateReusableCorruption grants no fresh harmless opening to a
     // flower already corrupted.
     if (PlayerVisuals* visuals = world_.tryGet<PlayerVisuals>(body)) {
-        if (state.disguiseMob < content().mobCount()) {
+        if (state.disguiseMob < content().fileMobCount()) {
             visuals->disguiseMob = state.disguiseMob;
             visuals->disguiseRarity = clampLadderRarity(state.disguiseRarity);
         }
@@ -868,7 +868,8 @@ void GameServer::shBankAbsentLoot(const Session* only, double nowMillis) {
         if (item.eligible.empty()) return;
         // The ring's loot is the run's, and a run ends at the ring's edge:
         // left lying there, it is not the account's to bank whole.
-        if (at.realm == Realm::Arena || at.realm == kAdminArenaRealm) return;
+        if (at.realm == Realm::Arena || at.realm == kAdminArenaRealm || at.realm == kCustomRealm ||
+            !content().petalAllowedIn(item.configIndex, at.realm)) return;
         if (item.singleCopy) {
             // One copy, raced for: it waits while anybody it is reserved for
             // is still here to take it.

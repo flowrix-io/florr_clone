@@ -16,11 +16,13 @@
 #include "server/game_server_internal.h"
 #include "server/systems/loot.h"
 #include "server/systems/mode_spawning.h"
+#include "server/systems/npcs.h"
 #include "server_harness.h"
 #include "shared/core/file.h"
 #include "shared/game/config.h"
 #include "shared/game/creation.h"
 #include "shared/game/realm.h"
+#include "shared/game/shop.h"
 #include "shared/game/skin_format.h"
 #include "shared/net/bytebuffer.h"
 
@@ -92,6 +94,8 @@ void seedAccounts(const std::string& path) {
 TEST(a_designs_drop_rows_are_sanitised_and_cross_the_wire_and_the_database) {
     CreationStats stats = defaultCreationStats(SkinKind::Mob);
     stats.drops = {{"c++", 2.0},     {"  c-- ", -1.0},          {" \t\"", 0.5},
+                   {"custom_mob:sk_bug", 0.2}, {"custom_other", 0.2}, {"custom_petal:", 0.2},
+                   {"custom_petal:custom_mob:sk_bug", 0.2},
                    {"rose", 0.0005}, {"custom_petal:sk_a1_b2", 0.25}};
     for (int i = 0; i < 10; ++i) stats.drops.push_back({"leaf", 0.1234});
     const CreationStats clean = sanitizeCreationStats(SkinKind::Mob, stats);
@@ -219,6 +223,22 @@ TEST(a_design_is_a_mob_after_the_files_edited_in_place_and_retired_not_removed) 
     // A reload is the files again.
     CHECK(loadRegistry(registry));
     CHECK_EQ(registry.mobCount(), files);
+}
+
+TEST(file_drop_tables_reject_custom_mob_and_petal_ids) {
+    ContentRegistry registry;
+    CHECK(loadRegistry(registry));
+    const std::string path = flix::testsupport::tempDir("flix_custom_tests") + "/reserved_drops.json";
+    DropTables tables;
+    std::string error;
+    CHECK(flix::testsupport::writeText(path, R"({"custom_mob:sk_bug": {"drops": []}})"));
+    CHECK(!tables.load(registry, path, error));
+    CHECK(error.find("reserved mob id") != std::string::npos);
+    CHECK(flix::testsupport::writeText(path, R"({"bee": {"drops": [
+        {"type":"petal","itemType":"custom_petal:sk_zap","rarity":"common","probability":1}
+    ]}})"));
+    CHECK(!tables.load(registry, path, error));
+    CHECK(error.find("reserved drop id") != std::string::npos);
 }
 
 TEST(a_designs_drop_rows_reach_the_loot_tables_as_common_rows) {
@@ -722,6 +742,151 @@ TEST(the_custom_mode_plays_on_its_own_record_and_a_death_drops_the_three_best_pe
     // The process-wide registry is every later test's: back to the files.
     std::string error;
     loadContent(flix::testsupport::dataDir(), error);
+}
+
+TEST(custom_designs_cannot_enter_a_regular_biome_through_drops_or_saved_gear) {
+    Harness h("custom-namespace", seedAccounts, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient artist;
+    CHECK(loginAs(h, artist, "artist", "hunter2!"));
+    ContentRegistry& registry = mutableContent();
+    std::string error;
+    const Json petal = creationEntry(SkinKind::Petal, "Zap", bugShapes(),
+                                     defaultCreationStats(SkinKind::Petal));
+    const Json mob = creationEntry(SkinKind::Mob, "Bug", bugShapes(), bugStats());
+    CHECK_EQ(registry.putCreationPetal(kInvalidIndex, "custom_mob:bug", petal, false, error),
+             kInvalidIndex);
+    CHECK_EQ(registry.putCreationMob(kInvalidIndex, "custom_petal:zap", mob, false, {}, error),
+             kInvalidIndex);
+    const auto zap = registry.putCreationPetal(kInvalidIndex, "sk_zap", petal, false, error);
+    const auto bug = registry.putCreationMob(kInvalidIndex, "sk_bug", mob, false, {}, error);
+    CHECK(zap != kInvalidIndex && bug != kInvalidIndex);
+    CHECK(!petalSellable(zap));
+    World& world = h.server.world();
+    LootSystem& loot = GameServerPeer::loot(h.server);
+    NpcSystem npcs;
+    for (const Realm realm : {Realm::Overworld, Realm::Maze, Realm::Arena, kAdminArenaRealm, kWavesRealm}) {
+        CHECK(loot.spawnDrop(world, zap, Rarity::Common, {}, realm, {}) == NULL_ENTITY);
+        CHECK(npcs.spawnNpc(world, h.server.terrain(), registry, bug, Rarity::Common, {}, realm,
+                            h.clock) == NULL_ENTITY);
+    }
+    const Entity drop = loot.spawnDrop(world, zap, Rarity::Common, {}, kCustomRealm, {});
+    CHECK(drop != NULL_ENTITY);
+
+    // Even if a bad record already contains a design, it cannot be worn,
+    // advertised in the profile, or spent through a request by numeric index.
+    const std::string key = registry.petal(zap).id;
+    {
+        PlayerRecord& record = GameServerPeer::record(h.server, "artist");
+        record.addItem(Rarity::Common, key, 10);
+        record.loadout.resize(kLoadoutSlots);
+        record.loadout[0] = petalItem(key, Rarity::Common);
+        record.loadout[1].reset();
+        record.recordKill(registry.mob(bug).id, Rarity::Apex);
+    }
+    artist.joinGame(1000, 800, "garden");
+    CHECK(h.stepUntil({&artist}, [&] { return artist.status() == NetClient::Status::Playing; }));
+    const Entity body = GameServerPeer::bodyOf(h.server, "artist");
+    if (body != NULL_ENTITY && world.isAlive(drop)) {
+        world.get<Transform>(drop) = world.get<Transform>(body);
+        artist.setLoadoutSlot(1, zap, Rarity::Common);
+        artist.requestCraft(zap, Rarity::Common, 5);
+        CHECK(h.stepUntil({&artist}, [&] { return artist.craftOutcome().pending; }));
+        CHECK(!artist.craftOutcome().success);
+        CHECK(!world.isAlive(drop));
+        CHECK(world.get<Loadout>(body).slots[0].empty());
+        CHECK(world.get<Loadout>(body).slots[1].empty());
+        CHECK(artist.profile().loadout[0].empty());
+        CHECK_EQ(artist.profile().stackCount(zap, Rarity::Common), 0u);
+        CHECK_EQ(artist.profile().killCount(bug, Rarity::Apex), 0u);
+        CHECK_EQ(GameServerPeer::record(h.server, "artist").itemCount(Rarity::Common, key), 10);
+        artist.sendChat("/profile");
+        CHECK(h.stepUntil({&artist}, [&] { return artist.playerProfileView().name == "artist"; }));
+        const PlayerProfileView& card = artist.playerProfileView();
+        CHECK_EQ(card.killCount(bug, Rarity::Apex), 0u);
+        CHECK_EQ(card.mobsKilled, 0.0);
+        for (const auto& stack : card.inventory) CHECK(stack.petalIndex != zap);
+    } else {
+        CHECK(false);
+    }
+    CHECK(loadContent(flix::testsupport::dataDir(), error));
+}
+
+TEST(a_custom_apex_cannot_pay_the_regular_account_after_leaving) {
+    Harness h("custom-late-loot", seedAccounts, flix::testsupport::dataDir(), 0);
+    if (!h.ready) { CHECK(false); return; }
+    NetClient artist, picker, rival;
+    CHECK(loginAs(h, artist, "artist", "hunter2!"));
+    CHECK(loginAs(h, picker, "picker", "hunter2!"));
+    CHECK(loginAs(h, rival, "rival", "hunter2!"));
+    const std::vector<NetClient*> clients{&artist, &picker, &rival};
+    for (NetClient* client : clients) client->joinGame(1000, 800, kCustomSpawnChoice);
+    CHECK(h.stepUntil(clients, [&] {
+        return artist.status() == NetClient::Status::Playing &&
+               picker.status() == NetClient::Status::Playing &&
+               rival.status() == NetClient::Status::Playing;
+    }));
+    Session* leaving = GameServerPeer::sessionOf(h.server, "artist");
+    Session* waiting = GameServerPeer::sessionOf(h.server, "picker");
+    Session* staying = GameServerPeer::sessionOf(h.server, "rival");
+    if (!leaving || !waiting || !staying || !staying->arena) { CHECK(false); return; }
+    CHECK(leaving->customRun && waiting->customRun && staying->customRun);
+
+    // A known table of ordinary petals, which are legal in either inventory.
+    World& world = h.server.world();
+    const Vec2 at = world.get<Transform>(staying->entity).position;
+    const Entity mob = GameServerPeer::spawning(h.server).spawnMob(
+        world, h.server.terrain(), content(), content().mobIndex("ladybug"), Rarity::Apex,
+        at + Vec2{3000.0, 0.0}, kCustomRealm, h.clock, h.probeRng, false);
+    if (mob == NULL_ENTITY) { CHECK(false); return; }
+    const double hp = world.get<Health>(mob).max;
+    world.get<Bounty>(mob).credit(leaving->entity, hp * 0.2);
+    world.get<Bounty>(mob).credit(waiting->entity, hp * 0.2);
+    world.get<Bounty>(mob).xp = 100;
+    const auto account = [&](const Session* session) -> const PlayerRecord& {
+        return *h.server.database().findProgress(session->userId);
+    };
+    const PlayerRecord gardenBefore = account(leaving);
+    const PlayerRecord titleBefore = account(waiting);
+    const PlayerRecord rivalBefore = account(staying);
+
+    // The server handles LeaveGame before the tick that removes the body.
+    // A regular petal under that body is still a Custom drop.
+    const Entity old = waiting->entity;
+    picker.leaveGame();
+    picker.poll(1);
+    for (int i = 0; i < 200 && waiting->playing(); ++i) h.server.serviceNetwork(1);
+    if (waiting->playing() || !world.isAlive(old)) { CHECK(false); return; }
+    const Entity rose = GameServerPeer::loot(h.server).spawnDrop(
+        world, content().petalIndex("rose"), Rarity::Rare, world.get<Transform>(old).position,
+        kCustomRealm, {old});
+    CHECK(rose != NULL_ENTITY);
+    artist.leaveGame();
+    CHECK(h.stepUntil(clients, [&] { return !leaving->playing() && !waiting->playing(); }));
+    CHECK(!world.isAlive(rose));
+    artist.joinGame(1000, 800, "garden");
+    CHECK(h.stepUntil(clients, [&] { return leaving->playing(); }));
+    CHECK(!leaving->arena && !leaving->customRun);
+    // One contributor has a new body, another is still on the title screen.
+    // The finisher in Custom should receive the usual off-screen payout.
+    if (!world.isAlive(mob)) { CHECK(false); return; }
+    world.get<Transform>(mob).position = at + Vec2{3000.0, 0.0};
+    GameServerPeer::damageAndBankKills(h.server, mob, staying->entity, hp * 2, h.clock + 1);
+    CHECK(world.has<Dead>(mob));
+    h.step(2, clients);
+    CHECK_EQ(staying->arena->killCount("ladybug", Rarity::Apex), 1);
+    CHECK(staying->arena->killCoins > 0);
+    CHECK(staying->arena->inventory.dump().find("petal_rose") != std::string::npos);
+    const auto unchanged = [](const PlayerRecord& after, const PlayerRecord& before) {
+        CHECK_EQ(after.inventory.dump(), before.inventory.dump());
+        CHECK_EQ(after.mobKills.dump(), before.mobKills.dump());
+        CHECK_EQ(after.killCoins, before.killCoins);
+        CHECK_EQ(after.stars, before.stars);
+        CHECK_EQ(after.totalXp, before.totalXp);
+    };
+    unchanged(account(leaving), gardenBefore);
+    unchanged(account(waiting), titleBefore);
+    unchanged(account(staying), rivalBefore);
 }
 
 TEST(the_custom_mode_has_its_own_titan_and_universals_and_plays_without_levels_or_talents) {

@@ -636,7 +636,7 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             const std::string user = reader.str();
             const std::string username = reader.str();
             const std::uint16_t petal = reader.u16();
-            if (!reader.ok()) break;
+            if (!reader.ok() || petal >= content().filePetalCount()) break;
             takeUniversals(petal, user, UniversalTaken::Found);
             universalHolders_[petal] = HolderMemo{username, clockMillis_};
             gwPassEdits();
@@ -647,7 +647,7 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
             const std::uint16_t petal = reader.u16();
             net::Connection* client = listener_.find(id);
             if (!reader.ok() || clientOf(id) == nullptr || client == nullptr) break;
-            if (petal >= content().petalCount()) break;
+            if (petal >= content().filePetalCount()) break;
             ByteWriter w;
             w.u8(static_cast<std::uint8_t>(net::ServerMessage::TitanHolder));
             w.u16(petal);
@@ -658,6 +658,7 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
         case ToGateway::CreditKill: {
             const std::string user = reader.str();
             const std::string mob = reader.str();
+            if (isCustomId(mob)) break;
             const Rarity rarity = clampRarity(reader.u8());
             const double stars = reader.f64();
             if (!reader.ok() || std::as_const(database_).findUserById(user) == nullptr) break;
@@ -687,7 +688,7 @@ void GameServer::gwLinkMessage(net::Connection& link, ByteReader& frame) {
                 const std::uint16_t petal = content().petalIndex(reader.str());
                 const Rarity rarity = clampRarity(reader.u8());
                 const int count = static_cast<int>(std::min<std::uint32_t>(reader.u32(), 1u << 20));
-                if (!reader.ok() || account == nullptr || petal >= content().petalCount() ||
+                if (!reader.ok() || account == nullptr || petal >= content().filePetalCount() ||
                     count <= 0) {
                     continue;
                 }

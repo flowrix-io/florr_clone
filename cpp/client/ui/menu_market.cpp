@@ -49,7 +49,7 @@ std::vector<std::uint16_t> marketPetalSuggestions(std::string query) {
     while(!query.empty()&&std::isspace(static_cast<unsigned char>(query.front())))query.erase(0,1);
     while(!query.empty()&&std::isspace(static_cast<unsigned char>(query.back())))query.pop_back();
     std::vector<std::pair<int,std::uint16_t>> matches;
-    for(std::size_t i=0;i<content().petalCount();++i){
+    for(std::size_t i=0;i<content().filePetalCount();++i){
         const auto& p=content().petal(i);if(p.isAdminPetal)continue;
         const auto name=lower(p.name),id=lower(p.id);
         if(!query.empty()&&name.find(query)==std::string::npos&&id.find(query)==std::string::npos)continue;

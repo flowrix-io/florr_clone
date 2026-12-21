@@ -107,8 +107,9 @@ Vec2 NpcSystem::pickRoamingSpot(const Terrain& terrain, const ContentRegistry& c
 Entity NpcSystem::spawnNpc(World& world, const Terrain& terrain, const ContentRegistry& content,
                            std::uint16_t mobIndex, Rarity rarity, Vec2 at, Realm realm,
                            double nowMillis, std::optional<Team> side) {
-    if (mobIndex >= content.mobCount()) return NULL_ENTITY;
+    if (!content.mobAllowedIn(mobIndex, realm)) return NULL_ENTITY;
     const MobConfig& config = content.mob(mobIndex);
+    if (config.creationRetired) return NULL_ENTITY;
     // The mob's own size ladder and floor, exactly as a wild one of the same
     // tier would have: an NPC and its enemy twin are the same creature. An
     // NPC alone may stand at universal -- the tier is its plate, and its stats

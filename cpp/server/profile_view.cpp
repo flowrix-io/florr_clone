@@ -62,10 +62,11 @@ std::string utcDate(std::int64_t millis) {
     return buffer;
 }
 
-/// Every kill the account has made, over every mob and tier.
+/// Include legacy mobs the files no longer name, but exclude Custom runs.
 double totalKills(const PlayerRecord& record) {
     double total = 0;
     for (const std::string& mobId : record.mobKills.keys()) {
+        if (isCustomId(mobId)) continue;
         const Json& byTier = record.mobKills[mobId];
         if (!byTier.isObject()) continue;
         for (const std::string& tier : byTier.keys()) {
@@ -139,7 +140,7 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
     forEachBagStack(record.inventory, [&](Rarity rarity, const std::string& key, int stack) {
         if (stack <= 0) return;
         const std::uint16_t index = petalIndexFromInventoryKey(key);
-        if (index == kInvalidIndex) return;
+        if (index >= content().filePetalCount()) return;
         merged[static_cast<std::uint32_t>(index) << 8 |
                static_cast<std::uint8_t>(rarity)] += static_cast<std::uint64_t>(stack);
     });
@@ -197,7 +198,7 @@ void GameServer::sendPlayerProfileView(Session& session, net::Connection& connec
     std::map<std::uint32_t, std::uint64_t> kills;
     for (const std::string& mobId : record.mobKills.keys()) {
         const std::uint16_t index = content().mobIndex(mobId);
-        if (index == kInvalidIndex) continue;
+        if (index >= content().fileMobCount()) continue;
         const Json& byTier = record.mobKills[mobId];
         if (!byTier.isObject()) continue;
         for (const std::string& tier : byTier.keys()) {

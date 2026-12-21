@@ -241,4 +241,23 @@ inline void selectLootRecipients(const std::vector<Bounty::Share>& contributors,
     }
 }
 
+/// Damage follows a player across respawns, but Custom has a separate record.
+/// Check after squad expansion so passengers obey the same rule and a spent
+/// slot stays spent. A player between lives has no active Custom run.
+inline void selectMobRewardRecipients(const World& world, Entity mob, Rarity rarity,
+                                      const std::vector<Bounty::Share>& ranked,
+                                      const SquadEntityIndex* squads, std::vector<Entity>& out) {
+    const Health* health = world.tryGet<Health>(mob);
+    selectLootRecipients(ranked, lootSlotsForRarity(rarity), squads, out,
+                         lootDamageFloor(health != nullptr ? health->max : 0.0, rarity));
+    const auto inCustom = [&](Entity entity) {
+        const Transform* at = world.tryGet<Transform>(entity);
+        return at != nullptr && at->realm == kCustomRealm;
+    };
+    const bool custom = inCustom(mob);
+    out.erase(std::remove_if(out.begin(), out.end(),
+                             [&](Entity player) { return inCustom(player) != custom; }),
+              out.end());
+}
+
 } // namespace flix

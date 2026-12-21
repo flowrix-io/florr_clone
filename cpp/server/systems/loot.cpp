@@ -32,6 +32,10 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
 
     std::vector<SourceEntry> loaded;
     for (const std::string& mobId : root.keys()) {
+        if (isCustomId(mobId)) {
+            errorOut = path + ": reserved mob id '" + mobId + "'";
+            return false;
+        }
         const Json& table = root[mobId];
         if (!table.isObject() || !table["drops"].isArray()) {
             errorOut = path + ": table for '" + mobId + "' must contain a drops array";
@@ -45,6 +49,10 @@ bool DropTables::load(const ContentRegistry& content, const std::string& path, s
             }
             const std::string type = entry["type"].asString();
             const std::string itemId = entry["itemType"].asString();
+            if (isCustomId(itemId)) {
+                errorOut = path + ": reserved drop id '" + itemId + "'";
+                return false;
+            }
             const std::string rarity = entry["rarity"].asString();
             if (itemId.empty() || rarity.empty() || !entry["probability"].isNumber()) {
                 errorOut = path + ": a drop for '" + mobId + "' is missing itemType, rarity, or probability";
@@ -536,6 +544,7 @@ LootSystem::OrbForm orbFormFor(const ContentRegistry& content, const LootSystem:
 
 void LootSystem::spawnPublicMobLoot(World& world,const ContentRegistry& content,Rng& rng,
                                     std::uint16_t mob,Rarity tier,Vec2 at,Realm realm) {
+    if (!content.mobAllowedIn(mob, realm)) return;
     selected_.clear();rollTable(tables_.guaranteedForMob(mob,tier),tier,rng);
     const auto featured=pickFeatured(rng);
     for(std::size_t row=0;row<selected_.size();++row){
@@ -551,7 +560,7 @@ void LootSystem::spawnPublicMobLoot(World& world,const ContentRegistry& content,
 
 Entity LootSystem::spawnDrop(World& world, std::uint16_t petalIndex, Rarity rarity, Vec2 position,
                              Realm realm, const std::vector<Entity>& eligible) {
-    if (petalIndex == kNoPetal) return NULL_ENTITY;
+    if (!tables_.allowsDrop(petalIndex, realm)) return NULL_ENTITY;
     // Nothing is ever dropped in the Trial Grounds, whatever asked for it: the
     // floor reward is a chamber's only payout.
     if (isTrialRealm(realm)) return NULL_ENTITY;
@@ -689,7 +698,7 @@ void LootSystem::maintainDrops(double dt, CommandBuffer& commands) {
         lifetime.remainingSeconds -= dt;
         // Loot lying in a trial chamber goes the tick it is seen, however it
         // got there (spawnDrop already refuses to put any there).
-        if (isTrialRealm(transform.realm)) {
+        if (isTrialRealm(transform.realm) || !tables_.allowsDrop(item.configIndex, transform.realm)) {
             expired_.push_back(e);
             return;
         }
@@ -749,7 +758,7 @@ void LootSystem::tryCollect(World& world, Entity player, Vec2 playerPosition, Re
     // who changed map on the tick of the kill, took its copy from there.
     if (at->realm != playerRealm) return;
     // Never picked up in a trial: maintainDrops has queued its destroy.
-    if (isTrialRealm(at->realm)) return;
+    if (isTrialRealm(at->realm) || !tables_.allowsDrop(drop->configIndex, at->realm)) return;
     // A magnet reaches only for loot that has lain half a second: a fresh kill's
     // drops are seen on the ground first. Loot already lying there when the
     // magnet goes on is old enough, and comes in at once.
@@ -765,7 +774,7 @@ void LootSystem::tryCollect(World& world, Entity player, Vec2 playerPosition, Re
     if (drop->humansOnly && owner == 0) return;
     if (!mayPickUp(*drop, player, owner)) return;
 
-    const Pickup pickup{player, drop->configIndex, drop->rarity, drop->fromBoss};
+    const Pickup pickup{player, drop->configIndex, drop->rarity, drop->fromBoss, at->realm};
     pickups_.push_back(pickup);
     if (onPickup) onPickup(pickup);
 
@@ -787,8 +796,8 @@ void LootSystem::tryCollect(World& world, Entity player, Vec2 playerPosition, Re
 }
 
 void LootSystem::creditDirectly(World& world, Entity player, std::uint16_t petal, Rarity rarity,
-                                EventQueue& events) {
-    const Pickup pickup{player, petal, rarity, placingBossLoot_};
+                                Realm sourceRealm, EventQueue& events) {
+    const Pickup pickup{player, petal, rarity, placingBossLoot_, sourceRealm};
     pickups_.push_back(pickup);
     if (onPickup) onPickup(pickup);
     // Played at the flower itself, not at the corpse: the item pops out at
@@ -824,10 +833,12 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
         const Rarity mobRarity = type->rarity;
         const Vec2 at = transform->position;
         const Realm realm = transform->realm;
+        if (!content.mobAllowedIn(mobIndex, realm)) {
+            world.add<LootAwarded>(corpse);
+            continue;
+        }
         const Dead* dead = world.tryGet<Dead>(corpse);
         const Entity killer = dead != nullptr ? dead->killer : NULL_ENTITY;
-        const Health* health = world.tryGet<Health>(corpse);
-        const double damageFloor = lootDamageFloor(health != nullptr ? health->max : 0.0, mobRarity);
 
         if (const UniversalEvent* event = world.tryGet<UniversalEvent>(corpse)) {
             const bool root = event->root == corpse;
@@ -859,8 +870,7 @@ void LootSystem::awardDeaths(World& world, const ContentRegistry& content, Rng& 
             std::stable_sort(ranked_.begin(), ranked_.end(), [](const auto& a, const auto& b) {
                 return a.damage > b.damage;
             });
-            selectLootRecipients(ranked_, lootSlotsForRarity(mobRarity), squads, eligible_,
-                                 damageFloor);
+            selectMobRewardRecipients(world, corpse, mobRarity, ranked_, squads, eligible_);
         }
 
         // Marked before a single drop is rolled: a corpse with an empty table
@@ -1084,6 +1094,7 @@ void LootSystem::placeOutcomes(World& world, Vec2 at, Realm realm, Rng& rng, Eve
                 if (claimants_.empty()) break;
                 const std::uint16_t petal = outcomes_[begin].petal;
                 const Rarity rarity = outcomes_[begin].rarity;
+                if (!tables_.allowsDrop(petal, realm)) break;
                 // A flower that could not see the corpse is paid straight into
                 // its bag; only those that could find it on the ground. The
                 // universal crown is the exception: there is one of it, so it
@@ -1103,14 +1114,14 @@ void LootSystem::placeOutcomes(World& world, Vec2 at, Realm realm, Rng& rng, Eve
                 }
                 if (rarity == Rarity::Universal) {
                     if (onScreen_.empty()) {
-                        creditDirectly(world, claimants_.front(), petal, rarity, events);
+                        creditDirectly(world, claimants_.front(), petal, rarity, realm, events);
                         continue;
                     }
                 } else {
                     for (const Entity claimant : claimants_) {
                         if (std::find(onScreen_.begin(), onScreen_.end(), claimant) ==
                             onScreen_.end()) {
-                            creditDirectly(world, claimant, petal, rarity, events);
+                            creditDirectly(world, claimant, petal, rarity, realm, events);
                         }
                     }
                     if (onScreen_.empty()) continue;

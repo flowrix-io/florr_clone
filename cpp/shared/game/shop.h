@@ -52,7 +52,7 @@ inline bool shopSellsRarity(Rarity rarity) {
 /// are the browser's (src/shop.ts:466-469): dropping either one lands the
 /// catalogue on the wrong number of cards.
 inline bool petalSellable(std::uint16_t petalIndex) {
-    if (petalIndex >= content().petalCount()) return false;
+    if (petalIndex >= content().filePetalCount()) return false;
     const PetalConfig& petal = content().petal(petalIndex);
     if (petal.isAdminPetal) return false;
     // Handed out by a rule of their own: the sacrifice, the crown.

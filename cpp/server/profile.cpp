@@ -34,13 +34,13 @@ constexpr double kProfileCheckFloorMillis = net::kProfileCheckMillis * 0.5;
 /// is not it: the walk a ProfileDelta makes for one group, which has to see
 /// exactly what the Profile's walk sees there.
 template <typename Visit>
-void forEachProfileStack(const PlayerRecord& record, Visit&& visit,
+void forEachProfileStack(const PlayerRecord& record, Realm realm, Visit&& visit,
                          std::optional<Rarity> only = std::nullopt) {
     forEachBagStack(record.inventory, [&](Rarity rarity, const std::string& key, int stack) {
         const auto count = static_cast<std::uint32_t>(stack);
         if (count == 0) return;
         const std::uint16_t index = petalIndexFromInventoryKey(key);
-        if (index == kInvalidIndex) return;
+        if (!content().petalAllowedIn(index, realm)) return;
         visit(index, rarity, count);
     }, only);
 }
@@ -50,10 +50,10 @@ void forEachProfileStack(const PlayerRecord& record, Visit&& visit,
 /// that land on one cell leave the client holding the later one. sendProfile
 /// writes what this visits and a ProfileDelta's cells are read through it.
 template <typename Visit>
-void forEachProfileKill(const PlayerRecord& record, Visit&& visit) {
+void forEachProfileKill(const PlayerRecord& record, Realm realm, Visit&& visit) {
     for (const std::string& mobId : record.mobKills.keys()) {
         const std::uint16_t index = content().mobIndex(mobId);
-        if (index == kInvalidIndex) continue;
+        if (!content().mobAllowedIn(index, realm)) continue;
         const Json& byTier = record.mobKills[mobId];
         if (!byTier.isObject()) continue;
         for (const std::string& tier : byTier.keys()) {
@@ -278,18 +278,18 @@ void GameServer::gatherProfile(Session& session, ProfileParts& parts) {
         for (std::size_t i = 0; i < count; ++i) {
             const std::optional<StoredItem>& item = (*slots)[i];
             const std::uint16_t index = item ? content().petalIndex(item->petalType) : kNoPetal;
-            parts.presets.u16(index == kInvalidIndex ? kNoPetal : index);
+            parts.presets.u16(index < content().filePetalCount() ? index : kNoPetal);
             parts.presets.u8(static_cast<std::uint8_t>(item ? item->rarity : Rarity::Common));
         }
     }
 
-    forEachProfileStack(record, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
+    forEachProfileStack(record, realm, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
         parts.stacks.push_back({profileCellKey(index, rarity), count});
     });
     // The mob-kill ledger, for the gallery. Mob ids this build does not know
     // are skipped for the wire and left in the record, exactly as the
     // inventory is: a gallery cell is worth less than an account's history.
-    forEachProfileKill(record, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
+    forEachProfileKill(record, realm, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
         parts.kills.push_back({profileCellKey(index, rarity), count});
     });
 }
@@ -427,6 +427,7 @@ void GameServer::sendProfileDelta(Session& session, net::Connection& connection)
     // track, the same walkers -- so a client that applies this holds what the
     // whole Profile would have given it, and the digests still agree.
     const PlayerRecord& record = viewRecord(session);
+    const Realm realm = session.accountRealm();
 
     ByteWriter w;
     openProfileMessage(w, net::ServerMessage::ProfileDelta, session, standingOf(session, record));
@@ -440,7 +441,7 @@ void GameServer::sendProfileDelta(Session& session, net::Connection& connection)
     std::vector<std::uint32_t> counts;
     for (const Session::ProfileCell& group : session.stacksDue) {
         counts.clear();
-        forEachProfileStack(record, [&](std::uint16_t index, Rarity, std::uint32_t count) {
+        forEachProfileStack(record, realm, [&](std::uint16_t index, Rarity, std::uint32_t count) {
             if (index == group.index) counts.push_back(count);
         }, group.rarity);
         w.u16(group.index);
@@ -461,7 +462,7 @@ void GameServer::sendProfileDelta(Session& session, net::Connection& connection)
         // The last entry on the cell, as the client keeps it from a Profile;
         // none at all is a cell the Profile leaves at zero.
         std::uint32_t last = 0;
-        forEachProfileKill(record, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
+        forEachProfileKill(record, realm, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
             if (index == cell.index && rarity == cell.rarity) last = count;
         });
         w.u16(cell.index);
@@ -510,13 +511,13 @@ void GameServer::resyncProfile(Session& session, net::Connection& connection) {
 
 std::uint32_t GameServer::profileDigest(Session& session) {
     const PlayerRecord& record = viewRecord(session);
+    const Realm realm = session.accountRealm();
     net::ProfileDigest digest;
-    forEachProfileStack(record, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
+    forEachProfileStack(record, realm, [&](std::uint16_t index, Rarity rarity, std::uint32_t count) {
         digest.stack(index, static_cast<std::uint8_t>(rarity), count);
     });
     // The bar as sendProfile writes it: the maze's ring is the account's one
     // tier down.
-    const Realm realm = session.accountRealm();
     for (std::size_t i = 0; i < kLoadoutSlots; ++i) {
         const WornSlot worn = wornSlot(record, i, realm);
         digest.slot(i, worn.petalIndex, static_cast<std::uint8_t>(worn.rarity));

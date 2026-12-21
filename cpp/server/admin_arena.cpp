@@ -358,9 +358,9 @@ void GameServer::rebuildHostedRules() {
     // Replies must round-trip through the rules editor, including old saves.
     for (const char* key : {"bannedPetals", "bannedRarities", "petalBans"})
         if (!hostedArenaRules_[key].isArray()) hostedArenaRules_[key]=Json::array();
-    hostedArenaAllowed_.assign(content().petalCount(),0);
+    hostedArenaAllowed_.assign(content().filePetalCount(),0);
     const int maximum=std::clamp(hostedArenaRules_["maxRarity"].asInt(kRarityCount-1),0,kRarityCount-1);
-    for (std::size_t i=0;i<content().petalCount();++i) {
+    for (std::size_t i=0;i<content().filePetalCount();++i) {
         const auto& petal=content().petal(i);
         const bool healing=petal.burstHeal>0 || petal.passiveHeal>0 || petal.killHeal>0 || petal.lifesteal>0 || petalBoostsHealing(petal) || petal.id=="yggdrasil";
         const bool summon=petal.hatchesPets() || petal.projectile.summonMobIndex!=kInvalidIndex ||
@@ -556,6 +556,7 @@ void GameServer::runEventSetup(Session& host,net::Connection& peer,const Json& q
     if(kitAction) {
         if(!adminMay(host,AdminPower::GivePetals)){fail("Temporary kits require tier 1-2 admin access.");return;}
         PlayerRecord kit=hostedArenaKit_.isObject()?parsePlayerRecord(hostedArenaKit_):PlayerRecord{};
+        if(action=="capture"&&host.customRun){fail("Custom runs cannot be used as event kits.");return;}
         if(action=="capture") {kit=liveRecord(host);kit.stars=0;}
         else if(action=="clear")kit=PlayerRecord{};
         else if(action=="clear_slot") {
@@ -564,6 +565,7 @@ void GameServer::runEventSetup(Session& host,net::Connection& peer,const Json& q
         }
         else if(action=="add"||action=="slot"||action=="remove") {
             const auto item=q["item"].asString();const auto type=content().petalIndex(item);const double r=q["rarity"].asDouble(-1),n=q["amount"].asDouble(-1);
+            if(isCustomId(item)){fail("Custom petals cannot be used in event kits.");return;}
             if(type==kInvalidIndex||!std::isfinite(r)||!std::isfinite(n)||r<0||r>=kRarityCount||std::floor(r)!=r||n<1||n>1000000||std::floor(n)!=n){fail("Invalid kit item, rarity or amount.");return;}
             if(action=="remove")kit.addItem(Rarity(int(r)),"petal_"+item,-int(n));
             else if(action=="add")kit.addItem(Rarity(int(r)),"petal_"+item,int(n));

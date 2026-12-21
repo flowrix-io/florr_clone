@@ -787,8 +787,7 @@ void GameServer::sendMobDamageBoard(Session& session, net::Connection& connectio
                          });
         // Whether the loot rule would pay this flower RIGHT NOW: the very call
         // the corpse's rewards make, floor, slot cap and squads included.
-        selectLootRecipients(ranked, lootSlotsForRarity(tier), &squadIndex_, recipients,
-                             lootDamageFloor(hp->max, tier));
+        selectMobRewardRecipients(world_, trackedMob, tier, ranked, &squadIndex_, recipients);
         Share out;
         out.netId = id->value;
         // Out of the MOB'S health, not out of the damage dealt: the ledger
