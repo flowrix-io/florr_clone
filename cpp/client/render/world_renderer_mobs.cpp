@@ -472,14 +472,7 @@ bool WorldRenderer::poseMob(const MobDraw& mob, const MobConfig* config, double 
     }
     if (pose.diameter <= 0.5 || pose.alpha <= 0.0) return false;
 
-    // Only the encounter root, and only a species with its own projectile
-    // attack, spins. Some shooters normally hide rotation (e.g. cactus), so
-    // the explicit phase state overrides that art preference during the fight.
-    const bool universalSpin =
-        mob.universalPhase >= 2 && !mob.npc && !mob.pet && config &&
-        ((config->projectile.present && config->projectile.ammoPetalIndex != kInvalidIndex) ||
-         config->dropProjectile.present || config->petalRing.shootOnHit);
-    const bool hideRotation = config && config->hideRotation && !universalSpin;
+    const bool hideRotation = config && config->hideRotation;
     pose.rotation = hideRotation ? 0.0 : mob.angle;
     pose.mirrored = config && config->reversed;
     // The server points `reversed` art backwards by adding pi to the facing.

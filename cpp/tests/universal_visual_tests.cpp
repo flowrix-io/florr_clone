@@ -143,11 +143,12 @@ TEST(universal_echo_expands_then_fades_and_survives_a_full_combat_effect_pool) {
     CHECK_EQ(testsupport::differingPixels(bare, echoFrame(0.3, true)), 0);
 }
 
-TEST(universal_phase_spin_overrides_hidden_rotation_only_for_root_projectile_mobs) {
+TEST(universal_phases_preserve_species_hidden_rotation) {
     const auto ordinary = spinFrame("shooter", 0, 0);
     CHECK_EQ(testsupport::differingPixels(ordinary, spinFrame("shooter", 0, 1.57)), 0);
     CHECK_EQ(testsupport::differingPixels(ordinary, spinFrame("shooter", 1, 1.57)), 0);
-    CHECK(testsupport::differingPixels(ordinary, spinFrame("shooter", 2, 1.57)) > 500);
+    for (std::uint8_t phase : {2, 3, 4})
+        CHECK_EQ(testsupport::differingPixels(spinFrame("shooter", phase, 0), spinFrame("shooter", phase, 1.57)), 0);
     CHECK_EQ(testsupport::differingPixels(spinFrame("walker", 2, 0),
                                          spinFrame("walker", 2, 1.57)), 0);
     CHECK_EQ(testsupport::differingPixels(spinFrame("shooter", 0, 0, net::EntityKind::Npc),
@@ -257,19 +258,35 @@ std::vector<std::uint8_t> laserFrame(std::uint8_t phase, double age, const char*
 }
 }
 
-TEST(universal_lasers_are_white_rotate_faster_in_phase_four_and_need_no_entry_event) {
-    const auto bare = laserFrame(2, 2000);
-    const auto active = laserFrame(3, 2000);
-    CHECK(testsupport::differingPixels(bare, active, 20) > 2000);
-    const auto pixel = [](const std::vector<std::uint8_t>& frame, int x, int y) {
-        const auto i = (std::size_t(y) * kSize + x) * 4;
-        return frame[i] > 245 && frame[i+1] > 245 && frame[i+2] > 245 && frame[i+3] > 245;
+TEST(universal_encounters_never_render_rotating_lasers) {
+    for(std::uint8_t phase:{1,2,3,4})
+        CHECK_EQ(testsupport::differingPixels(laserFrame(1,7000),laserFrame(phase,7000)),0);
+}
+
+TEST(universal_ring_petals_render_above_overlapping_giant_mob_art) {
+    const auto& content=spinContent();
+    SpriteCache sprites;CHECK(sprites.build(content,testsupport::dataDir()));
+    const auto frame=[&](bool ring,Rarity rarity){
+        WorldView view;
+        RemoteEntity boss;
+        boss.netId=1;boss.kind=net::EntityKind::Mob;boss.typeIndex=content.mobIndex("walker");
+        boss.rarity=Rarity::Universal;boss.radius=200;
+        boss.position=boss.targetPosition=kAt;view.seedForTest(boss);
+        if(ring){
+            RemoteEntity petal;petal.netId=2;petal.kind=net::EntityKind::Petal;
+            petal.typeIndex=content.petalIndex("bullet");petal.rarity=rarity;petal.radius=15;
+            petal.spawnFlags=net::SpawnRingPetal;
+            petal.position=petal.targetPosition=kAt+Vec2{-70,-70};view.seedForTest(petal);
+        }
+        WorldRenderer renderer;renderer.setContent(&content);renderer.setSprites(&sprites);
+        renderer.options.names=false;renderer.options.healthBars=false;
+        renderer.ingestEvents(view);renderer.update(.4);
+        Canvas canvas=Canvas::createVirtual(kSize,kSize);
+        renderer.draw(canvas,view,testsupport::frameCamera(kSize,kAt),kAt,0);
+        if(ring&&rarity==Rarity::Universal)saveVisual(canvas,"universal-ring-foreground");
+        return canvas.getImageData(0,0,kSize,kSize);
     };
-    CHECK(pixel(active, 500, 300));
-    CHECK(!pixel(laserFrame(3, 1000), 500, 300));
-    CHECK(!pixel(laserFrame(3, 4500), 500, 300));
-    CHECK(pixel(laserFrame(3, 7000), 300, 500));
-    CHECK(pixel(laserFrame(4, 4500), 300, 500));
-    CHECK_EQ(testsupport::differingPixels(laserFrame(1, 7000, "walker"),
-                                         laserFrame(3, 7000, "walker")), 0);
+    const auto bare=frame(false,Rarity::Universal);
+    CHECK(testsupport::differingPixels(bare,frame(true,Rarity::Universal))>300);
+    CHECK_EQ(testsupport::differingPixels(bare,frame(true,Rarity::Apex)),0);
 }

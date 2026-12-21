@@ -3,6 +3,7 @@
 #include "server/systems/combat.h"
 #include "server/systems/movement.h"
 #include "server/systems/spawning.h"
+#include "server/universal_petals.h"
 #include "shared/game/config.h"
 #include "shared/game/constants.h"
 #include "shared/game/rarity.h"
@@ -47,11 +48,6 @@ UniversalAttack universalAttackOf(const World& world, Entity mob) {
     const auto* boss = world.tryGet<UniversalBoss>(event->root);
     if (boss == nullptr || world.has<Dead>(event->root)) return {};
     return {event->root, boss->phase};
-}
-
-double universalSpinAngle(const UniversalBoss& boss, double nowMillis) {
-    return wrapAngle((nowMillis - boss.phaseStartedAtMillis) * .001 *
-                     kUniversalBossSpinRadiansPerSecond);
 }
 
 /// A pet's owner counts as standing still below this, in units per second.
@@ -214,7 +210,7 @@ void spawnShot(World& world, const VolleyShot& shot) {
     // A phase change can happen after the volley was queued this tick.
     if (shot.universal.root != NULL_ENTITY) {
         const auto* boss = world.tryGet<UniversalBoss>(shot.universal.root);
-        if (!boss || boss->phase >= 3) return;
+        if (!boss) return;
     }
     const Entity e = world.create();
     world.add<ProjectileTag>(e);
@@ -467,20 +463,21 @@ MobAiSystem::Drive MobAiSystem::driveOf(World& world, Entity self, const MobType
     Drive drive = driveFor(type.configIndex, type.rarity);
     const MobAi* ai = world.tryGet<MobAi>(self);
     if (ai != nullptr && ai->disguised) drive = drive.disguised();
-    // A phase changes only this entity's copy, never the cached Apex drive.
-    // Apex guardians and ordinary Universal NPCs retain their normal pace.
+    // Scale only this encounter's copy, never the cached Apex drive.
+    // Ordinary mobs, pets and NPCs retain their normal pace.
     const UniversalAttack attack = universalAttackOf(world, self);
     if (attack.root != NULL_ENTITY) {
         const auto phase = universalPhaseStats(attack.phase);
-        drive.movementScale = phase.speedScale;
+        drive.movementScale = kUniversalMobSpeedScale;
         drive.speed *= drive.movementScale;
         drive.chaseSpeed *= drive.movementScale;
         drive.cruise.thrust *= drive.movementScale;
         drive.cruise.ceiling *= drive.movementScale;
         drive.jumpDistance *= drive.movementScale;
         drive.attackCooldownMillis /= phase.fireRateScale;
-        if (attack.phase >= 2) drive.stingerShooter = false;
     }
+    if (const auto* ring = world.tryGet<MobPetalRing>(self); ring && !ring->encounterPetals.empty())
+        drive.combatOrbit = true;
     return drive;
 }
 
@@ -668,7 +665,7 @@ Entity MobAiSystem::acquireTarget(World& world, const Terrain& terrain, Entity s
     for (const Flower& flower : flowerList_) {
         if (flower.entity == self) continue;
         if (flower.realm != realm) continue;
-        if (CombatSystem::burrowed(world, flower.entity, self)) continue;
+        if (CombatSystem::burrowed(world, flower.entity)) continue;
 
         // Each flower is noticed inside its own circle: poo shrinks the range
         // and a bulb grows it, and a raised aggro radius then adds on top. How far inside that
@@ -779,7 +776,7 @@ Entity MobAiSystem::nearestAttacker(World& world, Entity self, Vec2 from, Realm 
     for (const Bounty::Share& share : bounty->contributors()) {
         if (share.damage <= 0.0) continue;
         if (!isStanding(world, share.player)) continue;
-        if (CombatSystem::burrowed(world, share.player, self)) continue;
+        if (CombatSystem::burrowed(world, share.player)) continue;
         const Transform* transform = world.tryGet<Transform>(share.player);
         if (transform == nullptr) continue;
         if (transform->realm != realm) continue;
@@ -801,7 +798,7 @@ bool MobAiSystem::holdTarget(World& world, const Terrain& terrain, Entity self, 
     const Entity target = ai.target;
     if (!isStanding(world, target)) return false;
     // A flower that has gone underground is let go of at once.
-    if (CombatSystem::burrowed(world, target, self)) return false;
+    if (CombatSystem::burrowed(world, target)) return false;
     const Transform* transform = world.tryGet<Transform>(target);
     if (transform == nullptr) return false;
     // Another map is gone for good, as it is over there.
@@ -939,9 +936,6 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     const auto phase = universalPhaseStats(attack.phase);
     const double fireRate =
         attack.root != NULL_ENTITY ? universalProjectileFireRate(attack.phase) : 1.0;
-    if (attack.root != NULL_ENTITY && attack.phase >= 2) {
-        aimAngle = universalSpinAngle(world.get<UniversalBoss>(attack.root), nowMillis);
-    }
 
     // The mob's own cadence. Two thousand milliseconds is the fallback for a
     // config that states none, not the rate every shooter fires at.
@@ -1035,7 +1029,7 @@ void MobAiSystem::fireVolley(World& world, Entity shooter, const MobType& type, 
     // tail, the muzzle distance out along its own angle -- set in the loop.
     // Keep large encounter shots visible at the outer edge of the boss.
     const double muzzle =
-        attack.root != NULL_ENTITY && attack.phase >= 3 && shooterBody != nullptr
+        attack.root != NULL_ENTITY && shooterBody != nullptr
             ? shooterBody->radius * std::max(1.0, registry.mob(type.configIndex).visualScale) +
                   shot.radius * 1.25
         : drive.stingerShooter && shooterBody != nullptr
@@ -1609,7 +1603,7 @@ bool MobAiSystem::steerAggressive(World& world, const Terrain& terrain, const Sp
                 if (candidate == self ||
                     (!world.has<MobTag>(candidate) && !world.has<PlayerTag>(candidate)))
                     continue;
-                if (!isStanding(world, candidate) || CombatSystem::burrowed(world, candidate, self) ||
+                if (!isStanding(world, candidate) || CombatSystem::burrowed(world, candidate) ||
                     !CombatSystem::canDamage(world, self, candidate))
                     continue;
                 if (disguisedFrom(world, self, type, candidate)) continue;
@@ -2713,7 +2707,9 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
         const Transform* transform = world.tryGet<Transform>(self);
         const MobType* type = world.tryGet<MobType>(self);
         if (transform == nullptr || type == nullptr) continue;
-        const PetalRingSpec& spec = content().mob(type->configIndex).petalRing;
+        const bool encounterRing = !ring->encounterPetals.empty();
+        const PetalRingSpec spec = encounterRing ? universalPetalRingSpec(ring->encounterPetals)
+                                                 : content().mob(type->configIndex).petalRing;
         const UniversalAttack universal = universalAttackOf(world, self);
         const auto phaseStats = universalPhaseStats(universal.phase);
         const double fireRate = universal.root != NULL_ENTITY
@@ -2721,9 +2717,6 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
                                                        : phaseStats.fireRateScale)
                                     : 1.0;
         if (ring->orbiting) ring->phase = std::fmod(nowMillis * .001 * spec.orbitSpeed, kTau);
-        if (universal.root != NULL_ENTITY && universal.phase >= 2 && spec.shootOnHit) {
-            ring->phase = universalSpinAngle(world.get<UniversalBoss>(universal.root), nowMillis);
-        }
 
         // Sweep first, and unconditionally. A seed is an entity like any
         // other: a flower's petals can break it, and the reaper destroys it
@@ -2734,7 +2727,14 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
             if (seed == NULL_ENTITY) continue;
             if (!world.isAlive(seed) || world.tryGet<Dead>(seed) != nullptr) {
                 ring->seats[i] = NULL_ENTITY;
-                if (ring->orbiting) ring->reloadAtMillis[i] = nowMillis + spec.reloadMillis / fireRate;
+                if (ring->orbiting) {
+                    const double reload =
+                        encounterRing ? content()
+                                            .petalStats(ring->encounterPetals[i], Rarity::Universal)
+                                            .reloadMillis
+                                      : spec.reloadMillis / fireRate;
+                    ring->reloadAtMillis[i] = nowMillis + reload;
+                }
                 continue;
             }
             // Carried, not eased: the seat is a rigid offset from the mob, so
@@ -2758,29 +2758,12 @@ void MobAiSystem::tickPetalRings(World& world, CommandBuffer& commands, double n
                     rarity == Rarity::Universal
                         ? content().universalMobStats(type->configIndex)
                         : content().mobStats(type->configIndex, rarity, scalingIn(transform->realm));
-                if (universal.root != NULL_ENTITY) {
-                    stats.damage *= phaseStats.bodyDamageScale / universalPhaseStats(1).bodyDamageScale;
-                    stats.mass *= phaseStats.sizeScale * phaseStats.sizeScale;
-                }
                 const auto nextId = allocateNetId;
-                const std::uint16_t mobIndex = type->configIndex;
-                commands.defer(
-                    [self, spec, stats, rarity, nextId, nowMillis, mobIndex](World& deferred) {
-                        if (!isStanding(deferred, self)) return;
-                        MobStats resolved = stats;
-                        // World combat can advance the phase after this reload
-                        // was queued. A newly regrown body seat uses that phase,
-                        // unlike a projectile which keeps its launch phase.
-                        const auto attack = universalAttackOf(deferred, self);
-                        if (attack.root != NULL_ENTITY) {
-                            const auto phase = universalPhaseStats(attack.phase);
-                            resolved = content().mobStats(mobIndex, Rarity::Apex);
-                            resolved.damage *= phase.bodyDamageScale;
-                            resolved.mass *= phase.sizeScale * phase.sizeScale;
-                        }
-                        spawnMobRingSeeds(deferred, content(), self, spec, resolved.damage,
-                                          resolved.mass, rarity, nextId, nowMillis);
-                    });
+                commands.defer([self, spec, stats, rarity, nextId, nowMillis](World& deferred) {
+                    if (!isStanding(deferred, self)) return;
+                    spawnMobRingSeeds(deferred, content(), self, spec, stats.damage, stats.mass, rarity,
+                                      nextId, nowMillis);
+                });
             }
             continue;
         }
@@ -2942,12 +2925,6 @@ void MobAiSystem::run(World& world, const Terrain& terrain, const SpatialGrid& g
         }
         steerMob(world, terrain, grid, self, *transform, *motion, *body, *kind, *ai, drive, nowMillis,
                  dt, commands);
-        const bool spinningWeapon = drive.shoots || drive.dropsProjectile ||
-                                    content().mob(kind->configIndex).petalRing.shootOnHit;
-        if (const UniversalBoss* boss = world.tryGet<UniversalBoss>(self);
-            boss != nullptr && boss->phase >= 2 && spinningWeapon) {
-            transform->angle = universalSpinAngle(*boss, nowMillis);
-        }
         if (drive.laysWeb) layWeb(world, self, nowMillis, commands);
         if (drive.dropsProjectile) dropProjectile(world, self, nowMillis, commands);
     }

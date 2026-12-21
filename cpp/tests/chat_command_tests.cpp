@@ -5934,3 +5934,37 @@ TEST(only_the_owner_wipes_an_ip_hash_and_never_one_holding_an_admin) {
     CHECK(sawTextSince(owner, mark, "No accounts were made from ip hash " + spam + "."));
     h.step(4, all);
 }
+
+TEST(universal_here_uses_authoritative_position_and_preserves_bypass_cooldown) {
+    Harness h("cmd-universal-here", [](const std::string& path) {
+        seedUser(path,"boss","password7",true);
+        seedUser(path,"visitor","password7");
+    }, dataDir(),0);
+    CHECK(h.ready);if(!h.ready)return;
+    NetClient boss,visitor;
+    CHECK(loginAs(h,boss,"boss","password7"));
+    CHECK(loginAs(h,visitor,"visitor","password7"));
+    CHECK(say(h,visitor,"/admin universal here bee"));
+    CHECK(sawText(visitor,"Command does not exist."));
+    auto* session=GameServerPeer::sessionOf(h.server,"boss");
+    CHECK(session);if(!session)return;
+    CHECK(GameServerPeer::universalCommand(h.server,*session,"here bee").find("Join a biome")!=std::string::npos);
+    CHECK(h.server.database().storedTable("universalSpawn").isNull());
+    boss.joinGame(1000,800,{},"Boss");
+    CHECK(h.stepUntil({&boss},[&]{return boss.status()==NetClient::Status::Playing;}));
+    session=GameServerPeer::sessionOf(h.server,"boss");
+    World& w=h.server.world();
+    const auto at=w.get<Transform>(session->entity);
+    CHECK(GameServerPeer::universalCommand(h.server,*session,"here bee").empty());
+    const auto state=h.server.database().storedTable("universalSpawn");
+    CHECK(state["placed"].asBool());CHECK(state["here"].asBool());
+    CHECK(GameServerPeer::universalCommand(h.server,*session,"here bee").find("cooldown")!=std::string::npos);
+    CHECK(GameServerPeer::universalCommand(h.server,*session,"bypass here Soldier Ant").empty());
+    CHECK_EQ(h.server.database().storedTable("universalSpawn").dump(),state.dump());
+    int roots=0;
+    Query<UniversalBoss,Transform>{w}.each([&](Entity,UniversalBoss&,Transform& t){
+        ++roots;CHECK_EQ(t.realm,at.realm);CHECK_NEAR(distance(t.position,at.position),0,1e-8);
+    });
+    CHECK_EQ(roots,2);
+    CHECK_EQ(h.server.database().storedTable("notifications").size(),std::size_t(2));
+}

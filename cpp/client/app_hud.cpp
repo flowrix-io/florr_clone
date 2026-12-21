@@ -719,9 +719,7 @@ double App::drawBossBars(Canvas& canvas, bool altHeld) {
         tier.fill = altHeld ? kPaper : rarityColor(boss.rarity);
         text(canvas,
              altHeld ? formatNumber(std::round(health), true) + "/" + formatNumber(maxHealth, true)
-                     : std::string(rarityLabel(boss.rarity)) +
-                           (boss.universalPhase != 0 ? " - Phase " + std::to_string(boss.universalPhase)
-                                                     : ""),
+                     : std::string(rarityLabel(boss.rarity)),
              centreX, barY + kBarHeight + kTierDrop, tier);
 
         // This flower's and its squad's share of the mob's health, on the

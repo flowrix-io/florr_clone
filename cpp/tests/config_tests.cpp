@@ -780,7 +780,7 @@ TEST(universal_slots_triple_apex_health_and_damage_across_all_pieces) {
         const bool egg = isEggPetalId(id);
         if (egg) CHECK_EQ(a.count, 5);
         CHECK_EQ(u.count, egg ? 10 : a.count);
-        const double pieceBoost = egg ? boost / 2 : boost;
+        const double pieceBoost = egg && !r.petal(i).perPieceStats ? boost / 2 : boost;
         if (!near(u.damage, flatBody ? a.damage : a.damage * pieceBoost)) {
             std::printf("    %s universal damage %g, apex %g\n", id.c_str(), u.damage, a.damage);
             CHECK(false);
@@ -791,7 +791,7 @@ TEST(universal_slots_triple_apex_health_and_damage_across_all_pieces) {
         }
         CHECK(near(u.bodyDamage, a.bodyDamage * boost));
         CHECK(near(u.critDamage, a.critDamage * boost));
-        CHECK(near(u.poisonPerSecond, a.poisonPerSecond * boost));
+        CHECK(near(u.poisonPerSecond, a.poisonPerSecond * pieceBoost));
 
         // Ordinary utility is apex's. A mirror's curve uses its actual tier,
         // while a reload reduction applies only to the explicitly named tier.
@@ -2632,13 +2632,19 @@ TEST(admin_petals_boost_universal_combat_and_utility_effects) {
         // petal whose figure is flat -- universal no higher than apex, as a
         // lightning's pool or a yggdrasil's hit -- still takes Admin's 25.
         const PetalStats& apex = r.petalStats(i, Rarity::Apex);
-        const double split = isEggPetalId(r.petal(i).id) ? 2.0 : 1.0;
-        const double over = kAdminStrengthBoost / kUniversalStrengthBoost * split;
+        const double over = kAdminStrengthBoost / kUniversalStrengthBoost;
         const double damageOver = u.damage == apex.damage ? 25.0 : over;
         const double healthOver = u.health == apex.health ? 25.0 : over;
-        CHECK_NEAR(a.damage, sparkle ? 0x1p64 : u.damage * damageOver,
+        // Admin splits the same pool over five eggs and Universal over ten.
+        const bool egg = isEggPetalId(r.petal(i).id);
+        const double pieceScale = egg && !r.petal(i).perPieceStats ? 2.0 : 1.0;
+        if (egg) {
+            CHECK_EQ(a.count, 5);
+            CHECK_EQ(u.count, 10);
+        }
+        CHECK_NEAR(a.damage, sparkle ? 0x1p64 : u.damage * damageOver * pieceScale,
                    std::max(1.0, u.damage) * 1e-9);
-        CHECK_NEAR(a.health, sparkle ? 0x1p64 : u.health * healthOver,
+        CHECK_NEAR(a.health, sparkle ? 0x1p64 : u.health * healthOver * pieceScale,
                    std::max(1.0, u.health) * 1e-9);
         CHECK_NEAR(a.heal, u.heal * 10.0, std::max(1.0, u.heal) * 1e-9);
         const ProjectileReflectionSpec& reflection = r.petal(i).projectileReflection;

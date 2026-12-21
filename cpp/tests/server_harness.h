@@ -938,12 +938,15 @@ inline Entity onlyPlayer(World& world) {
 /// shares the one definition.
 struct GameServerPeer {
     static void universalPhases(GameServer& server, double now) {
-        server.serviceUniversalBossPhases(now);
+        server.serviceUniversalPetalRings(now);
     }
     static void expireUniversals(GameServer& server, double now) {
-        server.expireUniversalBosses(now);
+        server.serviceUniversalPetalRings(now);
     }
     static const EventQueue& universalEvents(const GameServer& server) { return server.events_; }
+    static std::string universalCommand(GameServer& server, Session& session, const std::string& args) {
+        return server.adminUniversal(session, args);
+    }
     static void seedUniversalSpawnRequest(GameServer& server, const Json& request, bool bypass) {
         if (bypass) {
             server.database_.rawTable("universalBypassRequests")[request["requestId"].asString()] = request;
@@ -962,6 +965,7 @@ struct GameServerPeer {
         message.str(request);
         message.u16(mob);
         message.u8(static_cast<std::uint8_t>(realm));
+        message.boolean(false);
         ByteReader reader(message.buffer());
         server.shUniversalSpawn(reader);
     }

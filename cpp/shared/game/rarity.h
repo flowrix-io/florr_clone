@@ -286,8 +286,8 @@ inline constexpr double adminReachScale(Rarity r) {
 inline constexpr double kUniversalStrengthBoost = 3.0;
 /// Size and movement of controlled Universal mob encounters, relative to
 /// Apex. These do not change Universal petals, pets, or authored NPCs.
-inline constexpr double kUniversalMobSizeScale = 1.0;
-inline constexpr double kUniversalMobSpeedScale = 1.0;
+inline constexpr double kUniversalMobSizeScale = 5.0;
+inline constexpr double kUniversalMobSpeedScale = 5.0;
 /// Admin over apex. Pinned to what it was when universal was sqrt(2) and Admin
 /// 25 times universal, so making universal stronger did not move Admin.
 inline constexpr double kAdminStrengthBoost = 1.4142135623730951 * 25.0;

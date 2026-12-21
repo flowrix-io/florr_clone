@@ -98,7 +98,9 @@ std::string GameServer::commandHelp(const Session& session) const {
         command(
             "universal status|list|spawn [mob|random] - Universal event in an Ultra zone; shared 72-hour cooldown (tiers 1-3)");
         command(
-            "universal bypass [mob|random] - Spawn a Universal without changing the normal cooldown (tiers 1-3)");
+            "universal here [mob|random] - Spawn at your current location; shared cooldown (tiers 1-3)");
+        command(
+            "universal bypass [here] [mob|random] - Spawn a Universal without changing the normal cooldown (tiers 1-3)");
         command("spawn_npc &lt;mobType&gt; [rarity] [players|hostile|neutral] - Any mob, as "
                 "an NPC where you stand (tiers 1-3)");
         command("arena - Hosted games: bring/return/map/empty/build/wall/floor/pvp");

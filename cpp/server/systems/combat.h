@@ -164,9 +164,9 @@ enum class DamageKind : std::uint8_t {
     /// in every respect, exactly as Periodic is, whose number is green.
     GlitchDrip = 7,
     /// The Universal's phase-three entry wave. A discrete lethal encounter
-    /// hit, retaining only that encounter's limited death-prevention saves.
+    /// hit, respecting Shovel, Bandage and the encounter's Second Chance save.
     UniversalDomain = 8,
-    UniversalLaser = 9, ///< rotating encounter beam, using the same limited saves
+    UniversalLaser = 9, ///< rotating encounter beam, using the same defenses
 };
 
 /// Whether this kind is a landed hit rather than a drip. Everything in
@@ -425,8 +425,7 @@ class CombatSystem {
     /// mob does reaches it and no mob picks it as a target, and nothing it
     /// owns -- ring, shots, pets' work credited to it -- deals or takes
     /// damage until it comes back up.
-    /// Phase-four Apex guardians bypass this protection when given as attacker.
-    static bool burrowed(const World& world, Entity player, Entity attacker = NULL_ENTITY);
+    static bool burrowed(const World& world, Entity player);
 
     /// Puts `amount`, grown by a worn basil's bonus (PlayerModifiers::
     /// healBonus), onto `health` -- `entity`'s own -- never past its max, and

@@ -33,7 +33,8 @@ namespace flix::cluster {
 /// Bump whenever anything below changes shape. Checked with the client
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
-inline constexpr std::uint32_t kLinkVersion = 13; // Chat carries Local and Squad recipients.
+inline constexpr std::uint32_t kLinkVersion =
+    14; // UniversalSpawn adds here plus authoritative client/lease; retains v13 chat recipients.
 
 /// Which NPCs a fence or a carried request found the body standing at: the
 /// gateway answers the requests those NPCs gate (the market, the kill-coin
@@ -133,21 +134,21 @@ enum class ToServer : std::uint8_t {
     SquadLeaving, ///< u32 client, str biome -- about to appear there
     Squad,        ///< SquadState
     Heartbeat,
-    Restart,        ///< stop, handing everything back, and exit to be started again
-    Update,         ///< f64 delay -- install the latest build, if it is this server's own to install
-    Leave,          ///< be a server of one again, as it was before it was linked
-    Deliver,        ///< u32 client, bytes -- the gateway's word to a client at this port
-    Expect,         ///< u32 client, str ticket -- that client is being sent here
-    Handled,        ///< u32 client -- the gateway has carried out the request of its
-                    ///< that this server was holding the client's next ones behind
-    RowsTaken,      ///< u64 seq -- the gateway's journal has this server's rows up to it
-    CopyBegin,      ///< the whole database follows
-    CopyRows,       ///< u64 seq, u16 n, { u8 table, str key, u8 exists, blob text }*
-    CopyComplete,   ///< u64 seq -- all of it has been sent
-    Address,        ///< str host, u16 port -- where clients that come through the
-                    ///< proxy sign in, as Welcome's, since an admin set it
-                    ///< (`/admin shards domain gateway`)
-    UniversalSpawn, ///< str request id, u16 mob index, u8 realm -- gateway authorized the request
+    Restart,      ///< stop, handing everything back, and exit to be started again
+    Update,       ///< f64 delay -- install the latest build, if it is this server's own to install
+    Leave,        ///< be a server of one again, as it was before it was linked
+    Deliver,      ///< u32 client, bytes -- the gateway's word to a client at this port
+    Expect,       ///< u32 client, str ticket -- that client is being sent here
+    Handled,      ///< u32 client -- the gateway has carried out the request of its
+                  ///< that this server was holding the client's next ones behind
+    RowsTaken,    ///< u64 seq -- the gateway's journal has this server's rows up to it
+    CopyBegin,    ///< the whole database follows
+    CopyRows,     ///< u64 seq, u16 n, { u8 table, str key, u8 exists, blob text }*
+    CopyComplete, ///< u64 seq -- all of it has been sent
+    Address,      ///< str host, u16 port -- where clients that come through the
+                  ///< proxy sign in, as Welcome's, since an admin set it
+                  ///< (`/admin shards domain gateway`)
+    UniversalSpawn, ///< str request id, u16 mob index, u8 realm, bool here, [u32 client, u32 lease] -- gateway authorized
 };
 
 /// The first thing a server says. In the clear, and believed only once the
