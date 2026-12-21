@@ -2,6 +2,7 @@
 
 #include "shared/core/json.h"
 #include "shared/game/config.h"
+#include "shared/game/petal_effects.h"
 
 #include <sys/stat.h>
 
@@ -144,6 +145,18 @@ bool loadPetals(ContentRegistry& out, const char* petals) {
 // ---------------------------------------------------------------------------
 // Loading the shipped content
 // ---------------------------------------------------------------------------
+
+TEST(the_whole_custom_namespace_is_reserved_for_designs) {
+    for (const std::string id : {"custom_mob:bug", "custom_petal:zap", "custom_other", "custom_"}) {
+        ContentRegistry registry;
+        std::string error;
+        const std::string named = "{\"" + id + "\":{}}";
+        CHECK(!loadSyntheticRaw(registry, {named, R"({"rose":{}})"}, error));
+        CHECK(error.find("design prefix") != std::string::npos);
+        CHECK(!loadSyntheticRaw(registry, {R"({"bee":{}})", named}, error));
+        CHECK(error.find("design prefix") != std::string::npos);
+    }
+}
 
 TEST(shipped_content_loads) {
     const Shipped& s = shipped();
@@ -757,6 +770,10 @@ TEST(a_universal_petal_is_an_apex_one_with_three_times_its_health_and_damage) {
         const std::string& id = r.petal(i).id;
         const PetalStats u = r.petalStats(i, Rarity::Universal);
         const PetalStats a = r.petalStats(i, Rarity::Apex);
+        // Universal eggs now have ten pieces versus Apex's five; their
+        // total health/damage is spread across twice as many eggs.
+        const bool egg = isEggPetalId(id);
+        const double pieceScale = egg && !r.petal(i).perPieceStats ? 0.5 : 1.0;
 
         // Health and damage, and the damage riders: 3 times apex. The petals
         // that override the ladder with a flat figure keep it -- the privet's
@@ -764,17 +781,21 @@ TEST(a_universal_petal_is_an_apex_one_with_three_times_its_health_and_damage) {
         const bool flatBody = id == "yggdrasil";
         const bool flatHealth = flatBody || id == "glitch_lightning" || id == "privet" ||
                                 r.petal(i).flatHealth;
-        if (!near(u.damage, flatBody ? a.damage : a.damage * boost)) {
+        if (!near(u.damage, flatBody ? a.damage : a.damage * boost * pieceScale)) {
             std::printf("    %s universal damage %g, apex %g\n", id.c_str(), u.damage, a.damage);
             CHECK(false);
         }
-        if (!near(u.health, flatHealth ? a.health : a.health * boost)) {
+        if (!near(u.health, flatHealth ? a.health : a.health * boost * pieceScale)) {
             std::printf("    %s universal health %g, apex %g\n", id.c_str(), u.health, a.health);
             CHECK(false);
         }
         CHECK(near(u.bodyDamage, a.bodyDamage * boost));
         CHECK(near(u.critDamage, a.critDamage * boost));
-        CHECK(near(u.poisonPerSecond, a.poisonPerSecond * boost));
+        CHECK(near(u.poisonPerSecond, a.poisonPerSecond * boost * pieceScale));
+        if (egg) {
+            CHECK_EQ(a.count, 5);
+            CHECK_EQ(u.count, 10);
+        }
 
         // Ordinary utility is apex's. A mirror's curve uses its actual tier,
         // while a reload reduction applies only to the explicitly named tier.
@@ -812,7 +833,7 @@ TEST(a_universal_petal_is_an_apex_one_with_three_times_its_health_and_damage) {
             near(u.slowDurationMillis, a.slowDurationMillis) && near(u.webRadius, a.webRadius) &&
             near(u.spongeDamageDurationMillis, a.spongeDamageDurationMillis) &&
             near(u.attractionForce, a.attractionForce) && near(u.radius, a.radius) &&
-            u.count == a.count && near(u.cameraZoom, a.cameraZoom) &&
+            u.count == (egg ? 10 : a.count) && near(u.cameraZoom, a.cameraZoom) &&
             near(u.modifiers.maxHealth, a.modifiers.maxHealth) &&
             near(u.modifiers.speed, a.modifiers.speed) &&
             near(u.modifiers.attackRange, a.modifiers.attackRange) &&
@@ -2623,9 +2644,17 @@ TEST(admin_petals_boost_universal_combat_and_utility_effects) {
         const double over = kAdminStrengthBoost / kUniversalStrengthBoost;
         const double damageOver = u.damage == apex.damage ? 25.0 : over;
         const double healthOver = u.health == apex.health ? 25.0 : over;
-        CHECK_NEAR(a.damage, sparkle ? 0x1p64 : u.damage * damageOver,
+        // Admin keeps five eggs while Universal has ten. Compare equal
+        // portions of the total pool rather than treating pieces as equal.
+        const bool egg = isEggPetalId(r.petal(i).id);
+        const double pieceScale = egg && !r.petal(i).perPieceStats ? 2.0 : 1.0;
+        if (egg) {
+            CHECK_EQ(a.count, 5);
+            CHECK_EQ(u.count, 10);
+        }
+        CHECK_NEAR(a.damage, sparkle ? 0x1p64 : u.damage * damageOver * pieceScale,
                    std::max(1.0, u.damage) * 1e-9);
-        CHECK_NEAR(a.health, sparkle ? 0x1p64 : u.health * healthOver,
+        CHECK_NEAR(a.health, sparkle ? 0x1p64 : u.health * healthOver * pieceScale,
                    std::max(1.0, u.health) * 1e-9);
         CHECK_NEAR(a.heal, u.heal * 10.0, std::max(1.0, u.heal) * 1e-9);
         const ProjectileReflectionSpec& reflection = r.petal(i).projectileReflection;

@@ -1005,6 +1005,12 @@ constexpr ChangelogEntry kChangelog[] = {
       {
         "Added Custom gamemode"
       }
+    },
+    {"December 20, 2026",
+      {
+        "Added boosts",
+        "Improved the experience of Custom gamemode"
+      }
     }
 };
 

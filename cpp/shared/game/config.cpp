@@ -1964,16 +1964,15 @@ bool ContentRegistry::loadFiles(const std::string& mobsPath, const std::string& 
         errorOut = "content has more entries than an index can name";
         return false;
     }
-    // The designs' namespaces (kCustomMobPrefix) are theirs alone: a file id
-    // in one would be unreachable, shadowed by the design lookup.
+    // Reserve custom_ even for malformed or unknown design prefixes.
     for (const std::string& key : mobKeys.sorted) {
-        if (isCustomMobId(key) || isCustomPetalId(key)) {
+        if (isCustomId(key)) {
             errorOut = "mob '" + key + "' uses a skin-studio design prefix";
             return false;
         }
     }
     for (const std::string& key : petalIdList) {
-        if (isCustomMobId(key) || isCustomPetalId(key)) {
+        if (isCustomId(key)) {
             errorOut = "petal '" + key + "' uses a skin-studio design prefix";
             return false;
         }
@@ -2268,7 +2267,7 @@ std::uint16_t ContentRegistry::putCreationMob(std::uint16_t index, const std::st
         errorOut = "the design table is full";
         return kInvalidIndex;
     }
-    if (!entry.isObject() || skinId.empty()) {
+    if (!entry.isObject() || !isDesignSkinId(skinId)) {
         errorOut = "not a mob entry";
         return kInvalidIndex;
     }
@@ -2342,7 +2341,7 @@ std::uint16_t ContentRegistry::putCreationPetal(std::uint16_t index, const std::
         errorOut = "the petal design table is full";
         return kInvalidIndex;
     }
-    if (!entry.isObject() || skinId.empty()) {
+    if (!entry.isObject() || !isDesignSkinId(skinId)) {
         errorOut = "not a petal entry";
         return kInvalidIndex;
     }
@@ -2501,6 +2500,26 @@ const PetalConfig& ContentRegistry::petal(std::uint16_t index) const {
         return p;
     }();
     return index < petals_.size() ? petals_[index] : kMissing;
+}
+
+namespace {
+bool matchesDesignId(std::string_view id, std::string_view prefix, std::string_view skinId) {
+    return !skinId.empty() && id.rfind(prefix, 0) == 0 && id.substr(prefix.size()) == skinId;
+}
+} // namespace
+
+bool ContentRegistry::mobAllowedIn(std::uint16_t index, Realm realm) const {
+    if (index < fileMobCount_) return true;
+    if (realm != kCustomRealm || index >= mobs_.size()) return false;
+    const MobConfig& mob = mobs_[index];
+    return mob.creation && matchesDesignId(mob.id, kCustomMobPrefix, mob.creationSkinId);
+}
+
+bool ContentRegistry::petalAllowedIn(std::uint16_t index, Realm realm) const {
+    if (index < filePetalCount_) return true;
+    if (realm != kCustomRealm || index >= petals_.size()) return false;
+    const PetalConfig& petal = petals_[index];
+    return petal.creation && matchesDesignId(petal.id, kCustomPetalPrefix, petal.creationSkinId);
 }
 
 std::uint16_t ContentRegistry::mobIndex(const std::string& id) const {
@@ -2842,8 +2861,8 @@ PetalStats buildPetalStats(const PetalConfig& c, Rarity r, StatScaling scaling) 
         const auto t = static_cast<std::size_t>(rarityIndex(tier));
         s.count = lightCount ? kLightCount[t] : c.id == "pollen" ? kPollenCount[t] : kStingerCount[t];
     }
-    // An apex egg (and a universal one, which reads apex here) is five eggs.
-    if (tier == Rarity::Apex && isEggPetalId(c.id)) s.count = kApexEggCount;
+    // An apex egg is five eggs; a universal one (apex here) is ten.
+    if (tier == Rarity::Apex && isEggPetalId(c.id)) s.count = apexEggCountFor(graded);
     // A petal's own per-tier counts: the highest entry at or below the tier.
     // `graded`, not the ladder rung, so an entry may name universal.
     for (const PetalConfig::RarityCount& entry : c.rarityCounts) {

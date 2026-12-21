@@ -205,6 +205,14 @@ public:
     /// Forgets what it has measured by reading a probe back: during a lost
     /// canvas context the answer can be an empty picture, and it is kept for
     /// good. See App::dropCanvasCaches.
+    /// Mobs drawn in the world at or under this many DEVICE pixels across are
+    /// drawn from a baked, still picture of themselves (web build only): a
+    /// crowd of path-heavy painters rebuilt every frame is what costs the
+    /// frame, and at that size the stride is not readable anyway. Zero turns
+    /// it off. Set by the world renderer each frame from how many mobs it is
+    /// drawing; a mob flashing from a hit is always drawn live.
+    void setMobBakeBelow(double devicePixels) const { mobBakeBelow_ = devicePixels; }
+
     void forgetMeasurements() {
         mobPictureBounds_.assign(mobPictureBounds_.size(), PictureBounds{});
         petalCoverage_.assign(petalCoverage_.size(), 0.0);
@@ -317,6 +325,11 @@ private:
     /// Per mob, filled on first use by pictureBounds(). Mutable for the
     /// reason tileArt_ is: it reports what the artwork already paints.
     mutable std::vector<PictureBounds> mobPictureBounds_;
+    mutable double mobBakeBelow_ = 0.0;
+    /// drawMobSprite's baked path; false when it drew nothing.
+    bool drawMobBaked(Canvas&, std::uint16_t index, Rarity rarity, double x, double y,
+                      double diameter, double rotation, bool mirrored, double worldRadius,
+                      Vec2 gaze, const MobMotion& motion) const;
     std::vector<Sprite> petals_;
     /// Per petal, filled on first use by petalCoverage(); 0 is "not yet".
     mutable std::vector<double> petalCoverage_;

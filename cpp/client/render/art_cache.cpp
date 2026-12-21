@@ -303,6 +303,43 @@ bool drawCachedPicture(Canvas& canvas, const void* owner, std::uint64_t variant,
     });
 }
 
+bool drawCachedSprite(Canvas& canvas, const void* owner, std::uint64_t variant, double x,
+                      double y, double w, double h, const std::function<void(Canvas&)>& paint) {
+    if (!(w > 0.0) || !(h > 0.0)) return false;
+    if (canvas.colorTint().a != 0) return false;
+    const std::array<float, 6> m = canvas.currentTransform();
+    const double scale = std::max(std::hypot(m[0], m[1]), std::hypot(m[2], m[3]));
+    if (!(scale > 0.0)) return false;
+    const double q = quantiseScaleUp(scale);
+    const int bakeW = static_cast<int>(std::ceil(w * q));
+    const int bakeH = static_cast<int>(std::ceil(h * q));
+    if (bakeW < kMinSide || bakeH < kMinSide || bakeW > kMaxSide || bakeH > kMaxSide) {
+        return false;
+    }
+    Cache& c = cache();
+    // Phase -1 keeps these keys apart from drawCached's, which never use it.
+    const Key key{owner, variant, bakeW, bakeH, -1, -1};
+    auto found = c.entries.find(key);
+    if (found == c.entries.end()) {
+        Canvas bitmap = Canvas::createVirtual(bakeW, bakeH);
+        bitmap.save();
+        bitmap.scale(static_cast<float>(bakeW / w), static_cast<float>(bakeH / h));
+        paint(bitmap);
+        bitmap.restore();
+        Entry entry{std::move(bitmap), static_cast<std::size_t>(bakeW) * bakeH * 4, 0};
+        c.bytes += entry.bytes;
+        ++bakeCount;
+        c.entries.emplace(key, std::move(entry));
+        evictIfNeeded();
+        found = c.entries.find(key);
+        if (found == c.entries.end()) return false;
+    }
+    found->second.lastUsed = ++c.clock;
+    canvas.drawCanvas(found->second.bitmap, static_cast<float>(x), static_cast<float>(y),
+                      static_cast<float>(w), static_cast<float>(h));
+    return true;
+}
+
 void artCacheStats(std::size_t& entries, std::size_t& bytes) {
     entries = cache().entries.size();
     bytes = cache().bytes;
@@ -327,6 +364,11 @@ bool drawCachedArtCell(Canvas&, const SvgDocument&, double, double, double, doub
 
 bool drawCachedPicture(Canvas&, const void*, std::uint64_t, double, double, double, double,
                        const std::function<void(Canvas&)>&) {
+    return false;
+}
+
+bool drawCachedSprite(Canvas&, const void*, std::uint64_t, double, double, double, double,
+                      const std::function<void(Canvas&)>&) {
     return false;
 }
 

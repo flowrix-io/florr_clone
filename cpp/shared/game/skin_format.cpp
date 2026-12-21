@@ -7,6 +7,7 @@
 
 #include "shared/core/text.h"
 #include "shared/core/types.h"
+#include "shared/game/config.h"
 
 namespace flix {
 
@@ -134,7 +135,7 @@ CreationStats sanitizeCreationStats(SkinKind kind, CreationStats s) {
             if (static_cast<int>(drops.size()) >= kMaxCreationDrops) break;
             CreationDrop drop;
             // An id is kept as written: petals.json's keys are not all words
-            // (`c++`, `c--`), and a design petal's is `creation:<skin id>`.
+            // (`c++`, `c--`), and a design petal's is `custom_petal:<skin id>`.
             // Only what no key can hold goes: spaces, control bytes, quotes.
             for (const char c : raw.petal) {
                 const auto u = static_cast<unsigned char>(c);
@@ -142,6 +143,7 @@ CreationStats sanitizeCreationStats(SkinKind kind, CreationStats s) {
                 if (printable && drop.petal.size() < kMaxCreationDropIdLen) drop.petal += c;
             }
             if (drop.petal.empty()) continue;
+            if (isCustomId(drop.petal) && !isCustomPetalId(drop.petal)) continue;
             // In tenths of a percent, the finest step the studio shows.
             drop.chance = std::round(clampNum(raw.chance, 0.0, 1.0, 0.5) * 1000.0) / 1000.0;
             // The rules DropTables::load holds mob_drops.json to, met by

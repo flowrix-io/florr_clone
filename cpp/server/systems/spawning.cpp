@@ -1346,14 +1346,12 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
                                std::optional<double> facing, bool clockGated,
                                MobSpawnOptions options, bool universalEvent,
                                Entity universalRoot, bool exactEternalHelper, bool universalHere) {
-    if (mobIndex >= content.mobCount()) return NULL_ENTITY;
+    if (!content.mobAllowedIn(mobIndex, realm)) return NULL_ENTITY;
 
     const MobConfig& config = content.mob(mobIndex);
     // A deleted design (or a blank holding its place) never comes back, by
     // whatever path asks: another design's brood naming it, a summon.
-    if (config.creation && (config.creationRetired || config.creationSkinId.empty())) {
-        return NULL_ENTITY;
-    }
+    if (config.creationRetired) return NULL_ENTITY;
     // The Custom mode's mobs are written by players, broods and summons
     // included, so its realm has a ceiling no chain of them can pass.
     if (realm == kCustomRealm && !customRoomFor(world, nowMillis)) return NULL_ENTITY;

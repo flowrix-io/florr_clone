@@ -26,6 +26,13 @@ namespace flix {
 
 namespace {
 
+// Leaving stashes the Custom record immediately, but the old body can still
+// collect a drop or earn a kill until the end-of-tick destroy runs.
+bool canBankReward(const Session& session, Realm source) {
+    if (source != kCustomRealm) return !session.customRun;
+    return session.customRun && session.arena && !session.eventKit;
+}
+
 /// "@handle [Flower]" as chat credits a player with a deed: the account's
 /// handle in green, then the flower's name -- not the account's -- in yellow
 /// brackets. One rendering, so a boss kill and an apex pickup name the same
@@ -125,7 +132,8 @@ void GameServer::bankPickups() {
         // (LootSystem::banksDownedBody).
         Session* session = creditedSession(pickup.player);
         if (!session || session->userId.empty()) continue;
-        if (pickup.petalIndex >= content().petalCount()) continue;
+        if (!canBankReward(*session, pickup.sourceRealm)) continue;
+        if (!content().petalAllowedIn(pickup.petalIndex, pickup.sourceRealm)) continue;
         // The bag is read-only on a trial run. The loot system already makes
         // no drop there and lets none be taken; this is the second lock.
         if (session->inTrial() || inTrialGrounds(world_, pickup.player)) continue;
@@ -145,17 +153,37 @@ void GameServer::bankPickups() {
         // Database::addItem, which keeps the other tiers of the row rendered.
         if (session->eventKit || session->arena) {
             giveToInventory(liveRecord(*session), pickup.petalIndex, pickup.rarity, 1);
-        } else if (content().petal(pickup.petalIndex).creation) {
-            // A petal design is the Custom mode's alone, never an account's.
-            continue;
         } else if (universal) {
+            database_.addItem(session->userId, pickup.rarity, inventoryKey(pickup.petalIndex), 1);
+        } else if (pickup.fromBoss || petalIsSacrifice(content().petal(pickup.petalIndex))) {
+            // An Eternal's or Apex's loot is never boosted, and nor is Hel's
+            // sacrifice.
             database_.addItem(session->userId, pickup.rarity, inventoryKey(pickup.petalIndex), 1);
         } else {
             // The farming boost: the pickup counts as `boost` petals, the part
             // that is not whole going in as the rarities below at 30 for 1.
+            // The client counts each pickup as one item on the death card's
+            // "Collected this run", so it is told what the pickup really came
+            // to: the difference from that one, rarity by rarity.
+            std::string loot;
+            bool tookOwn = false;
             for (const auto& [r, n] : farm_boost::boostedDrop(farm_boost::state(session->userId), pickup.rarity)) {
                 database_.addItem(session->userId, r, inventoryKey(pickup.petalIndex), n);
                 if (r != pickup.rarity) noteDue(session->stacksDue, pickup.petalIndex, r);
+                const int extra = r == pickup.rarity ? n - 1 : n;
+                if (r == pickup.rarity) tookOwn = true;
+                if (extra != 0) {
+                    loot += std::to_string(pickup.petalIndex) + "," +
+                            std::to_string(static_cast<int>(r)) + "," + std::to_string(extra) + ";";
+                }
+            }
+            if (!tookOwn) {
+                loot += std::to_string(pickup.petalIndex) + "," +
+                        std::to_string(static_cast<int>(pickup.rarity)) + ",-1;";
+            }
+            if (!loot.empty()) {
+                if (net::Connection* peer = listener_.find(session->connection))
+                    sendNotice(*peer, net::NoticeSeverity::Info, std::string("\x01" "farm-loot:") + loot);
             }
         }
         if (session->eventKit) enforceHostedRules(*session);
@@ -206,6 +234,9 @@ void GameServer::bankKills() {
         const bool universal = event != nullptr;
         const MobType* type = world_.tryGet<MobType>(death.entity);
         if (type == nullptr) continue;
+        const Transform* at = world_.tryGet<Transform>(death.entity);
+        const Realm source = at != nullptr ? at->realm : Realm::Overworld;
+        if (!content().mobAllowedIn(type->configIndex, source)) continue;
 
         // A credited killing blow is the gate, exactly as it is in the
         // reference: a mob finished by another mob is nobody's kill and enters
@@ -223,7 +254,7 @@ void GameServer::bankKills() {
         // The gallery entry and the star bounty go to every player who earned
         // LOOT rights on the corpse, not to the finisher alone: five flowers
         // that bring down an apex are five apex kills and five lots of 250
-        // stars. Same ledger and the same selectLootRecipients() the XP and
+        // stars. Same ledger and the same selectMobRewardRecipients() the XP and
         // drop paths call -- squads, per-tier slot cap and damage floor
         // included -- so the three cannot disagree about who was in on a kill.
         ranked.clear();
@@ -251,17 +282,18 @@ void GameServer::bankKills() {
             for (const Entity body : universalRecipients(death.entity)) {
                 Session* session = creditedSession(body);
                 if (session == nullptr || session->userId.empty()) continue;
+                if (!canBankReward(*session, source)) continue;
                 if (std::find(paidAccounts.begin(), paidAccounts.end(), session->connection) !=
                     paidAccounts.end()) {
                     continue;
                 }
                 paidAccounts.push_back(session->connection);
-                if (shard_ && session->lease == 0) {
+                if (shard_ && session->lease == 0 && !session->customRun) {
                     shCreditKill(session->userId, universalMobId, Rarity::Universal, 0.0);
                     continue;
                 }
-                if (session->eventKit) {
-                    session->eventKit->recordKill(universalMobId, Rarity::Universal);
+                if (session->eventKit || session->customRun) {
+                    liveRecord(*session).recordKill(universalMobId, Rarity::Universal);
                 } else {
                     database_.recordKill(session->userId, universalMobId, Rarity::Universal);
                 }
@@ -272,9 +304,7 @@ void GameServer::bankKills() {
             }
             continue;
         }
-        const Health* health = world_.tryGet<Health>(death.entity);
-        selectLootRecipients(ranked, lootSlotsForRarity(type->rarity), &squadIndex_, recipients,
-                             lootDamageFloor(health != nullptr ? health->max : 0.0, type->rarity));
+        selectMobRewardRecipients(world_, death.entity, type->rarity, ranked, &squadIndex_, recipients);
 
         const std::string mobId = content().mob(type->configIndex).id;
         const int stars = starsForKill(type->rarity);
@@ -292,6 +322,7 @@ void GameServer::bankKills() {
             // One between lives, on the title screen, has not left.
             Session* session = creditedSession(share.player);
             if (session == nullptr || session->userId.empty()) continue;
+            if (!canBankReward(*session, source)) continue;
             // ONE PERSON, ONE KILL. A splitter puts two of somebody's flowers
             // on the same corpse, and both of them are in this ledger; paying
             // each would enter the kill in their gallery twice for the price
@@ -304,7 +335,7 @@ void GameServer::bankKills() {
             }
             paidAccounts.push_back(session->connection);
 
-            if (shard_ && session->lease == 0) {
+            if (shard_ && session->lease == 0 && !session->customRun) {
                 // Their row is home, or lent to another server they have
                 // walked to since: the gateway puts this on it, wherever it is.
                 shCreditKill(session->userId, mobId, type->rarity, stars);
@@ -314,11 +345,9 @@ void GameServer::bankKills() {
             // the rest of the row rendered, and a farming flower's row is
             // written to the journal on every kill.
             // The Custom mode's kills, like its stars, are its own record's.
-            const bool scratch = session->eventKit || (session->customRun && session->arena);
-            PlayerRecord& record = session->eventKit ? *session->eventKit
-                                   : scratch         ? *session->arena
-                                                     : database_.recordKill(session->userId, mobId,
-                                                                            type->rarity);
+            const bool scratch = session->eventKit || session->customRun;
+            PlayerRecord& record = scratch ? liveRecord(*session)
+                                           : database_.recordKill(session->userId, mobId, type->rarity);
             if (scratch) record.recordKill(mobId, type->rarity);
 
             // Stars are the mythic-and-above bounty. Awarded on the live entity

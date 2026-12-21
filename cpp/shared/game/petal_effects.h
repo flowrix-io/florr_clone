@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <string>
 
+#include "shared/game/rarity.h"
+
 namespace flix {
 
 /// A strike reaches this far and, when the petal declares no damage of its own,
@@ -84,13 +86,17 @@ inline constexpr int kApexPetCount = 3;
 
 /// An apex EGG is five eggs on the ring, each hatching its own eternal pet
 /// and hatching it again on its own when that pet dies -- not one egg holding
-/// a squad of three. Other summons keep kApexPetCount.
+/// a squad of three. A universal egg is ten. Other summons keep kApexPetCount.
 inline constexpr int kApexEggCount = 5;
+inline constexpr int kUniversalEggCount = 10;
 inline bool isEggPetalId(const std::string& id) {
     return id.size() > 4 && id.compare(id.size() - 4, 4, "_egg") == 0;
 }
-inline int apexPetCountFor(const std::string& petalId) {
-    return isEggPetalId(petalId) ? kApexEggCount : kApexPetCount;
+inline int apexEggCountFor(Rarity rarity) {
+    return rarity == Rarity::Universal ? kUniversalEggCount : kApexEggCount;
+}
+inline int apexPetCountFor(const std::string& petalId, Rarity rarity) {
+    return isEggPetalId(petalId) ? apexEggCountFor(rarity) : kApexPetCount;
 }
 
 /// The flower petal cracks on the mob it touches: nineteen breaks in twenty

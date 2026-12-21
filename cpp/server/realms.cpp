@@ -28,6 +28,13 @@ void GameServer::moveEntityToRealm(Entity entity, Realm realm, Vec2 position) {
     if (transform->realm == realm && distanceSq(transform->position, position) < 1.0) return;
 
     const Realm from = transform->realm;
+    const bool crossingCustom = (from == kCustomRealm) != (realm == kCustomRealm);
+    if (crossingCustom) {
+        // Only a transfer that has already switched records (a hosted game)
+        // may carry a player across this boundary. Mobs and drops stay put.
+        const Session* owner = sessionForEntity(entity);
+        if (!owner || owner->customRun != (realm == kCustomRealm)) return;
+    }
     if (from == kAdminArenaRealm && realm != kAdminArenaRealm) {
         if (Session* owner = sessionForEntity(entity); owner && owner->eventKit) {
             endHostedKit(*owner); transform = world_.tryGet<Transform>(entity); if (!transform) return;
@@ -84,8 +91,8 @@ void GameServer::moveEntityToRealm(Entity entity, Realm realm, Vec2 position) {
     //
     // One pass over the world rather than a per-owner index, because this runs
     // when somebody takes a teleporter and not per tick.
-    Query<Transform> everything{world_};
-    everything.each([&](Entity other, Transform& at) {
+    // Across the Custom boundary, clearHostedGear retires the old kit.
+    if (!crossingCustom) Query<Transform>{world_}.each([&](Entity other, Transform& at) {
         if (other == entity) return;
         if (at.realm != from) return;
         // Except a loose petal: put down HERE it would land on the flower and

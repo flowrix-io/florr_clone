@@ -941,6 +941,10 @@ void PetalSystem::reconcileSlots(World& world, const ContentRegistry& registry, 
     // destroying one cannot touch the columns held below.
     PetalSlotState& state = world.ensure<PetalSlotState>(player);
     Loadout& loadout = world.get<Loadout>(player);
+    const Realm realm = world.get<Transform>(player).realm;
+    for (LoadoutSlot& slot : loadout.slots) {
+        if (!slot.empty() && !registry.petalAllowedIn(slot.configIndex, realm)) slot = {};
+    }
     const PlayerSkillTree* tree = world.tryGet<PlayerSkillTree>(player);
     const bool undead = world.has<Undead>(player);
     const double petalHealthScale =
@@ -4213,7 +4217,7 @@ void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
     // an egg above common was worth nothing.
     const bool apex = ladderRarity(rarity) == Rarity::Apex;
     const Rarity petRarity = apex ? Rarity::Eternal : rarity;
-    const int multiple = (apex ? apexPetCountFor(config.id) : 1) * (rarity == Rarity::Admin ? 3 : 1);
+    const int multiple = (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1);
 
     if (config.petMobRandom) {
         // Held until the last of it is gone. A squad of one mob can be topped
@@ -4268,7 +4272,7 @@ void PetalSystem::maintainPets(World& world, const ContentRegistry& registry, En
     // pets of the type are cleared before summoning, so a squad rebuilt after
     // one of its members died comes back whole rather than as a mixture. Only
     // this slot's -- another egg's squad is its own.
-    // An apex egg is five separate eggs: only the ones whose pet is gone
+    // An apex egg is five separate eggs (a universal one ten): only the ones whose pet is gone
     // hatch again, and the survivors stay where they are.
     if (apex && isEggPetalId(config.id)) {
         const int missing = std::min(wanted, room) - current;
@@ -4355,7 +4359,7 @@ void PetalSystem::summonTimedPets(World& world, const ContentRegistry& registry,
     const bool apex = ladderRarity(rarity) == Rarity::Apex;
     const Rarity petRarity = apex ? Rarity::Eternal : rarity;
     const int rolled = config.petMobRandom ? config.rollPetCount(rng_) : std::max(0, config.petCount);
-    const int count = rolled * (apex ? apexPetCountFor(config.id) : 1) * (rarity == Rarity::Admin ? 3 : 1) +
+    const int count = rolled * (apex ? apexPetCountFor(config.id, rarity) : 1) * (rarity == Rarity::Admin ? 3 : 1) +
                       stats.extraPets;
     // At the cap the summon would land nothing, so it is not paid for either.
     if (count <= 0 || countOwnedPets(world, state) >= kMaxPetEntitiesPerPlayer) return;
@@ -4561,9 +4565,12 @@ void PetalSystem::summonPets(World& world, const ContentRegistry& registry, Enti
     const double petSizeScale = petBodyScale(rarity);
     const Transform* ownerAt = world.tryGet<Transform>(player);
     const Realm realm = ownerAt != nullptr ? ownerAt->realm : Realm::Overworld;
+    if (!registry.mobAllowedIn(mobIndex, realm) || config.creationRetired) return;
     // A centipede or a leech arrives whole, as a wild one does: the head and
     // its body, every segment one more of the owner's pets.
-    const bool chain = config.segmentCount > 0 && config.segmentBodyIndex != kInvalidIndex;
+    const bool chain = config.segmentCount > 0 &&
+                       registry.mobAllowedIn(config.segmentBodyIndex, realm) &&
+                       !registry.mob(config.segmentBodyIndex).creationRetired;
 
     // Counted once and carried, because the summons below are what change it.
     int owned = countOwnedPets(world, state);
