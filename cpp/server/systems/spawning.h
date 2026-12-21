@@ -662,6 +662,10 @@ public:
     Entity spawnUniversalMob(World& world, const Terrain& terrain,
                              const ContentRegistry& content, std::uint16_t mobIndex,
                              Realm realm, double nowMillis, Rng& rng);
+    /// Authorized operator placement at the server-held flower position.
+    Entity spawnUniversalMobHere(World& world, const Terrain& terrain,
+                                 const ContentRegistry& content, std::uint16_t mobIndex,
+                                 Vec2 position, Realm realm, double nowMillis, Rng& rng);
     /// One designated Eternal helper of the root's own species. Unlike a
     /// natural nest escort it is not held to Ultra and never owns rewards.
     Entity spawnUniversalHelper(World& world, const Terrain& terrain,
@@ -1313,7 +1317,7 @@ private:
                       double nowMillis, Rng& rng, int depth, std::uint16_t zone,
                       std::optional<double> facing = std::nullopt, bool clockGated = true,
                       MobSpawnOptions options = {}, bool universalEvent = false,
-                      Entity universalRoot = NULL_ENTITY, bool exactEternalHelper = false);
+                      Entity universalRoot = NULL_ENTITY, bool exactEternalHelper = false, bool universalHere = false);
 
     /// Lays a centipede's body out behind its head, each segment linked to the
     /// one in front. Driven from spawnMobAt so that every path to a head --

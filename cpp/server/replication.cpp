@@ -1177,24 +1177,8 @@ void Replicator::build(World& world, Entity viewer, ClientView& view,
     }
     out.patchU16(eventCountAt, eventCount);
 
-    // A complete, bounded list of visible encounter roots. Helpers carry the
-    // encounter tag but no UniversalBoss, so they cannot acquire phase cues.
-    const std::size_t universalCountAt = out.size();
+    // Preserve the protocol trailer; phased encounters are no longer emitted.
     out.u16(0);
-    std::uint16_t universalCount = 0;
-    for (const Candidate& candidate : candidates_) {
-        if (universalCount >= net::kMaxUniversalVisualRoots) break;
-        const auto* boss = world.tryGet<UniversalBoss>(candidate.entity);
-        const auto* rep = world.tryGet<Replicated>(candidate.entity);
-        if (!boss || !rep || rep->kind != net::EntityKind::Mob ||
-            rep->rarity != Rarity::Universal || boss->phase < 1 || boss->phase > 4) continue;
-        out.u32(candidate.netId);
-        out.u8(boss->phase);
-        out.f64(boss->spawnedAtMillis);
-        out.f64(boss->phaseStartedAtMillis);
-        ++universalCount;
-    }
-    out.patchU16(universalCountAt, universalCount);
 }
 
 } // namespace flix

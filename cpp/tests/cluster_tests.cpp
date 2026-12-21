@@ -803,6 +803,23 @@ TEST(universal_bypass_crosses_shards_without_overwriting_an_in_flight_normal_spa
     CHECK_EQ(c.gateway.database().storedTable("notifications").size(), std::size_t{3});
 }
 
+TEST(universal_here_routes_to_the_operators_current_shard) {
+    Cluster c("cluster-universal-here",2,seedTwo);
+    CHECK(apart(c));
+    NetClient admin;CHECK(c.signIn(admin,"admin1"));
+    CHECK(c.join(admin,{},"desert"));
+    GameServer* desert=c.serverFor("desert");CHECK(desert);if(!desert)return;
+    admin.sendChat("/admin universal bypass here bee");
+    CHECK(c.stepUntil({&admin},[&]{return c.gateway.database().storedTable("notifications").size()==1;}));
+    int roots=0;
+    Query<UniversalBoss,Transform>{desert->world()}.each([&](Entity,UniversalBoss&,Transform& t){
+        ++roots;CHECK_EQ(t.realm,c.realm("desert"));
+    });
+    CHECK_EQ(roots,1);
+    CHECK(c.gateway.database().storedTable("universalSpawn").isNull());
+    CHECK_EQ(c.gateway.database().storedTable("universalBypassRequests").size(),std::size_t(0));
+}
+
 TEST(players_online_counts_a_sharded_game_and_lets_go_of_who_left) {
     Cluster c("cluster-online", 2, seedTwo);
     CHECK(apart(c));

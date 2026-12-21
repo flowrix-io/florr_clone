@@ -62,12 +62,13 @@ std::string GameServer::adminUniversal(Session& session, const std::string& argu
     const auto words = splitWords(arguments);
     const std::string action = words.empty() ? "status" : lowerCase(words.front());
     const bool bypass = action == "bypass";
-    if ((action != "status" && action != "list" && action != "spawn" && !bypass) ||
-        (action != "spawn" && !bypass && words.size() > 1)) {
-        return "Usage: /admin universal status | list | spawn [mob|random] | bypass [mob|random]";
+    const bool here = action == "here" || (bypass && words.size() > 1 && words[1] == "here");
+    if ((action != "status" && action != "list" && action != "spawn" && action != "here" && !bypass) ||
+        (action != "spawn" && action != "here" && !bypass && words.size() > 1)) {
+        return "Usage: /admin universal status | list | spawn [mob|random] | here [mob|random] | bypass [here] [mob|random]";
     }
     std::string requested;
-    for (std::size_t i = 1; i < words.size(); ++i) {
+    for (std::size_t i = (bypass && here ? 2 : 1); i < words.size(); ++i) {
         if (!requested.empty()) requested += ' ';
         requested += words[i];
     }
@@ -83,6 +84,25 @@ std::string GameServer::adminUniversal(Session& session, const std::string& argu
     if (action == "status") {
         return remaining > 0.0 ? "Universal cooldown: " + cooldownLabel(remaining) + " remaining."
                                : "Universal event ready. Use /admin universal spawn [mob], or /admin universal list.";
+    }
+
+    Realm hereRealm = session.realm;
+    Vec2 herePosition{};
+    if (here) {
+        if (gateway_) {
+            if (!session.elsewhere.state.playing || session.elsewhere.state.dead ||
+                session.elsewhere.slot <= 0 || session.elsewhere.leaving || session.elsewhere.entering)
+                return "Join a biome and stay alive before spawning a Universal here.";
+            hereRealm = session.elsewhere.state.realm;
+        } else {
+            const auto* at = world_.tryGet<Transform>(session.entity);
+            if (!session.playing() || !at || !isStanding(world_, session.entity))
+                return "Join a biome and stay alive before spawning a Universal here.";
+            hereRealm = at->realm;
+            herePosition = at->position;
+        }
+        if (!isWorldRealm(hereRealm))
+            return "A Universal can only spawn here in a regular world biome.";
     }
 
     // Both random and chosen mobs use native maps with Ultra ground. A mob
@@ -141,8 +161,8 @@ std::string GameServer::adminUniversal(Session& session, const std::string& argu
     }
     if (random) std::advance(selected, rng_.below(static_cast<std::uint32_t>(choices.size())));
     const std::uint16_t mob = selected->first;
-    const Realm realm = selected->second[rng_.below(static_cast<std::uint32_t>(selected->second.size()))];
-    const int slot = gateway_ ? gwSlotOfRealm(realm) : 0;
+    const Realm realm = here ? hereRealm : selected->second[rng_.below(static_cast<std::uint32_t>(selected->second.size()))];
+    const int slot = gateway_ ? (here ? session.elsewhere.slot : gwSlotOfRealm(realm)) : 0;
     const std::string request = std::to_string(database_.nowMillis()) + "-" + std::to_string(rng_.next());
 
     Json state = Json::object();
@@ -150,6 +170,7 @@ std::string GameServer::adminUniversal(Session& session, const std::string& argu
     state["requestedAt"] = now;
     state["requestId"] = request;
     state["pending"] = true;
+    state["here"] = here;
     state["mob"] = content().mob(mob).id;
     state["realm"] = static_cast<int>(realmIndex(realm));
     state["slot"] = slot;
@@ -176,12 +197,15 @@ std::string GameServer::adminUniversal(Session& session, const std::string& argu
         w.str(request);
         w.u16(mob);
         w.u8(static_cast<std::uint8_t>(realm));
+        w.boolean(here);
+        if (here) { w.u32(session.connection); w.u32(session.elsewhere.lease); }
         gwSend(slot, w);
         return bypass ? "Universal bypass requested. The normal cooldown is unchanged."
                       : "Universal spawn requested. The global 72-hour cooldown is reserved.";
     }
-    const Entity spawned = spawning_->spawnUniversalMob(world_, *terrain_, content(), mob, realm,
-                                                        clockMillis_, rng_);
+    const Entity spawned = here
+        ? spawning_->spawnUniversalMobHere(world_, *terrain_, content(), mob, herePosition, realm, clockMillis_, rng_)
+        : spawning_->spawnUniversalMob(world_, *terrain_, content(), mob, realm, clockMillis_, rng_);
     if (spawned != NULL_ENTITY) {
         world_.ensure<UniversalDamageLedger>(spawned).initialMaxHealth = world_.get<Health>(spawned).max;
     }
@@ -206,15 +230,16 @@ void GameServer::completeUniversalSpawn(const std::string& request, bool placed,
     const std::uint16_t mob = content().mobIndex(state["mob"].asString());
     std::string answer;
     if (placed && mob != kInvalidIndex) {
-        const std::string message = "A Universal " + content().mob(mob).name + " has spawned in an Ultra zone in " +
+        const std::string message = "A Universal " + content().mob(mob).name + " has spawned " +
+                                    (state["here"].asBool() ? std::string("at an administrator’s location in ") : std::string("in an Ultra zone in ")) +
                                     biomeLabel(biomeOfRealm(realm)) + "!";
         addNotification("universal_spawn", message, content().mob(mob).id);
         answer = message + (bypass ? " Cooldown bypassed; the normal Universal cooldown is unchanged."
                                    : " The next Universal event is available in 72 hours.");
     } else {
         answer = bypass
-            ? "No safe spawn point was found in an Ultra zone. The normal Universal cooldown is unchanged; try again."
-            : "No safe spawn point was found in an Ultra zone. The Universal cooldown was not spent; try again.";
+            ? "The requested Universal could not be placed. The normal Universal cooldown is unchanged; try again."
+            : "The requested Universal could not be placed. The Universal cooldown was not spent; try again.";
     }
     if (bypass) {
         // A duplicate result finds no pending row and cannot announce twice.
@@ -238,12 +263,29 @@ void GameServer::shUniversalSpawn(ByteReader& reader) {
     const std::string request = reader.str();
     const std::uint16_t mob = reader.u16();
     const Realm realm = realmFromByte(reader.u8());
+    const bool here = reader.boolean();
+    const auto client = here ? reader.u32() : 0;
+    const auto lease = here ? reader.u32() : 0;
     if (!reader.ok() || request.empty() || !shard_) return;
     auto result = universalSpawnResults_.find(request);
     if (result == universalSpawnResults_.end()) {
-        const Entity spawned = hosted_.hosts(realm)
-            ? spawning_->spawnUniversalMob(world_, *terrain_, content(), mob, realm, clockMillis_, rng_)
-            : NULL_ENTITY;
+        Entity spawned = NULL_ENTITY;
+        if (hosted_.hosts(realm)) {
+            if (here) {
+                // Resolve the flower on its authoritative shard. Never accept
+                // coordinates from a client or a stale/transferred lease.
+                const Session* actor = sessionFor(client);
+                const Transform* at = actor ? world_.tryGet<Transform>(actor->entity) : nullptr;
+                if (actor && actor->lease == lease && actor->playing() && at && at->realm == realm &&
+                    isStanding(world_, actor->entity)) {
+                    const Vec2 position = at->position;
+                    spawned = spawning_->spawnUniversalMobHere(world_, *terrain_, content(), mob,
+                                                               position, realm, clockMillis_, rng_);
+                }
+            } else {
+                spawned = spawning_->spawnUniversalMob(world_, *terrain_, content(), mob, realm, clockMillis_, rng_);
+            }
+        }
         result = universalSpawnResults_.emplace(request, spawned != NULL_ENTITY).first;
         if (spawned != NULL_ENTITY) {
             world_.ensure<UniversalDamageLedger>(spawned).initialMaxHealth = world_.get<Health>(spawned).max;

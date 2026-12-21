@@ -1,6 +1,7 @@
 #include "server/systems/spawning.h"
 
 #include "server/systems/movement.h"
+#include "server/universal_petals.h"
 
 #include <algorithm>
 #include <cmath>
@@ -556,6 +557,7 @@ void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
     const double phase = ring->phase;
     const auto seats = ring->seats;
     const auto reloads = ring->reloadAtMillis;
+    const bool ownPetalStats = !ring->encounterPetals.empty();
     const Transform* at = world.tryGet<Transform>(mob);
     if (at == nullptr) return;
     const Vec2 centre = at->position;
@@ -581,7 +583,9 @@ void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
         // The seed faces OUTWARD, which is gardn's kFollowRot and what puts a
         // dandelion's stem back into the body it grew from.
         world.add<Transform>(e, Transform{centre + Vec2::fromAngle(bearing, orbit), bearing, realm});
-        world.add<Body>(e, Body{seedRadius, mass});
+        const double petalRadius = ownPetalStats ? std::max(seed.radius * kUniversalRingSizeScale, seedRadius) : seedRadius;
+        world.add<Body>(e, Body{petalRadius,
+                                ownPetalStats ? bodyMassForRadius(petalRadius) : mass});
         world.add<Faction>(e, side);
         // Its own pool, so it breaks alone -- which is the whole point of the
         // seeds being entities. Graded at the mob's tier like everything else
@@ -591,7 +595,9 @@ void spawnMobRingSeeds(World& world, const ContentRegistry& content, Entity mob,
         // ring is how this animal touches you, so touching a seed and touching
         // its hull cost the same. (The reference is explicit about this --
         // applyPetalRingDamage deals `mobDamage(enemy.entity)`.)
-        world.add<ContactDamage>(e, ContactDamage{contactDamage, kMobHitIntervalMillis});
+        world.add<ContactDamage>(e, ContactDamage{ownPetalStats ? seed.damage : contactDamage,
+                                                  ownPetalStats ? seed.damageIntervalMillis : kMobHitIntervalMillis});
+        if (ownPetalStats && seed.petalArmor > 0) world.add<Armor>(e, Armor{seed.petalArmor});
         world.add<HitCooldowns>(e);
         world.add<Knockback>(e);
         Replicated replicated;
@@ -768,6 +774,19 @@ Entity SpawnSystem::spawnUniversalMob(World& world, const Terrain& terrain,
                           nowMillis, rng, 0, kInvalidIndex, facing, false, {}, true);
     }
     return NULL_ENTITY;
+}
+
+Entity SpawnSystem::spawnUniversalMobHere(World& world, const Terrain& terrain,
+                                         const ContentRegistry& content, std::uint16_t mobIndex,
+                                         Vec2 position, Realm realm, double nowMillis, Rng& rng) {
+    bind(world);
+    rebuildZones(content);
+    if (!isWorldRealm(realm) || prestigeRealm(realm) ||
+        (hosted && !hosted->hosts(realm)) ||
+        !std::isfinite(position.x) || !std::isfinite(position.y)) return NULL_ENTITY;
+    return spawnMobAt(world, terrain, content, mobIndex, Rarity::Universal, position, realm,
+                      nowMillis, rng, 0, kInvalidIndex, std::nullopt, false, {}, true,
+                      NULL_ENTITY, false, true);
 }
 
 Entity SpawnSystem::spawnUniversalHelper(World& world, const Terrain& terrain,
@@ -1326,7 +1345,7 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
                                double nowMillis, Rng& rng, int depth, std::uint16_t zone,
                                std::optional<double> facing, bool clockGated,
                                MobSpawnOptions options, bool universalEvent,
-                               Entity universalRoot, bool exactEternalHelper) {
+                               Entity universalRoot, bool exactEternalHelper, bool universalHere) {
     if (mobIndex >= content.mobCount()) return NULL_ENTITY;
 
     const MobConfig& config = content.mob(mobIndex);
@@ -1379,11 +1398,11 @@ Entity SpawnSystem::spawnMobAt(World& world, const Terrain& terrain, const Conte
     // A mob meets walls as a point, so any open spot will do; resolveCircle
     // is for the callers -- a nest, a script, a summon -- that hand over a
     // point inside one.
-    const Vec2 at = terrain.resolveCircle(position, kMobWallRadius, realm);
+    const Vec2 at = universalHere ? position : terrain.resolveCircle(position, kMobWallRadius, realm);
     // A second wall resolution can move a root again at a complex corner.
     // Reject it before creating the encounter if it leaves Ultra ground;
     // segments and summons may extend beyond their root's band as usual.
-    if (universalEvent && universalRoot == NULL_ENTITY &&
+    if (universalEvent && !universalHere && universalRoot == NULL_ENTITY &&
         dominantTierForDifficulty(difficultyAt(realm, at)) != Rarity::Ultra) {
         return NULL_ENTITY;
     }

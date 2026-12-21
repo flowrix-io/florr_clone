@@ -1,4 +1,5 @@
 #include "test.h"
+#include "server/universal_dash.h"
 
 #include "fixture_content.h"
 #include "server/systems/mob_ai.h"
@@ -106,8 +107,8 @@ TEST(universal_movement_scales_chases_overrides_weaves_and_fixed_jumps) {
         const double ordinary = apex.think();
         if (!(ordinary > 0.0)) std::printf("    (%s did not begin pursuing)\n", id);
         CHECK(ordinary > 0.0);
-        CHECK_NEAR(universal.think(), ordinary, 1e-8);
-        CHECK_NEAR(universal.move(), apex.move(), 1e-8);
+        CHECK_NEAR(universal.think(), ordinary * 5.0, 1e-8);
+        CHECK_NEAR(universal.move(), apex.move() * 5.0, 1e-8);
     }
 }
 
@@ -121,7 +122,7 @@ TEST(universal_movement_scales_idle_hops_cruises_crawls_and_roaming) {
         for (int tick = 0; tick < ticksFor(2.0); ++tick) {
             const double ordinary = apex.think();
             peak = std::max(peak, ordinary);
-            CHECK_NEAR(universal.think(), ordinary, 1e-8);
+            CHECK_NEAR(universal.think(), ordinary * 5.0, 1e-8);
         }
         CHECK(peak > 0.0);
     }
@@ -135,7 +136,7 @@ TEST(universal_movement_scales_disguises_without_boosting_npcs_or_helpers) {
     MovementFixture helper{"lurker", Rarity::Apex, true, true, true};
     const double ordinary = apex.think();
     CHECK(ordinary > 0.0);
-    CHECK_NEAR(universal.think(), ordinary, 1e-8);
+    CHECK_NEAR(universal.think(), ordinary * 5.0, 1e-8);
     CHECK_NEAR(ordinaryUniversal.think(), ordinary, 1e-8);
     CHECK_NEAR(helper.think(), ordinary, 1e-8);
 
@@ -178,10 +179,8 @@ TEST(universal_phase_volley_damage_cadence_and_spin_use_launch_phase) {
         boss.phaseStartedAtMillis = shooter.now - 250.0;
         const double firstAt = shooter.now;
         shooter.think();
-        if (phase >= 3) {
-            CHECK_EQ(Query<Projectile>{shooter.world}.count(), std::size_t(0));
-            continue;
-        }
+        // The body and its ordinary volley face the target.
+        CHECK_NEAR(shooter.world.get<Transform>(shooter.mob).angle, 0.0, 1e-8);
         Query<Projectile, UniversalAttack, Transform> shots{shooter.world};
         int count = 0;
         shots.each([&](Entity, Projectile& shot, UniversalAttack& attack, Transform& at) {
@@ -190,17 +189,17 @@ TEST(universal_phase_volley_damage_cadence_and_spin_use_launch_phase) {
             CHECK_EQ(attack.phase, phase);
             CHECK_NEAR(shot.damage, content().petalStats(content().petalIndex("basic"), Rarity::Apex).damage *
                        universalPhaseStats(phase).projectileDamageScale, 1e-8);
-            if (phase >= 2) CHECK_NEAR(at.angle, .25 * kUniversalBossSpinRadiansPerSecond, 1e-8);
+            CHECK_NEAR(at.angle, 0.0, 1e-8);
         });
         CHECK_EQ(count, 1);
-        // The restored pattern uses the authored volley and 3x Apex cadence.
-        const double interval = 2000.0 / 3.0;
+        // Use the authored Apex cadence at every health level.
+        const double interval = 2000.0;
         shooter.now = firstAt + interval - 1;
         shooter.think();
         std::vector<Entity> before;
         shots.collect(before);
         CHECK_EQ(before.size(), std::size_t(1));
-        // A third of a millisecond is not exactly representable in binary.
+        // Just beyond the exact reload boundary.
         shooter.now = firstAt + interval + 1e-6;
         shooter.think();
         std::vector<Entity> after;
@@ -235,7 +234,7 @@ TEST(universal_phase_ring_reload_uses_the_phase_reached_before_deferred_spawn) {
     if (seed == NULL_ENTITY) return;
     CHECK_EQ(flower.world.get<UniversalAttack>(seed).phase, 3);
     CHECK_NEAR(flower.world.get<ContactDamage>(seed).amount,
-               content().mobStats(content().mobIndex("flower"), Rarity::Apex).damage * 10.0, 1e-8);
+               content().mobStats(content().mobIndex("flower"), Rarity::Apex).damage * 5.0, 1e-8);
 }
 
 TEST(universal_phase_dropped_projectiles_use_apex_damage_and_phase_drop_interval) {
@@ -252,11 +251,6 @@ TEST(universal_phase_dropped_projectiles_use_apex_damage_and_phase_drop_interval
         const double firstAt = universal.now;
         apex.think();
         universal.think();
-        if (phase >= 3) {
-            CHECK_EQ(Query<Projectile>{universal.world}.count(), std::size_t(0));
-            CHECK_EQ(Query<Projectile>{apex.world}.count(), std::size_t(1));
-            continue;
-        }
         Query<Projectile> apexShots{apex.world};
         Query<Projectile, UniversalAttack> eventShots{universal.world};
         std::vector<Entity> baseline;
@@ -270,12 +264,12 @@ TEST(universal_phase_dropped_projectiles_use_apex_damage_and_phase_drop_interval
             ++checked;
             CHECK_EQ(attack.root, universal.mob);
             CHECK_EQ(attack.phase, phase);
-            CHECK_NEAR(shot.damage, apexDamage * (phase == 2 ? 4.0 : 5.0), 1e-8);
+            CHECK_NEAR(shot.damage, apexDamage * 5.0, 1e-8);
             CHECK_NEAR(universal.world.get<Motion>(shotEntity).velocity.length(), 0.0, 1e-12);
             CHECK_NEAR(universal.world.get<Lifetime>(shotEntity).remainingSeconds, 10.0, 1e-12);
         });
         CHECK_EQ(checked, 1);
-        const double interval = 2000.0 / 3.0;
+        const double interval = 2000.0;
         universal.now = firstAt + interval - 1;
         universal.think();
         std::vector<Entity> before;
@@ -289,13 +283,13 @@ TEST(universal_phase_dropped_projectiles_use_apex_damage_and_phase_drop_interval
         eventShots.collect(after);
         apexShots.collect(baseline);
         CHECK_EQ(after.size(), std::size_t(2));
-        CHECK_EQ(baseline.size(), std::size_t(1));
+        CHECK_EQ(baseline.size(), std::size_t(2));
         // An already dropped attack does not change when the boss advances.
         universal.world.get<UniversalBoss>(universal.mob).phase = 4;
         for (const Entity shot : after) {
             CHECK_EQ(universal.world.get<UniversalAttack>(shot).phase, phase);
             CHECK_NEAR(universal.world.get<Projectile>(shot).damage,
-                       apexDamage * (phase == 2 ? 4.0 : 5.0), 1e-8);
+                       apexDamage * 5.0, 1e-8);
         }
     }
 }
@@ -326,11 +320,11 @@ TEST(universal_phase_fired_ring_petals_use_projectile_scale_and_faster_shedding)
         MovementFixture universal{"flower", Rarity::Universal, true};
         universal.world.get<UniversalBoss>(universal.mob).phase = phase;
         fitRing(apex, Rarity::Apex, 1.0);
-        fitRing(universal, Rarity::Universal, phase == 2 ? 4.0 : 10.0);
+        fitRing(universal, Rarity::Universal, 5.0);
         const auto seats = universal.world.get<MobPetalRing>(universal.mob).seats;
         for (const Entity seat : seats) {
             CHECK_NEAR(universal.world.get<ContactDamage>(seat).amount,
-                       apexStats.damage * (phase == 2 ? 4.0 : 10.0), 1e-8);
+                       apexStats.damage * (5.0), 1e-8);
         }
         CommandBuffer ordinaryCommands{apex.world};
         CommandBuffer eventCommands{universal.world};
@@ -345,7 +339,7 @@ TEST(universal_phase_fired_ring_petals_use_projectile_scale_and_faster_shedding)
         apexShots.collect(baseline);
         eventShots.collect(fired);
         CHECK_EQ(baseline.size(), std::size_t(1));
-        CHECK_EQ(fired.size(), phase >= 3 ? std::size_t(0) : std::size_t(3));
+        CHECK_EQ(fired.size(), std::size_t(1));
         if (baseline.empty()) continue;
         const double apexShotDamage = apex.world.get<Projectile>(baseline[0]).damage;
         CHECK(!apex.world.has<UniversalAttack>(baseline[0]));
@@ -353,9 +347,9 @@ TEST(universal_phase_fired_ring_petals_use_projectile_scale_and_faster_shedding)
             CHECK_EQ(universal.world.get<UniversalAttack>(shot).root, universal.mob);
             CHECK_EQ(universal.world.get<UniversalAttack>(shot).phase, phase);
             CHECK_NEAR(universal.world.get<Projectile>(shot).damage,
-                       apexShotDamage * (phase == 2 ? 4.0 : 5.0), 1e-8);
+                       apexShotDamage * 5.0, 1e-8);
         }
-        CHECK_EQ(universal.world.get<MobPetalRing>(universal.mob).pending, phase >= 3 ? 0 : 17);
+        CHECK_EQ(universal.world.get<MobPetalRing>(universal.mob).pending, 19);
     }
 }
 
@@ -372,7 +366,7 @@ TEST(universal_movement_keeps_the_boost_when_a_stated_cruise_hits_the_player_spe
     for (int tick = 0; tick < ticksFor(2.0); ++tick) {
         const double ordinary = apex.think();
         peak = std::max(peak, ordinary);
-        CHECK_NEAR(universal.think(), ordinary, 1e-8);
+        CHECK_NEAR(universal.think(), ordinary * 5.0, 1e-8);
     }
     CHECK_NEAR(peak, kMaxWanderSpeed, 1e-8);
 }
@@ -449,8 +443,9 @@ struct HelPit {
 
 } // namespace
 
-TEST(universal_encounter_goes_through_hel_pits_ring_wall) {
+TEST(universal_encounter_phases_walls_without_a_hel_map_registry) {
     HelPit hel;
+    hel.movement.worldMaps = nullptr;
     // Out through the pit's ring wall (21.5-28 tiles out, no gate at 20
     // degrees) and on through the Mythic ring's (35-40.5), where an ordinary
     // mob is held at the first.
@@ -605,40 +600,7 @@ TEST(mobs_part_by_rarity_mass_and_a_universal_shoulders_others_aside) {
 }
 
 
-TEST(universal_late_phase_shooters_stop_projectiles_even_with_nearby_players) {
-    loadShippedContent();
-    for (const char* species : {"hornet", "wasp", "hel_wasp", "mantis", "glitch"}) {
-        for (std::uint8_t phase : {3, 4}) {
-            MovementFixture f{species, Rarity::Universal, true};
-            f.world.get<UniversalBoss>(f.mob).phase = phase;
-            auto& shape = f.world.get<Body>(f.mob);
-            shape.radius *= universalPhaseStats(phase).sizeScale;
-            const double reach = content().mob(content().mobIndex(species)).projectile.distance *
-                kMobSizeScale[rarityIndex(Rarity::Apex)] / kProjectileReachReferenceScale;
-            const Entity player = f.world.create();
-            f.world.add<PlayerTag>(player);
-            f.world.add<Transform>(player, Transform{kStart + Vec2{shape.radius + reach * .8, 0}, 0});
-            f.world.add<Body>(player, Body{kPlayerBaseRadius, 1});
-            f.world.add<Health>(player, Health{100, 100});
-            f.world.add<Faction>(player, Faction{Team::Players, false});
-            CHECK(distance(kStart, f.world.get<Transform>(player).position) > kMobTargetRetainRadius);
-            f.think();
-            CHECK_EQ(Query<Projectile>{f.world}.count(), std::size_t(0));
-            f.now += 5000;
-            f.think();
-            const auto sustained = Query<Projectile>{f.world}.count();
-            CHECK_EQ(sustained, std::size_t(0));
-            // Nothing fires into an empty or different realm once the volley is due again.
-            f.world.get<Transform>(player).realm = Realm::Maze;
-            f.now += 5000;
-            f.think();
-            CHECK_EQ(Query<Projectile>{f.world}.count(), sustained);
-        }
-    }
-}
-
-
-TEST(universal_apex_guardians_can_acquire_and_keep_shovel_players_only_in_phase_four) {
+TEST(universal_apex_offspring_cannot_target_shovel_players_in_any_phase) {
     loadShippedContent();
     for (std::uint8_t phase : {3, 4}) {
         MovementFixture f{"hornet", Rarity::Apex, false, true};
@@ -654,7 +616,45 @@ TEST(universal_apex_guardians_can_acquire_and_keep_shovel_players_only_in_phase_
         f.world.add<UniversalEvent>(f.mob, UniversalEvent{root});
         for (int tick = 0; tick < 3; ++tick) {
             f.think();
-            CHECK_EQ(f.world.get<MobAi>(f.mob).target, phase == 4 ? player : NULL_ENTITY);
+            CHECK_EQ(f.world.get<MobAi>(f.mob).target, NULL_ENTITY);
         }
     }
+}
+
+TEST(universal_dash_locks_nearest_living_target_and_respects_shovel_and_realms) {
+    loadShippedContent();
+    MovementFixture f{"bee",Rarity::Universal,true,true};
+    World& w=f.world; Rng rng{123};
+    const Vec2 origin=w.get<Transform>(f.mob).position;
+    w.get<Transform>(f.target).position=origin+Vec2{200,0};
+    const auto player=[&](Vec2 delta,Realm realm,bool burrowed,bool dead){
+        Entity p=w.create();w.add<PlayerTag>(p);w.add<Transform>(p,Transform{origin+delta,0,realm});
+        w.add<Health>(p,Health{dead?0.0:100.0,100});
+        if(dead)w.add<Dead>(p);
+        Afflictions a;a.burrowed=burrowed;w.add<Afflictions>(p,a);return p;
+    };
+    player({0,5},Realm::Overworld,false,true);
+    player({0,10},Realm::Maze,false,false);
+    const Entity hidden=player({0,20},Realm::Overworld,true,false);
+    player({0,300},Realm::Overworld,false,false);
+    runUniversalDashes(w,content(),1000,rng);
+    const double due=w.get<UniversalDash>(f.mob).nextAtMillis;
+    CHECK(due>=9000&&due<=13000);
+    runUniversalDashes(w,content(),due,rng);
+    const Vec2 velocity=w.get<Motion>(f.mob).velocity;
+    CHECK(velocity.x>0);CHECK_NEAR(velocity.y,0,1e-9);
+    w.get<Transform>(f.target).position=origin+Vec2{0,100};
+    runUniversalDashes(w,content(),due+300,rng);
+    CHECK_NEAR(w.get<Motion>(f.mob).velocity.x,velocity.x,1e-9);
+    w.get<Motion>(f.mob).velocity={1,2};
+    runUniversalDashes(w,content(),due+651,rng);
+    CHECK_NEAR(w.get<Motion>(f.mob).velocity.x,1,1e-9);
+    w.get<Afflictions>(hidden).burrowed=false;
+    const double next=w.get<UniversalDash>(f.mob).nextAtMillis;
+    runUniversalDashes(w,content(),next,rng);
+    CHECK_NEAR(w.get<Motion>(f.mob).velocity.x,0,1e-9);
+    CHECK(w.get<Motion>(f.mob).velocity.y>0);
+    MovementFixture ordinary{"bee",Rarity::Apex,false,true};
+    runUniversalDashes(ordinary.world,content(),1000,rng);
+    CHECK(!ordinary.world.has<UniversalDash>(ordinary.mob));
 }

@@ -33,7 +33,7 @@ namespace flix::cluster {
 /// Bump whenever anything below changes shape. Checked with the client
 /// protocol's version and the content hash: a gateway takes no server built
 /// from another tree.
-inline constexpr std::uint32_t kLinkVersion = 13; // Chat carries Local and Squad recipients.
+inline constexpr std::uint32_t kLinkVersion = 14; // UniversalSpawn adds here plus authoritative client/lease; retains v13 chat recipients.
 
 /// Which NPCs a fence or a carried request found the body standing at: the
 /// gateway answers the requests those NPCs gate (the market, the kill-coin
@@ -145,7 +145,7 @@ enum class ToServer : std::uint8_t {
     Address,         ///< str host, u16 port -- where clients that come through the
                      ///< proxy sign in, as Welcome's, since an admin set it
                      ///< (`/admin shards domain gateway`)
-    UniversalSpawn,  ///< str request id, u16 mob index, u8 realm -- gateway authorized the request
+    UniversalSpawn,  ///< str request id, u16 mob index, u8 realm, bool here, [u32 client, u32 lease] -- gateway authorized
 };
 
 /// The first thing a server says. In the clear, and believed only once the

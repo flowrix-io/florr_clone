@@ -235,40 +235,9 @@ struct UniversalHit {
     bool lethal = false;
 };
 
-UniversalHit universalHit(const World& world, Entity victim, Entity source, DamageKind kind) {
-    const bool playerOwnedLaserTarget = kind == DamageKind::UniversalLaser &&
-        CombatSystem::creditedPlayer(world, victim) != NULL_ENTITY;
-    if ((!world.has<PlayerTag>(victim) && !playerOwnedLaserTarget) || !isDirectHit(kind) ||
-        CombatSystem::creditedPlayer(world, source) != NULL_ENTITY) return {};
-    const Entity owner = combatOwner(world, source);
-    const auto* type = world.tryGet<MobType>(owner);
-    const auto* event = world.tryGet<UniversalEvent>(owner);
-    if (!type || !event) return {};
-    const Entity root = event->root;
-    const auto* boss = world.tryGet<UniversalBoss>(root);
-    const auto* rootEvent = world.tryGet<UniversalEvent>(root);
-    const auto* rootType = world.tryGet<MobType>(root);
-    const auto* rootHealth = world.tryGet<Health>(root);
-    const auto* rootAt = world.tryGet<Transform>(root);
-    const auto* victimAt = world.tryGet<Transform>(victim);
-    if (!boss || !rootEvent || rootEvent->root != root || !rootType ||
-        rootType->rarity != Rarity::Universal || !rootHealth || rootHealth->current <= 0.0 ||
-        !rootAt || !victimAt || rootAt->realm != victimAt->realm || world.has<Dead>(root)) return {};
-    if (type->rarity != Rarity::Universal) {
-        // Only the designated Apex ring gains lethal attacks in phase four.
-        // These hits share the encounter's Bandage/Second Chance save ledger.
-        const bool guardian = type->rarity == Rarity::Apex &&
-            (std::find(boss->helpers.begin(), boss->helpers.end(), owner) != boss->helpers.end() ||
-             std::find(boss->helperCohort.begin(), boss->helperCohort.end(), owner) != boss->helperCohort.end());
-        return guardian && boss->phase == 4 ? UniversalHit{root, 4, true} : UniversalHit{};
-    }
-    const auto* attack = world.tryGet<UniversalAttack>(source);
-    if (attack && attack->root != root) return {};
-    // A shot keeps the phase it was fired in; body contact uses the phase now.
-    const std::uint8_t phase = attack ? attack->phase : boss->phase;
-    if (phase < 3 || phase > 4) return {};
-    const bool domain = (kind == DamageKind::UniversalDomain || kind == DamageKind::UniversalLaser) && source == root;
-    return {root, phase, domain || phase == 4};
+UniversalHit universalHit(const World&, Entity, Entity, DamageKind) {
+    // Universal phases and their lethal attacks have been removed.
+    return {};
 }
 
 double universalBodyPhaseScale(const World& world, Entity body, bool alreadyScaled = true) {
@@ -294,13 +263,9 @@ UniversalDefenseCharges universalDefenses(const World& world, Entity victim, Ent
         if (const auto* history = world.tryGet<UniversalDefenses>(body)) {
             if (const auto* state = history->find(root)) {
                 saved.secondChanceSpent |= state->secondChanceSpent;
-                saved.bandageSpent |= state->bandageSpent;
                 saved.graceUntilMillis = std::max(saved.graceUntilMillis, state->graceUntilMillis);
             }
         }
-        // Undead already means the bandage's one save was used, even if an
-        // ordinary mob landed that killing blow before this encounter hit.
-        saved.bandageSpent |= world.has<Undead>(body);
     };
     merge(victim);
     const auto* account = world.tryGet<PlayerAccount>(victim);
@@ -338,7 +303,6 @@ void storeUniversalDefenses(World& world, Entity victim, const UniversalDefenseC
         for (auto& saved : combined.encounters) {
             if (saved.root != entry.root) continue;
             saved.secondChanceSpent |= entry.secondChanceSpent;
-            saved.bandageSpent |= entry.bandageSpent;
             saved.graceUntilMillis = std::max(saved.graceUntilMillis, entry.graceUntilMillis);
             return;
         }
@@ -914,7 +878,7 @@ bool CombatSystem::canDamage(const World& world, Entity source, Entity victim) {
     }
     // Underground (a popped shovel): the flower and everything credited to it
     // neither deal nor take damage, from anyone, until it comes back up.
-    if (burrowed(world, sourcePlayer) || burrowed(world, victimPlayer, source)) return false;
+    if (burrowed(world, sourcePlayer) || burrowed(world, victimPlayer)) return false;
     // Newly corrupted: nothing of this flower's harms another player or
     // anything of theirs, in a PvP region either. Mobs are hit as ever.
     if (victimPlayer != NULL_ENTITY && corruptionHarmless(world, sourcePlayer)) return false;
@@ -1480,7 +1444,7 @@ DamageResult CombatSystem::applyDamage(World& world, Entity victim, Entity sourc
     // A worn bandage turns what is left of a killing blow into Undead: the
     // flower stands at 1 HP until the bandage's time is up, and dies then.
     // After Second Chance, which spares the flower outright.
-    if (fatal && encounter.root == NULL_ENTITY && tryUndead(world, victim, source, nowMillis)) fatal = false;
+    if (fatal && tryUndead(world, victim, source, nowMillis)) fatal = false;
 
     creditSwing(world, victim, source, amount);
 
@@ -1972,28 +1936,9 @@ bool CombatSystem::tryUniversalDefense(World& world, Entity victim, Entity root,
     if (!saved.secondChanceSpent && trySecondChance(world, victim, nowMillis)) {
         saved.secondChanceSpent = true;
         survived = true;
-    } else if (!saved.bandageSpent) {
-        const auto* modifiers = world.tryGet<PlayerModifiers>(victim);
-        if (modifiers && modifiers->undeadMillis > 0.0) {
-            // This encounter counts fatal hits, not time spent Undead: the
-            // Bandage leaves one HP without scheduling an automatic death.
-            // Ordinary combat still uses tryUndead's existing timer.
-            world.get<Health>(victim).current = 1.0;
-            saved.bandageSpent = true;
-            survived = true;
-        }
     }
     if (survived) saved.graceUntilMillis = nowMillis + kUniversalSaveGraceMillis;
     storeUniversalDefenses(world, victim, saved);
-    if (!survived) {
-        // A lethal hit can end Undead before its timer does. Preserve the
-        // usual revive lock: tickUndead no longer visits a Dead body.
-        if (const auto* undead = world.tryGet<Undead>(victim)) {
-            const double unrevivableMillis = undead->unrevivableMillis;
-            world.remove<Undead>(victim);
-            world.ensure<Unrevivable>(victim).untilMillis = nowMillis + unrevivableMillis;
-        }
-    }
     return survived;
 }
 
@@ -2462,22 +2407,10 @@ bool CombatSystem::healingBlocked(const World& world, Entity entity, double nowM
     return afflictions != nullptr && afflictions->healBlocked(nowMillis);
 }
 
-bool CombatSystem::burrowed(const World& world, Entity player, Entity attacker) {
+bool CombatSystem::burrowed(const World& world, Entity player) {
     if (player == NULL_ENTITY) return false;
     const Afflictions* afflictions = world.tryGet<Afflictions>(player);
     if (afflictions == nullptr || !afflictions->burrowed) return false;
-    for (int hop = 0; hop < kMaxOwnerHops && attacker != NULL_ENTITY; ++hop) {
-        if (!world.isAlive(attacker)) break;
-        const auto* event = world.tryGet<UniversalEvent>(attacker);
-        const auto* type = world.tryGet<MobType>(attacker);
-        const auto* boss = event ? world.tryGet<UniversalBoss>(event->root) : nullptr;
-        if (boss && boss->phase == 4 && type && type->rarity == Rarity::Apex &&
-            isStanding(world, event->root) &&
-            (std::find(boss->helpers.begin(), boss->helpers.end(), attacker) != boss->helpers.end() ||
-             std::find(boss->helperCohort.begin(), boss->helperCohort.end(), attacker) != boss->helperCohort.end()))
-            return false;
-        attacker = ownerOf(world, attacker);
-    }
     return true;
 }
 
